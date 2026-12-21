@@ -68,12 +68,12 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _launcherVersionLabel = null!;
 
     private Button _attachFromSettingsButton = null!;
-    private TextBox _bfvPathBox = null!;
-    private TextBox _dllPathBox = null!;
-    private TextBox _controlHostBox = null!;
-    private NumericUpDown _controlPortNumeric = null!;
-    private NumericUpDown _rconAuthTimeoutNumeric = null!;
-    private TextBox _rconPasswordBox = null!;
+    private UiTextBox _bfvPathBox = null!;
+    private UiTextBox _dllPathBox = null!;
+    private UiTextBox _controlHostBox = null!;
+    private UiNumericUpDown _controlPortNumeric = null!;
+    private UiNumericUpDown _rconAuthTimeoutNumeric = null!;
+    private UiTextBox _rconPasswordBox = null!;
     private CheckBox _showRconPassword = null!;
     private Button _applyRconButton = null!;
     private Button _disconnectButton = null!;

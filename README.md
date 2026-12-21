@@ -5,8 +5,8 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格界面、一键启动与注入流程、全页在线服务器浏览、在线房主控制台及实验性局域网联机入口，同时完全兼容原版 `Tonga.dll`、本地配置与 TONGA 官方公共目录。
 
 > [!NOTE]
-> **版本状态**：当前源码版本 `0.9.3`（开发版，尚未发布稳定版）；最新稳定版 `0.8.0`（详见 [版本与开发记录](doc/development/Route-B-实现说明.md)）。  
-> 0.9.3 开发版说明：优化在线房间列表的滚动与刷新响应——ListView 启用原生双缓冲、缓存自绘 GDI 资源并改为每行绘制一次背景；自动刷新优先原地更新变化单元格并保持滚动位置，筛选输入增加 200 ms 防抖。0.9.2 的下拉框样式改动保持不变。未执行真实 BFV/EAAC/RCON 验证，详细记录见 [Route-B 实现说明](doc/development/Route-B-实现说明.md) 8.3。  
+> **版本状态**：当前源码版本 `0.9.4`（开发版，尚未发布稳定版）；最新稳定版 `0.8.0`（详见 [版本与开发记录](doc/development/Route-B-实现说明.md)）。  
+> 0.9.4 开发版说明：统一原生输入控件外观与交互——`UiTextBox` 改为自绘 HUD 切角输入框并托管无边框原生 EDIT，聚焦不再默认全选、文字保持白色；新增 `UiNumericUpDown` 以自绘上下三角按钮替换原生 NumericUpDown；设置页、主机设置和地图轮换等全部 TextBox/NumericUpDown 均已替换，多行文本框、页面/卡片、ListView 与下拉列表滚动条使用深色系统主题。未执行真实 BFV/EAAC/RCON 验证，详细记录见 [Route-B 实现说明](doc/development/Route-B-实现说明.md) 8.3。  
 > 本项目仅为启动器外壳，运行仍需本机已安装《战地 5》、`Tonga.dll` 及 Steam / EA 启动环境，并遵守各自原有许可。
 
 ---

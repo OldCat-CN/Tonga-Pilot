@@ -14,14 +14,14 @@ namespace TongaPilot;
 internal sealed class HostSettingsEditor
 {
     private readonly TableLayoutPanel _layout;
-    private readonly TextBox _serverNameBox;
-    private readonly TextBox _passwordBox;
+    private readonly UiTextBox _serverNameBox;
+    private readonly UiTextBox _passwordBox;
     private readonly ComboBox _mapCombo;
     private readonly ComboBox _modeCombo;
-    private readonly NumericUpDown _maxPlayers;
+    private readonly UiNumericUpDown _maxPlayers;
     private readonly UiSnapSlider _ticketCount;
     private readonly UiSnapSlider _roundTime;
-    private readonly NumericUpDown _tickRate;
+    private readonly UiNumericUpDown _tickRate;
     private readonly CheckBox _disablePreRound;
     private readonly CheckBox _spectator;
     private readonly CheckBox _useProxy;
@@ -36,10 +36,10 @@ internal sealed class HostSettingsEditor
         _layout = layout;
         _row = startRow;
 
-        _serverNameBox = new TextBox { Dock = DockStyle.Fill };
+        _serverNameBox = new UiTextBox { Dock = DockStyle.Fill };
         AddRow("服务器名称", _serverNameBox);
 
-        _passwordBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
+        _passwordBox = new UiTextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
         AddRow("加入密码（可留空）", _passwordBox);
 
         _mapCombo = new HudComboBox
@@ -291,19 +291,18 @@ internal sealed class HostSettingsEditor
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 0, 10, 0)
         }, 0, _row);
-        if (control is TextBoxBase or ComboBox)
+        if (control is TextBoxBase or ComboBox or UiTextBox)
             UiTheme.CenterRowControl(control, stretchWidth: true);
         _layout.Controls.Add(control, 1, _row);
         _row++;
     }
 
-    private static NumericUpDown MakeNumeric(decimal minimum, decimal maximum)
+    private static UiNumericUpDown MakeNumeric(decimal minimum, decimal maximum)
     {
-        return new NumericUpDown
+        return new UiNumericUpDown
         {
             Minimum = minimum,
             Maximum = maximum,
-            AutoSize = false,
             Size = new Size(120, UiTheme.InputHeight),
             MinimumSize = new Size(120, UiTheme.InputHeight),
             Value = minimum,
@@ -312,7 +311,7 @@ internal sealed class HostSettingsEditor
         };
     }
 
-    private static decimal ClampNumeric(NumericUpDown control, decimal value)
+    private static decimal ClampNumeric(UiNumericUpDown control, decimal value)
     {
         return Math.Min(control.Maximum, Math.Max(control.Minimum, value));
     }

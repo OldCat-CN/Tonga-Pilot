@@ -35,6 +35,11 @@ internal sealed class LauncherCardPanel : Panel
         BackColor = Color.Transparent;
         DoubleBuffered = true;
         ResizeRedraw = true;
+        HandleCreated += (_, _) =>
+        {
+            if (AutoScroll)
+                UiTheme.ApplyDarkScrollBarTheme(this);
+        };
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)

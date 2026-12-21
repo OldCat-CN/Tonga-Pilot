@@ -89,7 +89,7 @@ internal static class UiLocalization
 
         // Never translate user-entered text or ComboBox data; only the
         // UiTextBox hint text is localized above.
-        if (control is TextBoxBase or ComboBox or ListControl)
+        if (control is UiTextBox or UiNumericUpDown or TextBoxBase or ComboBox or ListControl)
             return;
 
         if (control.Tag is string source)

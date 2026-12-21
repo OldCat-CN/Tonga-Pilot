@@ -10,8 +10,8 @@ internal sealed class RotationPage : AppPage
 {
     private ComboBox _mapBox = null!;
     private ComboBox _modeBox = null!;
-    private NumericUpDown _roundsBox = null!;
-    private TextBox _textBox = null!;
+    private UiNumericUpDown _roundsBox = null!;
+    private UiTextBox _textBox = null!;
     private Button _sendButton = null!;
     private Label _statusLabel = null!;
     private string _statusSource = "尚未发送地图轮换。";
@@ -146,7 +146,7 @@ internal sealed class RotationPage : AppPage
             Height = 280,
             Margin = new Padding(0, 8, 0, 0)
         };
-        _textBox = new TextBox
+        _textBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,

@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本：0.9.3（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本：0.9.4（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -228,7 +228,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。背景缓存于 `OnLoad` 后按最终 DPI 客户区尺寸预热；绘制时只从缓存复制 `Graphics` 当前可见脏区。页面切换时显式使新页面整棵子树失效，功能页解锁/锁定批量暂停布局并整窗失效；主窗口保留 `WS_EX_COMPOSITED` 整窗离屏合成，避免透明页面切换出现逐控件中间帧。0.8.2 修复了 150% DPI 下解锁/切页后部分控件和卡片稍后才补齐的问题。
 - 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。列表统一使用 `HudListView`（通过 WinForms 自身的双缓冲属性启用原生 `LVS_EX_DOUBLEBUFFER`，避免原生 ListView 在 `HandleCreated` 后重建扩展样式时丢失该位）；使用深色自绘行、缓存的 GDI 资源和每行一次背景填充；列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
 - 行内混合控件通过 `UiTheme.CenterFlowChildren` / `CenterRowControl` 垂直居中；普通按钮高度 32 并保留上下 margin。
-- 输入框、下拉框、数字框启用状态文字为纯白色。**所有下拉选择器**（语言、局域网网卡、地图/模式、地图轮换）统一使用 `HudComboBox`：它同时支持 `DropDownList` 和可编辑 `DropDown`，保留原生下拉列表、自动补全和键盘行为，但用与页面一致的深色切角字段、青色边框/箭头替换原生外观。切角透明区域通过 `SetWindowRgn` 窗口区域裁出，切角外直接透出页面背景；固定列表字段文本左侧留 12 逻辑像素内边距，可编辑字段通过 `EM_SETMARGINS` 给内部 EDIT 子控件设置左侧 9 逻辑像素、右侧 4 逻辑像素的文本内边距。数字框微调按钮、文本框边框和滚动条仍由 Windows 绘制，是已知外观例外。
+- 输入框、下拉框、数字框启用状态文字为纯白色。**所有输入框**（单行、密码、多行、只读日志/编辑器及弹窗输入）统一使用 `UiTextBox`：外层绘制 HUD 深色切角板、1px 边框和焦点/悬停状态，内部托管无边框原生 EDIT 以保留输入、输入法、选择、cue banner 和滚动行为；切角透明区域通过窗口区域裁出。聚焦时不会默认全选整段文本（`Ctrl+A` 仍可用），多行滚动条使用深色系统主题，并在主题应用后重新写入 HUD 文字/背景色，避免系统主题把文字重置为黑色。**数字输入**统一使用 `UiNumericUpDown`：自绘切角字段和上下三角微调按钮，保留键入、上下键、PageUp/PageDown、滚轮步进、范围钳制、Enter 提交和 Esc 还原，且不默认全选。**所有下拉选择器**（语言、局域网网卡、地图/模式、地图轮换）统一使用 `HudComboBox`：它同时支持 `DropDownList` 和可编辑 `DropDown`，保留原生下拉列表、自动补全和键盘行为，但用与页面一致的深色切角字段、青色边框/箭头替换原生外观；固定列表字段文本左侧留 12 逻辑像素内边距，可编辑字段通过 `EM_SETMARGINS` 给内部 EDIT 子控件设置左侧 9 逻辑像素、右侧 4 逻辑像素的文本内边距，下拉列表滚动条使用深色系统主题。可滚动的页面/卡片、`HudListView` 与文本框滚动条也统一使用深色系统主题（系统支持时）。
 - 带提示的空输入框统一使用 `UiTextBox` + `HintText`（原生 cue banner），不要恢复 WinForms `PlaceholderText`；提示文案仍由 `UiLocalization` 按源文案翻译。
 - 窗口拖动、双击最大化、边缘缩放和工作区约束保留。
 - 启动器使用统一的 HUD 风格 TP + V 图标：`ApplicationIcon` 把 `Assets/launcher-icon.ico` 写入可执行文件；主窗口和 `HudDialog` 通过 `AppIcon` 从内嵌 ICO 资源设置 `Form.Icon`，任务栏和窗口切换界面使用同一图标。ICO 含 16–48 px 简化字形、64–128 px 完整字形与 256 px 图像；同目录保留 `launcher-icon.svg` / `launcher-icon-small.svg` 源文件。
@@ -284,7 +284,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [AdminPage.cs](../src/TongaPilot.App/Pages/Tools/AdminPage.cs) | 玩家管理命令 |
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
-| [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | 原生 cue banner 输入框、HUD 自绘下拉框、原生双缓冲列表 |
+| [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
 | [UiMessageBox.cs](../src/TongaPilot.App/UiMessageBox.cs)、[UiPrompt.cs](../src/TongaPilot.App/UiPrompt.cs)、[HudDialog.cs](../src/TongaPilot.App/HudDialog.cs) | HUD 弹窗和输入框 |
 | [LauncherTabControl.cs](../src/TongaPilot.App/LauncherTabControl.cs) | 页面容器，页签条不绘制 |
 | [LauncherBackdrop.cs](../src/TongaPilot.App/LauncherBackdrop.cs) | 全局背景与 HUD 叠加 |

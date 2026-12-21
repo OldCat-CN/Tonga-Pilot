@@ -56,14 +56,14 @@ public sealed partial class MainForm
         root.SetColumnSpan(envTitle, 3);
         row++;
 
-        _bfvPathBox = new TextBox { Dock = DockStyle.Fill };
+        _bfvPathBox = new UiTextBox { Dock = DockStyle.Fill };
         _autoFindBfvButton = UiFactory.MakeSmallButton("自动查找");
         _autoFindBfvButton.Click += (_, _) => AutoFindBfv();
         _browseBfvButton = UiFactory.MakeSmallButton("浏览...");
         _browseBfvButton.Click += (_, _) => BrowseBfv();
         AddPathRow(root, row++, "bfv.exe 路径", _bfvPathBox, _autoFindBfvButton, _browseBfvButton);
 
-        _dllPathBox = new TextBox { Dock = DockStyle.Fill };
+        _dllPathBox = new UiTextBox { Dock = DockStyle.Fill };
         _dllPathBox.Leave += (_, _) => UpdateDllHashLabel();
         _useDefaultDllButton = UiFactory.MakeSmallButton("使用默认版本");
         _useDefaultDllButton.Click += (_, _) => UseDefaultDll();
@@ -81,8 +81,8 @@ public sealed partial class MainForm
         root.SetColumnSpan(_dllHashLabel, 2);
         row++;
 
-        _controlHostBox = new TextBox { Width = 190 };
-        _controlPortNumeric = new NumericUpDown
+        _controlHostBox = new UiTextBox { Width = 190 };
+        _controlPortNumeric = new UiNumericUpDown
         {
             Minimum = 0,
             Maximum = 65535,
@@ -104,7 +104,7 @@ public sealed partial class MainForm
         root.SetColumnSpan(endpointFlow, 2);
         row++;
 
-        _rconAuthTimeoutNumeric = new NumericUpDown
+        _rconAuthTimeoutNumeric = new UiNumericUpDown
         {
             Minimum = LauncherSettings.MinRconAuthTimeoutSeconds,
             Maximum = LauncherSettings.MaxRconAuthTimeoutSeconds,
@@ -125,7 +125,7 @@ public sealed partial class MainForm
         root.SetColumnSpan(authTimeoutFlow, 2);
         row++;
 
-        _rconPasswordBox = new TextBox
+        _rconPasswordBox = new UiTextBox
         {
             Width = 300,
             UseSystemPasswordChar = true
@@ -277,7 +277,7 @@ public sealed partial class MainForm
         };
     }
 
-    private static void AddPathRow(TableLayoutPanel table, int row, string label, TextBox box, params Button[] buttons)
+    private static void AddPathRow(TableLayoutPanel table, int row, string label, UiTextBox box, params Button[] buttons)
     {
         table.Controls.Add(new Label
         {

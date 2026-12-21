@@ -71,13 +71,12 @@ internal static class UiFactory
         return button;
     }
 
-    public static NumericUpDown MakeNumeric(decimal minimum, decimal maximum)
+    public static UiNumericUpDown MakeNumeric(decimal minimum, decimal maximum)
     {
-        return new NumericUpDown
+        return new UiNumericUpDown
         {
             Minimum = minimum,
             Maximum = maximum,
-            AutoSize = false,
             Size = new Size(120, UiTheme.InputHeight),
             MinimumSize = new Size(120, UiTheme.InputHeight),
             Value = minimum,
@@ -95,7 +94,7 @@ internal static class UiFactory
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 0, 10, 0)
         }, 0, row);
-        if (control is TextBoxBase or ComboBox)
+        if (control is TextBoxBase or ComboBox or UiTextBox)
             UiTheme.CenterRowControl(control, stretchWidth: true);
         layout.Controls.Add(control, 1, row);
     }

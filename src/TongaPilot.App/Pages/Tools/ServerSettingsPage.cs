@@ -8,7 +8,7 @@ namespace TongaPilot;
 
 internal sealed class ServerSettingsPage : AppPage
 {
-    private TextBox _textBox = null!;
+    private UiTextBox _textBox = null!;
     private Label _statusLabel = null!;
     private string _savedText = string.Empty;
     private string _statusSource = "尚未载入服务器设置文件。";
@@ -104,7 +104,7 @@ internal sealed class ServerSettingsPage : AppPage
             Height = 420,
             Margin = new Padding(0, 8, 0, 0)
         };
-        _textBox = new TextBox
+        _textBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,

@@ -32,7 +32,7 @@ internal sealed class OnlineRoomPage : AppPage
     private Button _saveConfigButton = null!;
     private Button _rotationButton = null!;
     private Button _serverSettingsButton = null!;
-    private TextBox _logOutput = null!;
+    private UiTextBox _logOutput = null!;
     private int _loadedRevision = -1;
     private bool _busy;
     private string _statusSource = "当前没有正在主持的房间。";
@@ -407,17 +407,14 @@ internal sealed class OnlineRoomPage : AppPage
         UiTheme.CenterFlowChildren(header);
         layout.Controls.Add(header, 0, 0);
 
-        _logOutput = new TextBox
+        _logOutput = new UiTextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
             WordWrap = false,
-            Font = UiTheme.MonoFont,
-            BackColor = UiTheme.InputSurface,
-            ForeColor = UiTheme.TextPrimary,
-            BorderStyle = BorderStyle.FixedSingle
+            Font = UiTheme.MonoFont
         };
         layout.Controls.Add(_logOutput, 0, 1);
         card.Controls.Add(layout);

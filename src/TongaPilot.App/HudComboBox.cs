@@ -32,6 +32,18 @@ internal sealed class HudComboBox : ComboBox
         public int Y;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ComboBoxInfo
+    {
+        public int Size;
+        public Rectangle ItemRect;
+        public Rectangle ButtonRect;
+        public int ButtonState;
+        public IntPtr ComboHandle;
+        public IntPtr EditHandle;
+        public IntPtr ListHandle;
+    }
+
     [DllImport("user32.dll")]
     private static extern bool ValidateRect(IntPtr hWnd, IntPtr lpRect);
 
@@ -50,6 +62,9 @@ internal sealed class HudComboBox : ComboBox
     [DllImport("gdi32.dll")]
     private static extern bool DeleteObject(IntPtr hObject);
 
+    [DllImport("user32.dll")]
+    private static extern bool GetComboBoxInfo(IntPtr hWnd, ref ComboBoxInfo info);
+
     public HudComboBox()
     {
         FlatStyle = FlatStyle.Flat;
@@ -60,6 +75,7 @@ internal sealed class HudComboBox : ComboBox
             UpdateWindowRegion();
             UpdateEditMargins();
         };
+        DropDown += (_, _) => ApplyDropDownListTheme();
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -67,6 +83,7 @@ internal sealed class HudComboBox : ComboBox
         base.OnHandleCreated(e);
         UpdateWindowRegion();
         UpdateEditMargins();
+        ApplyDropDownListTheme();
     }
 
     protected override void OnResize(EventArgs e)
@@ -180,6 +197,21 @@ internal sealed class HudComboBox : ComboBox
                 new PointF(centerX, centerY + halfHeight),
                 new PointF(centerX + halfWidth, centerY - halfHeight)
             });
+    }
+
+    private void ApplyDropDownListTheme()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        var info = new ComboBoxInfo { Size = Marshal.SizeOf<ComboBoxInfo>() };
+        if (!GetComboBoxInfo(Handle, ref info) || info.ListHandle == IntPtr.Zero)
+            return;
+
+        // The closed field is owner-painted; the native drop-down list still
+        // supplies scrolling and keyboard behavior. Theme its scrollbar dark so
+        // the list does not fall back to the bright system scrollbar.
+        UiTheme.ApplyDarkScrollBarTheme(info.ListHandle);
     }
 
     private float CutSize => Math.Max(6f, 8f * DeviceDpi / 96f);

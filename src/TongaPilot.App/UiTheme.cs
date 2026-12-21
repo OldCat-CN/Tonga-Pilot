@@ -296,6 +296,12 @@ internal static class UiTheme
             {
                 case UiWindowButton:
                     continue;
+                case UiTextBox:
+                case UiNumericUpDown:
+                    // These controls paint their own HUD frame and manage the
+                    // native edit child themselves. Styling the nested child as
+                    // a generic TextBox would restore its bright Windows border.
+                    continue;
                 case Button button:
                     EnsureFallbackButtonTheme(button);
                     continue;
@@ -324,6 +330,8 @@ internal static class UiTheme
                 case Panel:
                     if (child.BackColor != Color.Transparent)
                         child.BackColor = Color.Transparent;
+                    if (child is ScrollableControl { AutoScroll: true })
+                        EnableDarkScrollBarTheme(child);
                     break;
             }
 
@@ -603,20 +611,35 @@ internal static class UiTheme
         return HorizontalAlignment.Left;
     }
 
+    internal static void ApplyDarkControlTheme(Control control, string theme)
+    {
+        if (control is null || control.IsDisposed || !control.IsHandleCreated)
+            return;
+        try { SetWindowTheme(control.Handle, theme, null); } catch { }
+    }
+
+    internal static void ApplyDarkScrollBarTheme(Control control)
+    {
+        if (control is null || control.IsDisposed || !control.IsHandleCreated)
+            return;
+        ApplyDarkScrollBarTheme(control.Handle);
+    }
+
+    internal static void ApplyDarkScrollBarTheme(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+            return;
+        try { SetWindowTheme(hWnd, "DarkMode_Explorer", "ScrollBar"); } catch { }
+    }
+
     private static void EnableDarkControlTheme(Control control, string theme)
     {
-        control.HandleCreated += (_, _) =>
-        {
-            try { SetWindowTheme(control.Handle, theme, null); } catch { }
-        };
+        control.HandleCreated += (_, _) => ApplyDarkControlTheme(control, theme);
     }
 
     private static void EnableDarkScrollBarTheme(Control control)
     {
-        control.HandleCreated += (_, _) =>
-        {
-            try { SetWindowTheme(control.Handle, "DarkMode_Explorer", "ScrollBar"); } catch { }
-        };
+        control.HandleCreated += (_, _) => ApplyDarkScrollBarTheme(control);
     }
 
     private static Color ToThemeForeColor(Color color)

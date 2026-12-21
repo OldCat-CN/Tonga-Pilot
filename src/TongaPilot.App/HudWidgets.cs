@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace TongaPilot;
@@ -128,6 +129,60 @@ internal static class HudGeometry
             var y = rect.Top;
             graphics.DrawLine(pen, (float)Math.Round(x) + 0.5f, y, (float)Math.Round(x) + 0.5f, y + length);
         }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct RegionPoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreatePolygonRgn(RegionPoint[] points, int count, int mode);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    /// <summary>
+    /// Clips a control window to the HUD cut-corner field shape so the two
+    /// chamfered corners show the page background instead of an opaque square.
+    /// The window region is owned by Windows after a successful call.
+    /// </summary>
+    public static void ApplyCutCornerRegion(Control control, float cut)
+    {
+        if (control is null || control.IsDisposed || !control.IsHandleCreated)
+            return;
+
+        var width = control.Width;
+        var height = control.Height;
+        if (width <= 4 || height <= 4)
+            return;
+
+        var size = Math.Max(0f, Math.Min(cut, Math.Min(width, height) / 2f));
+        if (size <= 0f)
+            return;
+
+        var c = (int)Math.Ceiling(size);
+        var points = new[]
+        {
+            new RegionPoint { X = c, Y = 0 },
+            new RegionPoint { X = width, Y = 0 },
+            new RegionPoint { X = width, Y = height - c },
+            new RegionPoint { X = width - c, Y = height },
+            new RegionPoint { X = 0, Y = height },
+            new RegionPoint { X = 0, Y = c }
+        };
+
+        var region = CreatePolygonRgn(points, points.Length, 2);
+        if (region == IntPtr.Zero)
+            return;
+
+        if (SetWindowRgn(control.Handle, region, true) == 0)
+            DeleteObject(region);
     }
 }
 

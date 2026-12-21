@@ -9,7 +9,12 @@ namespace TongaPilot;
 /// </summary>
 internal static class LauncherVersion
 {
-    public static string Display { get; } = "v" + ResolveVersionNumber();
+    private static readonly string VersionNumber = ResolveVersionNumber();
+
+    /// <summary>Version without the display prefix, for User-Agent and log text.</summary>
+    public static string Number => VersionNumber;
+
+    public static string Display => "v" + VersionNumber;
 
     private static string ResolveVersionNumber()
     {

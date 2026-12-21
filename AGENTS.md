@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前版本 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.8.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -126,10 +126,21 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - `rcon_pass` 视为秘密：不要打印到日志、控制台或异常消息，也不要提交任何真实密码、令牌、用户目录内容或本机路径。
 - 不要覆盖原始 `TongaLauncher.exe` 或 `Tonga.dll`。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
 
+## 版本号与发布协同
+
+- 采用语义化版本 `MAJOR.MINOR.PATCH`。当前处于 `0.x` 阶段：不兼容变更和新功能里程碑升 MINOR，修复、维护、文档、测试和构建脚本变动升 PATCH；进入 `1.0.0` 后不兼容变更升 MAJOR、兼容新功能升 MINOR、其余升 PATCH。一个 PR 包含多种变更时取最高版本位。
+- **每个 PR 都必须更新本次 PR 对应的正式版本号**：修改 `src/TongaPilot.App/TongaPilot.App.csproj` 的 `<Version>X.Y.Z</Version>`（三位数字，不带 `v`）。该 PR 版本号是代码/开发版本标识，不等同于稳定版发布。
+- 版本号以合并时的目标分支版本为基准计算；如果目标分支在本 PR 分支创建后已经更新了版本号，先 rebase/合并最新目标分支，再按本 PR 的最高变更级别重新递增。禁止合并出重复版本号，也禁止把同一版本号用于两份不同内容。
+- **稳定版只由项目负责人手动发布**：负责人在选定的已合并提交上创建 `vX.Y.Z` tag（必须对应 `<Version>` 为 `X.Y.Z` 的提交）并对外发布。PR 作者和普通合并不得自行打发布 tag、声称版本已发布或改写已发布历史；不是每个 PR 版本都会成为稳定版。
+- 版本号的唯一来源是 `TongaPilot.App.csproj` 的 `<Version>`。`LauncherVersion` 从程序集元数据读取，界面、`User-Agent` 和启动日志都必须使用它或从它派生，不要在代码中硬编码版本号。
+- 更新版本号的 PR 必须同时同步：`README.md` 顶部当前版本与状态、本文件开头的当前版本、相关设计文档页首的“当前版本”、`doc/development/Route-B-实现说明.md` 中的 PR/未发布版本记录。不要改写历史版本记录和已发布 tag。
+- 版本号变化后按“构建与测试”重新构建 Debug/Release、运行离线测试、在改动影响 UI 启动路径时运行 `--ui-smoke-test`，并重新生成两个 `dist/` 目录（`dist/` 不入库，稳定版由负责人分发）。PR 描述中写明本次版本号、变更级别和实际验证结果。
+- 稳定版发布时，负责人确认源码与 `dist/` 版本一致、验证记录完整，更新正式发布信息并打 `vX.Y.Z` tag；发布后发现问题要修，走新 PR 并升 PATCH，不在已发布版本上修改内容。
+
 ## 改动与文档同步
 
 - 协议、UA/配置格式、UI 流程、EAAC/注入时序或测试范围改变时，更新 `README.md` 和 `doc/整体设计与实现.md`，涉及 UI 时同时更新 `doc/UI设计与实现.md`，页面/模块边界变化时更新 `doc/架构与协同开发.md`；运行时接口或行为结论变化时更新 `doc/TONGA运行时接口与行为约束.md`。版本过程记录和验证日志放在 `doc/development/`。
 - 文档必须区分“已自动化测试”“已在真实 BFV/TONGA 验证”和“仅离线测试/待验证”。不要把仅经过 mock 或离线协议测试验证的 Join、Host、`updateserver`、`restartround`、管理命令、地图轮换或服务器设置写成真实环境已验证。
-- 提升版本时，至少同步 `TongaPilot.App.csproj` 的 `<Version>`、启动日志中的版本文字和 README 顶部版本说明（以及适用的 User-Agent 版本）。
+- 每个 PR 按“版本号与发布协同”更新 `TongaPilot.App.csproj` 的 `<Version>` 和相关版本说明；界面版本、`User-Agent` 和启动日志从程序集版本派生，不得各自写死。稳定版 tag 和对外发布由项目负责人手动完成。
 - 发布命令见 README；每次修改源码后都必须重新构建并生成 `dist/` 产物（见“构建与测试”）。发布后应说明实际构建配置、验证范围和未验证项。
 - 完成前运行与改动相关的 Debug 构建、Release 构建和默认离线测试；改动 UI 启动路径时再运行 `--ui-smoke-test`，并报告确切的通过/失败结果。

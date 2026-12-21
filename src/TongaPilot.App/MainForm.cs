@@ -146,7 +146,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _log = new LauncherLog(_paths.LauncherLogPath);
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/0.8.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
 
         _initializing = true;
@@ -407,7 +407,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private async void MainForm_Shown(object? sender, EventArgs e)
     {
-        _log.Info("Tonga-Pilot started (independent rewrite 0.8.0 HUD, modular pages).");
+        _log.Info($"Tonga-Pilot started (independent rewrite {LauncherVersion.Number} HUD, modular pages).");
         _log.Info($"UI scale: DeviceDpi={DeviceDpi}, ClientSize={ClientSize}.");
         _log.Info($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
         _log.Info($"Tonga.cfg: {_paths.ConfigPath}");

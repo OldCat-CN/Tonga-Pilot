@@ -125,6 +125,8 @@
 
 ## 构建与测试
 
+完整的环境要求、项目配置、测试/发布步骤和常见排错见 [编译与构建](doc/编译与构建.md)。
+
 ```powershell
 # 构建
 dotnet build TongaPilot.sln -c Debug

@@ -74,6 +74,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private TextBox _dllPathBox = null!;
     private TextBox _controlHostBox = null!;
     private NumericUpDown _controlPortNumeric = null!;
+    private NumericUpDown _rconAuthTimeoutNumeric = null!;
     private TextBox _rconPasswordBox = null!;
     private CheckBox _showRconPassword = null!;
     private Button _applyRconButton = null!;
@@ -426,6 +427,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         _dllPathBox.Text = _runtimeDllPath ?? _settings.TongaDllPath;
         _controlHostBox.Text = string.IsNullOrWhiteSpace(_settings.ControlHost) ? "127.0.0.1" : _settings.ControlHost;
         _controlPortNumeric.Value = Math.Clamp(_settings.ControlPort, (int)_controlPortNumeric.Minimum, (int)_controlPortNumeric.Maximum);
+        _rconAuthTimeoutNumeric.Value = Math.Clamp(_settings.RconAuthTimeoutSeconds,
+            (int)_rconAuthTimeoutNumeric.Minimum, (int)_rconAuthTimeoutNumeric.Maximum);
         _rconPasswordBox.Text = _config.RconPassword;
 
         _pages.BindFromSettings();
@@ -683,6 +686,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             _settings.TongaDllPath = _dllPathBox.Text.Trim();
             _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
             _settings.ControlPort = (int)_controlPortNumeric.Value;
+            _settings.RconAuthTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);

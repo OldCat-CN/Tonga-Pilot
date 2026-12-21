@@ -693,9 +693,12 @@ public sealed partial class MainForm
         }
 
         var host = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
+        var authTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
         try
         {
-            var rcon = await RconClient.ConnectAsync(host, port, _config.RconPassword, _lifetime.Token);
+            var rcon = await RconClient.ConnectAsync(
+                host, port, _config.RconPassword, _lifetime.Token,
+                authTimeout: TimeSpan.FromSeconds(authTimeoutSeconds));
             _rcon = rcon;
             rcon.MessageReceived += message =>
             {

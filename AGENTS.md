@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.8.4，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.9.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -130,7 +130,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 所有标量值必须是 JSON 字符串，布尔标志用 `"0"`/`"1"`（例如 `m_Port`、`m_MaxClientCount`、`m_IsSpectator`、`m_UseProxy`、`m_Tickrate` 等）。不要“顺手”改成 JSON 数字或布尔值。
 - 主机加入密码字段是 `server` 命令的 `m_Password`，不是 `m_ServerPassword`。
 - 本地控制端口优先取最近日志的 `Remote control is listening on port N`，再取 `lanip` 的末尾端口，最后回退到 BFV 的唯一 LISTEN 端口。不要把 `rcon_port` 当作本地控制端口。
-- 认证失败不要自动重试；keepalive 为 10 秒。认证成功后若连接丢失，要重新锁定功能页。
+- 认证失败不要自动重试；认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；keepalive 为 10 秒。认证成功后若连接丢失，要重新锁定功能页。
 
 ## 配置与数据安全
 

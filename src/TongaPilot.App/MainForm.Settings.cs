@@ -104,6 +104,27 @@ public sealed partial class MainForm
         root.SetColumnSpan(endpointFlow, 2);
         row++;
 
+        _rconAuthTimeoutNumeric = new NumericUpDown
+        {
+            Minimum = LauncherSettings.MinRconAuthTimeoutSeconds,
+            Maximum = LauncherSettings.MaxRconAuthTimeoutSeconds,
+            Size = new Size(90, UiTheme.InputHeight),
+            Value = RconClient.DefaultAuthenticationTimeoutSeconds
+        };
+        var authTimeoutFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            Margin = new Padding(0, 3, 0, 3)
+        };
+        authTimeoutFlow.Controls.Add(_rconAuthTimeoutNumeric);
+        UiTheme.CenterFlowChildren(authTimeoutFlow);
+        root.Controls.Add(new Label { Text = "RCON 认证超时（秒）", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) }, 0, row);
+        root.Controls.Add(authTimeoutFlow, 1, row);
+        root.SetColumnSpan(authTimeoutFlow, 2);
+        row++;
+
         _rconPasswordBox = new TextBox
         {
             Width = 300,
@@ -624,6 +645,7 @@ public sealed partial class MainForm
             sb.AppendLine("Tonga.dll SHA-256: " + (File.Exists(_dllPathBox.Text.Trim()) ? ComputeSha256(_dllPathBox.Text.Trim()) : "not found"));
             sb.AppendLine("Control endpoint: " + (_controlHostBox.Text.Trim().Length == 0 ? "127.0.0.1" : _controlHostBox.Text.Trim()) + ":" +
                           (_controlPort == 0 ? "(auto)" : _controlPort.ToString()));
+            sb.AppendLine("RCON auth timeout: " + (int)_rconAuthTimeoutNumeric.Value + " s");
             sb.AppendLine("RCON status: " + (_rcon is null ? "not connected" : (_rcon.IsAuthenticated ? "authenticated" : "disconnected")));
             sb.AppendLine("Server directory: " + _directoryStatus.RoomCount + " rooms; " + _directoryStatus.Text);
             var eaacPath = GetGamePathForEaac();

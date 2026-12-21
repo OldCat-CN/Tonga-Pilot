@@ -70,10 +70,10 @@ GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目�
 
 [`scripts/common.ps1`](../scripts/common.ps1) 固定记录随附 `runtime/Tonga.dll` 的大小和 SHA-256：
 
-- 大小：9,426,944 字节
-- SHA-256：`B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`
+- 大小：9,427,968 字节
+- SHA-256：`F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`
 
-构建、测试入口、发布和 CI 都会对照该记录校验；发布产物还会再次核对随附副本。普通改动不得替换这个文件。确需升级 `Tonga.dll` 时，必须在同一个明确说明来源和验证结果的改动中同步更新 `scripts/common.ps1`、[runtime/README.md](../runtime/README.md) 以及所有记录哈希的文档。
+构建、测试入口、发布和 CI 都会对照该记录校验；发布产物还会再次核对随附副本。当前文件是 Tonga-Admin-V9 加 LAN 补丁的构建，普通改动不得手工替换。确需更新 `Tonga.dll` 时，必须从验证过的基线通过 [TongaLanPatch](../tools/TongaLanPatch/README.md) 可复现地生成，并在同一个明确说明来源和验证结果的改动中同步更新 `scripts/common.ps1`、[runtime/README.md](../runtime/README.md) 以及所有记录哈希的文档。
 
 ## 5. 本地复现
 

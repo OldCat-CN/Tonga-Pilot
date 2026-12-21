@@ -2,11 +2,12 @@
 
 面向《战地 5》（Battlefield V）TONGA 运行时的独立开源启动器，基于 **C# / .NET 8 WinForms** 编写，适用于 **Windows 10 / 11 x64**。
 
-Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格界面、一键启动与注入流程、全页在线服务器浏览、在线房主控制台及实验性局域网联机入口，同时完全兼容原版 `Tonga.dll`、本地配置与 TONGA 官方公共目录。
+Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格界面、一键启动与注入流程、全页在线服务器浏览、在线房主控制台及基于随附运行时补丁的局域网联机入口；在线功能仍兼容未打补丁的原版 `Tonga.dll`、本地配置与 TONGA 官方公共目录。
 
 > [!NOTE]
-> **版本状态**：当前源码版本 `0.9.4`（开发版，尚未发布稳定版）；最新稳定版 `0.8.0`（详见 [版本与开发记录](doc/development/Route-B-实现说明.md)）。  
-> 0.9.4 开发版说明：统一原生输入控件外观与交互——`UiTextBox` 改为自绘 HUD 切角输入框并托管无边框原生 EDIT，聚焦不再默认全选、文字保持白色；新增 `UiNumericUpDown` 以自绘上下三角按钮替换原生 NumericUpDown；设置页、主机设置和地图轮换等全部 TextBox/NumericUpDown 均已替换，多行文本框、页面/卡片、ListView 与下拉列表滚动条使用深色系统主题。未执行真实 BFV/EAAC/RCON 验证，详细记录见 [Route-B 实现说明](doc/development/Route-B-实现说明.md) 8.3。  
+> **版本状态**：当前源码版本 `0.10.0`（开发版，尚未发布稳定版）；最新稳定版 `0.8.0`（详见 [版本与开发记录](doc/development/Route-B-实现说明.md)）。
+>
+> 0.10.0 开发版说明：随附 `Tonga.dll` 以 Tonga-Admin-V9 为基线加入 LAN 运行时补丁；启动器通过 `%APPDATA%\TONGA\lan-mode.bin` 与运行时协调，房主/加入方由 LL1 房间 ID 派生同一会话密钥并绕过 TONGA Rendezvous，直接连接私有 IPv4 游戏端口。补丁源码、PE 构建和验证边界见 [局域网运行时模式](doc/局域网运行时模式.md)；离线协议、运行时会话文件与 C 桩测试通过，未执行真实双机进图验证。
 > 本项目仅为启动器外壳，运行仍需本机已安装《战地 5》、`Tonga.dll` 及 Steam / EA 启动环境，并遵守各自原有许可。
 
 ---
@@ -30,7 +31,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格�
 - **一键启动与安全门禁**：将原版多步启动整合为单个「启动游戏」入口，自动完成 EAAC 临时重命名、调用官方 Steam/EA 启动链、扫描 BFV 进程注入 `Tonga.dll`、恢复 EAAC 及本地 RCON 认证；认证通过后解锁主菜单与全部功能页，断线自动重新锁定。
 - **全页在线服务器浏览器**：支持 TONGA 公共目录自动分页加载与去重、关键词搜索（200 ms 防抖）、双击加入/旁观，以及 `tonga://` 房间链接解析；列表使用原生双缓冲与原地增量刷新，减少滚动和自动刷新时的卡顿。
 - **在线房间控制台与管理工具**：创建房间开服后可进入专属「房间控制台」，支持编辑房间设置、0–300% 整十吸附滑块（兵力值 / 回合时间）、`updateserver`、`restartround`、禁用准备阶段与实时房间日志；另提供地图轮换、服务器设置文本编辑、控制台与基础管理命令入口。
-- **实验性局域网联机**：支持同一私有 IPv4 子网内的房间广播、LL1 目录发现（`UDP 42618`）、查房码复制与本地 RCON 直连。
+- **局域网运行时直连**：支持同一私有 IPv4 子网内的房间广播、LL1 目录发现（`UDP 42618`）、查房码复制与随附运行时 LAN 模式；房主和成员使用相同房间会话密钥，绕过 TONGA Rendezvous 直连游戏端口 `25200`。双方必须使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 `Tonga.dll`，游戏仍需登录 EA/Steam。
 - **HUD 风格界面与中英双语**：无边框暗色 HUD 主题、无页签按钮导航；支持简体中文（默认）与 English 实时切换；语言、网卡、地图/模式与轮换下拉框均为透明切角 HUD 自绘样式，地图与模式显示 BFV 官方中/英文名并保留底层原始路径值。
 - **开箱即用的静态运行时与便携存储**：随发布包附带 `Tonga.dll`（优先使用启动器目录版本，不覆写原有文件）；启动器自身设置与日志默认便携存放在程序目录，零第三方 NuGet 依赖。
 
@@ -48,7 +49,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格�
 | 原版 `Tonga.cfg` 读写（保留未知字段）与启动器便携配置/日志迁移 | 已实现 | 离线自动化测试通过 |
 | HUD 主题、主菜单命令甲板、无页签导航、中英双语实时切换、地图/模式官方显示名 | 已实现 | UI 冒烟测试通过（新近 UI 重构未重跑真实双机） |
 | 在线主机控制（`server`、`updateserver`、`restartround`、禁用准备阶段、房间控制台、兵力/回合滑块） | 已实现 | 协议与单元测试通过；真实游戏内效果待验证 |
-| 局域网广播、LL1 目录发现（`UDP 42618`）、查房码与本地 RCON 直连（默认游戏端口 `25200`） | 实验性 | 协议与本机回环测试通过；真实双机进图待验证 |
+| 局域网广播、LL1 目录发现（`UDP 42618`）、查房码与运行时 LAN 直连（默认游戏端口 `25200`，绕过 TONGA Rendezvous） | 已实现（需要 LAN 运行时补丁） | 离线协议、运行时会话文件与 C 桩测试通过；真实双机进图待验证 |
 | 管理员命令（`switchteam`、`kickplayer`、`banplayer`）、地图轮换编辑、服务器设置文本编辑 | 部分实现 | 命令构建与文本解析已测；真实对局待验证（不含完整玩家列表 / `banlist` UI） |
 | 自动更新、DLL 下载器、插件/Mod 安装器 | 未实现 | 不在当前计划内 |
 
@@ -77,7 +78,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格�
 5. **结束与退出**：点击顶部「返回启动页」或直接关闭启动器，均会断开 RCON 并尝试恢复 EAAC（启动器不会强制关闭正在运行的《战地 5》）。
 
 > [!TIP]
-> **局域网模式提示**：局域网功能要求双方处于同一私有 IPv4 子网且游戏/TONGA 版本匹配；Windows 防火墙首次弹窗时请允许专用网络访问。该路径仍属实验性功能，未完成真实双机进图验证。
+> **局域网模式提示**：房主和所有成员必须使用同一版本的 Tonga-Pilot 以及随启动器分发、支持 LAN 运行时模式的 `Tonga.dll`；加入方使用房间 ID 派生的会话密钥绕过 TONGA Rendezvous 直连游戏端口。仅支持同一私有 IPv4 子网；Windows 防火墙首次弹窗时请允许专用网络访问。游戏仍需登录 EA/Steam，当前尚未完成真实双机进图验证。
 
 ---
 
@@ -88,19 +89,20 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格�
 ```text
 <启动器目录>/
 ├── TongaPilotLauncher.exe   # 启动器主程序
-├── Tonga.dll                # 随附静态 TONGA 运行时（默认优先加载，不自动修改）
+├── Tonga.dll                # 随附静态 TONGA 运行时（V9 + LAN 运行时补丁；默认优先加载）
 ├── settings.json            # 启动器自身配置（首次保存生成）
 └── launcher.log             # 启动器诊断日志（不含密码与完整 RCON 负载）
 
 %APPDATA%\TONGA\             # TONGA 运行时自有数据（位置固定，启动器不迁移）
 ├── Tonga.cfg                # 原 TONGA 配置（仅在保存主机设置或 RCON 密码时更新对应键）
 ├── ServerSettings.txt       # 服务器设置文本
+├── lan-mode.bin             # 启动器写入的短期 LAN 运行时会话（15 分钟有效）
 ├── logs\*-TONGA.log         # 运行时日志（用于自动发现控制端口与 RCON 密码）
 └── Profiles\, api-identity.pem, crashdumps\
 ```
 
 - **便携存储与回退**：当启动器目录为只读（如安装在 `Program Files`）时，`settings.json` 与 `launcher.log` 自动回退至 `%LOCALAPPDATA%\TongaPilot`。首次启动若检测到旧数据目录 `%LOCALAPPDATA%\TongaLan`，会自动导入缺失文件并保留原目录作为备份。
-- **`Tonga.dll` 加载优先级**：`用户手动指定路径` > `启动器同目录 Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。当前随附 `Tonga.dll` 为 9,426,944 字节，SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`（详见 [runtime/README.md](runtime/README.md)）。
+- **`Tonga.dll` 加载优先级**：`用户手动指定路径` > `启动器同目录 Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。当前随附 `Tonga.dll` 为 9,427,968 字节，SHA-256 为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`；它基于 Tonga-Admin-V9（9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`）并由 [TongaLanPatch](tools/TongaLanPatch/README.md) 生成。详见 [runtime/README.md](runtime/README.md) 与 [局域网运行时模式](doc/局域网运行时模式.md)。
 
 ---
 
@@ -108,7 +110,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`，提供统一的 HUD 风格�
 
 - **EAAC 临时改名机制**：沿用原版 TONGA 方式，仅在启动前将 BFV 目录下的 `EAAntiCheat.GameServiceLauncher.exe` 临时改名为 `.exe.bak`，注入成功、取消等待、断线或退出时恢复原名；不修改文件内容、不终止系统服务，也不保证在所有 EA / Steam 更新后持续有效。若因强制结束进程或断电残留 `.bak`，下次启动或退出时会再次尝试恢复。
 - **不读写系统协议关联**：启动器不会写入或修改注册表中的 `HKCU\Software\Classes\tonga`；仍可通过在线房间列表页的「打开 TONGA 链接…」或启动参数解析 `tonga://` 房间链接（依赖公共目录接口 `GET /v2/games/bfv/servers/{id}`）。
-- **局域网模式范围**：仅基于公开观察到的 LL1 消息形态实现 IPv4 同子网广播、发现与本地 RCON 直连，**不支持 IPv6、跨子网、完全离线模式或私有 TUN/中继**，也不复用 Longa / Friends 等外部联机工具的源码或程序文件。
+- **局域网运行时模式范围**：随附 `Tonga.dll` 以 Tonga-Admin-V9 为基线加入 LAN 运行时补丁，通过 `%APPDATA%\TONGA\lan-mode.bin` 向运行时提供会话密钥并跳过 TONGA Rendezvous；房间发现仍使用 LL1（`UDP 42618`）。仅支持同一私有 IPv4 子网，**不支持 IPv6、跨子网、绕过 EA/Steam 登录的完全离线模式或私有 TUN/中继**；不复用 Longa / Friends 等外部联机工具的源码或程序文件。未使用随附补丁版运行时的局域网直连不可用。
 - **不自动覆写外部文件**：不会覆盖原版 `TongaLauncher.exe` 或 `%APPDATA%\TONGA\Tonga.dll`，也不包含自动更新功能。
 
 ---
@@ -128,6 +130,7 @@ TongaPilot.sln
 ├── runtime/                      # 随发布包附带的静态 Tonga.dll 及校验说明
 ├── scripts/                      # 编译、测试、UI 冒烟、发布、清理与环境检查脚本
 ├── tests/TongaPilot.Tests/       # 自包含离线测试运行器与本机诊断探针
+├── tools/TongaLanPatch/          # 运行时 LAN 补丁的 C 源码、PE 构建脚本与测试
 └── doc/                          # 架构、UI、协议设计文档及历史开发记录
 ```
 
@@ -137,14 +140,14 @@ TongaPilot.sln
 
 完整的环境要求、项目配置、测试/发布步骤和常见排错见 [编译与构建](doc/编译与构建.md)。常用流程也可直接使用 `scripts\` 中的 PowerShell 脚本（如 `.\scripts\verify.ps1`），脚本说明与参数见 [scripts/README.md](scripts/README.md)。
 
-GitHub Actions 的 `CI` 工作流在 PR 和 `main` 推送时直接执行同一个 `scripts\verify.ps1`，校验构建、26 项离线测试、UI 冒烟、两种发布产物和 `runtime/Tonga.dll` 固定哈希。仅配置工作流不会自动阻止不满足条件的合并；`main` 分支保护、必需检查 `verify`、签名与线性历史设置见 [CI 与合并验证](doc/CI与合并验证.md)。稳定版构建由负责人手动创建的 `vX.Y.Z` tag 触发，只上传验证产物，不自动发布。
+GitHub Actions 的 `CI` 工作流在 PR 和 `main` 推送时直接执行同一个 `scripts\verify.ps1`，校验构建、27 项离线测试、UI 冒烟、两种发布产物和 `runtime/Tonga.dll` 固定哈希。仅配置工作流不会自动阻止不满足条件的合并；`main` 分支保护、必需检查 `verify`、签名与线性历史设置见 [CI 与合并验证](doc/CI与合并验证.md)。稳定版构建由负责人手动创建的 `vX.Y.Z` tag 触发，只上传验证产物，不自动发布。
 
 ```powershell
 # 1. 构建 Debug 与 Release
 dotnet build TongaPilot.sln -c Debug
 dotnet build TongaPilot.sln -c Release
 
-# 2. 运行全部 26 项离线自动化测试（无网络、不接触真实 BFV/RCON）
+# 2. 运行全部 27 项离线自动化测试（无网络、不接触真实 BFV/RCON）
 tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe
 
 # 3. UI 冒烟测试（验证启动、渲染并自动退出，不注入、不连 RCON）
@@ -187,9 +190,12 @@ tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe --inject-se
   - [架构与协同开发](doc/架构与协同开发.md) — `AppPage` 模块契约、在线/LAN 解耦、版本号与 PR 协同规则
   - [CI 与合并验证](doc/CI与合并验证.md) — GitHub Actions、必需检查、分支保护、发布构建与验证边界
   - [TONGA 运行时接口与行为约束](doc/TONGA运行时接口与行为约束.md) — 注入时序、RCON 帧格式与目录接口规范
+  - [局域网运行时模式](doc/局域网运行时模式.md) — 运行时 LAN 补丁、会话文件协议与验证边界
+  - [TongaLanPatch 构建说明](tools/TongaLanPatch/README.md) — V9 基线、PE 补丁构建、C 桩测试与哈希
   - [文档总览](doc/README.md) · [历史开发与验证记录](doc/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)
 - **外部参考**：
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api)（部分字段为旧接口说明）
+  - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit)（Tonga-Admin-V9 运行时基线与 Longa 背景参考）
   - TONGA 公共服务器目录：`https://api.marne.io/v2/games/bfv/servers`
 
 ---

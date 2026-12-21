@@ -161,7 +161,7 @@ internal sealed class LanHostPage : AppPage
 
         var note = new Label
         {
-            Text = "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；直接局域网加入需要双方 BFV/TONGA 版本兼容。",
+            Text = "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             MaximumSize = new Size(1000, 0),
@@ -301,6 +301,14 @@ internal sealed class LanHostPage : AppPage
             return;
         }
 
+        if (!Host.RuntimeSupportsLanMode)
+        {
+            UiMessageBox.Show(View,
+                Loc.T("当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。"),
+                Loc.T("创建局域网对战"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (UiMessageBox.Show(View,
                 Loc.T("将使用当前设置创建房间并开始局域网广播。"),
                 Loc.T("创建局域网对战"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
@@ -318,13 +326,15 @@ internal sealed class LanHostPage : AppPage
 
             StopLanHostBroadcast(null);
             var directory = new LanDirectoryHost(adapterItem.Adapter, label);
-            directory.Start();
             _directoryHost = directory;
+            LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);
+            directory.Start();
             _lifecycleTimer.Start();
 
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
             SetStatus("局域网房间正在广播。查房码: {0}", directory.Room.ShareCode);
             Host.Log.Info("LAN room broadcast started.");
+            Host.Log.Info("LAN runtime mode armed for the host room.");
         }
         catch (SocketException ex)
         {
@@ -406,6 +416,15 @@ internal sealed class LanHostPage : AppPage
         if (host is not null)
         {
             try { host.Dispose(); } catch { }
+        }
+
+        try
+        {
+            LanRuntimeMode.Clear(Host.Paths);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not clear the LAN runtime session file: " + ex.Message);
         }
 
         if (statusSource is not null)

@@ -37,6 +37,7 @@ internal static class Program
         await RunAsync("launcher language and English catalog", LanguageSupport);
         await RunAsync("LAN room protocol and lookups", LanProtocolAndLookups);
         await RunAsync("LAN loopback directory handshake", LanLoopbackDirectory);
+        await RunAsync("LAN runtime session file", LanRuntimeSessionFile);
         await RunAsync("log remote-control port", LogRemoteControlPort);
         await RunAsync("Steam metadata parsing", SteamMetadata);
         await RunAsync("API paging and de-duplication", ApiPaging);
@@ -739,6 +740,100 @@ internal static class Program
             browser.Dispose();
             host.Dispose();
         }
+    }
+
+    private static Task LanRuntimeSessionFile()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotLanRuntimeTests-" + Guid.NewGuid().ToString("N"));
+        var roaming = Path.Combine(root, "roaming");
+        var local = Path.Combine(root, "local");
+        var launcher = Path.Combine(root, "launcher");
+        Directory.CreateDirectory(Path.Combine(roaming, "TONGA"));
+        Directory.CreateDirectory(launcher);
+        try
+        {
+            var paths = new AppPaths(roaming, local, launcher, launcher);
+            const string roomId = "8CF181EDF8D8";
+            var now = new DateTimeOffset(2026, 12, 22, 0, 0, 0, TimeSpan.Zero);
+            var material = LanRuntimeMode.DeriveMaterial(roomId, LanWire.GamePort);
+            Check(material.Key.Length == 16 && material.Iv.Length == 16,
+                "the derived LAN key and IV must be 16 bytes each");
+            Check(material.ServerId != 0, "the derived LAN server id must be non-zero");
+            var lowercaseMaterial = LanRuntimeMode.DeriveMaterial(roomId.ToLowerInvariant(), LanWire.GamePort);
+            Check(lowercaseMaterial.ServerId == material.ServerId &&
+                  lowercaseMaterial.Key.AsSpan().SequenceEqual(material.Key) &&
+                  lowercaseMaterial.Iv.AsSpan().SequenceEqual(material.Iv),
+                "room id case changed the LAN session material");
+
+            LanRuntimeMode.ArmHost(paths, roomId, LanWire.GamePort, "LAN Test Server", now);
+            var configPath = LanRuntimeMode.GetConfigPath(paths);
+            Check(File.Exists(configPath), "host LAN runtime session file was not created");
+            var hostBytes = File.ReadAllBytes(configPath);
+            Check(hostBytes.Length == LanRuntimeMode.ConfigSize, "LAN runtime session file has the wrong size");
+            Check(BinaryPrimitives.ReadUInt32LittleEndian(hostBytes.AsSpan(0)) == 0x314E414C,
+                "LAN runtime session magic is wrong");
+            Check(BinaryPrimitives.ReadUInt32LittleEndian(hostBytes.AsSpan(4)) == 1,
+                "LAN runtime session version is wrong");
+            Check(BinaryPrimitives.ReadUInt64LittleEndian(hostBytes.AsSpan(8)) ==
+                  (ulong)now.UtcDateTime.AddMinutes(15).ToFileTimeUtc(),
+                "LAN runtime session expiry is wrong");
+            Check(BinaryPrimitives.ReadUInt32LittleEndian(hostBytes.AsSpan(48)) == LanRuntimeMode.HostFlag,
+                "LAN runtime session host flag is wrong");
+            Check(BinaryPrimitives.ReadUInt32LittleEndian(hostBytes.AsSpan(52)) == material.ServerId,
+                "LAN runtime session server id is wrong");
+            Check(hostBytes.AsSpan(16, 16).SequenceEqual(material.Key) &&
+                  hostBytes.AsSpan(32, 16).SequenceEqual(material.Iv),
+                "LAN runtime session key/IV is wrong");
+            var hostTargetLength = Array.IndexOf(hostBytes, (byte)0, 56, 256);
+            Check(hostTargetLength == 56 + Encoding.UTF8.GetByteCount("LAN Test Server") &&
+                  Encoding.UTF8.GetString(hostBytes, 56, hostTargetLength - 56) == "LAN Test Server",
+                "LAN runtime session host target is wrong");
+
+            var clientNow = now.AddMinutes(5);
+            LanRuntimeMode.ArmClient(paths, roomId.ToLowerInvariant(), IPAddress.Parse("192.168.1.111"),
+                LanWire.GamePort, clientNow);
+            var clientBytes = File.ReadAllBytes(configPath);
+            Check(BinaryPrimitives.ReadUInt32LittleEndian(clientBytes.AsSpan(48)) == LanRuntimeMode.ClientFlag,
+                "LAN runtime session client flag is wrong");
+            Check(BinaryPrimitives.ReadUInt64LittleEndian(clientBytes.AsSpan(8)) ==
+                  (ulong)clientNow.UtcDateTime.AddMinutes(15).ToFileTimeUtc(),
+                "LAN runtime client session expiry is wrong");
+            Check(clientBytes.AsSpan(16, 32).SequenceEqual(hostBytes.AsSpan(16, 32)),
+                "host and client LAN session material differs");
+            var clientTargetLength = Array.IndexOf(clientBytes, (byte)0, 56, 256);
+            Check(clientTargetLength == 56 + Encoding.UTF8.GetByteCount("192.168.1.111:25200") &&
+                  Encoding.UTF8.GetString(clientBytes, 56, clientTargetLength - 56) == "192.168.1.111:25200",
+                "LAN runtime session client target is wrong");
+
+            LanRuntimeMode.Clear(paths);
+            Check(!File.Exists(configPath), "LAN runtime session file was not cleared");
+
+            var markerPath = Path.Combine(root, "runtime-test.bin");
+            File.WriteAllBytes(markerPath,
+                Encoding.ASCII.GetBytes("prefix-" + LanRuntimeMode.RuntimeMarker + "-suffix"));
+            Check(LanRuntimeMode.RuntimeSupportsLan(markerPath), "runtime marker was not recognized");
+            File.WriteAllBytes(markerPath, Encoding.ASCII.GetBytes("unpatched runtime"));
+            Check(!LanRuntimeMode.RuntimeSupportsLan(markerPath), "an unpatched runtime passed the LAN check");
+            Check(!LanRuntimeMode.RuntimeSupportsLan(Path.Combine(root, "missing.dll")),
+                "a missing runtime passed the LAN check");
+
+            var rejected = false;
+            try { LanRuntimeMode.DeriveMaterial("not-a-room", LanWire.GamePort); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected, "an invalid LAN room id was accepted");
+
+            rejected = false;
+            try { LanRuntimeMode.ArmHost(paths, roomId, LanWire.GamePort, new string('x', 256), now); }
+            catch (ArgumentException) { rejected = true; }
+            Check(rejected, "an oversized LAN runtime target was accepted");
+            Check(!File.Exists(configPath), "an invalid LAN runtime target wrote a session file");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        return Task.CompletedTask;
     }
 
     private static Task LogRemoteControlPort()

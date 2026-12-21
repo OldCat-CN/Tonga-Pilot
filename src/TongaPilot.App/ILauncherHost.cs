@@ -21,6 +21,7 @@ internal interface ILauncherHost
     CancellationToken Lifetime { get; }
     bool IsFeatureUiShown { get; }
     bool IsRconAuthenticated { get; }
+    bool RuntimeSupportsLanMode { get; }
     Control UiRoot { get; }
     MapModeOptions MapOptions { get; }
     DirectoryStatus DirectoryStatus { get; }

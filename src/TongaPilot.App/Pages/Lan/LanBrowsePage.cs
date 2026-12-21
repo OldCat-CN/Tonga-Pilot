@@ -115,7 +115,7 @@ internal sealed class LanBrowsePage : AppPage
         }, 0, 0);
         heading.Controls.Add(new Label
         {
-            Text = "选择与房主同一子网的网卡来发现房间。直接局域网加入尚未在双机环境验证。",
+            Text = "选择与房主同一子网的网卡来发现房间。加入房间需要双方使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 Tonga.dll。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             MaximumSize = new Size(1000, 0),
@@ -549,14 +549,22 @@ internal sealed class LanBrowsePage : AppPage
             return;
         }
 
+        if (!Host.RuntimeSupportsLanMode)
+        {
+            UiMessageBox.Show(View,
+                Loc.T("当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。"),
+                Loc.T("加入局域网房间"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         var password = UiPrompt.Text(View, Loc.T("局域网房间密码"),
             Loc.T("输入加入密码（无密码可留空）："), password: true);
         if (password is null)
             return;
 
         if (UiMessageBox.Show(View,
-                Loc.F("{0}\n此功能仍为实验性。", room.Label),
-                Loc.T("加入局域网房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+                Loc.F("{0}\n加入局域网房间需要双方使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 Tonga.dll，游戏仍需登录 EA/Steam。", room.Label),
+                Loc.T("加入局域网房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -566,15 +574,32 @@ internal sealed class LanBrowsePage : AppPage
 
         try
         {
+            LanRuntimeMode.ArmClient(Host.Paths, room.Id, room.Host, room.GamePort);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Error("Could not arm the LAN runtime session: " + ex.Message);
+            if (!View.IsDisposed)
+            {
+                UiMessageBox.Show(View, Loc.T("无法准备 LAN 运行时模式，请重试。"),
+                    Loc.T("加入局域网房间"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            return;
+        }
+
+        try
+        {
             await Host.SendRconAsync(
                 RconCommands.Client(room.Host.ToString(), room.GamePort, spectator: false, password),
                 Host.Lifetime);
             Host.Log.Info($"LAN join command sent for room {room.Id} ({room.Host}:{room.GamePort}).");
+            Host.Log.Info("LAN runtime mode armed for the client join.");
             SetStatus("已发送局域网加入命令，等待游戏响应。");
             Host.Navigate(PageIds.Console);
         }
         catch (Exception ex)
         {
+            try { LanRuntimeMode.Clear(Host.Paths); } catch { }
             Host.Log.Error("Could not send the LAN join command: " + ex.Message);
             if (!View.IsDisposed)
             {

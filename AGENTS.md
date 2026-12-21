@@ -1,16 +1,16 @@
 # AGENTS.md
 
-本文件供在本仓库工作的 AI/人类协作者使用。开始修改前请先读 `README.md`、`doc/整体设计与实现.md`、`doc/UI设计与实现.md`、`doc/架构与协同开发.md` 和 `doc/TONGA运行时接口与行为约束.md`；历史的过程记录、版本记录和验证日志在 `doc/development/`。
+本文件供在本仓库工作的 AI/人类协作者使用。开始修改前请先读 `README.md`、`doc/整体设计与实现.md`、`doc/UI设计与实现.md`、`doc/架构与协同开发.md` 和 `doc/TONGA运行时接口与行为约束.md`（LAN 运行时相关改动还须读 `doc/局域网运行时模式.md` 与 `tools/TongaLanPatch/README.md`）；历史的过程记录、版本记录和验证日志在 `doc/development/`。
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.9.4，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.10.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
 - 项目当前没有第三方 NuGet 依赖。优先使用 BCL；确需新增依赖时说明原因，并确认不会破坏两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**（窗口标题、界面标题、消息框标题、程序集 Title/Product/Company、User-Agent、启动日志与 README/AGENTS）；内部标识统一使用 `TongaPilot`：解决方案 `TongaPilot.sln`、项目 `TongaPilot.*`、命名空间 `TongaPilot.Core`/`TongaPilot`、可执行文件 `TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`。旧的 `TongaLauncher.*`/`TongaLan` 标识不再使用；`TongaLauncher.exe` 仅指原版上游启动器，`%LOCALAPPDATA%\TongaLan` 仅作为一次性迁移来源保留。
-- 不要把这当成 TONGA 运行时的替代品：`Tonga.dll`、BFV 和官方服务仍是必需的。0.6.0 起 `runtime/Tonga.dll` 作为静态运行时伴随文件随启动器发布，构建时复制到 exe 同目录；不要修改、重写或自行替换其内容，版本更新需同步记录哈希与文档。
+- 不要把这当成 TONGA 运行时的替代品：`Tonga.dll`、BFV 和官方服务仍是必需的。0.6.0 起 `runtime/Tonga.dll` 作为静态运行时伴随文件随启动器发布，构建时复制到 exe 同目录。0.10.0 起的随附副本是 Tonga-Admin-V9 加 `tools/TongaLanPatch` LAN 补丁的维护者构建；不要手工修改或自行替换其内容。升级运行时必须以验证过的基线通过补丁工具生成，说明基线、验证结果并同步记录哈希与文档。
 
 ## 仓库结构
 
@@ -18,7 +18,8 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 | --- | --- |
 | `src/TongaPilot.Core/` | 与 UI 无关的配置、公共目录 API、RCON 协议、URI、EAAC 临时改名、DLL 注入、进程/端口发现、单实例和日志，以及 `ServerSettingsStore`、`RotationText` 等纯逻辑。 |
 | `src/TongaPilot.App/` | WinForms 入口和外壳；功能页按 `Pages/Online/`、`Pages/Lan/`、`Pages/Tools/` 拆分，页面逻辑通过 `AppPage` / `ILauncherHost` 与外壳协作。 |
-| `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`）及来源/哈希说明；构建时复制到 exe 同目录。 |
+| `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`，Tonga-Admin-V9 + LAN 补丁）及来源/哈希说明；构建时复制到 exe 同目录。 |
+| `tools/TongaLanPatch/` | 运行时 LAN 补丁的 C 源码、PE 构建脚本、C 桩测试与基线/哈希说明；修改补丁或基线时使用。 |
 | `tests/TongaPilot.Tests/` | 自包含控制台测试运行器，只引用 Core；另有显式的本机诊断/注入探针。 |
 | `scripts/` | PowerShell 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `verify.ps1`，说明见 `scripts/README.md`。 |
 | `.github/workflows/` | GitHub Actions 的离线验证和 `vX.Y.Z` 发布构建；分支保护与验证边界见 `doc/CI与合并验证.md`。 |
@@ -76,9 +77,9 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 **强制要求：每次修改源码后都要重新编译并生成产物。** 至少重新构建 Debug/Release；交付前还必须重新发布 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained`。完成后检查生成时间、版本和测试/文档中的数量与哈希是否需要同步。
 
-构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验 `runtime/Tonga.dll`。不要用普通改动替换该文件；确需升级时，必须在同一个明确说明来源和验证结果的改动中同步更新脚本、文档和所有哈希记录。
+构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验 `runtime/Tonga.dll`。不要用普通改动手工替换该文件；确需升级时，必须从验证过的 Tonga-Admin-V9 基线通过 `tools/TongaLanPatch` 可复现构建，并在同一个明确说明来源和验证结果的改动中同步更新脚本、文档和所有哈希记录。
 
-测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 26 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录回退与旧位置迁移、Tonga.dll 解析优先级、LL1 局域网房间协议/查房码和本机回环目录握手、`preround` 语义映射、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 27 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录回退与旧位置迁移、Tonga.dll 解析优先级、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、`preround` 语义映射、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
 1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
@@ -121,7 +122,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 启动 BFV 使用与原版一致的隐藏 `ShellExecuteA(open, bfv.exe, SW_HIDE, 空参数, 空工作目录)` 请求，不直接向用户展示中间 `bfv.exe`。
 - 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试。等待流程没有固定总超时，只能由取消或关闭结束。不要把它改回只看单个初始进程或加短超时。
 - 模块状态区分已加载、未加载、无法读取。`Unknown` 不能当作“未加载”；已有本地控制 listener 时应跳过注入直接尝试 RCON，找不到 listener 时提示用户先退出 BFV。
-- 不要擅自修改、替换或下载 `Tonga.dll`。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。
+- 启动器运行时不修改、替换或下载 `Tonga.dll`；随附副本的更新只能由维护者通过 `tools/TongaLanPatch` 从验证基线构建并同步哈希/文档。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。
 
 ### 本地控制协议
 
@@ -132,13 +133,21 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 本地控制端口优先取最近日志的 `Remote control is listening on port N`，再取 `lanip` 的末尾端口，最后回退到 BFV 的唯一 LISTEN 端口。不要把 `rcon_port` 当作本地控制端口。
 - 认证失败不要自动重试；认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；keepalive 为 10 秒。认证成功后若连接丢失，要重新锁定功能页。
 
+### 局域网运行时模式
+
+- 随附 `Tonga.dll` 的 LAN 模式由 `tools/TongaLanPatch` 构建；更新补丁或基线时必须重新确认 `.tglan`、worker 指针修复点和会话布局，并同步 `runtime/Tonga.dll`、`scripts/common.ps1`、C 桩测试与所有哈希文档。
+- LAN host/client 操作在写入 `lan-mode.bin` 前必须确认所选运行时含 `TongaPilot-LAN-runtime-v1` 标记；缺失时显示明确错误，不能静默发送私有端点的 `client` 命令。
+- `lan-mode.bin` 的 host/client 角色、目标匹配和过期语义必须与 `tools/TongaLanPatch/lan_runtime.c` 保持一致；在线模式在文件缺失/无效/角色或目标不匹配时必须调用原始 worker，LL1 发现协议保持不变。
+- 会话 key/IV 由房间 ID 与游戏端口确定性派生，不是秘密密钥交换；LAN 模式仍依赖 EA/Steam、仅支持同一私有 IPv4 子网。没有真实双机验证时不得写成已验证。
+
 ## 配置与数据安全
 
 - 原 `%APPDATA%\TONGA\Tonga.cfg` 由 `TongaConfig` 读取；保存时必须保留未知字段和原 JSON 类型，只更新明确修改的键。`Tonga.cfg`、`logs\*-TONGA.log` 和 `ServerSettings.txt` 属于 TONGA 运行时，位置固定为 `%APPDATA%\TONGA`，不要迁移到启动器目录。
+- `%APPDATA%\TONGA\lan-mode.bin` 是启动器为 LAN 运行时模式写入的 312 字节、15 分钟过期会话文件（由 `LanRuntimeMode` 生成，随附运行时只读）。房主停止/断线/退出时清理；不得将其内容写入日志或迁移到启动器数据目录。
 - 启动器自己的设置和日志保存在启动器目录的 `settings.json` 与 `launcher.log`；启动器目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`。首次启动由 `LauncherDataMigration` 从上一个数据目录 `%LOCALAPPDATA%\TongaLan` 导入缺失文件（便携目录和新的回退目录都会导入），不覆盖已有文件并保留旧文件作为备份。写入使用临时文件后原子替换，UTF-8 无 BOM，保持现有 JSON 格式。
-- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前记录哈希为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`（9,426,944 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
+- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前为 Tonga-Admin-V9 + LAN 补丁构建，记录哈希为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`（9,427,968 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
 - `rcon_pass` 视为秘密：不要打印到日志、控制台或异常消息，也不要提交任何真实密码、令牌、用户目录内容或本机路径。
-- 不要覆盖原始 `TongaLauncher.exe` 或 `Tonga.dll`。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
+- 不要覆盖原始 `TongaLauncher.exe` 或 `%APPDATA%\TONGA\Tonga.dll` 等用户运行时文件；随附副本的更新只按 `tools/TongaLanPatch` 的基线/哈希流程进行。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
 
 ## 版本号与发布协同
 

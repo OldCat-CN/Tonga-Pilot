@@ -723,6 +723,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     CancellationToken ILauncherHost.Lifetime => _lifetime.Token;
     bool ILauncherHost.IsFeatureUiShown => _featureUiShown;
     bool ILauncherHost.IsRconAuthenticated => _rcon?.IsAuthenticated == true;
+    bool ILauncherHost.RuntimeSupportsLanMode => LanRuntimeMode.RuntimeSupportsLan(_runtimeDllPath);
     Control ILauncherHost.UiRoot => this;
     MapModeOptions ILauncherHost.MapOptions => _mapOptions;
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;

@@ -258,7 +258,7 @@ public sealed partial class MainForm
         "Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
         "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
         "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
-        "局域网模式仍为实验性功能，跨网段、IPv6 和离线模式不在当前范围内。\r\n" +
+        "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；跨网段、IPv6 和绕过 EA/Steam 的完全离线模式不在当前范围内。\r\n" +
         "关闭启动器会断开连接，但不会关闭 BFV。";
 
     private void ShowProtocolHelp()

@@ -126,6 +126,7 @@ TongaPilot.sln
 │       ├── Pages/Lan/            # 局域网开房与房间浏览
 │       └── Pages/Tools/          # 地图轮换、服务器设置、控制台与管理
 ├── runtime/                      # 随发布包附带的静态 Tonga.dll 及校验说明
+├── scripts/                      # 编译、测试、UI 冒烟、发布、清理与环境检查脚本
 ├── tests/TongaPilot.Tests/       # 自包含离线测试运行器与本机诊断探针
 └── doc/                          # 架构、UI、协议设计文档及历史开发记录
 ```
@@ -134,7 +135,7 @@ TongaPilot.sln
 
 在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行：
 
-完整的环境要求、项目配置、测试/发布步骤和常见排错见 [编译与构建](doc/编译与构建.md)。
+完整的环境要求、项目配置、测试/发布步骤和常见排错见 [编译与构建](doc/编译与构建.md)。常用流程也可直接使用 `scripts\` 中的 PowerShell 脚本（如 `.\scripts\verify.ps1`），脚本说明与参数见 [scripts/README.md](scripts/README.md)。
 
 ```powershell
 # 1. 构建 Debug 与 Release

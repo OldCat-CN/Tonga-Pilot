@@ -1,0 +1,21 @@
+# Build output
+[Bb]in/
+[Oo]bj/
+.vs/
+TestResults/
+*.user
+*.suo
+
+# Local runtime state and logs
+launcher.log
+settings.json
+*.log
+
+# Published artifacts (regenerate locally; distribute releases separately)
+dist/
+
+# IDE and OS files
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store

@@ -1,0 +1,715 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Text.Json.Nodes;
+using System.Windows.Forms;
+using TongaPilot.Core;
+
+namespace TongaPilot;
+
+public sealed partial class MainForm : Form, ILauncherHost
+{
+    private readonly AppPaths _paths = AppPaths.Default;
+    private readonly SingleInstanceGuard _instance;
+    private readonly string[] _initialArguments;
+
+    private TongaConfig _config;
+    private readonly LauncherSettings _settings;
+    private readonly List<string> _configLoadErrors = new();
+    private readonly LauncherLog _log;
+    private readonly HttpClient _http;
+    private readonly TongaApiClient _api;
+    private readonly CancellationTokenSource _lifetime = new();
+    private readonly SemaphoreSlim _runtimeGate = new(1, 1);
+    private readonly MapModeOptions _mapOptions = new();
+    private readonly DirectoryStatus _directoryStatus = new();
+    private readonly HostRoomSession _roomSession = new();
+    private readonly AppPageRegistry _pages = new();
+
+    private bool _initializing = true;
+    private bool _closing;
+    private Process? _game;
+    private RconClient? _rcon;
+    private int _controlPort;
+    private string? _gamePath;
+    private string? _runtimeDllPath;
+    private string _gameStatusSource = "游戏: 未运行";
+    private object?[] _gameStatusArgs = Array.Empty<object?>();
+    private Color _gameStatusColor = UiTheme.TextMuted;
+    private string _rconStatusSource = "控制: 未连接";
+    private object?[] _rconStatusArgs = Array.Empty<object?>();
+    private Color _rconStatusColor = UiTheme.TextMuted;
+    private bool _applyingLanguage;
+    private readonly HashSet<Control> _deferredLanguagePages = new();
+
+    private Button _startGameButton = null!;
+    private Button _returnToStartButton = null!;
+    private Button _returnToMainButton = null!;
+    private Button _closeRoomTopButton = null!;
+    private Button _returnRoomTopButton = null!;
+    private Button _openLinkTopButton = null!;
+    private Button _refreshTopButton = null!;
+    private LauncherTabControl _tabs = null!;
+    private LauncherTabPage _startTab = null!;
+    private LauncherTabPage _mainMenuTab = null!;
+    private LauncherTabPage _settingsTab = null!;
+    private Label _startStatusLabel = null!;
+    private Button _startSettingsButton = null!;
+    private Button _cancelWaitButton = null!;
+    private ComboBox _statusLanguageCombo = null!;
+    private bool _featureUiShown;
+    private Control _statusStrip = null!;
+    private Label _gameStatusLabel = null!;
+    private Label _rconStatusLabel = null!;
+    private Label _launcherVersionLabel = null!;
+
+    private Button _attachFromSettingsButton = null!;
+    private TextBox _bfvPathBox = null!;
+    private TextBox _dllPathBox = null!;
+    private TextBox _controlHostBox = null!;
+    private NumericUpDown _controlPortNumeric = null!;
+    private TextBox _rconPasswordBox = null!;
+    private CheckBox _showRconPassword = null!;
+    private Button _applyRconButton = null!;
+    private Button _disconnectButton = null!;
+    private Label _configPathLabel = null!;
+    private Label _launcherSettingsPathLabel = null!;
+    private Label _logPathLabel = null!;
+    private Button _saveSettingsButton = null!;
+    private Button _reloadConfigButton = null!;
+    private Button _copyDiagnosticsButton = null!;
+    private Button _openDataButton = null!;
+    private Button _openLogButton = null!;
+    private Button _autoFindBfvButton = null!;
+    private Button _browseBfvButton = null!;
+    private Button _useDefaultDllButton = null!;
+    private Button _browseDllButton = null!;
+
+    private Label _dllHashLabel = null!;
+    private ComboBox _languageCombo = null!;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            // 让整个窗口（包括透明子控件）在内存中合成后再绘制，消除启动时的可见闪烁。
+            cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
+            return cp;
+        }
+    }
+
+    public MainForm(SingleInstanceGuard instance, string[] arguments)
+    {
+        _instance = instance;
+        _initialArguments = arguments;
+        AppIcon.Apply(this);
+
+        DoubleBuffered = true;
+        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+
+        try
+        {
+            _config = TongaConfig.Load(_paths);
+        }
+        catch (Exception ex)
+        {
+            _config = TongaConfig.CreateEmpty();
+            _configLoadErrors.Add(ex.Message);
+        }
+
+        LauncherDataMigration.ImportLegacyIfNeeded(_paths);
+        _settings = LauncherSettings.Load(_paths.LauncherSettingsPath);
+        _settings.Language = LauncherLocalization.NormalizeLanguage(_settings.Language);
+        LauncherLocalization.SetLanguage(_settings.Language);
+        _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath) ?? BfvLocator.FindInstalled();
+        if (!_settings.TongaDllPathExplicit &&
+            IsSamePath(_settings.TongaDllPath, _paths.InstalledRuntimeDllPath) &&
+            File.Exists(_paths.LauncherRuntimeDllPath))
+        {
+            // Older versions auto-saved the %APPDATA% runtime path as the
+            // configured path. Prefer the copy now shipped beside the launcher.
+            _settings.TongaDllPath = string.Empty;
+        }
+
+        _runtimeDllPath = _paths.FindRuntimeDll(_settings.TongaDllPath);
+        if (_gamePath is not null)
+            _settings.BfvPath = _gamePath;
+        if (_runtimeDllPath is not null)
+            _settings.TongaDllPath = _runtimeDllPath;
+
+        _log = new LauncherLog(_paths.LauncherLogPath);
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/0.8.0");
+        _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
+
+        _initializing = true;
+        BuildUi();
+        BindUiFromSources();
+        _initializing = false;
+
+        // 在窗口显示前解码并缓存背景，避免首次绘制卡顿或闪烁。
+        LauncherBackdrop.WarmUp(ClientSize);
+
+        _instance.ArgumentsReceived += OnForwardedArguments;
+
+        Shown += MainForm_Shown;
+        FormClosing += MainForm_FormClosing;
+        DpiChanged += (_, _) => _pages.NotifyDpiChanged();
+    }
+
+    private void BuildUi()
+    {
+        SuspendLayout();
+        Text = "Tonga-Pilot - 独立启动器";
+        FormBorderStyle = FormBorderStyle.None;
+        Padding = new Padding(6);
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoScaleDimensions = new SizeF(96F, 96F);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(1280, 820);
+        MinimumSize = new Size(1040, 680);
+        BackColor = LauncherBackdrop.FallbackColor;
+        Font = UiTheme.BodyFont;
+
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent
+        };
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        // Row 0 is the transparent HUD command rail (no brand/title bar).
+        root.Controls.Add(BuildTitleBar(), 0, 0);
+
+        _tabs = new LauncherTabControl
+        {
+            Dock = DockStyle.Fill,
+            ShowTabStrip = false
+        };
+        _settingsTab = BuildSettingsTab();
+        _startTab = BuildStartTab();
+        foreach (var page in PageCatalog.Create(this))
+        {
+            _pages.Add(page);
+            UiTheme.ApplyToPage(page.View);
+            UiTheme.WrapContentInCard(page.View);
+        }
+        _mainMenuTab = _pages.Find(PageIds.MainMenu)?.View
+            ?? throw new InvalidOperationException("The main menu page is missing.");
+        var directoryController = _pages.Find<IOnlineDirectoryController>();
+        if (directoryController is not null)
+            directoryController.BusyChanged += (_, _) => UpdateNavigationChrome();
+        UiTheme.ApplyToPage(_settingsTab);
+        UiTheme.WrapContentInCard(_settingsTab);
+        UiTheme.ApplyToPage(_startTab);
+        _tabs.TabPages.Add(_startTab);
+        _tabs.TabPages.Add(_settingsTab);
+        _tabs.SelectedTab = _startTab;
+        _tabs.SelectedIndexChanged += (_, _) => OnSelectedPageChanged();
+        root.Controls.Add(_tabs, 0, 1);
+
+        root.Controls.Add(BuildStatusStrip(), 0, 2);
+        Controls.Add(root);
+
+        // Localize every page, including feature pages that are not yet added
+        // to the tab container, so switching language later never needs to
+        // rebuild the window or lose live UI state.
+        UiLocalization.Apply(_startTab);
+        UiLocalization.Apply(_settingsTab);
+        foreach (var page in _pages.Pages)
+            UiLocalization.Apply(page.View);
+        UiLocalization.Apply(_header);
+        UiLocalization.Apply(_actionBar);
+        UiLocalization.Apply(_statusStrip);
+        Text = Loc.T("Tonga-Pilot - 独立启动器");
+        RefreshWindowButtonAccessibility();
+        RefreshWindowChromeState();
+        UpdateNavigationChrome();
+
+        ResumeLayout(true);
+    }
+
+    private void ShowFeaturePage(string pageId)
+    {
+        if (!_featureUiShown || _tabs is null)
+            return;
+        if (string.Equals(pageId, PageIds.Settings, StringComparison.Ordinal))
+        {
+            ShowSettingsPage();
+            return;
+        }
+
+        var page = _pages.Find(pageId);
+        if (page is null || !_tabs.TabPages.Contains(page.View))
+            return;
+
+        if (!page.CanEnter(out var blockedReason))
+        {
+            _log.Warn($"Navigation to '{pageId}' blocked: {blockedReason ?? "state validation failed"}.");
+            if (!string.IsNullOrWhiteSpace(blockedReason))
+            {
+                UiMessageBox.Show(this, blockedReason, page.View.Text,
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            return;
+        }
+
+        _tabs.SelectedTab = page.View;
+    }
+
+    private void ShowSettingsPage()
+    {
+        if (_tabs is not null && _tabs.TabPages.Contains(_settingsTab))
+            _tabs.SelectedTab = _settingsTab;
+    }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        // 全局背景覆盖整个窗口客户区；所有透明子控件都会从这里透出同一张缓存背景。
+        LauncherBackdrop.Paint(e.Graphics, ClientSize);
+    }
+
+    private Control BuildStatusStrip()
+    {
+        // 使用可透明的 Label 替代原生 StatusStrip，避免底部出现不透明灰条。
+        var strip = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 7,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Padding = new Padding(12, 4, 12, 5),
+            Margin = new Padding(0)
+        };
+        strip.Paint += (_, e) =>
+        {
+            using var line = new Pen(Color.FromArgb(92, UiTheme.CardBorder), 1f);
+            using var accent = new Pen(UiTheme.Accent, 1f);
+            e.Graphics.DrawLine(line, 10, 0, strip.ClientSize.Width - 10, 0);
+            e.Graphics.DrawLine(accent, 10, 0, 74, 0);
+            if (strip.ClientSize.Width > 92)
+                e.Graphics.DrawLine(accent, 82, 0, 88, 0);
+        };
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        strip.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        strip.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _gameStatusLabel = MakeStatusLabel("游戏: 未运行", UiTheme.TextMuted);
+        _rconStatusLabel = MakeStatusLabel("控制: 未连接", UiTheme.TextMuted);
+        _launcherVersionLabel = MakeStatusLabel(
+            Loc.F("启动器版本: {0}", LauncherVersion.Display),
+            UiTheme.TextSecondary);
+
+        // 语言选择放在底部状态栏中“目录”状态的左侧，随状态栏始终可见。
+        var languageFlow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Right,
+            Margin = new Padding(0, 0, 12, 0)
+        };
+        languageFlow.Controls.Add(new Label
+        {
+            Text = "语言",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextSecondary,
+            Margin = new Padding(0, 4, 8, 0)
+        });
+        _statusLanguageCombo = new ComboBox
+        {
+            Width = 170,
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Margin = new Padding(0, 0, 0, 0)
+        };
+        foreach (var option in LauncherLocalization.SupportedLanguages)
+            _statusLanguageCombo.Items.Add(option);
+        _statusLanguageCombo.SelectedIndexChanged += (_, _) => OnLanguageSelectionChanged(_statusLanguageCombo);
+        languageFlow.Controls.Add(_statusLanguageCombo);
+        UiTheme.CenterFlowChildren(languageFlow);
+        UiTheme.ApplyToPage(languageFlow);
+
+        strip.Controls.Add(_gameStatusLabel, 0, 0);
+        strip.Controls.Add(MakeStatusSeparator(), 1, 0);
+        strip.Controls.Add(_rconStatusLabel, 2, 0);
+        strip.Controls.Add(MakeStatusSeparator(), 3, 0);
+        strip.Controls.Add(_launcherVersionLabel, 4, 0);
+        strip.Controls.Add(languageFlow, 6, 0);
+        _statusStrip = strip;
+        return strip;
+    }
+
+    private static Label MakeStatusLabel(string text, Color color)
+    {
+        return new Label
+        {
+            Text = text,
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = color,
+            Font = UiTheme.MonoFont,
+            Margin = new Padding(0)
+        };
+    }
+
+    private static Label MakeStatusSeparator()
+    {
+        return new Label
+        {
+            Text = "│",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.Separator,
+            Font = UiTheme.MonoFont,
+            Margin = new Padding(8, 0, 8, 0)
+        };
+    }
+
+    internal void SelectTabForSmokeTest(int index)
+    {
+        if (_tabs is not null && index >= 0 && index < _tabs.TabCount)
+            _tabs.SelectedIndex = index;
+    }
+
+    private void BindUiFromSources()
+    {
+        _bfvPathBox.Text = _gamePath ?? _settings.BfvPath;
+        _dllPathBox.Text = _runtimeDllPath ?? _settings.TongaDllPath;
+        _controlHostBox.Text = string.IsNullOrWhiteSpace(_settings.ControlHost) ? "127.0.0.1" : _settings.ControlHost;
+        _controlPortNumeric.Value = Math.Clamp(_settings.ControlPort, (int)_controlPortNumeric.Minimum, (int)_controlPortNumeric.Maximum);
+        _rconPasswordBox.Text = _config.RconPassword;
+
+        _pages.BindFromSettings();
+        BindSettingsUi();
+        UpdateStatusLabels();
+    }
+
+    private async void MainForm_Shown(object? sender, EventArgs e)
+    {
+        _log.Info("Tonga-Pilot started (independent rewrite 0.8.0 HUD, modular pages).");
+        _log.Info($"UI scale: DeviceDpi={DeviceDpi}, ClientSize={ClientSize}.");
+        _log.Info($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
+        _log.Info($"Tonga.cfg: {_paths.ConfigPath}");
+        _log.Info($"Launcher settings: {_paths.LauncherSettingsPath}");
+        _log.Info($"Launcher log: {_paths.LauncherLogPath}");
+        if (_paths.CanImportLegacyLauncherData)
+            _log.Info($"Legacy launcher data directory: {_paths.LegacyLauncherDataDirectory}");
+        _log.Info($"Tonga.dll: {_runtimeDllPath ?? "(not found)"}");
+        _log.Info($"Tonga.dll defaults: launcher={_paths.LauncherRuntimeDllPath}; TONGA data={_paths.InstalledRuntimeDllPath}");
+
+        if (_configLoadErrors.Count > 0)
+        {
+            _log.Warn("Tonga.cfg could not be parsed; using empty in-memory configuration.");
+            foreach (var error in _configLoadErrors)
+                _log.Warn("Tonga.cfg error: " + error);
+            UiMessageBox.Show(this,
+                Loc.T("配置文件无法读取，已使用默认设置。原文件未被修改。"),
+                "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+
+        // 状态在 BindUiFromSources 中已初始化；这里不重复刷新，避免窗口显示后再次重排闪烁。
+        if (_closing)
+            return;
+
+        if (TongaUri.TryFind(_initialArguments, out TongaLink link) &&
+            _pages.Find<ITongaLinkHandler>() is { } linkHandler)
+        {
+            await linkHandler.HandleLinkAsync(link);
+        }
+    }
+
+    private void OnForwardedArguments(string[] arguments)
+    {
+        if (_closing)
+            return;
+
+        PostToUi(() =>
+        {
+            if (_closing)
+                return;
+            if (WindowState == FormWindowState.Minimized)
+                WindowState = FormWindowState.Normal;
+            Show();
+            Activate();
+            BringToFront();
+
+            if (TongaUri.TryFind(arguments, out TongaLink link) &&
+                _pages.Find<ITongaLinkHandler>() is { } linkHandler)
+            {
+                _ = linkHandler.HandleLinkAsync(link);
+            }
+        });
+    }
+
+    private void PostToUi(Action action)
+    {
+        if (_closing || IsDisposed)
+            return;
+        try
+        {
+            if (IsHandleCreated && InvokeRequired)
+                BeginInvoke(action);
+            else
+                action();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private void UpdateStatusLabels()
+    {
+        if (_gameStatusLabel is null)
+            return;
+
+        if (_game is not null)
+        {
+            try
+            {
+                _game.Refresh();
+                if (_game.HasExited)
+                    _game = null;
+            }
+            catch
+            {
+                _game = null;
+            }
+        }
+
+        if (_game is not null)
+        {
+            _gameStatusSource = "游戏: 运行中 PID {0}";
+            _gameStatusArgs = new object?[] { _game.Id };
+            _gameStatusColor = UiTheme.Success;
+        }
+        else
+        {
+            var running = BfvLocator.FindRunning();
+            if (running is null)
+            {
+                _gameStatusSource = "游戏: 未运行";
+                _gameStatusArgs = Array.Empty<object?>();
+                _gameStatusColor = UiTheme.TextMuted;
+            }
+            else
+            {
+                _gameStatusSource = running.TongaModuleState switch
+                {
+                    TongaModuleState.Loaded => "游戏: 运行中 PID {0} Tonga.dll",
+                    TongaModuleState.Unknown => "游戏: 运行中 PID {0} 模块不可读",
+                    _ => "游戏: 运行中 PID {0}"
+                };
+                _gameStatusArgs = new object?[] { running.Pid };
+                _gameStatusColor = UiTheme.Success;
+            }
+        }
+
+        if (_rcon is null)
+        {
+            _rconStatusSource = "控制: 未连接";
+            _rconStatusArgs = Array.Empty<object?>();
+            _rconStatusColor = UiTheme.TextMuted;
+        }
+        else
+        {
+            _rconStatusSource = _rcon.IsAuthenticated
+                ? "控制: 已连接 {0}:{1}"
+                : "控制: 连接已断开";
+            _rconStatusArgs = _rcon.IsAuthenticated
+                ? new object?[] { _rcon.Host, _rcon.Port }
+                : Array.Empty<object?>();
+            _rconStatusColor = _rcon.IsAuthenticated ? UiTheme.Success : UiTheme.Error;
+        }
+
+        RefreshStatusTextLabels();
+        UpdateStartPageState();
+    }
+
+    /// <summary>
+    /// Re-renders the cached status snapshot in the active language. Switching
+    /// language must not rescan processes or inspect game modules.
+    /// </summary>
+    private void RefreshStatusTextLabels()
+    {
+        if (_gameStatusLabel is not null)
+        {
+            _gameStatusLabel.Tag = null;
+            _gameStatusLabel.Text = _gameStatusArgs.Length == 0
+                ? Loc.T(_gameStatusSource)
+                : Loc.F(_gameStatusSource, _gameStatusArgs);
+            _gameStatusLabel.ForeColor = _gameStatusColor;
+        }
+
+        if (_rconStatusLabel is not null)
+        {
+            _rconStatusLabel.Tag = null;
+            _rconStatusLabel.Text = _rconStatusArgs.Length == 0
+                ? Loc.T(_rconStatusSource)
+                : Loc.F(_rconStatusSource, _rconStatusArgs);
+            _rconStatusLabel.ForeColor = _rconStatusColor;
+        }
+
+        if (_launcherVersionLabel is not null)
+        {
+            _launcherVersionLabel.Tag = null;
+            _launcherVersionLabel.Text = Loc.F("启动器版本: {0}", LauncherVersion.Display);
+        }
+    }
+
+    private void ApplyLanguage()
+    {
+        if (_closing || IsDisposed)
+            return;
+
+        var pageViews = new List<Control> { _startTab, _settingsTab };
+        foreach (var page in _pages.Pages)
+            pageViews.Add(page.View);
+        var states = new List<(AppPage Page, object? State)>();
+        foreach (var page in _pages.Pages)
+            states.Add((page, page.CaptureLanguageState()));
+
+        _applyingLanguage = true;
+        SuspendLayout();
+        foreach (var page in pageViews)
+            UiLocalization.SuspendLayoutTree(page);
+        UiLocalization.SuspendLayoutTree(_header);
+        UiLocalization.SuspendLayoutTree(_actionBar);
+        UiLocalization.SuspendLayoutTree(_statusStrip);
+        try
+        {
+            foreach (var page in pageViews)
+                UiLocalization.Apply(page);
+            UiLocalization.Apply(_header);
+            UiLocalization.Apply(_actionBar);
+            UiLocalization.Apply(_statusStrip);
+            Text = Loc.T("Tonga-Pilot - 独立启动器");
+            RefreshWindowButtonAccessibility();
+
+            SyncLanguageSelectors();
+            UpdateDllHashLabel();
+            RefreshStatusTextLabels();
+            RefreshStartStatusText();
+
+            // Pages own their localized dynamic text and preserve their own
+            // map/mode selections. The shell never touches page controls.
+            foreach (var (page, state) in states)
+            {
+                page.RefreshLanguage();
+                page.RestoreLanguageState(state);
+            }
+        }
+        finally
+        {
+            var selected = _tabs?.SelectedTab;
+            foreach (var page in pageViews)
+            {
+                var isSelected = ReferenceEquals(page, selected);
+                UiLocalization.ResumeLayoutTree(page, isSelected);
+                if (isSelected)
+                    _deferredLanguagePages.Remove(page);
+                else
+                    _deferredLanguagePages.Add(page);
+            }
+            UiLocalization.ResumeLayoutTree(_header, true);
+            UiLocalization.ResumeLayoutTree(_actionBar, true);
+            UiLocalization.ResumeLayoutTree(_statusStrip, true);
+            ResumeLayout(true);
+            PerformLayout();
+            selected?.PerformLayout();
+            _applyingLanguage = false;
+        }
+    }
+
+    private void SaveLauncherSettingsFromUi()
+    {
+        if (_closing && _bfvPathBox is null)
+            return;
+
+        try
+        {
+            _settings.BfvPath = _bfvPathBox.Text.Trim();
+            _settings.TongaDllPath = _dllPathBox.Text.Trim();
+            _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
+            _settings.ControlPort = (int)_controlPortNumeric.Value;
+            _pages.SaveToSettings();
+            _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
+            _settings.Save(_paths.LauncherSettingsPath);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not save launcher settings: " + ex.Message);
+        }
+    }
+
+    private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        _closing = true;
+        SaveLauncherSettingsFromUi();
+        _pages.NotifyFeatureAccessChanged(false);
+        _roomSession.Clear();
+        RestoreEaac("Launcher exit", showError: false);
+        try { _instance.ArgumentsReceived -= OnForwardedArguments; } catch { }
+        try { _lifetime.Cancel(); } catch { }
+
+        if (_rcon is not null)
+        {
+            var rcon = _rcon;
+            _rcon = null;
+            try { rcon.DisposeAsync().AsTask().Wait(1500); } catch { }
+        }
+
+        _pages.Dispose();
+        try { _http.Dispose(); } catch { }
+        try { _game?.Dispose(); } catch { }
+        _game = null;
+    }
+
+    AppPaths ILauncherHost.Paths => _paths;
+    LauncherSettings ILauncherHost.Settings => _settings;
+    TongaConfig ILauncherHost.Config => _config;
+    LauncherLog ILauncherHost.Log => _log;
+    TongaApiClient ILauncherHost.Api => _api;
+    CancellationToken ILauncherHost.Lifetime => _lifetime.Token;
+    bool ILauncherHost.IsFeatureUiShown => _featureUiShown;
+    bool ILauncherHost.IsRconAuthenticated => _rcon?.IsAuthenticated == true;
+    Control ILauncherHost.UiRoot => this;
+    MapModeOptions ILauncherHost.MapOptions => _mapOptions;
+    DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
+    HostRoomSession ILauncherHost.RoomSession => _roomSession;
+
+    Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
+
+    async Task ILauncherHost.SendRconAsync(JsonObject command, CancellationToken cancellationToken)
+    {
+        var rcon = _rcon;
+        if (rcon is null || !rcon.IsAuthenticated)
+            throw new InvalidOperationException("The TONGA control connection is not authenticated.");
+        await rcon.SendAsync(command, cancellationToken == default ? _lifetime.Token : cancellationToken);
+    }
+
+    void ILauncherHost.Navigate(string pageId) => ShowFeaturePage(pageId);
+}

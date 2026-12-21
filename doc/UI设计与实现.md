@@ -1,0 +1,286 @@
+# Tonga-Pilot UI 设计与实现
+
+当前版本：0.8.0。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+
+## 1. UI 架构
+
+- `MainForm` 是 WinForms 外壳，负责窗口、HUD 指令轨、底部状态栏、页面容器、语言布局协调、运行时门禁和关闭清理。
+- 功能页是独立的 `AppPage` 模块，拥有自己的控件、集合、定时器和状态。
+- `AppPageRegistry` 管理页面生命周期、页面激活/停用、门禁通知、语言刷新、设置读写、DPI 和释放。
+- 页面共享能力通过 `ILauncherHost` 提供；页面之间只通过 `Host.Navigate(PageIds.Xxx)` 跳转。
+- 页面容器 `LauncherTabControl` 只负责页面切换和门禁，不绘制页签。导航入口由启动页、主菜单和顶部 HUD 指令轨提供。
+
+## 2. 主窗口与导航
+
+### 2.1 窗口结构
+
+主窗口为无边框 HUD 框架，默认大小 1280×820，最小 1040×680，支持 PerMonitorV2 DPI。
+
+从上到下：
+
+1. **透明 HUD 指令轨**：包含按状态出现的上下文导航按钮，以及始终显示的内部最小化/最大化（还原）/关闭按钮。指令轨空白区可拖动、双击最大化；窗口边缘支持调整大小。
+2. **页面内容区**：启动前只放“启动”和“设置与诊断”；RCON 认证成功后插入功能页并默认进入“主菜单”。
+3. **底部状态栏**：显示游戏状态、RCON 状态、启动器版本号和最右侧的语言选择器。目录状态只显示在在线房间列表页工具栏。
+
+没有全局快捷键、托盘菜单或独立侧边栏；控制台输入框的 Enter，以及对话框的 Enter/Esc，属于标准控件行为。
+
+### 2.2 顶部导航规则
+
+| 控件 | 显示条件 | 行为 |
+| --- | --- | --- |
+| `返回主菜单` | 功能页已解锁、当前页不是主菜单，且当前不是“房主房间控制台/控制台” | 只切换页面，不改变 RCON、EAAC 或 BFV 状态 |
+| `返回启动页` | 设置页，或功能页已解锁且当前不是“房主房间控制台/控制台” | 已存在房主会话时先确认结束当前房主控制；确认后断开并清理 RCON、尝试恢复 EAAC、隐藏功能页并选中启动页，不关闭 BFV |
+| `关闭房间` | 已开服且当前页是房间控制台 | 确认后结束启动器侧房主会话并返回主菜单，不关闭 BFV |
+| `返回房间控制台` | 已开服且当前页是控制台 | 返回仅房主可进入的房间控制台；页面入口会再次校验房主会话 |
+| `打开 TONGA 链接...` | 功能页已解锁 | 打开链接输入框；剪贴板中的 `tonga://` 作为初始值；解析后进入加入流程 |
+| `刷新目录` | 功能页已解锁 | 请求公共目录；请求期间禁用；已有刷新进行中时忽略重复请求 |
+| 最小化 / 最大化（还原） / 关闭 | 始终 | 操作系统窗口控制；关闭时清理 RCON、停止局域网活动并尝试恢复 EAAC |
+
+HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透明背景。
+
+### 2.3 状态栏
+
+| 状态项 | 显示内容 | 说明 |
+| --- | --- | --- |
+| 游戏 | `游戏: 未运行` / `游戏: 运行中 PID N` / `游戏: 运行中 PID N Tonga.dll` / `游戏: 运行中 PID N 模块不可读` | 运行中为绿色；模块不可读不等于未加载 |
+| 控制 | `控制: 未连接` / `控制: 已连接 host:port` / `控制: 连接已断开` | 已认证为绿色；连接对象存在但未认证时为红色 |
+| 版本 | `启动器版本: v0.8.0` | 位于“游戏/控制”右侧；版本号取自程序集元数据，与启动页标题右侧的版本一致 |
+| 语言 | `语言` + `简体中文` / `English` | 固定在右侧，与设置页语言下拉框同步 |
+
+## 3. 启动页与功能门禁
+
+### 3.1 启动页
+
+启动页是居中的单张 HUD 启动卡，包含：
+
+- 技术标记 `// TONGA-PILOT // LAUNCH TERMINAL` 和 `TONGA-PILOT` 标题，标题右侧以较小字号显示启动器版本号（如 `v0.8.0`）；
+- `Battlefield V 私有服务器启动器` 副标题；
+- 简短启动指导；
+- `启动游戏`、`设置与诊断`、等待期间显示 `取消等待`；
+- 启动状态卡；
+- `RCON // TCP`、`LAN // UDP 42618`、`RUNTIME // TONGA.DLL` 技术标记。
+
+启动页不显示页签、长段协议说明、EAAC 说明块或常驻路径信息。EAAC 和协议边界说明在设置页的“协议与边界说明”弹窗中。
+
+### 3.2 运行时判断
+
+点击“启动游戏”或功能页需要运行时连接时，统一调用 `EnsureRuntimeAsync()`：
+
+| 当前状态 | 行为 |
+| --- | --- |
+| RCON 已认证 | 保持功能页并返回成功 |
+| BFV 未运行 | 路径检查 → 必要时生成 RCON 密码 → 临时禁用 EAAC → 隐藏启动 BFV → 等待并注入 → 恢复 EAAC → 发现端口并认证 |
+| BFV 已运行且 Tonga.dll 已加载 | 跳过注入；准备密码；尝试恢复 EAAC；发现端口并认证 |
+| BFV 已运行、模块状态不可读，但存在本地控制 listener | 跳过注入，直接连接已有 listener |
+| BFV 已运行、Tonga.dll 未加载且 EAAC 活跃 | 提示用户先完全退出 BFV |
+| BFV 已运行、Tonga.dll 未加载且没有 EAAC | 准备密码和 DLL 路径，对已有进程尝试注入 |
+| 注入成功 | 立即恢复 EAAC，继续发现端口并连接 RCON |
+| 认证失败 | 不自动重试，显示失败提示 |
+| 找不到控制端口 | 30 秒自动发现超时；可手动填写端口 |
+| BFV 在连接前退出 | 提示游戏已退出 |
+
+启动等待没有固定总超时；取消等待会停止本次监视并恢复 EAAC。启动器不会关闭已启动的 BFV。
+
+### 3.3 页面门禁
+
+| 界面状态 | 可访问页面 | 默认页面 | 进入条件 |
+| --- | --- | --- | --- |
+| 启动前 / 已锁定 | 启动、设置与诊断 | 启动 | 启动器打开、启动失败、返回启动页、手动断开 RCON、RCON 断线 |
+| 功能页已解锁 | 主菜单、在线房间设置、房间控制台、在线房间列表、局域网房间设置、局域网房间列表、地图轮换、服务器设置、控制台、管理、设置与诊断 | 主菜单 | 本地 RCON 认证成功 |
+
+功能页对象在启动时创建，但在解锁前不加入页面容器。解锁时插入功能页、选中主菜单并自动刷新在线目录；锁定时移除功能页、停止 LAN 活动并选中启动页。房间控制台在解锁后还有额外的房主会话校验，未创建并开服时不可进入。
+
+## 4. 设置与诊断页
+
+设置页在启动前和功能页解锁后都可访问，分为“环境与连接”“操作”“协议边界与说明”。
+
+### 4.1 环境与连接
+
+| 控件 | 行为 |
+| --- | --- |
+| `bfv.exe 路径` + `自动查找` + `浏览...` | 自动发现或手动选择游戏可执行文件 |
+| `Tonga.dll 路径` + `使用默认版本` + `浏览...` | 按优先级解析 DLL；显示来源和 SHA-256；手动选择记录为显式选择 |
+| `来源 / SHA-256` | 显示启动器目录 / TONGA 数据目录 / 自定义路径，以及哈希、缺失或读取错误 |
+| `控制主机 / 端口` | 主机通常为 `127.0.0.1`；端口 0–65535，0 表示自动 |
+| `RCON 密码` + `显示密码` | 默认掩码；显示只影响当前 UI |
+| TONGA 配置 / 启动器设置 / 启动器日志路径 | 只读显示实际路径 |
+| `语言` | 与底部状态栏语言选择器同步，立即切换并保存到启动器设置 |
+
+路径、控制端点、自动刷新、主机地图/模式/UseProxy 由“保存启动器设置”或关闭窗口时写入启动器 `settings.json`；RCON 密码和主机设置通过各自按钮写入 `Tonga.cfg`。
+
+### 4.2 操作
+
+| 按钮 | 可用条件 | 行为 |
+| --- | --- | --- |
+| `保存 RCON 密码` | 始终 | 空值时询问是否生成 16 位随机密码；与当前值不同时提示重启 BFV/TONGA 后生效并写入 `Tonga.cfg` |
+| `连接 / 重新连接` | 功能页解锁后 | 调用运行时流程；已认证时保持功能页 |
+| `断开 RCON` | 功能页解锁后 | 断开控制连接、恢复 EAAC、隐藏功能页并返回启动页 |
+| `保存启动器设置` | 始终 | 写入路径、控制端点、自动刷新、主机默认值和语言；不弹成功提示 |
+| `重新加载 Tonga.cfg` | 始终 | 重新读取原配置并刷新密码框和主机字段 |
+| `复制诊断信息` | 始终 | 生成版本、环境、路径、游戏/模块/EAAC、端点、目录数量和链接状态；不包含 RCON 密码值 |
+| `打开 TONGA 数据目录` | 始终 | 用系统文件管理器打开目录；不存在时提示 |
+| `打开启动器日志` | 始终 | 打开日志；不存在但目录存在时打开目录 |
+| `协议与边界说明...` | 始终 | 显示 EAAC、解锁条件、房间目录、LAN 边界和 BFV 退出语义等说明 |
+
+## 5. 功能页
+
+### 5.1 主菜单
+
+- 左侧 2×2 命令甲板：`创建在线对战`、`创建局域网对战`、`加入在线对战`、`浏览局域网对战`。
+- 右侧 HUD 工具栏“更多工具”：`房间控制台`（仅房主会话存在时显示）、`地图轮换`、`服务器设置`、`控制台`、`管理`、`设置与诊断`。
+- 主入口只切换页面，不隐式启动游戏、连接 RCON 或重复注入。
+
+### 5.2 在线房间列表
+
+- 工具栏：`刷新目录`、筛选框、`自动刷新（30 秒）`、房间数量、目录状态。
+- 列表列：ID、名称、地图、模式、人数、旁观、Bot、Tick、地区、密码、Mod、地址。表头不可排序，保留 API 返回顺序。
+- 筛选按空格分词，所有词都必须命中房间 ID、名称、地图内部值/显示名、模式、地区、国家或主机，不区分大小写。
+- 支持双击加入、按钮加入、旁观、复制 `tonga://` 链接、打开链接输入框；密码房间先输入密码，再加入确认。
+- 目录分页、去重和部分失败由 `TongaApiClient` 处理；手动刷新部分失败时提示，自动刷新只更新状态和日志。
+- 新目录的地图和模式通过 `MapModeOptions` 发布，不直接访问主机页控件。
+- 列表语言切换优先原位更新行；非空筛选时重建筛选结果；隐藏时延迟到再次显示再刷新。
+
+### 5.3 在线房间设置
+
+- 参数：服务器名称、加入密码、地图、模式、最大玩家数、兵力值、回合时间、Tickrate、禁用准备阶段、旁观者模式、UseProxy、创建前写入 `Tonga.cfg`。`Tonga.cfg` 的 `preround` 沿用原版语义：`1` 表示禁用准备阶段。
+- 兵力值与回合时间按原版 TONGA 的 0–300% 范围显示为滑块，步长/吸附为 10；兵力值 0 显示“无限制”。滑块带最小/最大范围标签。
+- 地图/模式为可编辑下拉框，显示 BFV 官方中文/英文名，并提示将发送的内部值；支持自定义文本和候选补全；目录建议经 `MapModeOptions` 追加。程序化绑定得到的整段选中会在页面激活时清理，获得焦点后也会清理；同一行为也用于局域网房间设置和地图轮换页的对应下拉框。
+- 操作：`创建在线对战`、`更新运行中设置`、`重启当前回合`、`保存主机设置到 Tonga.cfg`。
+- 创建/更新前确认；需要时进入运行时流程；创建、更新或重启成功后进入“房间控制台”（若尚无常驻主机会话，重启后退回控制台页）。
+- `updateserver` 只发送名称、最大玩家数、兵力值、回合时间、禁用准备阶段和密码；不发送地图、模式、Tickrate、旁观或 UseProxy。
+
+### 5.3.1 房间控制台
+
+- 仅房主开服后可进入，复用 `HostSettingsEditor`；加入/旁观成功后进入“控制台”，不写入房主会话，也不能进入房间控制台。
+- 主机操作：`开始地图`（重发完整 `server` 命令）、`更新运行中设置`、`重启当前回合`、`立即禁用准备阶段`（`consolecmd` `Game.DisablePreRound 1`）、`保存主机设置到 Tonga.cfg`，以及跳转到地图轮换、服务器设置和完整控制台。
+- 右侧为固定日志区，显示启动器日志和 RCON 摘要；可清空显示，完整控制台仍由“控制台”页提供。
+- 页面通过中立的 `HostRoomSession` 读取房主设置快照；加入流程不保存加入密码。房间控制台在启动时构造、解锁时插入页面容器，门禁关闭时清空会话。
+- 房间控制台入口在无房主会话时隐藏；`AppPage.CanEnter` 在导航前再次校验，主菜单的“房间控制台”按钮也只在房主会话存在时显示。房间控制台顶部显示“关闭房间”；控制台顶部显示“返回房间控制台”。当前“关闭房间”只结束启动器侧房主会话并回到主菜单，不关闭 BFV。
+- “开始地图”和“立即禁用准备阶段”的命令结构来自原版静态分析；真实游戏内效果仍待验证。
+
+### 5.4 局域网房间设置
+
+- 与在线房间设置共用 `HostSettingsEditor` 控件组，但页面状态独立；UseProxy 选项在此页隐藏。
+- 额外字段：`局域网网卡`、`局域网显示名称`（1–32 字符）。
+- 操作：`创建局域网对战`、`停止局域网广播`、`复制查房码`、`返回主菜单`。
+- 创建前校验参数、网卡和 UseProxy；确认后启动本地目录广播并发送 RCON `server`。
+- 返回主菜单不停止广播；`返回启动页`、断开 RCON、RCON 断线、BFV 退出、关闭启动器或门禁锁定会停止广播。
+- 查房码复制 `LL1/<房主 IP>/<登记 ID>`，不复制密码。
+
+### 5.5 局域网房间列表
+
+- 网卡选择、`刷新网卡`、`开始发现` / `停止发现`、手动查询输入框和 `查询`。
+- 房间列表显示名称、主机、端口、登记 ID、查房码、最后发现秒数、可加入状态。
+- 进入页面时自动发现，离开页面或门禁锁定时停止发现并清空当前结果。
+- 手动查询支持主机 IPv4 或完整查房码，并校验是否在所选网卡子网内。
+- 加入前输入密码和确认，发送 RCON `client`。当前为实验性直连路径。
+
+### 5.6 地图轮换
+
+- 地图/模式可编辑下拉框，显示官方名称并保存内部值；初始值来自启动器设置中的主机地图/模式。
+- 回合数 1–50；`添加一行` 追加 `地图;模式;回合数`；多行编辑框支持直接编辑。
+- `发送轮换` 使用 `RotationText` 校验，忽略空行，要求每行恰好三个字段、地图/模式非空、回合数为正整数。
+- 失败提示具体行号；发送前确认条目数；发送 `maprotation`，成功/失败更新状态。
+- 不实现运行时轮换自动回填、单行删除/拖动排序或结构化轮换管理器。
+
+### 5.7 服务器设置
+
+- 加载、编辑、保存 `ServerSettings.txt`；有未保存修改时重新载入会先确认。
+- 保存覆盖前确认，以 UTF-8 无 BOM 写入。
+- `发送到运行时` 拒绝空白内容，确认后把 CRLF/CR 统一为 LF 并发送 `serversettings`。
+- 页面构造时尝试载入文件；不存在时提示保存时会创建。
+- 不实现结构化设置表单、差异预览或自动同步。
+
+### 5.8 控制台
+
+- 显示启动器日志和 RCON 摘要，不显示完整认证负载或密码。
+- 输出只读；超过约 250,000 字符时截取后 120,000 字符；清空只清 UI。
+- 命令输入框支持 Enter 发送；发送前确保运行时，成功清空输入。
+- 命令包含 `password` 或 `rcon` 时日志隐藏命令值；超长命令截断到 180 字符。
+- 发送失败写日志，不弹窗；运行时的完整回复只进入日志摘要。
+
+### 5.9 管理
+
+- 玩家名称（必填）、踢出原因（可选）。
+- `切换队伍`、`踢出玩家`、`封禁玩家` 均先校验玩家名并确认，再确保运行时并发送对应命令。
+- 状态标签显示带时间的成功/失败；失败弹窗并写日志。
+- 不抓取在线玩家列表，不提供 `banlist` 或解除封禁。
+
+## 6. 对话框与通知
+
+- 所有用户可见的提示、确认和输入框使用 `UiMessageBox` + `HudDialog` 或 `UiPrompt`，不直接调用原生 `MessageBox.Show`。
+- 启动确认框已移除；启动游戏直接进入运行时流程。
+- 其他会切换游戏会话、覆盖文件或立即影响服务器的操作保留确认。
+- 弹窗文案保持动作导向的短句，异常和路径细节写入日志。
+- `tonga://` 链接流程：公共详情解析 → 失败/房间不存在提示 → 密码输入（可选）→ 加入确认 → 确保运行时 → 发送 `client`。
+- 启动参数或第二实例转发链接时，已有窗口恢复并显示；启动器不注册系统 `tonga://` 关联。
+- 开发验证参数：`--ui-smoke-test` 会创建窗口、约 3.5 秒后关闭且不连接 RCON；设置页冒烟必须同时传入 `--ui-smoke-test --ui-smoke-tab=1`。
+
+## 7. 主题与布局
+
+- HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角卡片/按钮、角标和边缘刻度。
+- 颜色、字号、按钮规格、输入高度集中在 `UiTheme`；普通按钮为自绘 `UiButton`，窗口控制为 `UiWindowButton`。
+- 字体：正文字体 Microsoft YaHei UI，技术标记/等宽字体 Consolas，标题 Bahnschrift。
+- 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。
+- 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。
+- 行内混合控件通过 `UiTheme.CenterFlowChildren` / `CenterRowControl` 垂直居中；普通按钮高度 32 并保留上下 margin。
+- 输入框、下拉框、数字框启用状态文字为纯白色；系统原生下拉箭头、微调按钮、文本框边框和滚动条仍由 Windows 绘制，是已知外观例外。
+- 窗口拖动、双击最大化、边缘缩放和工作区约束保留。
+- 启动器使用统一的 HUD 风格 TP + V 图标：`ApplicationIcon` 把 `Assets/launcher-icon.ico` 写入可执行文件；主窗口和 `HudDialog` 通过 `AppIcon` 从内嵌 ICO 资源设置 `Form.Icon`，任务栏和窗口切换界面使用同一图标。ICO 含 16–48 px 简化字形、64–128 px 完整字形与 256 px 图像；同目录保留 `launcher-icon.svg` / `launcher-icon-small.svg` 源文件。
+
+## 8. 语言切换
+
+- 语言状态位于 `LauncherLocalization`；设置页和底部状态栏两个下拉框同步。
+- 切换流程：保存语言到 `settings.json` → 暂停页面控件树布局 → 翻译静态控件 → 调用页面 `RefreshLanguage` → 恢复页面自己保存的地图/模式等内部值 → 只立即布局当前页，隐藏页在再次显示时补布局。
+- 语言切换不重建窗口、不重新扫描 BFV、不重算 DLL 哈希、不断开 RCON、不丢失未保存输入。
+- 静态控件通过 `UiLocalization.Apply` 和 `Control.Tag` 刷新；动态内容使用 `Loc.T` / `Loc.F`。
+- 输入框、ComboBox 用户内容不翻译；地图/模式显示名由 `MapCatalog` 按当前语言解析，内部值保持不变。
+- 英文词典为基础 `en-US.json` + 功能叠加词典 `en-US.lan.json` / `en-US.online.json`。
+
+## 9. 实现约束与未验证范围
+
+- 启动前只能访问启动和设置；RCON 认证成功后才能显示功能页。
+- 启动器不自动关闭 BFV；返回/断开/断线/关闭都恢复 EAAC。
+- 启动等待无固定总超时；只控制端口自动发现有 30 秒限时。
+- 控制台只显示日志/摘要；不替代 BFV 引擎控制台。
+- 管理页没有玩家列表；地图轮换和服务器设置以文本编辑为核心。
+- 在线列表表头不可排序，筛选不持久化；复制链接没有可见成功提示。
+- 真实 BFV 游戏内的 Join、Host、`updateserver`、`restartround`、`consolecmd`、管理命令、地图轮换和服务器设置效果未在本版本重新验证。
+- 局域网模式未完成真实双机 BFV 进图验证；路由/TUN、离线模式、跨子网、IPv6 和私有中继不在当前范围。
+- UI 冒烟测试只验证窗口启动/渲染/关闭和初始页面布局，不替代真实 BFV/RCON 交互验证。
+
+## 10. UI 源码索引
+
+| 文件 | UI 职责 |
+| --- | --- |
+| [Program.cs](../src/TongaPilot.App/Program.cs) | WinForms 入口、单实例、未处理异常、冒烟参数 |
+| [MainForm.cs](../src/TongaPilot.App/MainForm.cs) | 主窗口、`ILauncherHost`、页面注册表、状态缓存、语言布局、关闭清理 |
+| [MainForm.Chrome.cs](../src/TongaPilot.App/MainForm.Chrome.cs) | HUD 指令轨、窗口控制、拖动/缩放、上下文导航 |
+| [MainForm.Start.cs](../src/TongaPilot.App/MainForm.Start.cs) | 启动页、门禁、功能页插入/移除、EAAC 恢复 |
+| [LauncherVersion.cs](../src/TongaPilot.App/LauncherVersion.cs) | 从程序集元数据读取启动器版本号，供启动页和状态栏共用 |
+| [AppIcon.cs](../src/TongaPilot.App/AppIcon.cs) | 从内嵌 ICO 资源加载图标，设置主窗口和 HUD 弹窗的窗口图标 |
+| [MainForm.Runtime.cs](../src/TongaPilot.App/MainForm.Runtime.cs) | 启动/附加、路径确认、等待/注入、端口发现、RCON |
+| [MainForm.Settings.cs](../src/TongaPilot.App/MainForm.Settings.cs) | 设置字段、语言选择、DLL 哈希缓存、诊断、路径/日志打开 |
+| [AppPage.cs](../src/TongaPilot.App/AppPage.cs)、[AppPageRegistry.cs](../src/TongaPilot.App/AppPageRegistry.cs)、[PageCatalog.cs](../src/TongaPilot.App/PageCatalog.cs) | 页面契约、生命周期/注册表、页面组装 |
+| [ILauncherHost.cs](../src/TongaPilot.App/ILauncherHost.cs)、[PageIds.cs](../src/TongaPilot.App/PageIds.cs)、[PageContracts.cs](../src/TongaPilot.App/PageContracts.cs) | 页面共享接口、页面 id、链接/目录契约 |
+| [MapModeOptions.cs](../src/TongaPilot.App/MapModeOptions.cs)、[DirectoryStatus.cs](../src/TongaPilot.App/DirectoryStatus.cs) | 在线/LAN 中立的地图模式建议和目录状态 |
+| [MainMenuPage.cs](../src/TongaPilot.App/Pages/MainMenuPage.cs) | 主菜单命令甲板和工具栏 |
+| [OnlineServersPage.cs](../src/TongaPilot.App/Pages/Online/OnlineServersPage.cs) | 在线列表、目录、筛选、加入/旁观、链接、自动刷新 |
+| [OnlineHostPage.cs](../src/TongaPilot.App/Pages/Online/OnlineHostPage.cs) | 在线主机设置和主机命令 |
+| [OnlineRoomPage.cs](../src/TongaPilot.App/Pages/Online/OnlineRoomPage.cs) | 房主房间控制台（设置/操作/日志，进入前校验房主会话） |
+| [HostRoomSession.cs](../src/TongaPilot.App/HostRoomSession.cs) | 仅内存的房主设置快照 |
+| [LanHostPage.cs](../src/TongaPilot.App/Pages/Lan/LanHostPage.cs)、[LanBrowsePage.cs](../src/TongaPilot.App/Pages/Lan/LanBrowsePage.cs) | LAN 广播/发现、房间列表和直连加入 |
+| [HostSettingsEditor.cs](../src/TongaPilot.App/HostSettingsEditor.cs) | 房间参数编辑控件组 |
+| [UiSnapSlider.cs](../src/TongaPilot.App/UiSnapSlider.cs) | 0–300% 整十吸附滑块和值/范围标签 |
+| [MapCatalog.cs](../src/TongaPilot.App/MapCatalog.cs) | 地图/模式内部值与官方显示名映射 |
+| [RotationPage.cs](../src/TongaPilot.App/Pages/Tools/RotationPage.cs) | 地图轮换编辑/校验/发送 |
+| [ServerSettingsPage.cs](../src/TongaPilot.App/Pages/Tools/ServerSettingsPage.cs) | 服务器设置编辑/保存/发送 |
+| [ConsolePage.cs](../src/TongaPilot.App/Pages/Tools/ConsolePage.cs) | 日志/RCON 摘要和控制台命令 |
+| [AdminPage.cs](../src/TongaPilot.App/Pages/Tools/AdminPage.cs) | 玩家管理命令 |
+| [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
+| [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
+| [UiMessageBox.cs](../src/TongaPilot.App/UiMessageBox.cs)、[UiPrompt.cs](../src/TongaPilot.App/UiPrompt.cs)、[HudDialog.cs](../src/TongaPilot.App/HudDialog.cs) | HUD 弹窗和输入框 |
+| [LauncherTabControl.cs](../src/TongaPilot.App/LauncherTabControl.cs) | 页面容器，页签条不绘制 |
+| [LauncherBackdrop.cs](../src/TongaPilot.App/LauncherBackdrop.cs) | 全局背景与 HUD 叠加 |
+| [LauncherLocalization.cs](../src/TongaPilot.Core/LauncherLocalization.cs) | 语言规范化、词典合并和翻译 |
+| [en-US.json](../src/TongaPilot.Core/Localization/en-US.json)、[en-US.lan.json](../src/TongaPilot.Core/Localization/en-US.lan.json)、[en-US.online.json](../src/TongaPilot.Core/Localization/en-US.online.json) | 共享/功能区英文词典 |

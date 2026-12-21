@@ -1,0 +1,32 @@
+using System;
+using System.Text.Json.Nodes;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using TongaPilot.Core;
+
+namespace TongaPilot;
+
+/// <summary>
+/// The small shared surface feature pages may use. MainForm implements it;
+/// pages never reach into another page's controls or fields.
+/// </summary>
+internal interface ILauncherHost
+{
+    AppPaths Paths { get; }
+    LauncherSettings Settings { get; }
+    TongaConfig Config { get; }
+    LauncherLog Log { get; }
+    TongaApiClient Api { get; }
+    CancellationToken Lifetime { get; }
+    bool IsFeatureUiShown { get; }
+    bool IsRconAuthenticated { get; }
+    Control UiRoot { get; }
+    MapModeOptions MapOptions { get; }
+    DirectoryStatus DirectoryStatus { get; }
+    HostRoomSession RoomSession { get; }
+
+    Task<bool> EnsureRuntimeAsync();
+    Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);
+    void Navigate(string pageId);
+}

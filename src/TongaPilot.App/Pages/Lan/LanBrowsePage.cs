@@ -1,0 +1,588 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using TongaPilot.Core;
+
+namespace TongaPilot;
+
+/// <summary>
+/// LAN room discovery/join. It does not reference LAN host or online pages;
+/// all shared operations go through ILauncherHost.
+/// </summary>
+internal sealed class LanBrowsePage : AppPage
+{
+    private static readonly string[] LanColumnHeaderSources =
+    {
+        "房间名称", "主机", "端口", "登记 ID", "查房码", "最后发现", "可加入"
+    };
+
+    private ComboBox _adapterCombo = null!;
+    private Button _refreshButton = null!;
+    private Button _listenButton = null!;
+    private TextBox _manualBox = null!;
+    private Button _manualButton = null!;
+    private ListView _list = null!;
+    private Button _joinButton = null!;
+    private Button _backButton = null!;
+    private Label _statusLabel = null!;
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
+    private LanDirectoryBrowser? _browser;
+    private bool _updatingAdapters;
+    private string _statusSource = "选择网卡开始发现。";
+    private object?[] _statusArgs = Array.Empty<object?>();
+    private string _lastSignature = string.Empty;
+
+    public LanBrowsePage(ILauncherHost host)
+        : base(PageIds.LanList, "局域网房间列表", host)
+    {
+        BuildUi();
+        _timer.Tick += (_, _) => UpdateDiscoveryList();
+    }
+
+    public override void OnActivated()
+    {
+        if (Host.IsFeatureUiShown && _browser is null)
+            StartDiscovery();
+    }
+
+    public override void OnDeactivated()
+    {
+        if (_browser is not null)
+            StopDiscovery("局域网发现已停止。");
+    }
+
+    public override void OnFeatureAccessChanged(bool granted)
+    {
+        if (!granted)
+            StopDiscovery(null);
+    }
+
+    public override void RefreshLanguage()
+    {
+        RefreshStatusText();
+        UpdateColumnHeaders();
+        UpdateListenButtonText();
+        _adapterCombo?.Invalidate();
+        _list?.Invalidate();
+        if (_browser is not null)
+            UpdateDiscoveryList();
+    }
+
+    public override void Dispose()
+    {
+        _timer.Stop();
+        _timer.Dispose();
+        StopDiscovery(null);
+    }
+
+    private void BuildUi()
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            ColumnCount = 1,
+            RowCount = 5,
+            Padding = new Padding(4)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var heading = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 4, 0, 8)
+        };
+        heading.Controls.Add(new Label
+        {
+            Text = "局域网房间列表",
+            AutoSize = true,
+            Font = UiTheme.PageTitleFont,
+            Margin = new Padding(0, 0, 0, 4)
+        }, 0, 0);
+        heading.Controls.Add(new Label
+        {
+            Text = "选择与房主同一子网的网卡来发现房间。直接局域网加入尚未在双机环境验证。",
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            MaximumSize = new Size(1000, 0),
+            Margin = new Padding(0, 0, 0, 0)
+        }, 0, 1);
+        layout.Controls.Add(heading, 0, 0);
+
+        var adapterFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 2, 0, 2)
+        };
+        adapterFlow.Controls.Add(new Label
+        {
+            Text = "局域网网卡",
+            AutoSize = true,
+            ForeColor = UiTheme.TextSecondary,
+            Margin = new Padding(0, 8, 8, 0)
+        });
+        _adapterCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 340,
+            Margin = new Padding(0, 3, 6, 3)
+        };
+        _adapterCombo.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_updatingAdapters && _browser is not null)
+                StartDiscovery();
+            else
+                UpdateButtons();
+        };
+        _refreshButton = UiFactory.MakeSmallButton("刷新网卡");
+        _refreshButton.Click += (_, _) =>
+        {
+            var wasRunning = _browser is not null;
+            ReloadAdapters();
+            if (wasRunning)
+                StartDiscovery();
+        };
+        _listenButton = UiFactory.MakeSmallButton("开始发现");
+        _listenButton.Click += (_, _) =>
+        {
+            if (_browser is null)
+                StartDiscovery();
+            else
+                StopDiscovery("局域网发现已停止。");
+        };
+        adapterFlow.Controls.Add(_adapterCombo);
+        adapterFlow.Controls.Add(_refreshButton);
+        adapterFlow.Controls.Add(_listenButton);
+        UiTheme.CenterFlowChildren(adapterFlow);
+        layout.Controls.Add(adapterFlow, 0, 1);
+
+        var manualFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 2, 0, 6)
+        };
+        manualFlow.Controls.Add(new Label
+        {
+            Text = "手动查询",
+            AutoSize = true,
+            ForeColor = UiTheme.TextSecondary,
+            Margin = new Padding(0, 8, 8, 0)
+        });
+        _manualBox = new TextBox
+        {
+            Width = 360,
+            PlaceholderText = "IP 或 LL1/IP/登记ID",
+            Margin = new Padding(0, 3, 6, 3)
+        };
+        _manualBox.KeyDown += (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.SuppressKeyPress = true;
+                StartManualLookup();
+            }
+        };
+        _manualButton = UiFactory.MakeSmallButton("查询");
+        _manualButton.Click += (_, _) => StartManualLookup();
+        manualFlow.Controls.Add(_manualBox);
+        manualFlow.Controls.Add(_manualButton);
+        UiTheme.CenterFlowChildren(manualFlow);
+        layout.Controls.Add(manualFlow, 0, 2);
+
+        _list = new ListView
+        {
+            Dock = DockStyle.Fill,
+            View = System.Windows.Forms.View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            HideSelection = false,
+            GridLines = true,
+            HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            UseCompatibleStateImageBehavior = false,
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        var widths = new[] { 260, 140, 70, 110, 230, 100, 70 };
+        for (var i = 0; i < LanColumnHeaderSources.Length; i++)
+        {
+            _list.Columns.Add(
+                Loc.T(LanColumnHeaderSources[i]),
+                widths[Math.Min(i, widths.Length - 1)],
+                i == 2 || i == 6 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+        }
+        _list.SelectedIndexChanged += (_, _) => UpdateJoinButton();
+        _list.DoubleClick += async (_, _) => await JoinSelectedLanRoomAsync();
+        layout.Controls.Add(_list, 0, 3);
+
+        var bottom = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 8, 0, 0)
+        };
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent
+        };
+        _joinButton = UiFactory.MakeSmallButton("加入房间");
+        _joinButton.Click += async (_, _) => await JoinSelectedLanRoomAsync();
+        _backButton = UiFactory.MakeSmallButton("返回主菜单");
+        _backButton.Click += (_, _) => Host.Navigate(PageIds.MainMenu);
+        buttons.Controls.Add(_joinButton);
+        buttons.Controls.Add(_backButton);
+        bottom.Controls.Add(buttons, 0, 0);
+
+        _statusLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            MaximumSize = new Size(1000, 0),
+            Margin = new Padding(0, 4, 0, 0),
+            Text = "选择网卡开始发现。"
+        };
+        bottom.Controls.Add(_statusLabel, 0, 1);
+        layout.Controls.Add(bottom, 0, 4);
+
+        View.Controls.Add(layout);
+        ReloadAdapters();
+        SetStatus("选择网卡开始发现。");
+        UpdateJoinButton();
+        UpdateListenButtonText();
+    }
+
+    private void ReloadAdapters()
+    {
+        if (_adapterCombo is null)
+            return;
+
+        _updatingAdapters = true;
+        try
+        {
+            var previous = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
+            _adapterCombo.BeginUpdate();
+            try
+            {
+                _adapterCombo.Items.Clear();
+                foreach (var adapter in LanNetworkAdapter.Discover())
+                    _adapterCombo.Items.Add(new LanAdapterItem(adapter));
+
+                if (previous is not null)
+                {
+                    for (var i = 0; i < _adapterCombo.Items.Count; i++)
+                    {
+                        if (_adapterCombo.Items[i] is LanAdapterItem item &&
+                            item.Adapter.Address.Equals(previous.Address) &&
+                            item.Adapter.InterfaceIndex == previous.InterfaceIndex)
+                        {
+                            _adapterCombo.SelectedIndex = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (_adapterCombo.SelectedIndex < 0 &&
+                    _adapterCombo.Items.Count > 0)
+                {
+                    _adapterCombo.SelectedIndex = 0;
+                }
+            }
+            finally
+            {
+                _adapterCombo.EndUpdate();
+            }
+        }
+        finally
+        {
+            _updatingAdapters = false;
+        }
+
+        if (_adapterCombo.Items.Count == 0)
+            SetStatus("未找到可用的私有 IPv4 网卡。");
+        UpdateButtons();
+    }
+
+    private void StartDiscovery()
+    {
+        if (_adapterCombo?.SelectedItem is not LanAdapterItem item)
+        {
+            SetStatus("未找到可用的私有 IPv4 网卡。");
+            return;
+        }
+
+        StopDiscovery(null);
+        try
+        {
+            var browser = new LanDirectoryBrowser(item.Adapter);
+            browser.Start();
+            _browser = browser;
+            _lastSignature = string.Empty;
+            _list.Items.Clear();
+            _timer.Start();
+            SetStatus("正在发现局域网房间...");
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not start LAN discovery: " + ex.Message);
+            SetStatus("无法启动局域网发现：{0}", ex.Message);
+        }
+
+        UpdateListenButtonText();
+        UpdateButtons();
+    }
+
+    private void StartManualLookup()
+    {
+        if (_adapterCombo?.SelectedItem is not LanAdapterItem item)
+        {
+            SetStatus("未找到可用的私有 IPv4 网卡。");
+            return;
+        }
+
+        var text = _manualBox.Text.Trim();
+        if (!LanWire.TryParseLookup(item.Adapter, text, out var lookup) || lookup is null)
+        {
+            UiMessageBox.Show(View,
+                Loc.T("请输入与所选网卡同子网的主机 IP，或完整的查房码。"),
+                Loc.T("局域网查询"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        StopDiscovery(null);
+        try
+        {
+            var browser = new LanDirectoryBrowser(item.Adapter, lookup.Host, lookup.RoomId);
+            browser.Start();
+            _browser = browser;
+            _lastSignature = string.Empty;
+            _list.Items.Clear();
+            _timer.Start();
+            SetStatus("正在定向查询 {0}...", lookup.Pinned
+                ? LanWire.FormatShareCode(lookup.Host, lookup.RoomId!)
+                : lookup.Host.ToString());
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not start LAN lookup: " + ex.Message);
+            SetStatus("无法启动局域网查询：{0}", ex.Message);
+        }
+
+        UpdateListenButtonText();
+        UpdateButtons();
+    }
+
+    private void StopDiscovery(string? statusSource = null)
+    {
+        _timer.Stop();
+        var browser = _browser;
+        _browser = null;
+        if (browser is not null)
+        {
+            try { browser.Dispose(); } catch { }
+        }
+
+        if (_list is not null && !_list.IsDisposed)
+            _list.Items.Clear();
+        _lastSignature = string.Empty;
+        if (statusSource is not null)
+            SetStatus(statusSource);
+        UpdateListenButtonText();
+        UpdateButtons();
+    }
+
+    private void UpdateDiscoveryList()
+    {
+        var browser = _browser;
+        if (browser is null || _list.IsDisposed)
+        {
+            _timer.Stop();
+            return;
+        }
+
+        var rooms = browser.GetRooms();
+        var selectedKey = SelectedRoomKey();
+        var signature = string.Join("\n", rooms.Select(item =>
+            $"{item.Room.Host}|{item.Room.Id}|{item.Room.GamePort}|{item.Room.Label}|{item.LastSeenUtc.Ticks}"));
+        if (!string.Equals(signature, _lastSignature, StringComparison.Ordinal))
+        {
+            _lastSignature = signature;
+            _list.BeginUpdate();
+            try
+            {
+                _list.Items.Clear();
+                var now = DateTimeOffset.UtcNow;
+                foreach (var item in rooms)
+                {
+                    var room = item.Room;
+                    var age = Math.Max(0, (int)(now - item.LastSeenUtc).TotalSeconds);
+                    var listItem = new ListViewItem(room.Label)
+                    {
+                        Tag = room
+                    };
+                    listItem.SubItems.Add(room.Host.ToString());
+                    listItem.SubItems.Add(room.GamePort.ToString());
+                    listItem.SubItems.Add(room.Id);
+                    listItem.SubItems.Add(room.ShareCode);
+                    listItem.SubItems.Add(Loc.F("{0} 秒前", age));
+                    listItem.SubItems.Add(Loc.T(room.IsDirectJoinable ? "是" : "否"));
+                    _list.Items.Add(listItem);
+                    if (selectedKey is not null && selectedKey == $"{room.Host}|{room.Id}")
+                        listItem.Selected = true;
+                }
+            }
+            finally
+            {
+                _list.EndUpdate();
+            }
+        }
+
+        if (!string.IsNullOrEmpty(browser.LastError))
+            SetStatus("局域网发现失败：{0}", browser.LastError);
+
+        UpdateJoinButton();
+    }
+
+    private string? SelectedRoomKey()
+    {
+        if (_list.SelectedItems.Count == 0 ||
+            _list.SelectedItems[0].Tag is not LanRoom room)
+        {
+            return null;
+        }
+        return $"{room.Host}|{room.Id}";
+    }
+
+    private LanRoom? SelectedRoom => _list.SelectedItems.Count > 0
+        ? _list.SelectedItems[0].Tag as LanRoom
+        : null;
+
+    private async Task JoinSelectedLanRoomAsync()
+    {
+        var room = SelectedRoom;
+        if (room is null)
+            return;
+
+        if (!room.IsDirectJoinable)
+        {
+            UiMessageBox.Show(View, Loc.T("该房间当前不可直接加入。"), Loc.T("局域网房间"),
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var password = UiPrompt.Text(View, Loc.T("局域网房间密码"),
+            Loc.T("输入加入密码（无密码可留空）："), password: true);
+        if (password is null)
+            return;
+
+        if (UiMessageBox.Show(View,
+                Loc.F("{0}\n此功能仍为实验性。", room.Label),
+                Loc.T("加入局域网房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        if (!await Host.EnsureRuntimeAsync())
+            return;
+
+        try
+        {
+            await Host.SendRconAsync(
+                RconCommands.Client(room.Host.ToString(), room.GamePort, spectator: false, password),
+                Host.Lifetime);
+            Host.Log.Info($"LAN join command sent for room {room.Id} ({room.Host}:{room.GamePort}).");
+            SetStatus("已发送局域网加入命令，等待游戏响应。");
+            Host.Navigate(PageIds.Console);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Error("Could not send the LAN join command: " + ex.Message);
+            if (!View.IsDisposed)
+            {
+                UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
+                    Loc.T("加入局域网房间"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+    }
+
+    private void UpdateJoinButton()
+    {
+        if (_joinButton is null)
+            return;
+
+        var room = SelectedRoom;
+        _joinButton.Enabled = room is not null && room.IsDirectJoinable;
+    }
+
+    private void UpdateButtons()
+    {
+        if (_listenButton is null || _adapterCombo is null)
+            return;
+
+        var hasAdapter = _adapterCombo.SelectedItem is LanAdapterItem;
+        var running = _browser is not null;
+        _listenButton.Enabled = hasAdapter;
+        _manualButton.Enabled = hasAdapter;
+        _adapterCombo.Enabled = !running;
+        _refreshButton.Enabled = !running;
+        UpdateJoinButton();
+    }
+
+    private void UpdateListenButtonText()
+    {
+        if (_listenButton is null)
+            return;
+
+        var source = _browser is not null ? "停止发现" : "开始发现";
+        _listenButton.Tag = source;
+        _listenButton.Text = Loc.T(source);
+    }
+
+    private void UpdateColumnHeaders()
+    {
+        if (_list is null)
+            return;
+
+        var count = Math.Min(_list.Columns.Count, LanColumnHeaderSources.Length);
+        for (var i = 0; i < count; i++)
+            _list.Columns[i].Text = Loc.T(LanColumnHeaderSources[i]);
+    }
+
+    private void SetStatus(string source, params object?[] args)
+    {
+        _statusSource = source;
+        _statusArgs = args;
+        RefreshStatusText();
+    }
+
+    private void RefreshStatusText()
+    {
+        if (_statusLabel is null || _statusLabel.IsDisposed)
+            return;
+
+        _statusLabel.Tag = null;
+        _statusLabel.Text = _statusArgs.Length == 0
+            ? Loc.T(_statusSource)
+            : Loc.F(_statusSource, _statusArgs);
+    }
+}

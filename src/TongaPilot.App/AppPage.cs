@@ -1,0 +1,99 @@
+using System;
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace TongaPilot;
+
+/// <summary>
+/// A feature page owns its controls and state. The shell only knows this
+/// lifecycle contract, not the page's private members.
+/// </summary>
+internal abstract class AppPage : IDisposable
+{
+    protected AppPage(string id, string title, ILauncherHost host)
+    {
+        Id = id;
+        Host = host ?? throw new ArgumentNullException(nameof(host));
+        View = new LauncherTabPage(title)
+        {
+            BackColor = Color.Transparent,
+            Padding = new Padding(8)
+        };
+    }
+
+    public string Id { get; }
+    public LauncherTabPage View { get; }
+    protected ILauncherHost Host { get; }
+
+    /// <summary>The page is part of the RCON-gated feature page set.</summary>
+    public virtual bool IsFeaturePage => true;
+
+    /// <summary>
+    /// Optional state validation before navigation. Pages that depend on a
+    /// live room session override this; the shell never selects a blocked page.
+    /// </summary>
+    public virtual bool CanEnter(out string? blockedReason)
+    {
+        blockedReason = null;
+        return true;
+    }
+
+    public virtual void OnActivated()
+    {
+    }
+
+    public virtual void OnDeactivated()
+    {
+    }
+
+    public virtual void OnFeatureAccessChanged(bool granted)
+    {
+    }
+
+    public virtual void RefreshLanguage()
+    {
+    }
+
+    public virtual object? CaptureLanguageState() => null;
+
+    public virtual void RestoreLanguageState(object? state)
+    {
+    }
+
+    public virtual void OnDpiChanged()
+    {
+    }
+
+    public virtual void BindFromSettings()
+    {
+    }
+
+    public virtual void SaveToSettings()
+    {
+    }
+
+    public virtual void Dispose()
+    {
+    }
+
+    protected void RunOnUi(Action action)
+    {
+        if (View.IsDisposed)
+            return;
+
+        try
+        {
+            var root = Host.UiRoot;
+            if (root.IsHandleCreated && root.InvokeRequired)
+                root.BeginInvoke(action);
+            else
+                action();
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+}

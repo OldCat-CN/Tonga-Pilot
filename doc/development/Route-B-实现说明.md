@@ -1,0 +1,459 @@
+# Tonga-Pilot Route B 实现说明：独立重写 TONGA BFV 启动器
+
+> 过程性文档：本文记录 0.3–0.8 的实现过程、协议核对和版本验证；当前设计以 [整体设计与实现](../整体设计与实现.md)、[UI 设计与实现](../UI设计与实现.md) 和 [架构与协同开发](../架构与协同开发.md) 为准。
+
+- 版本：0.8.0
+- 源码根目录：仓库根目录
+- 日期：2026-12-21
+- 相关运行时约束：[TONGA 运行时接口与行为约束](../TONGA运行时接口与行为约束.md)
+
+## 1. 目标与结论
+
+路线 B 的目标是：**不再依赖原 `TongaLauncher.exe` 运行，但仍复用本机 `Tonga.dll`、BFV、TONGA 官方公共目录和本地控制协议**，实现一个独立启动器。
+
+本次已实现一个可构建的 C#/.NET 8 WinForms 启动器：
+
+- 入口项目：[TongaPilot.App.csproj](../../src/TongaPilot.App/TongaPilot.App.csproj)
+- 核心协议/系统库：[TongaPilot.Core.csproj](../../src/TongaPilot.Core/TongaPilot.Core.csproj)
+- 测试与在线诊断运行器：[TongaPilot.Tests.csproj](../../tests/TongaPilot.Tests/TongaPilot.Tests.csproj)
+- 已发布（2026-12-21，0.8.0；项目已由 Tonga-Lan 更名为 Tonga-Pilot，解决方案/项目/命名空间/可执行文件/启动器数据目录统一为 `TongaPilot` 命名；旧数据目录 `%LOCALAPPDATA%\TongaLan` 仅作一次性迁移来源保留）：
+  - `dist\Tonga-Pilot\TongaPilotLauncher.exe`（框架依赖单文件，3,429,984 字节，SHA-256 `BB1E78286F4D0A5FEE572D1150979D5FBEC64BCF0E6DA7E45B49C00456F0A617`）
+  - `dist\Tonga-Pilot-selfcontained\TongaPilotLauncher.exe`（自包含单文件，164,881,013 字节，SHA-256 `2F9134CF5516C9872FAD97C4E8C5C98DA85306217242253C3409A189E9290E12`）
+  - 两个发布目录均附带 `Tonga.dll`（9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`），与 `runtime/Tonga.dll` 一致；单文件发布通过 `ExcludeFromSingleFile` 保留为外部伴随文件。
+
+可明确得出的结论：
+
+1. 启动器外壳、启动页/功能解锁、主菜单与四个在线/局域网入口、EAAC 临时文件处理、配置、公共目录浏览器、路径发现、隐藏 ShellExecuteA 启动请求、全 BFV 进程注入监视、URI 链接解析、单实例、本地 RCON 客户端、Join/Host/Update/Restart/Console 命令、基础玩家管理命令、地图轮换/服务器设置文本编辑，以及局域网广播/发现已实现。
+2. `Tonga.dll` 是运行时的核心，仍必须存在；0.6.0 起静态运行时随启动器目录发布，启动器优先使用该副本并把它注入 BFV 或在已有环境上附加，缺失时回退 `%APPDATA%\TONGA\Tonga.dll`。
+3. EAAC 处理已按原版 TONGA 的逻辑实现：启动游戏前将 `EAAntiCheat.GameServiceLauncher.exe` 临时重命名为 `.exe.bak`，注入成功后恢复；点击返回、收到连接断开或退出启动器时也会尝试恢复。界面在启动成功并完成 RCON 认证前不显示功能页。
+4. 本地控制协议字段和值类型已由实现核对，并由 mock RCON 测试覆盖。2026-12-21 本机真实 Tonga.dll 环境中 **RCON 认证和功能页解锁已验证**（原 TONGA 启动的 BFV，以及本启动器 0.3.1/0.3.2 自行启动的 BFV 均已验证）。真实会话中已从 UI 发送过一次 Join（房间 #52481），但运行时随后记录 lost connection，未确认成功入房；Host、updateserver、restartround、consolecmd 等命令尚未在真实会话中执行。
+5. 原 `TongaLauncher.exe`、原 `Tonga.dll` 和 `Tonga.cfg` 未被本次实现修改。BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 只在启动游戏时按 TONGA 方式临时重命名，随后恢复；文件内容未被改写。哈希核对见第 8 节。
+6. 0.4.0 起解锁后进入主菜单，提供“创建在线对战”“创建局域网对战”“加入在线对战”“浏览局域网对战”四个入口；整体按钮/输入/列表/复选框/卡片使用统一深色主题。0.5.0 进一步统一了字号、页标题和按钮规格，并把语言选择移到状态栏；0.7.0 固定语言选择在状态栏最右侧、把目录状态移到在线房间列表页，并移除可见页签；0.7.1 重构为 HUD / Sci-Fi FUI 主题与布局（移除标题栏品牌区、全局 HUD 叠加、启动页居中单卡并移除占位遥测图表、主菜单命令甲板与右侧工具栏）。局域网模式实现了同私有 IPv4 子网的 LL1 目录广播/发现和直接 RCON 主机/加入，但真实双机 BFV 进图尚未验证。
+7. 产品名称为 **Tonga-Pilot**（原名 Tonga-Lan），界面支持简体中文（默认）和 English；语言选择保存在启动器 `settings.json`，不写入 `Tonga.cfg`，也不依赖 TONGA 的语言实现。0.4.0 的 UI 改动和 0.5.0 的界面/数据位置改动未重新执行真实 BFV 游戏内验证。
+8. 0.5.0 起启动器自己拥有的 `settings.json` 与 `launcher.log` 默认保存在 `TongaPilotLauncher.exe` 同目录；目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`。旧数据目录 `%LOCALAPPDATA%\TongaLan` 的文件在首次启动时导入当前数据目录（便携目录或新回退目录），不覆盖已有文件并保留旧文件作为备份。`Tonga.cfg`、`logs\*-TONGA.log` 和 `ServerSettings.txt` 属于 TONGA 运行时，继续固定在 `%APPDATA%\TONGA`，不能随启动器迁移。
+9. 0.6.0 起静态运行时 `Tonga.dll` 作为伴随文件放入启动器目录/发布包；启动器默认优先使用该副本，其次回退 `%APPDATA%\TONGA\Tonga.dll`，手动选择的路径优先并记录 `tongaDllPathExplicit`。启动器不修改或自动更新 Tonga.dll；`api-identity.pem`、`Profiles`、`logs`、`Tonga.cfg`、`ServerSettings.txt` 等运行时状态仍留在 `%APPDATA%\TONGA`。
+10. 0.6.1 起移除了“设置与诊断”中的“注册 tonga:// 处理程序”按钮、处理程序状态行、诊断输出中的 handler 行以及“协议与边界说明”里与 LongaLocal/原启动器关联有关的说明，并删除 `TongaUriRegistration`。启动器不再读取或写入 `HKCU\Software\Classes\tonga`；与 TONGA 服务器/Tonga.dll 相关的 `tonga://` 房间链接解析、复制/打开链接和单实例参数转发保留。
+11. 0.7.0 起主窗口不再绘制页签，启动页/设置页用按钮进入，解锁后从主菜单主按钮和“更多工具”进入各页；窗口改为无边框自绘标题栏，内部显示最小化/最大化/关闭；地图和游戏模式在主机/LAN/轮换下拉框中显示 BFV 官方中文/英文名，内部发送值不变；语言切换改为缓存状态/哈希、批量暂停布局并延迟隐藏页重排，本机日志实测约 0.09–0.24 秒。0.7.1 移除传统标题栏/品牌标题区，只保留透明 HUD 指令轨与内部窗口控制；窗口背景叠加 HUD 网格/扫描线/刻度，启动页改为居中的单张 HUD 启动卡并移除占位遥测图表，主菜单改为左侧 2×2 命令甲板与右侧工具栏；同时移除“启动游戏”确认弹窗，所有消息/确认/输入弹窗改用 HUD 风格并精简为用户动作导向的短文案。全部功能与门禁不变；本轮未重新执行真实 BFV 启动链。
+12. 0.8.0 起功能页从 `MainForm` 拆为独立 `AppPage` 模块并由 `AppPageRegistry` / `PageCatalog` 管理；在线与局域网页面完全分离、无直接相互引用，地图/模式建议通过中立 `MapModeOptions` 传递；`ServerSettingsStore` 与 `RotationText` 下沉 `Core`，英文词典拆为共享基础加 `en-US.lan.json` / `en-US.online.json` 叠加；离线测试增加到 25 项。行为门禁、EAAC、注入和 RCON 时序不变，未重新执行真实 BFV 启动链。
+
+## 2. 功能实现情况
+
+| 功能 | 状态 | 说明 |
+| --- | --- | --- |
+| 原 `Tonga.cfg` 读取 | 已完成 | 保留未知 JSON 字段和原类型。 |
+| 原配置写回 | 已完成 | 仅在用户请求保存主机设置/RCON 密码，或首次启动需要生成 RCON 密码时写入。 |
+| 公共服务器目录 | 已完成 | `/v2/games/bfv/servers`，pageSize=100，最多 25 页；处理 `data`、`pagination`、`hasNext`、`totalPages`、去重和分页失败部分结果。 |
+| 服务器筛选/搜索 | 已完成 | 按名称、ID、地图、模式、地区、主机等字段匹配。 |
+| 加入/旁观 | 已完成（协议实现） | 使用 `client` 命令；密码提示、旁观字符串 `"1"`。真实会话中曾从 UI 发送一次 join（房间 #52481），运行时随后记录 lost connection，未确认成功入房；旁观未实测。 |
+| 主机启动/更新/重启 | 已完成（协议实现） | 使用 `server`、`updateserver`、`restartround`；未在真实会话上执行。 |
+| 控制台命令 | 已完成 | 使用 `consolecmd` + `m_Value`；未在真实会话上执行。 |
+| RCON 认证、greeting、10 秒 keepalive | 已完成 | mock 两端测试通过；2026-12-21 在本机真实 `Tonga.dll` 环境中认证成功并解锁功能页。 |
+| 本地控制端口发现 | 已完成 | 优先 `lanip` 端口、日志中的 `Remote control is listening on port`，再回退到 BFV PID 的唯一 TCP listener。可手动覆盖。 |
+| BFV 路径发现 | 已完成 | 运行进程、Steam 库/清单、EA 注册表、Epic 清单、常见目录、手动选择。 |
+| Tonga.dll 路径与哈希 | 已完成（自动化测试覆盖解析顺序） | 静态运行时随启动器目录发布（`runtime/Tonga.dll`，复制到 exe 同目录）；默认优先启动器目录，其次回退 `%APPDATA%\TONGA\Tonga.dll`，手动路径优先；界面显示来源和 SHA-256，发布时随两个 dist 目录分发。 |
+| 进程模块状态与 EAAC 检测 | 已完成 | `Tonga.dll` 分为已加载/未加载/无法读取三态；检测 `EAAntiCheat*` 进程；模块不可读时不会假定“未加载”。新增对 `Extension.Twinkle.Codec.dll` 的检测，用于按 TONGA 的时机注入。 |
+| 启动页与功能门禁 | 已完成（UI 验证） | 初始只可访问“启动”“设置与诊断”页和启动相关控件；功能页对象在构造时创建但不加入 TabControl，RCON 认证成功后才插入并显示；页签栏不绘制；默认落点为主菜单；返回/连接丢失会重新锁定。 |
+| 主菜单与页面导航 | 已完成（UI 自动化与截图核对） | 四个按钮进入在线设置、局域网设置、在线列表、局域网列表；地图轮换、服务器设置、控制台、管理和设置与诊断从主菜单“更多工具”进入；页签栏隐藏，功能页默认显示“主菜单”；返回主菜单只切页。0.7.1 改为左侧 2×2 命令甲板、右侧“更多工具”纵向工具栏。 |
+| 无边框窗口与 HUD 指令轨 | 已完成（本机 UI 自动化核对，0.7.1 保留结构） | 0.7.0 验证了内部最小化/最大化/还原/关闭按钮、拖动、双击最大化、6px 边缘缩放、工作区约束和 PerMonitorV2 DPI；`WM_NCHITTEST` 边缘与角命中、最大化/还原/最小化/关闭均验证。0.7.1 移除品牌标题区，只保留透明 HUD 指令轨承载导航按钮与窗口控制。 |
+| 地图/模式显示名 | 已完成（UI 截图核对；映射为 App 内静态字典） | 主机/LAN/轮换下拉框显示 BFV 官方中文/英文名，内部发送值保持原值；未知值保留可读回退；切换语言保留当前内部选择。 |
+| HUD / Sci-Fi FUI 主题与界面规格 | 已完成（UI 冒烟验证；0.7.1 离屏预览核对） | 按钮、输入框、下拉框、数字框、自绘复选框、列表、卡片和页面容器配色统一；0.5.0 起页标题、正文字号、普通/大号按钮规格和输入高度由 `UiTheme` 统一提供；0.7.0 起按钮为自绘 `UiButton`、窗口控制为 `UiWindowButton`；0.7.1 采用黑底霓虹青蓝、1px 切角卡片/按钮、角标与刻度、Bahnschrift/Consolas 技术字体、全局背景网格；占位遥测图表已移除，行内混合控件通过 `UiTheme.CenterFlowChildren`/`CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；消息/确认/输入弹窗改为 `UiMessageBox` + `HudDialog` 的无边框 HUD 风格，启动确认框已移除；ListView 使用自绘 1px 分隔线和暗色滚动条；启用状态的输入框、下拉框和数字框文字为纯白色。 |
+| 局域网目录广播/发现 | 已完成（协议测试与本机回环） | UDP 42618，LL1 的 Q/R/A/C/L/W 握手，12 位房间 ID 与查房码，同子网校验；不包含 IPv6/跨子网/离线支持。 |
+| 局域网创建/加入 | 实验性 | 房主使用 RCON `server` 并广播，加入方使用 RCON `client` 直连房主 IPv4；需要在真实双机 BFV 环境验证。 |
+| EAAC 临时重命名 | 已完成（单元测试与退出恢复实测） | `EAAntiCheat.GameServiceLauncher.exe` ↔ `.exe.bak`；启动前改名，注入成功后恢复；返回启动页、断开和关闭启动器时也尝试恢复。 |
+| 启动 BFV + 注入 | 已完成，本机真实 BFV 端到端验证通过 | 确认后临时改名 EAAC，执行与原版一致的隐藏 `ShellExecuteA(open, bfv.exe, "", "", SW_HIDE)` 请求，等待 Steam/EA 官方链生成最终 BFV；每 200 ms 扫描所有 `bfv.exe`，检测到 `Extension.Twinkle.Codec.dll` 后调用远程线程 `LoadLibraryW` 注入 `Tonga.dll`；成功后恢复 EAAC。无害 `cmd.exe` 目标注入自测通过。 |
+| 已有 TONGA 环境上的附加 | 已完成（代码） | 如果 Tonga.dll 状态未知但存在本地 RCON listener，跳过注入直接尝试认证；避免重复注入。 |
+| `tonga://` 解析/打开 | 已完成 | 解析房号和最后的 `0/1` 位；按房号调用公共详情接口解析房间。0.6.1 起不提供处理程序注册，不读写系统关联。 |
+| 单实例与参数转发 | 已完成 | 命名互斥体 + 当前用户命名管道，转发链接到已有窗口。 |
+| 管理类命令 | 部分实现 | 新增“管理”页：`switchteam`（`m_Player`）、`banplayer`（`m_Player`）、`kickplayer`（`m_Player` + 可选 `m_ReasonText`）。需要手动输入玩家名称；没有在线玩家列表。`banlist`、举报/解除封禁等未实现。 |
+| 地图轮换 | 部分实现 | 新增“地图轮换”页：按 `地图路径;模式;回合数` 行编辑，构造 `maprotation` 命令的 `m_Value`。字段按当前运行时命令结构实现。未在真实 TONGA 主机验证。 |
+| ServerSettings 编辑 | 部分实现 | 新增“服务器设置”页：编辑 `ServerSettings.txt` 文本，发送 `serversettings` 的 `m_Value`；可重新读取/本地保存。未在真实 TONGA 主机验证。 |
+| 插件/Mod 部署 | 未移植 | 不在本次路线 B 核心交付范围内。 |
+| 界面语言 | 已完成 | 简体中文（默认）和 English；底部状态栏最右侧与设置页两个下拉框同步，切换即时生效；保存到启动器目录 `settings.json` 的 `language`（目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`）。0.7.0 起切换不再重扫 BFV/重算 DLL 哈希，批量暂停布局并延迟隐藏页重排，保留地图/模式内部选择。 |
+| 启动器数据位置 | 已完成（自动化测试覆盖迁移） | `settings.json`/`launcher.log` 默认位于启动器目录；不可写时回退 `%LOCALAPPDATA%\TongaPilot`；旧 `%LOCALAPPDATA%\TongaLan` 文件首次启动导入便携目录或新回退目录并保留备份。`Tonga.cfg`/`ServerSettings.txt` 仍由 TONGA 运行时使用，不迁移。 |
+| 页面/功能模块化 | 已完成（0.8.0） | 功能页为独立 `AppPage` 模块，按 `Pages/Online`、`Pages/Lan`、`Pages/Tools` 组织；在线与局域网页面无直接引用；页面契约与协同约定见 [架构与协同开发](../架构与协同开发.md)。 |
+
+## 3. 架构和关键文件
+
+### 3.1 核心库 `TongaPilot.Core`
+
+- [AppPaths.cs](../../src/TongaPilot.Core/AppPaths.cs)：`%APPDATA%\TONGA`、TONGA 配置/日志/ServerSettings、启动器目录（可写时）或回退的 `%LOCALAPPDATA%\TongaPilot`、启动器设置/日志路径、启动器目录 `Tonga.dll` 与 `%APPDATA%\TONGA\Tonga.dll` 两个默认 DLL 路径及解析优先级。
+- [LauncherDataMigration.cs](../../src/TongaPilot.Core/LauncherDataMigration.cs)：在当前数据目录不是旧目录时，从旧 `%LOCALAPPDATA%\TongaLan` 导入缺失的 `settings.json` / `launcher.log` / `launcher.log.old` 到便携目录或新回退目录；不覆盖已有文件，不移动 TONGA 数据。
+- [TongaConfig.cs](../../src/TongaPilot.Core/TongaConfig.cs)：原 `Tonga.cfg` JSON 视图；保留未知字段；生成并保存缺失 RCON 密码。
+- [LauncherSettings.cs](../../src/TongaPilot.Core/LauncherSettings.cs)：启动器本地设置（路径、端口、自动刷新、主机地图/模式、UseProxy 默认值、界面语言，以及 Tonga.dll 路径是否由用户显式选择的 `TongaDllPathExplicit`）。
+- [LauncherLocalization.cs](../../src/TongaPilot.Core/LauncherLocalization.cs)、[en-US.json](../../src/TongaPilot.Core/Localization/en-US.json)：界面语言规范化（`zh-CN` / `en-US`）、内嵌英文字典、源文案查找和格式化回退。0.8.0 起还会合并 `en-US.lan.json` / `en-US.online.json` 等功能叠加词典资源。
+- [ServerSettingsStore.cs](../../src/TongaPilot.Core/ServerSettingsStore.cs)：`ServerSettings.txt` 的 UTF-8（无 BOM）读写；文件不存在时返回 null。
+- [RotationText.cs](../../src/TongaPilot.Core/RotationText.cs)：`maprotation` 的 `m_Value` 文本解析/规范化；返回结构化错误（空输入/无效行号），由页面映射为本地化文案。
+- [ServerInfo.cs](../../src/TongaPilot.Core/ServerInfo.cs)、[TongaApiClient.cs](../../src/TongaPilot.Core/TongaApiClient.cs)：公共 API 分页和详情请求。
+- [RconCommands.cs](../../src/TongaPilot.Core/RconCommands.cs)：认证、加入、主机、更新、重启、控制台、管理、地图轮换及服务器设置命令构建；所有标量序列化为 JSON 字符串。
+- [RconFraming.cs](../../src/TongaPilot.Core/RconFraming.cs)：4 字节小端长度前缀（含结尾 NUL）与 JSON 解析。
+- [RconClient.cs](../../src/TongaPilot.Core/RconClient.cs)：TCP 连接、认证、greeting、事件、后台读循环、10 秒 keepalive、断开清理。
+- [TongaLogReader.cs](../../src/TongaPilot.Core/TongaLogReader.cs)：读取最近 TONGA 日志、控制端口、运行时生成的 RCON 密码。
+- [BfvLocator.cs](../../src/TongaPilot.Core/BfvLocator.cs)、[BfvProcessLauncher.cs](../../src/TongaPilot.Core/BfvProcessLauncher.cs)：路径发现、与 TONGA 一致的隐藏 `ShellExecuteA(open, bfv.exe, "", "", SW_HIDE)` 启动请求、全部 `bfv.exe` 进程枚举、`Tonga.dll` 模块三态检测、任意模块存在性检测、进程映像路径读取和 EAAC 进程检测。
+- [EaacBypass.cs](../../src/TongaPilot.Core/EaacBypass.cs)：按 TONGA 逻辑临时在 `EAAntiCheat.GameServiceLauncher.exe` 与 `.exe.bak` 之间改名；处理已禁用、未安装、冲突和错误结果。
+- [DllInjector.cs](../../src/TongaPilot.Core/DllInjector.cs)：`OpenProcess` + `VirtualAllocEx` + `WriteProcessMemory` + `CreateRemoteThread(LoadLibraryW)`；EAAC 文件预处理由启动器负责。
+- [TcpListenerTable.cs](../../src/TongaPilot.Core/TcpListenerTable.cs)：`GetExtendedTcpTable` 查询 BFV 的 IPv4 LISTEN 端口。
+- [TongaUri.cs](../../src/TongaPilot.Core/TongaUri.cs)：`tonga://<房号>/<0|1>` 链接解析与格式化；0.6.1 起不再包含 per-user 注册表关联功能。
+- [SingleInstanceGuard.cs](../../src/TongaPilot.Core/SingleInstanceGuard.cs)：互斥体 + 命名管道，第二实例转发命令行。
+- [LauncherLog.cs](../../src/TongaPilot.Core/LauncherLog.cs)：带时间戳的本地日志，不记录密码或原始 RCON 帧。
+
+### 3.2 UI 项目 `TongaPilot.App`
+
+- [Program.cs](../../src/TongaPilot.App/Program.cs)：入口、旧启动器数据导入、单实例、UI 冒烟测试参数；设置页冒烟参数在窗口显示后切换。
+- [MainForm.cs](../../src/TongaPilot.App/MainForm.cs)：主窗口、页面容器、底部状态栏（最右侧语言选择器）、状态文案缓存、单实例事件、日志与生命周期；实现 `ILauncherHost` 并持有 `AppPageRegistry`。
+- [MainForm.Chrome.cs](../../src/TongaPilot.App/MainForm.Chrome.cs)：无边框透明 HUD 指令轨、内部窗口按钮、拖动/边缘缩放、上下文导航和窗口状态刷新。
+- [MainForm.Start.cs](../../src/TongaPilot.App/MainForm.Start.cs)：启动页、启动按钮与状态、功能页的插入/移除（通过页面注册表）、返回启动页、EAAC 恢复和启动页状态。
+- [MainForm.Runtime.cs](../../src/TongaPilot.App/MainForm.Runtime.cs)：启动/附加、EAAC 准备、按 TONGA 时机轮询并注入、RCON 密码准备、端口发现、远端控制连接。
+- [MainForm.Settings.cs](../../src/TongaPilot.App/MainForm.Settings.cs)：路径、RCON、界面语言选择与耗时日志、Tonga.dll 哈希缓存、诊断、打开启动器目录、边界说明。
+- [AppPage.cs](../../src/TongaPilot.App/AppPage.cs)：功能页契约；页面拥有自己的控件/状态，并实现激活、门禁、语言、设置和释放生命周期。
+- [AppPageRegistry.cs](../../src/TongaPilot.App/AppPageRegistry.cs)：页面列表、按 id 查找、选中页激活/去激活、门禁通知、语言/设置/DPI 遍历和释放。
+- [PageCatalog.cs](../../src/TongaPilot.App/PageCatalog.cs)：唯一的页面组装入口；`MainForm.BuildUi` 不再枚举具体功能页。
+- [ILauncherHost.cs](../../src/TongaPilot.App/ILauncherHost.cs)：页面共享的最小外壳接口（路径/配置/设置/日志/API/生命周期、运行时连接、导航、地图模式建议、目录状态、UI 根）。
+- [PageIds.cs](../../src/TongaPilot.App/PageIds.cs)、[PageContracts.cs](../../src/TongaPilot.App/PageContracts.cs)：稳定页面 id 与链接/目录控制器接口、语言状态记录。
+- [UiFactory.cs](../../src/TongaPilot.App/UiFactory.cs)：页面共用的按钮/数字框/表格行工厂。
+- [MapModeOptions.cs](../../src/TongaPilot.App/MapModeOptions.cs)：在线目录与 Host/LAN 页面之间的中立地图/模式建议事件中心；在线与 LAN 无直接引用。
+- [DirectoryStatus.cs](../../src/TongaPilot.App/DirectoryStatus.cs)：在线目录状态的显示中立快照，供在线页和诊断共用。
+- [MainMenuPage.cs](../../src/TongaPilot.App/Pages/MainMenuPage.cs)：解锁后的主菜单、2×2 命令甲板和右侧“更多工具”纵向工具栏。
+- [OnlineHostPage.cs](../../src/TongaPilot.App/Pages/Online/OnlineHostPage.cs)：在线房间设置、server/updateserver/restartround。
+- [OnlineServersPage.cs](../../src/TongaPilot.App/Pages/Online/OnlineServersPage.cs)：在线房间列表、目录刷新、筛选、加入/旁观、链接、自动刷新。
+- [LanHostPage.cs](../../src/TongaPilot.App/Pages/Lan/LanHostPage.cs)、[LanBrowsePage.cs](../../src/TongaPilot.App/Pages/Lan/LanBrowsePage.cs)、[LanAdapterItem.cs](../../src/TongaPilot.App/Pages/Lan/LanAdapterItem.cs)：局域网房间设置/广播与局域网房间发现/加入；不引用在线页面。
+- [RotationPage.cs](../../src/TongaPilot.App/Pages/Tools/RotationPage.cs)：地图轮换文本编辑、`RotationText` 校验和 `maprotation` 发送。
+- [ServerSettingsPage.cs](../../src/TongaPilot.App/Pages/Tools/ServerSettingsPage.cs)：`ServerSettingsStore` 载入/保存及 `serversettings` 发送。
+- [ConsolePage.cs](../../src/TongaPilot.App/Pages/Tools/ConsolePage.cs)：日志/RCON 摘要输出和 `consolecmd`；自行订阅 `LauncherLog.LineWritten`。
+- [AdminPage.cs](../../src/TongaPilot.App/Pages/Tools/AdminPage.cs)：管理页；`switchteam`、`banplayer`、`kickplayer` 的玩家名称输入与确认。
+- [HostSettingsEditor.cs](../../src/TongaPilot.App/HostSettingsEditor.cs)：在线和局域网房间各自持有的参数编辑控件组、地图/模式选项和显示名/内部值提示；不持有跨页面状态。
+- [MapCatalog.cs](../../src/TongaPilot.App/MapCatalog.cs)：BFV 地图/模式内部值与官方中文/英文显示名映射，可编辑项解析和轮换值解析。
+- [Loc.cs](../../src/TongaPilot.App/Loc.cs)：动态文案的 `T` / `F` 本地化入口。
+- [UiLocalization.cs](../../src/TongaPilot.App/UiLocalization.cs)：基于 `Control.Tag` 的静态控件文案和占位符翻译；输入框和 ComboBox 用户内容不参与翻译；提供批量布局暂停/恢复和隐藏页补布局。
+- [UiButton.cs](../../src/TongaPilot.App/UiButton.cs)：0.7.1 切角 HUD 自绘按钮及主/次/危险变体、悬停辉光与焦点态。
+- [UiWindowButton.cs](../../src/TongaPilot.App/UiWindowButton.cs)：HUD 指令轨内部最小化/最大化/还原/关闭按钮。
+- [HudWidgets.cs](../../src/TongaPilot.App/HudWidgets.cs)：切角/角标/边缘刻度几何与 HUD 分隔线。
+- [UiPrompt.cs](../../src/TongaPilot.App/UiPrompt.cs)：HUD 样式的密码/文本输入与信息弹窗。
+- [HudDialog.cs](../../src/TongaPilot.App/HudDialog.cs)：无边框 HUD 自定义标题区、拖动、关闭按钮和内容容器。
+- [UiMessageBox.cs](../../src/TongaPilot.App/UiMessageBox.cs)：替代原生 `MessageBox.Show` 的 HUD 确认/提示/错误弹窗。
+- [LauncherBackdrop.cs](../../src/TongaPilot.App/LauncherBackdrop.cs)：全局背景图解码、铺满裁剪、蓝黑暗角、HUD 网格/扫描线/角标/刻度/准星与按窗口尺寸缓存。
+- [LauncherTabControl.cs](../../src/TongaPilot.App/LauncherTabControl.cs)：页面容器；0.7.0 起 `ShowTabStrip=false`，保留页面生命周期和门禁但不绘制页签。
+- [LauncherCardPanel.cs](../../src/TongaPilot.App/LauncherCardPanel.cs)：功能页的半透明 HUD 内容板；1px 切角边框、亮色角标、边缘刻度，内部可滚动。
+- [UiTheme.cs](../../src/TongaPilot.App/UiTheme.cs)：HUD / Sci-Fi FUI 配色、字号层级（含 `TechFont`/`TechBoldFont`）、按钮规格、输入高度、按钮状态、输入/列表/卡片样式和页面包装；0.7.1 起统一处理切角主题下的语义色保留。
+- [UiCheckBox.cs](../../src/TongaPilot.App/UiCheckBox.cs)：使用启动器配色的自绘复选框。
+- 局域网 Core 文件：`LanNetworkAdapter.cs`、`LanProtocol.cs`、`LanDirectoryHost.cs`、`LanDirectoryBrowser.cs`（UDP 42618 的网卡、协议、主机与发现器）。
+- `Assets/launcher-background.png`：内嵌的启动器全窗口背景图（嵌入资源名 `TongaPilot.LauncherBackground.png`）。
+
+**页面/功能模块化（0.8.0）**：
+
+- `MainForm` 不再包含功能页的控件字段和构建方法，只保留外壳、启动页/门禁、运行时连接、设置与诊断页和 HUD 指令轨；窗口、服务组装和 `ILauncherHost` 实现集中在 `MainForm.cs`。
+- 功能页（主菜单、在线设置/列表、局域网设置/列表、地图轮换、服务器设置、控制台、管理）拆为独立 `AppPage` 子类，位于 `src/TongaPilot.App/Pages/`；控件、集合、定时器和目录浏览器/广播器都是页面自身字段。
+- `PageCatalog.Create` 是唯一页面组装入口；`AppPageRegistry` 负责页面查找、选中页激活/去激活、功能门禁通知、语言刷新、设置读写、DPI 变化和释放；`MainForm.SetFeatureUi` / `ApplyLanguage` / 设置保存均遍历注册表，不手写页面列表。
+- 页面共享能力通过 `ILauncherHost`（路径、配置、启动器设置、日志、API、生命周期、`EnsureRuntimeAsync`/`SendRconAsync`、导航、`MapModeOptions`、`DirectoryStatus`、`UiRoot`）提供；页面之间只通过 `Host.Navigate(PageIds.Xxx)` 跳转。
+- 在线与局域网模式完全分离：`Pages/Online/*` 不引用 LAN 类型，`Pages/Lan/*` 不引用在线页面、`TongaApiClient` 或 `TongaUri`。在线目录得到的可选地图/模式通过中立的 `MapModeOptions` 事件中心发布，在线 Host 与 LAN Host 各自订阅；共享的 `HostSettingsEditor` 仅是纯控件组。
+- 语言切换时，外壳暂停布局并调用 `UiLocalization.Apply`，各页面通过 `RefreshLanguage` / `CaptureLanguageState` / `RestoreLanguageState` 维护自己的动态文本和地图/模式内部值；实现细节见 [架构与协同开发](../架构与协同开发.md)。
+- 英文基础词典为 `en-US.json`，功能区叠加词典为 `en-US.lan.json` 和 `en-US.online.json`；`LauncherLocalization` 合并全部 `TongaPilot.Core.Localization.en-US*.json` 资源。
+- `ServerSettingsStore`（文件读写）和 `RotationText`（轮换文本解析）下沉 `Core`，离线测试从 23 项增加到 25 项。
+
+**界面与背景（0.7.1 HUD 重构）**：
+
+- 主窗口在 `OnPaintBackground` 中绘制统一的全局背景，HUD 指令轨、页面容器和底部状态栏都以透明方式透出同一张缓存背景；0.7.1 在背景图上缓存叠加网格、扫描线、角标、右缘刻度与准星，移除标题栏/品牌区后背景仍贯穿整窗。
+- 使用自绘 `LauncherTabControl` 替代原生 `TabControl`，保留原有 `TabPages` / `SelectedTab` / `SelectedIndex` 语义，启动页/功能页门禁和页面增删逻辑不变；0.7.0 起页签栏隐藏（`ShowTabStrip=false`），容器仅承担页面管理，导航全部由按钮完成。
+- 启动页以外的页面套半透明 HUD 内容板（切角、1px 青蓝边框、亮色角标、边缘刻度）；启动页自身使用居中的单张 HUD 卡，主菜单右侧使用纵向工具栏卡。卡片内部使用自动滚动，避免长页面内容被裁剪。按钮、输入框、下拉框、数字框、自绘复选框、列表和卡片统一为近黑蓝/霓虹青主题；启用状态的输入/下拉/数字框文字为纯白色。系统原生下拉箭头、数字微调按钮、文本框边框与文本框滚动条仍由 Windows 绘制，ListView 滚动条使用暗色主题、网格改为自绘 1px 分隔线。
+- 背景图在窗口显示前完成解码和首次缓存；主窗体启用双缓冲与 `WS_EX_COMPOSITED`，并去掉 `Shown` 后重复的状态刷新，减少启动时的重绘和闪烁。
+- 0.5.0 起各页面统一使用 `PageTitleFont`，设置页/管理页/轮换/服务器设置/控制台都补齐了同级页标题；普通按钮统一使用 `StyleStandardButton`（相同字号、内边距、最小高度），启动页主按钮和主菜单入口统一使用大号样式。标签列改为自动宽度、主菜单说明行改为自动高度，修复了 150% DPI 下标签换行和说明文字被裁切的问题。
+- 0.7.0 起页签栏隐藏：启动页“设置与诊断”、主菜单四个主按钮和“更多工具”、页面顶部返回按钮共同代替页签；主窗口改用无边框自绘标题栏和内部窗口按钮，并按当前 DPI 计算拖动/缩放命中。语言选择器固定在状态栏最右侧，目录状态移到在线房间列表页工具栏；主机、LAN 和轮换下拉框使用 `MapCatalog` 的官方双语显示名，内部发送值不变。语言切换通过 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 批量暂停布局、只立即重排当前页，隐藏页在首次显示时由 `PerformLayoutTree` 补布局。
+- 0.7.1 起传统标题栏/品牌标题区移除，顶部只保留透明 HUD 指令轨（上下文导航按钮与内部窗控），拖动/双击最大化/边缘缩放和 PerMonitorV2 DPI 行为保持不变。启动页改为居中的单张 HUD 启动卡；主菜单改为左侧 2×2 命令甲板 + 右侧“更多工具”纵向工具栏。先前仅作版式占位的遥测图表（柱状/雷达/波形）已移除，实时状态仍由原有状态文案和服务器/RCON 状态字段提供；未添加绕过启动/RCON 门禁的入口。
+
+### 3.3 关键流程
+
+**启动/附加**（0.3.1–0.3.2）：
+
+1. 首先查找运行中的 `bfv.exe`；同时检测 `EAAntiCheat*` 进程。启动页此时只显示“启动游戏”和“设置与诊断”，功能页没有加入 TabControl。
+2. 如果 BFV 已在运行：
+   - `Tonga.dll=Loaded`：跳过注入，准备本地 RCON。
+   - `Tonga.dll=Unknown` 且已有本地控制 listener：跳过注入，直接尝试 RCON；找不到 listener 时提示先退出 BFV。
+   - `Tonga.dll=NotLoaded` 且 EAAC 进程存在：提示先完全退出 BFV；当前进程无法补救启动前 EAAC 处理。
+   - `Tonga.dll=NotLoaded` 且没有 EAAC：对已运行进程尝试注入（少见情况）。
+3. 如果没有 BFV：
+   - 使用设置/自动发现/文件选择确定 `bfv.exe`，再解析 `Tonga.dll` 路径；0.7.1 起不再显示启动确认框。
+   - 用 `EaacBypass.Disable` 把 `EAAntiCheat.GameServiceLauncher.exe` 改名为 `.exe.bak`。如果改名失败，显示 TONGA 风格的错误并中止，不会继续启动。
+   - 执行与原版 TONGA 相同的 `ShellExecuteA(0, "open", bfv.exe, "", "", SW_HIDE)` 请求：无参数、空工作目录、隐藏被直接拉起的 `bfv.exe`。该隐藏进程只负责把启动交给 Steam/EA 的官方链，最终游戏窗口由平台创建。
+   - 启动请求成功后立即扫描**所有** `bfv.exe`，每 200 ms 检查一次 `Extension.Twinkle.Codec.dll`（或发现 `Tonga.dll` 已加载）。检测到 Twinkle 后立即调用远程线程 `LoadLibraryW` 注入 `Tonga.dll`；注入失败每 500 ms 重试，不依赖单个初始进程。TONGA 的启动链可异步耗时数十秒到约两分钟。
+   - 等待不设置固定总超时；等待期间可点击“取消等待”，取消、关闭启动器或返回时会恢复 EAAC 并停止等待。
+   - 注入成功后立即调用 `EaacBypass.Restore` 把 `.exe.bak` 改回 `.exe`；随后连接本地 RCON。
+4. 如配置没有 `rcon_pass`：
+   - 准备启动时生成 16 位随机密码并写入 `Tonga.cfg`；
+   - 已运行的实例优先从最近日志的 `No RCON password is configured. Generated password: "..."` 恢复。
+5. 从配置 `lanip`、日志中的 `Remote control is listening on port`、BFV TCP listener 交集里发现端口；或使用设置中手动端口。
+6. 连接 `127.0.0.1:<port>` 并认证；成功后开始 10 秒 keepalive。
+7. 认证成功后调用 `SetFeatureUi(true)`：移除“启动”页，插入主菜单、在线房间设置/列表、局域网房间设置/列表、地图轮换、服务器设置、控制台、管理和设置页；默认选中“主菜单”，并自动刷新服务器目录。
+8. 失败时显示明确的失败阶段（启动/注入/端口/认证），不自动重试认证。顶部“返回启动页”、设置页断开和 RCON 丢失会隐藏功能页并重新锁定；手动返回和退出会尝试恢复 EAAC。启动器不会自动关闭 BFV。
+
+**UI 对齐补充**：原启动器的首页先显示 `START TONGA` / `HOST SERVER`，点击 `START TONGA` 后才进入带 `START GAME` 的欢迎页；本实现把启动动作合并为一个“启动游戏”按钮，以避免在启动前露出任何功能入口。解锁门槛和 EAAC 时序保留。详见第 11 节。
+
+**局域网模式（0.4.0）**：
+
+1. 房主在“局域网房间设置”选择私有 IPv4 网卡和房间参数。启动时先建立 LL1 UDP 42618 目录主机，再通过本地 RCON 发送 `server` 命令。
+2. 加入方在“局域网房间列表”选择同子网网卡开始发现，或输入主机 IPv4 / `LL1/<IP>/<房间ID>` 查房码定向查询。浏览器执行 Q→R→A→C 握手后显示房间列表。
+3. 加入时使用本地 RCON `client` 直连房主的私有 IPv4 和默认游戏端口 25200；当前实现对列表中的可直连房间启用按钮。
+4. 离开页面、锁回启动页、RCON 断开、BFV 退出、关闭启动器或代理开启时不会继续广播/发现。广播/发现使用 2 秒/500 毫秒级 UI 定时器，并在离开页面或锁定时停止。
+5. 该路径是实验性的直接局域网实现，没有实现 Longa 工具中的 TUN/路由或私有中继；真实双机 BFV 效果待验证。
+
+**加入**：
+
+```json
+{
+  "command": "client",
+  "m_Ip": "<房间 IP>",
+  "m_Port": "<端口，十进制字符串>",
+  "m_IsSpectator": "0",
+  "m_Password": "<加入密码，可为空>"
+}
+```
+
+**主机启动**：
+
+```json
+{
+  "command": "server",
+  "m_ServerName": "<名称>",
+  "m_Level": "<Levels/MP/...>",
+  "m_Mode": "Conquest0",
+  "m_MaxClientCount": "64",
+  "m_TicketCountScale": "199",
+  "m_RoundTimeLimit": "100",
+  "m_IsSpectator": "0",
+  "m_UseProxy": "0",
+  "m_Tickrate": "1",
+  "m_DisablePreRound": "0",
+  "m_Password": "<加入密码，可为空>"
+}
+```
+
+**运行中更新**（原启动器 `updateserver` 字段）：
+
+```json
+{
+  "command": "updateserver",
+  "m_ServerName": "<名称>",
+  "m_MaxClientCount": "64",
+  "m_TicketCountScale": "199",
+  "m_RoundTimeLimit": "100",
+  "m_DisablePreRound": "0",
+  "m_Password": "<加入密码，可为空>"
+}
+```
+
+**控制台**：`{"command":"consolecmd","m_Value":"<命令>"}`。  
+**重启回合**：`{"command":"restartround"}`。  
+**保持连接**：`{"command":"keepalive"}`（客户端每 10 秒发送）。
+
+**管理命令**（0.2.1 新增；“管理”页，需要输入玩家名称）：
+
+```json
+{"command":"switchteam","m_Player":"<玩家名称>"}
+{"command":"banplayer","m_Player":"<玩家名称>"}
+{"command":"kickplayer","m_Player":"<玩家名称>","m_ReasonText":"<可选原因>"}
+```
+
+- `switchteam` 与 `banplayer` 的字段按当前运行时命令结构实现（只含 `m_Player`）。
+- `kickplayer` 和 `m_ReasonText` 在运行时中存在对应字段；该命令没有在原启动器当前构建器中找到，属于本实现依据运行时字段补充的功能。
+- 以上管理命令尚未在真实 TONGA 主机上实际执行验证；当前 UI 不抓取在线玩家列表，需要手动输入名称。
+
+**地图轮换 / 服务器设置**（0.2.1 新增，作为文本命令发送）：
+
+```json
+{"command":"maprotation","m_Value":"Levels/MP/MP_Arras/MP_Arras;Conquest0;3\n"}
+{"command":"serversettings","m_Value":"SyncedBFSettings.RoundTimeLimit 101\n"}
+```
+
+- 地图轮换命令：`command` 为 `maprotation`，`m_Value` 为逐条 `地图;模式;回合数` 以换行连接；本实现按此构造。
+- 服务器设置命令：`command` 为 `serversettings`，`m_Value` 为用户/文件文本；本实现从 `%APPDATA%\TONGA\ServerSettings.txt` 载入并发送。
+- 这两个功能都未在真实 TONGA 主机上验证应用效果；发送前需要用户确认。
+
+## 4. 本地控制协议结论
+
+### 4.1 帧格式
+
+- 客户端发送：4 字节小端 32 位长度 + JSON 字节；长度包含末尾 `\0`。
+- 服务器回复同样使用 4 字节小端长度 + JSON 字节；结尾可有 NUL。实现同时兼容带/不带 NUL 的负载。
+- 本启动器对每条回复去除结尾 NUL 后按 JSON 对象解析。
+
+### 4.2 认证
+
+```json
+{"command":"authenticate","m_Password":"<64位小写十六进制>"}
+```
+
+- 密码串 = `rcon_pass` + `w1@f._KDSFXV`，然后 SHA-256；按 UTF-8 字节计算，输出小写十六进制。
+- 字段名是 **`m_Password`**。旧接口文档中的 `password` 字段不再使用；以实现和测试为准。
+- 认证失败回复包含 `{"command":"autherror",...}`；本启动器不会自动重试错误密码。
+- 成功认证后服务器发送三个 JSON 对象（状态、地图轮换、服务器设置）；本启动器把第一个非 `autherror` 消息视为认证成功，并把后续消息记录下来。
+
+### 4.3 标量值全部是 JSON 字符串
+
+- 命令中的整数和布尔标志必须序列化为 JSON 字符串。
+- 布尔值使用 `"0"` / `"1"`，例如 `m_IsSpectator`、`m_UseProxy`。
+- 下列字段均为字符串：`m_Port`、`m_MaxClientCount`、`m_TicketCountScale`、`m_RoundTimeLimit`、`m_IsSpectator`、`m_UseProxy`、`m_Tickrate`、`m_DisablePreRound`。
+
+### 4.4 主机命令字段和密码字段
+
+- `server` 命令字段为：`m_ServerName`、`m_Level`、`m_Mode`、`m_MaxClientCount`、`m_TicketCountScale`、`m_RoundTimeLimit`、`m_IsSpectator`、`m_UseProxy`、`m_Tickrate`、`m_DisablePreRound`、`m_Password`。
+- `server` 命令使用 **`m_Password`** 作为主机加入密码；不使用 `m_ServerPassword`。本实现按此发送。
+- `lanclient` 命令带 `m_IV` / `m_Key` 字段，用于 LAN/邀请密钥场景；本启动器的在线标准加入使用 `client`，不带这些字段。
+- 运行时还存在 `maprotation`、`serversettings`、`dedicated` 等命令；本实现未提供完整 UI。`switchteam`、`banplayer`、`kickplayer` 已在本版本的管理页中部分实现。
+
+### 4.5 本地控制端口
+
+- `Tonga.cfg` 的 `rcon_port` 不是本地控制端口；本地控制端口通常出现在 `lanip` 的末尾，并与最近的 TONGA 日志和 BFV 的 TCP listener 一致。
+- 本启动器优先使用日志中的 `Remote control is listening on port N`，再使用 `lanip` 端口，再回退到 BFV 唯一 LISTEN 端口。也可在设置中手动指定。
+- 不要把 `rcon_port` 当作本地控制端口；它可能是其他用途或遗留配置。
+
+## 5. 与现有联机工具的关系
+
+- **LongaLocal 1.2**：其校验包含原启动器 SHA-256 和 `tonga://` 关联命令行格式。0.6.1 起本启动器不再提供注册入口，也不修改系统关联，因此不会替换原有的 `tonga://` 处理程序。
+- **LongaLocal / Longa BFV / Friends**：它们使用 `tonga://<id>/0`。LongaLocal 的私有 UDP/中继/TUN 代码和 Friends 的房间交换协议不属于本实现，也未复用。若系统关联另行指向本启动器，Friends 等外部工具可以通过链接启动本启动器，并由本启动器通过官方 API 解析房间；本启动器自身不修改该关联。
+- 公开链接格式按 `tonga://<房号>/0` 使用；启动器还把最后一位 `1` 当作旁观标志。若未来官方运行时对最后一位有不同含义，该部分应按协议更新。`tonga://` 解析依赖官方房间详情接口，离线/未公开房间无法解析。
+
+## 6. 配置与数据
+
+- 启动器不修改原 `TongaLauncher.exe` 或 `Tonga.dll`，也不读写系统的 `tonga://` 注册表关联。BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 会在启动游戏时按 TONGA 方式临时改名，并在注入成功、返回启动页或退出启动器时恢复；不修改其内容。
+- 若上次运行在 BFV 已打开时异常结束，BFV 目录可能留下 `EAAntiCheat.GameServiceLauncher.exe.bak`。下次正常退出启动器时也会尝试恢复。若 `.exe` 和 `.bak` 同时存在，恢复操作按 TONGA 的 `rename` 语义不覆盖活动文件，而是报冲突并保留两者。
+- 原配置文件读取时保留未知字段。保存主机设置时只映射已有已知字段；UseProxy 的默认值交给启动器本地设置保存，避免向原 `Tonga.cfg` 写入未经确认的键。
+- `rcon_port` 字段保留但不用于本地控制端口推断。
+- 启动器自己的 `launcher.log` 默认位于 `TongaPilotLauncher.exe` 同目录（目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`），只记录时间戳、动作和错误信息；不记录 RCON 密码、完整认证帧或完整 JSON 负载。
+- 启动器设置 `settings.json` 默认位于启动器目录（同样回退 `%LOCALAPPDATA%\TongaPilot`），包含 `language` 字段（`zh-CN` / `en-US`），默认 `zh-CN`。界面语言不写入 `Tonga.cfg`，不影响 TONGA 运行时自身的语言设置。
+- 首次启动时 `LauncherDataMigration` 从旧数据目录 `%LOCALAPPDATA%\TongaLan` 复制缺失的 `settings.json`、`launcher.log`、`launcher.log.old` 到当前数据目录（便携目录或新回退目录）；不覆盖已有文件，旧文件保留作为备份且不再读取。测试覆盖了导入、保留旧文件、不覆盖已有文件、回退目录导入和不迁移 `Tonga.cfg`。
+- `Tonga.cfg`、`logs\*-TONGA.log` 和 `ServerSettings.txt` 仍由 TONGA 运行时固定在 `%APPDATA%\TONGA` 读写；移动它们会破坏运行时配置和日志/密码发现，因此启动器不迁移这些文件。设置页分别显示 TONGA 配置和启动器设置/日志的实际路径。
+- 0.6.0 起 `runtime/Tonga.dll` 是仓库中的静态发行资产，构建时复制到 `TongaPilotLauncher.exe` 同目录，`dotnet publish` 会将其复制到两个发布目录。默认查找顺序为：手动指定路径（`tongaDllPathExplicit=true`）> 启动器目录 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。旧版本自动保存的 AppData 路径会在启动器目录副本存在时迁移；手动选择的路径保持优先。发布文件不会包含 `settings.json`/`launcher.log`，它们在首次运行时生成。
+- `api-identity.pem`、`Tonga.bk`、`Profiles`、`crashdumps` 和运行时日志保留在 `%APPDATA%\TONGA`，不随启动器打包；`Tonga.dll` 本身不会被启动器修改或自动更新。
+- 手动修改 RCON 密码写入 `Tonga.cfg` 后，只有重新启动 BFV/TONGA 才会在运行时生效。UI 有相应警告。
+
+## 7. UI 说明
+
+**启动页与门禁（0.3.1–0.3.2，0.7.0 更新导航，0.7.1 HUD 重构）**
+
+- 启动时只添加“启动”和“设置与诊断”两个页面。主菜单、在线房间设置/列表、局域网房间设置/列表、地图轮换、服务器设置、控制台、管理和设置页对象在构造时已经创建，但在功能解锁前不在 TabControl 中。0.7.0 起 TabControl 的页签栏不绘制，页面只通过按钮切换；功能门禁未变。
+- 0.7.1 “启动”页为居中的单张 HUD 卡：显示 `// TONGA-PILOT // LAUNCH TERMINAL`、`TONGA-PILOT` 标题、产品副标题、一句引导、启动游戏/设置与诊断/取消等待按钮、STATUS 状态卡和 RCON/LAN/RUNTIME 技术标记；先前右侧的装饰性遥测图表已移除。旧的长篇说明和路径块仍只在设置页或帮助弹窗。
+- 0.4.0 起“启动”页右下角和“设置与诊断”提供 `语言` 下拉框（简体中文 / English，默认简体中文）；0.5.0 移到状态栏；0.7.0 固定在状态栏最右侧，目录状态移到在线房间列表页工具栏。切换时 `MainForm.ApplyLanguage()` 保留地图/LAN/轮换内部选择，批量暂停布局，只立即重排当前页和窗口框架，隐藏页在再次显示时补布局；不重建窗口，不丢失 RCON 连接或未保存输入，选择立即保存到启动器 `settings.json`，不修改 `Tonga.cfg`。主机/LAN/轮换地图和模式下拉框显示 BFV 官方双语名，内部发送值保持不变。
+- 0.7.1 主窗口为无边框 HUD 框架，不再显示传统标题栏或品牌标题区；透明 HUD 指令轨右侧显示最小化/最大化（还原）/关闭，左侧按状态显示导航；指令轨空白区可拖动、双击最大化，窗口边缘 6px 可缩放；最大化限制在当前屏幕工作区。
+- 顶部的“返回启动页”在设置页和功能页显示，未解锁时只切换页面，解锁后断开 RCON、恢复 EAAC；“打开 TONGA 链接…”“刷新目录”初始隐藏，解锁后显示。`返回主菜单` 只在已解锁且非主菜单时显示。设置页的“连接 / 重新连接”和“断开 RCON”按钮初始禁用。
+- 启动成功后，插入功能页并默认选中“主菜单”，同时自动刷新服务器目录；`返回启动页`、`返回主菜单` 等顶部按钮按第 2.1 节显示。`返回启动页`（解锁状态）会断开 RCON、隐藏功能页并恢复 EAAC，不关闭 BFV。
+- RCON 连接丢失或设置页断开时，功能页再次隐藏并回到启动页。启动器关闭时恢复 EAAC 并断开连接。
+- 若 BFV 正在运行但没有加载 `Tonga.dll`（例如由 EAAC 保护的实例），点击“启动游戏”只显示“需要先退出 BFV”的说明，不会改 EAAC 文件；已验证该路径。
+- “启动游戏”进行中会依次显示检查环境、临时处理 EAAC、请求启动 BFV、等待 Steam/EA 官方链、检测 Twinkle、注入 Tonga.dll、连接本地 RCON 等状态文字；0.7.1 起点击“启动游戏”直接进入流程，启动确认框已移除。
+- 0.3.1 起，启动请求与原版一样是隐藏的 `ShellExecuteA` 请求，不直接向用户展示被请求拉起的中间 `bfv.exe`；最终 BFV 由 Steam/EA 官方链创建。等待期间“取消等待”可用，取消或关闭启动器会恢复 EAAC。
+
+**功能页**
+
+- **主菜单**：`创建在线对战`、`创建局域网对战`、`加入在线对战`、`浏览局域网对战` 四个入口；0.7.1 为左侧 2×2 命令甲板，右侧“更多工具”纵向工具栏提供 `地图轮换`、`服务器设置`、`控制台`、`管理` 和 `设置与诊断`。只切换页面，不隐式启动游戏；页签栏不显示。
+- **在线房间列表**：目录刷新、筛选、房间列表、详情、加入、旁观、复制 `tonga://`、打开链接；目录状态（加载中/房间数/页数/部分结果/错误）显示在本页工具栏，不再占用全局状态栏。
+- **在线房间设置**：服务器名、密码、地图（官方显示名/内部值提示）、模式、人数、票数、回合时间、Tickrate、禁用准备阶段、旁观/UseProxy 标志、保存到 `Tonga.cfg`、创建在线对战、更新运行中设置、重启回合。
+- **局域网房间设置**：与在线房间设置共享参数编辑器（含地图/模式官方显示名），另有私有 IPv4 网卡、显示名称、创建/停止广播、复制查房码和状态；代理选项在该页隐藏。
+- **局域网房间列表**：自动发现、手动 IP/查房码查询、列表、新鲜度、加入房间和返回主菜单；发现和定时器在离开页面/锁定时停止。
+- **地图轮换**：地图/模式以官方显示名列出并保留内部值，回合数选择，追加为 `内部地图路径;模式内部值;回合数` 行，编辑后发送 `maprotation`；带格式校验和确认。
+- **服务器设置**：载入/编辑 `ServerSettings.txt`，可保存回文件或发送 `serversettings`；发送前确认。
+- **控制台**：日志/RCON 摘要输出、控制台命令输入。敏感外观命令在日志中隐藏。
+- **管理**：输入玩家名称后发送 `switchteam`、`banplayer`、`kickplayer`（可选 `m_ReasonText`）；每次发送前确认。没有玩家列表展示。
+- **设置与诊断**：BFV/DLL 路径、RCON 主机/端口/密码（可显隐）、保存设置、重载配置、连接/断开、复制诊断、打开数据目录/日志、DLL SHA-256，以及“协议与边界说明”弹窗；0.5.0 起分别显示 TONGA 配置、启动器设置和启动器日志路径；0.6.1 移除了 `tonga://` 处理程序注册/状态项。
+- 采用 PerMonitorV2 DPI 感知，按 DPI 调整服务器列表列宽；支持 150% 缩放下的正常显示。
+
+## 8. 构建、测试与验证记录
+
+### 8.1 环境
+
+- Windows 10/11 x64；.NET SDK 8.0.423。本机安装有 .NET 8.0.11/8.0.15/8.0.29 与 .NET 10.0.8 的 Microsoft.NETCore.App / Microsoft.WindowsDesktop.App。
+- BFV 位于本机 Steam 库的 Battlefield V 目录，Steam AppID 为 1238810；EAAC 文件位于同一目录。
+- 本轮开始时 BFV 未运行，EAAC 文件为正常状态。
+- 测试机同时保留原版 TONGA 文件；原版运行时 `useMaxima=0`、mods=0，默认客户端启动路径是 `ShellExecuteA`（不是 Maxima）。
+- 本轮真实启动测试结束后，测试用 BFV 和启动器均已关闭，EAAC 活动文件已恢复；未修改 `bfv.exe`、`Tonga.dll`、`Tonga.cfg` 或原版 `TongaLauncher.exe`。
+
+### 8.2 自动化测试（25 项通过）
+
+`tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe`：
+
+- URI 形式与解析（0.6.1 起不再测试关联命令格式）
+- SHA-256 认证向量
+- client/server/updateserver/restartround/console/switchteam/banplayer/kickplayer/maprotation/serversettings 命令结构与字符串类型
+- 4 字节长度前缀帧编码
+- `Tonga.cfg` 读写和未知字段保留
+- 启动器设置 JSON 读写（含界面语言与 `tongaDllPathExplicit`）
+- Tonga.dll 解析顺序：启动器目录优先、`%APPDATA%\TONGA` 回退、显式路径优先、缺失返回空
+- 启动器数据目录：可写启动器目录优先，否则回退 `%LOCALAPPDATA%\TongaPilot`；旧 `%LOCALAPPDATA%\TongaLan` 中缺失的 `settings.json`/`launcher.log` 导入便携目录或新回退目录；不覆盖已有文件、保留旧文件、不迁移 `Tonga.cfg`；当前目录等于旧目录时不导入
+- 语言规范化、默认简体中文、英文字典及 `en-US.lan.json` / `en-US.online.json` 叠加词典加载与格式化、地图/模式官方显示名条目、`settings.json` 语言字段
+- `ServerSettingsStore` 缺失文件、UTF-8 无 BOM 保存和文本往返
+- `RotationText` 空输入、行号错误、非法回合数和合法文本规范化
+- 日志控制端口与运行时生成的 RCON 密码提取
+- Steam `libraryfolders.vdf` / `appmanifest` 解析
+- 公共 API 分页、去重、部分失败、详情和首页失败
+- `TcpListenerTable` 的本地 listener 发现
+- mock RCON：认证、greeting、console、keepalive、autherror
+- 注入参数校验
+- 当前进程的 `Tonga.dll` 模块状态、`kernel32.dll` 存在性与 `Tonga.dll` 缺失检测
+- EAAC 临时改名/恢复：正常改名、覆盖旧 `.bak`、已禁用、未安装、冲突等分支（使用临时目录，不触碰真实 BFV 文件）
+- LL1 局域网房间协议、查房码、网段/主机校验和房间归属测试
+- 本机回环 UDP 局域网目录 Q→R→A→C 握手；不访问真实 BFV 或外部网络
+
+### 8.3 真实环境验证与修复记录
+
+- 0.6.0 的 Debug 与 Release 构建均为 0 警告、0 错误；23 项自动化测试在 Debug 与 Release 下均通过。0.3.2 历史记录中的真实 BFV/EAAC 验证仍保留；0.3.3、0.4.0、0.5.0、0.6.0、0.6.1、0.7.0 和 0.7.1 未重新执行真实 BFV 启动链。
+- 0.6.1（2026-12-21，移除 `tonga://` 处理程序注册 UI 与 `TongaUriRegistration`）：Debug 与 Release 构建均为 0 警告、0 错误；23 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与 `--ui-smoke-tab=1` 设置页）均退出码 0。发布可执行文件版本为 0.6.1，两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。
+- 0.7.0（2026-12-21，无页签按钮导航、内部标题栏、BFV 官方地图/模式显示名、语言切换优化）：Debug 与 Release 构建均为 0 警告、0 错误；23 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与 `--ui-smoke-tab=1` 设置页）均退出码 0。发布可执行文件版本为 0.7.0；框架依赖版 3,406,432 字节（SHA-256 `63700B09BE7DD71681D11AFA262EC98B580D6F220D63076522DCDA648F72C166`），自包含版 164,857,461 字节（SHA-256 `D7059F97346C8FD2268B273E7440DFB2DFCD82F13AAE5CAF318CAA29B7445DFB`）；两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。
+- 0.7.0 本机 UI 自动化核对：启动页→“设置与诊断”→返回启动页；内部最小化/最大化/还原/关闭；最大化到当前工作区；窗口外框左右上下及四角命中 `WM_NCHITTEST`；状态栏语言选择器切换中文/English 并保持设置页下拉同步；语言切换后隐藏设置页再显示时完整布局；UI 自动化还通过真实“关闭”按钮退出。系统日志实测语言切换约 0.09–0.24 秒（旧实现最坏约 3.2 秒）。主菜单、在线房间设置、在线房间列表的中英文外观和地图/模式官方显示名曾用未纳入仓库的临时 QA 入口截图核对，该入口已移除；常规代码仍要求 RCON 认证才显示功能页。本轮未运行真实 BFV、EAAC 改名、RCON、Host/Join 或真实双机局域网探针。
+- 0.7.1（2026-12-21，HUD / Sci-Fi FUI 视觉重构）：Debug 与 Release 构建均为 0 警告、0 错误；23 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与 `--ui-smoke-tab=1` 设置页）均退出码 0。发布可执行文件版本为 0.7.1；框架依赖版 3,422,304 字节（SHA-256 `BE32250A28583689EE28DA24CB5878F96D12798FC70D6C34674E6A4BF125F257`），自包含版 164,873,333 字节（SHA-256 `336DEB433BC587A981B4413CCF13706251EDA4E9C0168134DDED2A09284A3A5D`）；两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。启动页、主菜单、设置页、在线房间设置、在线房间列表、局域网设置/列表、地图轮换、服务器设置、控制台和管理页的中英文外观通过未纳入仓库的临时离屏预览（150% DPI）核对，预览入口已移除；本轮同时移除了启动页/主菜单的占位遥测图表，并核对了行内标签/输入/按钮的垂直居中和按钮 margin。启动确认框已移除，其余消息/确认/输入弹窗改用 HUD 弹窗并精简文案；临时离屏预览核对了一个 HUD 确认弹窗的布局并确认可正常关闭，预览入口已移除；其余弹窗沿用同一 `HudDialog`/`UiMessageBox` 布局，未逐一通过真实操作触发。常规代码仍要求 RCON 认证后才显示功能页。未重新运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
+- 0.8.0（2026-12-21，页面/功能模块化与在线/LAN 解耦）：Debug 与 Release 构建均为 0 警告、0 错误；25 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与同时传入 `--ui-smoke-tab=1` 的设置页）均退出码 0。发布可执行文件版本为 0.8.0；框架依赖版 3,429,984 字节（SHA-256 `BB1E78286F4D0A5FEE572D1150979D5FBEC64BCF0E6DA7E45B49C00456F0A617`），自包含版 164,881,013 字节（SHA-256 `2F9134CF5516C9872FAD97C4E8C5C98DA85306217242253C3409A189E9290E12`）；两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。本轮只做架构重构与离线/UI 冒烟验证，未重新运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
+- UI 冒烟测试（`--ui-smoke-test`，设置页冒烟需同时传入 `--ui-smoke-test --ui-smoke-tab=1`）在 Debug、Release、框架依赖发布版、自包含发布版上均退出码 0；初始界面只有“启动 / 设置与诊断”，且不会自动刷新服务器目录。0.4.0 曾核对启动页、主菜单、在线房间设置、局域网房间设置和设置页的布局；0.5.0 通过临时离屏绘制核对启动页、设置页和主要功能页在 150% DPI 下的布局（未把该工具加入仓库）；0.6.0 另核对设置页的 Tonga.dll 来源/哈希、默认版本按钮和打开启动器目录按钮，并确认日志中的 Tonga.dll 路径来自启动器目录；0.6.1 核对设置页已无“注册 tonga:// 处理程序”按钮、处理程序状态行，诊断信息不含 tonga:// handler 行。中英文界面均核对。
+- 原版 TONGA 真实启动验证（2026-12-21）：
+  - 在首页点击“启动 TONGA”后，EAAC 活动文件被改名为 `.bak`；欢迎页点击“开始游戏”后，发出隐藏的 `ShellExecuteA` 请求。
+  - 14:59:29 Steam 收到 `steam://run/1238810//`；`EASteamLauncher.exe` 于 14:59:40 启动 BFV（PID 98800，父进程 EASteamLauncher，祖进程 steam.exe）。14:59:44 TONGA 运行时写出 `Remote control is listening on port 11790`，随后原版 UI 解锁；启动过程未出现发行平台错误对话框。
+  - 该注入成功后，本启动器以“BFV 已运行且 Tonga.dll=Loaded”附加到该游戏，RCON 认证成功并解锁功能页（已运行游戏的附加路径）。
+- 本启动器 0.3.1 真实端到端验证（2026-12-21）：
+  - **Debug 版**：15:15:49 启动；15:15:51 禁用 EAAC 并发出隐藏启动请求；隐藏的初始 bfv.exe（PID 59724）退出后，最终 BFV（PID 464，父进程 EASteamLauncher）于 15:17:14 由 Steam 链启动；15:17:16 检测到 `Extension.Twinkle.Codec.dll`，15:17:17 注入 `Tonga.dll` 并恢复 EAAC；15:17:20 RCON 认证成功；15:17:21 功能页解锁；15:17:22 测试成功，监视器记录 `errorWindow=False`。
+  - **框架依赖发布版**（`dist\Tonga-Pilot\TongaPilotLauncher.exe`）：15:19:18 启动；15:19:20 禁用 EAAC 并发出隐藏请求；最终 BFV（PID 5104，父进程 EASteamLauncher）于 15:20:40 由 Steam 链启动；15:20:43 EAAC 已恢复；15:20:47 功能页出现；测试在 86 秒时成功，监视器记录 `errorWindow=False`。
+  - 两次测试的最终 BFV 窗口均为 `Battlefield™ V`，模块表包含 `Extension.Twinkle.Codec.dll` 与 `Tonga.dll`；本启动器日志记录 RCON 已连接 `127.0.0.1:11790`。Debug 测试中服务器目录刷新为 128 个房间。
+- 本启动器 0.3.2 运行时滚动验证（2026-12-21）：
+  - App 项目保持 `TargetFramework=net8.0-windows`，增加 `<RollForward>LatestMajor</RollForward>`。生成的运行配置仍以 `8.0.0` 为目标版本，并包含 `"rollForward": "LatestMajor"`。
+  - 框架依赖发布版 `--ui-smoke-test` 默认运行在 **.NET 10.0.8**（退出码 0）；设置 `DOTNET_ROLL_FORWARD=Minor` 时运行在 **.NET 8.0.29**（退出码 0）；自包含发布版使用内置的 .NET 8.0.29（退出码 0）。
+  - 框架依赖发布版在 **.NET 10.0.8** 下完成完整端到端：15:30:35 启动日志记录 `Runtime: .NET 10.0.8`；15:30:36 禁用 EAAC；15:30:37 发出隐藏启动请求；最终 BFV（PID 61140，父进程 EASteamLauncher）于 15:32:00 启动；15:32:03 检测到 Twinkle；15:32:04 注入并恢复 EAAC；15:32:07 RCON 认证；15:32:08 功能页解锁；15:32:09 测试成功（约 92 秒），`errorWindow=False`。
+  - 说明：测试机已安装 .NET 10.0.8 与 .NET 8.0.29；实际选择最新主版本，.NET 9 或其他未来主版本未在该环境单独验证。
+- 0.3.0 问题现象与 0.3.1 修复：
+  - 0.3.0 实现以可见窗口、游戏目录作为工作目录调用 `Process.Start`，只跟踪一个 BFV 进程，并设置了固定的启动/注入等待上限。真实测试中 BFV 显示了 `Please launch the game from your distribution platform` 对话框，未完成注入。
+  - 0.3.1 改为与原版 TONGA 相同的 `ShellExecuteA(0, "open", bfv.exe, "", "", SW_HIDE)`；监视线程每 200 ms 扫描所有 `bfv.exe`，检测到 Twinkle 后立即注入并恢复 EAAC；移除了固定总超时，并提供“取消等待”。上述 Debug 与发布版端到端验证均未再出现该错误窗口。
+  - 原版在 mods=1 时会增加 `-dataPath "ModData\..."` 参数，在 useMaxima=1 时走 Maxima；本机原版这两项均为 0，因此本次只对齐默认客户端启动路径。
+- **注入器自测**：用 [TongaPilotInjectTest.c](../../tests/TongaPilotInjectTest.c) 编译无害 DLL，运行
+  `TongaPilot.Tests.exe --inject-selftest <dll>`，向同用户、无保护的 `cmd.exe` 注入成功；结果为 `Injected` 且目标模块列表出现测试 DLL。这说明 `DllInjector` 的 Win32 代码本身在普通进程上有效。
+- 0.6.0 随附的 `runtime/Tonga.dll`（来自当前 `%APPDATA%\TONGA\Tonga.dll`，9,426,944 字节）SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`；启动器只复制/读取，未修改其内容。
+- 测试后 EAAC 活动文件（`EAAntiCheat.GameServiceLauncher.exe`）SHA-256 与测试前一致：`50B14DB983FCD4DD4240065694A31B31A77959B5E48BF8600AC17E07C7019BA6`。`Tonga.cfg` 修改时间仍为 2026-12-21 11:01:27，未被启动器改写；测试用启动器和 BFV 进程均已关闭。
+
+### 8.4 真实验证范围与仍未确认的操作
+
+- 真实启动、注入、EAAC 恢复、RCON 认证和功能页解锁已由本轮 Debug 与发布版端到端验证确认；“已有 Tonga.dll 加载时只附加 RCON”的路径也已通过原 TONGA 启动的游戏验证。
+- 真实会话中曾从本启动器的 UI 发送过一次 Join（房间 #52481，15:03:48），运行时记录 `Launcher: join ...` 后随即 `Client: left the game (lost the connection)`；未确认成功入房。Host、updateserver、restartround、consolecmd、管理、地图轮换与服务器设置未在本次验证中确认真实游戏内效果；这些命令的命令结构与字符串类型已有 builder/mock 测试覆盖，实际效果仍取决于 TONGA 运行时状态、Rendezvous、BFV 版本和反作弊环境。
+- 本实现不包含原版的 Maxima、mod（`-dataPath`）和 Frosty 启动路径；当前本机原版配置中 `useMaxima`/mods 均为 0，默认客户端路径已对齐。
+- 显式只读 RCON 探测仍可用于事后检查（需 BFV + Tonga.dll 正在运行；只发送 authenticate 与客户端 keepalive，不发送游戏状态命令）：
+
+```powershell
+tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe --rcon-probe
+```
+
+## 9. 已知边界和后续工作
+
+1. **EAAC**：已按 TONGA 的方式实现临时改名处理，并完成本机真实启动/注入/恢复链路验证。仍存在的限制：BFV 已在 EAAC 保护下运行时无法对已启动进程补做；EAAC 文件被占用/权限不足时改名失败；启动器崩溃或断电时可能留下 `.bak`。
+2. **真实操作范围**：启动、注入、EAAC 恢复、RCON 认证和功能页解锁已验证；Join、Host、更新/重启、控制台、管理、地图轮换与服务器设置未在本次验证中确认实际游戏内效果。
+3. **运行时版本**：不同 TONGA 版本可能修改命令字段或 greeting 形状；`RconClient` 会记录被拒绝/不可解析的回复，但不会自动适配字段。
+4. **主机和加入的真实行为**：本实现发送的字段与当前启动器匹配，但实际切换房间/开局还取决于运行时状态、Rendezvous、BFV 版本和反作弊环境。
+5. **管理与设置**：已实现 `switchteam`、`banplayer`、`kickplayer` 的输入/确认/发送，使用手动玩家名称；地图轮换与 `ServerSettings.txt` 文本编辑也已加入，但都未在真实 TONGA 主机验证。`banlist`、`dedicated` 等未实现，没有在线玩家列表，也没有结构化的所有服务器设置控件。
+6. **插件/Mod**：没有插件部署、Frosty 集成、Mod 校验或自动服务端文件同步。
+7. **自更新**：没有自动更新或从官方服务下载运行时文件；使用 `Tonga.dll` 需要用户自行确认信任。
+8. **链接房间解析**：依赖公共 API 的详情接口；离线/未公开房间无法解析。
+9. **未签名**：发布的可执行文件没有 Authenticode 签名；Windows SmartScreen 可能提示。
+10. **许可**：`Tonga.dll`、BFV、TONGA 官方服务和既有联机工具的许可仍需单独确认；本实现没有复制这些运行时文件或既有工具的源码。
+11. **.NET 运行时**：框架依赖版最低目标为 .NET 8 Desktop Runtime，`LatestMajor` 会使用本机已安装的最新主版本；已验证 .NET 8.0.29 与 .NET 10.0.8，未单独验证 .NET 9 或未来版本。自包含版固定内置 .NET 8.0.29，不依赖本机 .NET，也不会随机器上安装的更高版本切换运行时。
+12. **界面语言**：目前支持简体中文与 English，尚未覆盖 TONGA 支持的全部语言；语言设置只影响启动器界面，不改变 TONGA 运行时语言。底部状态栏最右侧和设置页的选择会同步。后续扩展语言时需补充内嵌字典、测试和界面文案核对。
+13. **局域网路径**：LL1 目录协议依据对参考工具的公开消息观察实现，UDP 42618/游戏端口 25200；需要 Windows 防火墙允许专用网络。仅支持同一私有 IPv4 子网，不支持 IPv6、跨子网、离线 BFV 或私有 TUN/中继。真实双机 BFV 主机/加入和进图效果尚未验证，不能视为已完成离线局域网功能。
+14. **系统原生控件外观**：组合框下拉箭头与数字框微调按钮仍由 Windows 绘制；其字段背景、文本、焦点和整体页面已套用 Tonga-Pilot 主题。
+15. **启动器数据位置**：`settings.json` 与 `launcher.log` 默认在启动器目录；若启动器目录不可写（例如安装在 `Program Files` 下）会回退 `%LOCALAPPDATA%\TongaPilot`，此时不会导入或写入启动器目录。旧 `%LOCALAPPDATA%\TongaLan` 的启动器文件只为迁移保留并作为备份；`Tonga.cfg`、`ServerSettings.txt`、`api-identity.pem`、`Profiles` 和 TONGA 日志属于 TONGA 运行时，继续固定在 `%APPDATA%\TONGA`，迁移启动器数据不会改变这些运行时文件。
+16. **Tonga.dll 分发**：静态 `Tonga.dll` 随启动器目录附带（`runtime/Tonga.dll` -> exe 同目录），默认优先启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退。若启动器目录缺少该文件或用户手动指定其他路径，回退行为生效；旧 AppData 副本不自动删除。启动器不修改、替换或自动下载 Tonga.dll；Tonga.dll 的再分发/修改许可仍需单独确认。
+
+## 10. 参考
+
+- [MARNE Launcher API 文档](https://marne.io/wiki/launcher-api)（页面包含旧的 `password` 字段说明；当前运行时实际使用 `m_Password`，以实现和测试为准）
+- 公共目录：`https://api.marne.io/v2/games/bfv/servers`
+- 运行时接口与行为约束：[TONGA 运行时接口与行为约束](../TONGA运行时接口与行为约束.md)
+- 项目说明：[README](../../README.md)
+

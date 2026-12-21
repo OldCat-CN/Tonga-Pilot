@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">Tonga-Pilot TP + V launcher icon, orange V, small-size variant</title>
+  <desc id="desc">A simplified version of the Tonga-Pilot TP + V icon for 16 to 48 pixel use, with a larger lockup, a warm orange V, and cyan TP on a dark launcher tile.</desc>
+  <defs>
+    <linearGradient id="tileFill" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0D2636"/>
+      <stop offset="0.46" stop-color="#07141E"/>
+      <stop offset="1" stop-color="#02070C"/>
+    </linearGradient>
+    <radialGradient id="tileCool" cx="0.3" cy="0.18" r="0.88">
+      <stop offset="0" stop-color="#22D6F2" stop-opacity="0.34"/>
+      <stop offset="0.5" stop-color="#0A6E8B" stop-opacity="0.1"/>
+      <stop offset="1" stop-color="#02070C" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="tileBlue" cx="0.84" cy="0.86" r="0.7">
+      <stop offset="0" stop-color="#2C6BFF" stop-opacity="0.22"/>
+      <stop offset="0.45" stop-color="#173C8F" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#02070C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="tileEdge" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#B8F8FF" stop-opacity="0.76"/>
+      <stop offset="0.45" stop-color="#3AC7DD" stop-opacity="0.4"/>
+      <stop offset="1" stop-color="#1B4A8C" stop-opacity="0.6"/>
+    </linearGradient>
+    <linearGradient id="tFill" gradientUnits="userSpaceOnUse" x1="56" y1="78" x2="432" y2="360">
+      <stop offset="0" stop-color="#E8FAFF"/>
+      <stop offset="0.4" stop-color="#C6F8FF"/>
+      <stop offset="0.75" stop-color="#8AEDFF"/>
+      <stop offset="1" stop-color="#5FE4FA"/>
+    </linearGradient>
+    <linearGradient id="vFill" gradientUnits="userSpaceOnUse" x1="90" y1="186" x2="432" y2="464">
+      <stop offset="0" stop-color="#FFB45C"/>
+      <stop offset="0.32" stop-color="#FF8A36"/>
+      <stop offset="0.66" stop-color="#FA7428"/>
+      <stop offset="0.88" stop-color="#EE5A1E"/>
+      <stop offset="1" stop-color="#D54A18"/>
+    </linearGradient>
+    <clipPath id="tileClip">
+      <rect x="8" y="8" width="496" height="496" rx="112"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#tileClip)">
+    <rect x="8" y="8" width="496" height="496" fill="url(#tileFill)"/>
+    <rect x="8" y="8" width="496" height="496" fill="url(#tileCool)"/>
+    <rect x="8" y="8" width="496" height="496" fill="url(#tileBlue)"/>
+  </g>
+  <rect x="8" y="8" width="496" height="496" rx="112" fill="none" stroke="url(#tileEdge)" stroke-width="4"/>
+
+  <g transform="translate(256 256) scale(1.04) translate(-256 -256)">
+    <g transform="translate(0 -10)">
+      <path d="M42.5 194V239.5L226 456H286L469.5 239.5V194H435.5L256 411L76.5 194Z" fill="url(#vFill)"/>
+      <path d="M54 83H230V146H176V266L108 185V146H54Z" fill="url(#tFill)"/>
+      <path d="M259 83H412L454 125V153L388 236H323V276L259 350Z M323 134H396V150L362 186H323Z" fill="url(#tFill)" fill-rule="evenodd"/>
+    </g>
+  </g>
+</svg>

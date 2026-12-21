@@ -1,0 +1,433 @@
+using System;
+using System.Drawing;
+using System.Net.Sockets;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using TongaPilot.Core;
+
+namespace TongaPilot;
+
+/// <summary>
+/// LAN room setup and directory broadcast. It is independent from the online
+/// pages: online map/mode suggestions arrive only through the neutral hub.
+/// </summary>
+internal sealed class LanHostPage : AppPage
+{
+    private HostSettingsEditor _editor = null!;
+    private ComboBox _adapterCombo = null!;
+    private Button _refreshAdaptersButton = null!;
+    private TextBox _displayNameBox = null!;
+    private Button _createButton = null!;
+    private Button _stopButton = null!;
+    private Button _copyCodeButton = null!;
+    private Button _backButton = null!;
+    private Label _statusLabel = null!;
+    private readonly System.Windows.Forms.Timer _lifecycleTimer = new() { Interval = 2000 };
+    private LanDirectoryHost? _directoryHost;
+    private bool _hostBusy;
+    private string _statusSource = "尚未创建局域网房间。";
+    private object?[] _statusArgs = Array.Empty<object?>();
+
+    public LanHostPage(ILauncherHost host)
+        : base(PageIds.LanSetup, "局域网房间设置", host)
+    {
+        View.AutoScroll = true;
+        BuildUi();
+        _lifecycleTimer.Tick += (_, _) => OnLanLifecycleTick();
+        Host.MapOptions.MapSuggested += OnMapSuggested;
+        Host.MapOptions.ModeSuggested += OnModeSuggested;
+    }
+
+    public override void OnActivated()
+    {
+        _editor.ClearSelection();
+    }
+
+    public override void BindFromSettings()
+    {
+        var host = HostSettings.FromConfig(Host.Config);
+        _editor.Bind(host, false, Host.Settings.HostLevel, Host.Settings.HostMode);
+        if (string.IsNullOrWhiteSpace(_displayNameBox.Text))
+            _displayNameBox.Text = host.ServerName;
+    }
+
+    public override object? CaptureLanguageState() =>
+        new MapModeSelection(_editor.MapText, _editor.ModeText);
+
+    public override void RestoreLanguageState(object? state)
+    {
+        if (state is not MapModeSelection selection)
+            return;
+        _editor.SelectMapValue(selection.Map);
+        _editor.SelectModeValue(selection.Mode);
+    }
+
+    public override void RefreshLanguage()
+    {
+        RefreshStatusText();
+        _editor.UpdateMapHint();
+        _editor.UpdateModeHint();
+        _adapterCombo?.Invalidate();
+    }
+
+    public override void OnFeatureAccessChanged(bool granted)
+    {
+        if (!granted)
+            StopLanHostBroadcast(null);
+    }
+
+    public override void Dispose()
+    {
+        Host.MapOptions.MapSuggested -= OnMapSuggested;
+        Host.MapOptions.ModeSuggested -= OnModeSuggested;
+        _lifecycleTimer.Stop();
+        _lifecycleTimer.Dispose();
+        StopLanHostBroadcast(null);
+    }
+
+    private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
+
+    private void OnModeSuggested(string mode) => RunOnUi(() => _editor?.AddModeChoice(mode));
+
+    private void BuildUi()
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            BackColor = Color.Transparent,
+            Padding = new Padding(4)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        var row = 0;
+        var title = new Label
+        {
+            Text = "局域网房间设置",
+            AutoSize = true,
+            Font = UiTheme.PageTitleFont,
+            Margin = new Padding(0, 4, 0, 4)
+        };
+        layout.Controls.Add(title, 0, row);
+        layout.SetColumnSpan(title, 2);
+        row++;
+
+        var explanation = new Label
+        {
+            Text = "设置房间参数和局域网网卡后创建局域网对战。",
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        layout.Controls.Add(explanation, 0, row);
+        layout.SetColumnSpan(explanation, 2);
+        row++;
+
+        _editor = new HostSettingsEditor(layout, row);
+        _editor.SetUseProxyVisible(false);
+        row = _editor.NextRow;
+
+        _adapterCombo = new ComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 340,
+            Margin = new Padding(0, 2, 6, 2)
+        };
+        _adapterCombo.SelectedIndexChanged += (_, _) => UpdateButtons();
+        _refreshAdaptersButton = UiFactory.MakeSmallButton("刷新网卡");
+        _refreshAdaptersButton.Click += (_, _) => ReloadAdapters();
+        var adapterRow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        adapterRow.Controls.Add(_adapterCombo);
+        adapterRow.Controls.Add(_refreshAdaptersButton);
+        UiTheme.CenterFlowChildren(adapterRow);
+        UiFactory.AddHostRow(layout, row++, "局域网网卡", adapterRow);
+
+        _displayNameBox = new TextBox
+        {
+            Dock = DockStyle.Fill,
+            PlaceholderText = "局域网中显示的房间名称"
+        };
+        UiFactory.AddHostRow(layout, row++, "局域网显示名称", _displayNameBox);
+
+        var note = new Label
+        {
+            Text = "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；直接局域网加入需要双方 BFV/TONGA 版本兼容。",
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            MaximumSize = new Size(1000, 0),
+            Margin = new Padding(0, 8, 0, 8)
+        };
+        layout.Controls.Add(note, 0, row);
+        layout.SetColumnSpan(note, 2);
+        row++;
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 6, 0, 0)
+        };
+        _createButton = UiFactory.MakeActionButton("创建局域网对战");
+        _createButton.Click += async (_, _) => await CreateLanHostAsync();
+        _stopButton = UiFactory.MakeSmallButton("停止局域网广播");
+        _stopButton.Click += (_, _) => StopLanHostBroadcast("局域网广播已停止。");
+        _copyCodeButton = UiFactory.MakeSmallButton("复制查房码");
+        _copyCodeButton.Click += (_, _) => CopyLanHostCode();
+        _backButton = UiFactory.MakeSmallButton("返回主菜单");
+        _backButton.Click += (_, _) => Host.Navigate(PageIds.MainMenu);
+        buttons.Controls.Add(_createButton);
+        buttons.Controls.Add(_stopButton);
+        buttons.Controls.Add(_copyCodeButton);
+        buttons.Controls.Add(_backButton);
+        layout.Controls.Add(buttons, 0, row);
+        layout.SetColumnSpan(buttons, 2);
+        row++;
+
+        _statusLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            MaximumSize = new Size(1000, 0),
+            Margin = new Padding(0, 8, 0, 0),
+            Text = "尚未创建局域网房间。"
+        };
+        layout.Controls.Add(_statusLabel, 0, row);
+        layout.SetColumnSpan(_statusLabel, 2);
+
+        View.Controls.Add(layout);
+        ReloadAdapters();
+        SetStatus("尚未创建局域网房间。");
+        UpdateButtons();
+    }
+
+    private void ReloadAdapters()
+    {
+        if (_adapterCombo is null)
+            return;
+
+        var previous = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
+        _adapterCombo.BeginUpdate();
+        try
+        {
+            _adapterCombo.Items.Clear();
+            foreach (var adapter in LanNetworkAdapter.Discover())
+                _adapterCombo.Items.Add(new LanAdapterItem(adapter));
+
+            if (previous is not null)
+            {
+                for (var i = 0; i < _adapterCombo.Items.Count; i++)
+                {
+                    if (_adapterCombo.Items[i] is LanAdapterItem item &&
+                        item.Adapter.Address.Equals(previous.Address) &&
+                        item.Adapter.InterfaceIndex == previous.InterfaceIndex)
+                    {
+                        _adapterCombo.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            if (_adapterCombo.SelectedIndex < 0 && _adapterCombo.Items.Count > 0)
+                _adapterCombo.SelectedIndex = 0;
+        }
+        finally
+        {
+            _adapterCombo.EndUpdate();
+        }
+
+        if (_adapterCombo.Items.Count == 0)
+            SetStatus("未找到可用的私有 IPv4 网卡。");
+        UpdateButtons();
+    }
+
+    private void UpdateButtons()
+    {
+        if (_createButton is null || _adapterCombo is null)
+            return;
+
+        var running = _directoryHost is not null;
+        var hasAdapter = _adapterCombo.SelectedItem is LanAdapterItem;
+        _createButton.Enabled = !_hostBusy && hasAdapter;
+        _stopButton.Enabled = !_hostBusy && running;
+        _copyCodeButton.Enabled = !_hostBusy && running;
+        _adapterCombo.Enabled = !_hostBusy && !running;
+        _refreshAdaptersButton.Enabled = !_hostBusy && !running;
+        _displayNameBox.Enabled = !_hostBusy && !running;
+    }
+
+    private async Task CreateLanHostAsync()
+    {
+        if (_hostBusy)
+            return;
+
+        var host = _editor.Read(out var error);
+        if (error is not null)
+        {
+            UiMessageBox.Show(View, error, Loc.T("创建局域网对战"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (_adapterCombo.SelectedItem is not LanAdapterItem adapterItem)
+        {
+            UiMessageBox.Show(View, Loc.T("请选择局域网网卡。"), Loc.T("创建局域网对战"),
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var label = _displayNameBox.Text.Trim();
+        if (!LanWire.IsValidLabel(label))
+        {
+            UiMessageBox.Show(View, Loc.T("请输入 1–32 个字符的局域网显示名称。"), Loc.T("创建局域网对战"),
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (host.UseProxy)
+        {
+            UiMessageBox.Show(View, Loc.T("创建局域网对战前必须关闭使用代理。"), Loc.T("创建局域网对战"),
+                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (UiMessageBox.Show(View,
+                Loc.T("将使用当前设置创建房间并开始局域网广播。"),
+                Loc.T("创建局域网对战"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        _hostBusy = true;
+        UpdateButtons();
+        try
+        {
+            if (!await Host.EnsureRuntimeAsync())
+                return;
+            Host.Navigate(PageIds.LanSetup);
+
+            StopLanHostBroadcast(null);
+            var directory = new LanDirectoryHost(adapterItem.Adapter, label);
+            directory.Start();
+            _directoryHost = directory;
+            _lifecycleTimer.Start();
+
+            await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
+            SetStatus("局域网房间正在广播。查房码: {0}", directory.Room.ShareCode);
+            Host.Log.Info("LAN room broadcast started.");
+        }
+        catch (SocketException ex)
+        {
+            StopLanHostBroadcast(null);
+            Host.Log.Error("Could not start the LAN directory: " + ex.Message);
+            SetStatus("创建局域网房间失败。");
+            if (!View.IsDisposed)
+            {
+                UiMessageBox.Show(View,
+                    Loc.T("无法开始局域网广播，请检查网络设置后重试。"),
+                    Loc.T("局域网对战"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            StopLanHostBroadcast(null);
+            Host.Log.Error("Could not create the LAN room: " + ex.Message);
+            SetStatus("创建局域网房间失败。");
+            if (!View.IsDisposed)
+            {
+                UiMessageBox.Show(View, Loc.T("创建局域网对战失败，请重试。"),
+                    Loc.T("局域网对战"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+        finally
+        {
+            _hostBusy = false;
+            if (!View.IsDisposed)
+                UpdateButtons();
+        }
+    }
+
+    private void CopyLanHostCode()
+    {
+        var host = _directoryHost;
+        if (host is null)
+            return;
+
+        try
+        {
+            Clipboard.SetText(host.Room.ShareCode);
+            SetStatus("已复制查房码: {0}", host.Room.ShareCode);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Clipboard access failed: " + ex.Message);
+            SetStatus("复制查房码失败，请稍后重试。");
+        }
+    }
+
+    private void OnLanLifecycleTick()
+    {
+        if (_directoryHost is null)
+        {
+            _lifecycleTimer.Stop();
+            return;
+        }
+
+        try
+        {
+            if (BfvLocator.FindRunning() is null)
+            {
+                _lifecycleTimer.Stop();
+                StopLanHostBroadcast("BFV 已退出，局域网广播已停止。");
+                Host.Log.Info("LAN broadcast stopped because BFV exited.");
+            }
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not check BFV while broadcasting a LAN room: " + ex.Message);
+        }
+    }
+
+    private void StopLanHostBroadcast(string? statusSource)
+    {
+        _lifecycleTimer.Stop();
+        var host = _directoryHost;
+        _directoryHost = null;
+        if (host is not null)
+        {
+            try { host.Dispose(); } catch { }
+        }
+
+        if (statusSource is not null)
+            SetStatus(statusSource);
+        UpdateButtons();
+    }
+
+    private void SetStatus(string source, params object?[] args)
+    {
+        _statusSource = source;
+        _statusArgs = args;
+        RefreshStatusText();
+    }
+
+    private void RefreshStatusText()
+    {
+        if (_statusLabel is null || _statusLabel.IsDisposed)
+            return;
+
+        _statusLabel.Tag = null;
+        _statusLabel.Text = _statusArgs.Length == 0
+            ? Loc.T(_statusSource)
+            : Loc.F(_statusSource, _statusArgs);
+    }
+}

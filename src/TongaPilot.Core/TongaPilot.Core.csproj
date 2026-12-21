@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Localization\en-US.json" LogicalName="TongaPilot.Core.Localization.en-US.json" />
+    <!-- Optional per-feature English catalog overlays, e.g. en-US.lan.json. -->
+    <EmbeddedResource Include="Localization\en-US.*.json" LogicalName="TongaPilot.Core.Localization.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

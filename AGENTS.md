@@ -1,0 +1,135 @@
+# AGENTS.md
+
+本文件供在本仓库工作的 AI/人类协作者使用。开始修改前请先读 `README.md`、`doc/整体设计与实现.md`、`doc/UI设计与实现.md`、`doc/架构与协同开发.md` 和 `doc/TONGA运行时接口与行为约束.md`；历史的过程记录、版本记录和验证日志在 `doc/development/`。
+
+## 项目定位
+
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前版本 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+
+- 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
+- App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
+- 项目当前没有第三方 NuGet 依赖。优先使用 BCL；确需新增依赖时说明原因，并确认不会破坏两种发布方式。
+- 面向用户的产品名称统一为 **Tonga-Pilot**（窗口标题、界面标题、消息框标题、程序集 Title/Product/Company、User-Agent、启动日志与 README/AGENTS）；内部标识统一使用 `TongaPilot`：解决方案 `TongaPilot.sln`、项目 `TongaPilot.*`、命名空间 `TongaPilot.Core`/`TongaPilot`、可执行文件 `TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`。旧的 `TongaLauncher.*`/`TongaLan` 标识不再使用；`TongaLauncher.exe` 仅指原版上游启动器，`%LOCALAPPDATA%\TongaLan` 仅作为一次性迁移来源保留。
+- 不要把这当成 TONGA 运行时的替代品：`Tonga.dll`、BFV 和官方服务仍是必需的。0.6.0 起 `runtime/Tonga.dll` 作为静态运行时伴随文件随启动器发布，构建时复制到 exe 同目录；不要修改、重写或自行替换其内容，版本更新需同步记录哈希与文档。
+
+## 仓库结构
+
+| 路径 | 职责 |
+| --- | --- |
+| `src/TongaPilot.Core/` | 与 UI 无关的配置、公共目录 API、RCON 协议、URI、EAAC 临时改名、DLL 注入、进程/端口发现、单实例和日志，以及 `ServerSettingsStore`、`RotationText` 等纯逻辑。 |
+| `src/TongaPilot.App/` | WinForms 入口和外壳；功能页按 `Pages/Online/`、`Pages/Lan/`、`Pages/Tools/` 拆分，页面逻辑通过 `AppPage` / `ILauncherHost` 与外壳协作。 |
+| `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`）及来源/哈希说明；构建时复制到 exe 同目录。 |
+| `tests/TongaPilot.Tests/` | 自包含控制台测试运行器，只引用 Core；另有显式的本机诊断/注入探针。 |
+| `doc/` | 当前整体设计与实现文档；历史过程记录、版本实施记录和验证日志在 `doc/development/`。 |
+| `dist/` | 已发布程序文件；每次修改源码后都要重新生成，不要手工改动。 |
+
+### 代码组织
+
+- Core 命名空间为 `TongaPilot.Core`，UI 命名空间为 `TongaPilot`。启用 nullable 和 implicit usings，使用文件范围命名空间、4 空格缩进。
+- 新的可测试协议、文件或进程逻辑放在 Core；不要为测试而给 App 增加 WinForms 依赖到测试项目。
+- 0.8.0 起 `MainForm` 只保留外壳职责：`MainForm.cs` 负责窗口/服务组装/`ILauncherHost`，`MainForm.Start.cs` 负责启动页与门禁，`MainForm.Runtime.cs` 负责启动/注入/RCON 会话，`MainForm.Settings.cs` 负责设置与诊断，`MainForm.Chrome.cs` 负责 HUD 指令轨/窗口导航。不要把功能页逻辑塞回这些文件。
+- 功能页继承 `AppPage`（页面契约见 `src/TongaPilot.App/AppPage.cs`），拥有自己的控件/字段/状态，通过 `ILauncherHost` 使用共享服务和导航，并通过 `AppPageRegistry` / `PageCatalog` 注册。在线页面在 `Pages/Online/`，局域网页面在 `Pages/Lan/`，工具页在 `Pages/Tools/`。**在线与局域网页面不得直接互相引用或访问对方字段**；需要共享时新增中立的接口/服务（如 `MapModeOptions`、`DirectoryStatus`、`ILauncherHost` 的小方法）。页面之间只通过 `Host.Navigate(PageIds.Xxx)` 跳转。
+- 页面生命周期方法按需实现：`OnActivated` / `OnDeactivated` 处理页面切换（如 LAN 发现启停），`OnFeatureAccessChanged` 处理门禁/RCON 断开清理，`RefreshLanguage` / `CaptureLanguageState` / `RestoreLanguageState` 处理语言切换，`BindFromSettings` / `SaveToSettings` 处理设置读写，`Dispose` 释放定时器/目录浏览器并解除订阅。加载页面时不要依赖其他页面的实例状态。
+- `MainForm` 的 `ApplyLanguage`、`SetFeatureUi`、设置保存和配置重载必须通过 `AppPageRegistry` 遍历页面，不枚举具体页面控件，也不要恢复页面级 switch/硬编码列表。
+- 新增页面时优先只修改：新页面文件、`PageIds.cs`、`PageCatalog.cs`、菜单/导航入口以及对应 `en-US*.json`；如需要修改中心外壳代码，PR 中明确说明原因。
+- 文件路径统一通过 `AppPaths` 和现有 Core 方法解析，不要在 UI 里硬编码 `%APPDATA%`、`%LOCALAPPDATA%` 或本机绝对路径。
+- 新增的 UI 文案和用户可见错误以简体中文作为源文案，并同步补充英文；代码标识符使用英文。日志不记录密码、完整认证帧或完整 RCON JSON 负载。
+- 本地化（0.3.3 起）：当前支持简体中文（默认）和 English，不要求与 TONGA 的语言实现路径相同。语言状态与英文字典位于 `src/TongaPilot.Core/LauncherLocalization.cs` 和 `src/TongaPilot.Core/Localization/en-US*.json`；`en-US.json` 是共享基础，`en-US.lan.json` / `en-US.online.json` 是功能叠加词典，启动时合并加载。语言选择保存在启动器目录 `settings.json` 的 `language` 字段（`zh-CN` / `en-US`；目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`），不修改 `Tonga.cfg`。新增纯 LAN/在线文案优先写入各自的叠加词典。
+- 静态控件文案可由 `UiLocalization.Apply` 根据源文案自动翻译；**动态生成的文案必须使用 `Loc.T` / `Loc.F`**，不要在插值字符串里硬编码中文。任何新增或修改的 UI 中文源文案都必须有对应英文条目，并保持 `Control.Tag` 源文案机制不破坏用户输入框/ComboBox 的内容。
+- 界面语言切换应立即生效，不能重建整窗或丢失运行时连接/未保存输入；`MainForm.ApplyLanguage` 统一暂停布局并驱动页面生命周期，动态标签、列标题、列表和状态文本由各页面自己的 `RefreshLanguage` / `CaptureLanguageState` / `RestoreLanguageState` 负责。底部状态栏最右侧保留语言选择器（与设置页下拉框同步）；房间目录状态只显示在“在线房间列表”页的工具栏，不再放在全局状态栏。切换语言时必须保留主机/LAN/轮换下拉框中已选中的内部值，并在布局完成后恢复对应的本地化显示名。
+- 0.7.0 起主窗口不再显示页签：启动页只用按钮进入“设置与诊断”，解锁后由主菜单按钮和右侧工具栏进入各功能页；保留的自绘标签页容器只负责页面切换和门禁，不绘制标签栏。不要恢复页签或将高级页隐藏为不可访问。0.7.1 移除传统标题栏和品牌标题区，顶部只保留透明 HUD 指令轨及内部最小化/最大化/还原/关闭按钮；保留拖动、边缘缩放、工作区约束和 DPI 行为。
+- 语言切换不能重新扫描 BFV、重算 Tonga.dll 哈希或同步重排所有隐藏页面。`MainForm.ApplyLanguage` 使用 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 批量暂停布局，只立即布局当前页和窗口框架；隐藏页再次可见时必须补做布局（`_deferredLanguagePages` / `UiLocalization.PerformLayoutTree`）。底部状态文本缓存源文案，服务器列表在语言切换时优先原地更新行，只有非空筛选或仍隐藏时才重建/延迟。
+- 地图与游戏模式下拉框显示 BFV 官方中文名和对应英文名，内部仍保存并发送原 TONGA 值；映射集中在 `MapCatalog`，默认值、未知值、可编辑自定义值和轮换文本解析必须保持互通；轮换文本解析在 `TongaPilot.Core.RotationText`。新增或修改映射时同步补充对应的 `en-US*.json`。
+- 0.5.0 起 UI 字号、按钮规格、页标题和输入高度集中在 `UiTheme`（`BodyFont`、`PageTitleFont`、`SectionFont`、`TechFont`、`StyleStandardButton`、`StyleLargePrimaryButton` 等）。0.7.1 起统一为 HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角边框和角标；普通按钮使用自绘切角 `UiButton`，窗口控制使用 `UiWindowButton`，切角/角标/刻度/分隔线集中在 `HudWidgets.cs` 与 `LauncherCardPanel.cs`。行内混合控件通过 `UiTheme.CenterFlowChildren` 或 `UiTheme.CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；不要恢复“按钮与行同高”或附加占位图表。新增页面/按钮应复用这些 token，不要在各页面随意写新的字号、硬编码颜色或按钮内边距。
+
+## 构建与测试
+
+在仓库根目录（`TongaPilot.sln` 所在目录）执行：
+
+```powershell
+# 构建
+dotnet build TongaPilot.sln -c Debug
+dotnet build TongaPilot.sln -c Release
+
+# 离线自动化测试（先完成 Debug 构建）
+tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe
+
+# 发布两个交付目录（如本机 dotnet 不在 PATH，请使用 dotnet.exe 的绝对路径）
+dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
+  --self-contained false -p:PublishSingleFile=true -o dist\Tonga-Pilot
+dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
+  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  -o dist\Tonga-Pilot-selfcontained
+```
+
+**强制要求：每次修改源码后都要重新编译并生成产物。** 至少重新构建 Debug/Release；交付前还必须重新发布 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained`。完成后检查生成时间、版本和测试/文档中的数量与哈希是否需要同步。
+
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 26 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录回退与旧位置迁移、Tonga.dll 解析优先级、LL1 局域网房间协议/查房码和本机回环目录握手、`preround` 语义映射、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+
+1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
+2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
+3. 临时文件放在唯一临时目录下并在 `finally` 中清理；HTTP 测试使用现有 `StubHandler`，RCON 测试使用本机回环 mock 服务器。
+
+验证 UI 初始化可用（会创建窗口，约 3.5 秒后自动退出，不连接 RCON）：
+
+```powershell
+src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test
+# 设置页布局冒烟必须同时传入两个参数；只传 --ui-smoke-tab=1 不会自动退出。
+src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=1
+```
+
+以下显式探针会接触真实本机环境，默认不要运行，除非用户明确要求：
+
+- `--live-env`：只读检查本机进程、端口、日志和配置。
+- `--rcon-probe`：仅在 BFV 与 `Tonga.dll` 已运行时使用；会读取真实配置并认证本地 RCON。
+- `--inject-selftest <dll>`：向测试用 `cmd.exe` 注入一个自行编译的无害测试 DLL。不要把真实 BFV 或其他非测试进程作为目标。
+
+不要把“启动真实 BFV”“测试真实 EAAC 改名”“修改系统 `tonga://` 关联”“连接真实 RCON 并发送 Host/Join 命令”作为常规自动化步骤。涉及这些操作必须由用户明确要求并使用其本机环境。
+
+## 必须保持的行为不变量
+
+### 启动页与功能门禁
+
+- 打开时只显示“启动”和“设置与诊断”；“启动游戏”必须经过完整流程，直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示功能页。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
+- 0.7.1 起用户可见的消息/确认/输入弹窗统一使用 `UiMessageBox` + `HudDialog` 的 HUD 深色样式，不再直接调用原生 `MessageBox.Show`；弹窗文案保持动作导向的短句，具体异常和路径细节写入日志，不在界面堆叠实现细节。删除启动确认属明确需求，其他会切换游戏会话、覆盖文件或立即影响服务器的确认仍保留。
+- 返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。启动器不自动关闭 BFV。
+- 不要在启动前显示主菜单、在线/局域网房间页、控制台、管理等功能入口，也不要绕过解锁条件。不要为了页面截图或调试在提交代码中保留绕过启动/RCON 门禁的常驻入口；临时预览代码必须在验证后移除。
+
+### EAAC 临时改名
+
+- 只处理 BFV 可执行文件同目录下的 `EAAntiCheat.GameServiceLauncher.exe` 和 `EAAntiCheat.GameServiceLauncher.exe.bak`；只改名，不修改文件内容、不杀 EAAC 服务、不删除文件、不实现通用反作弊绕过。
+- 只有 BFV 尚未运行时才在启动前调用 `EaacBypass.Disable`。BFV 已在 EAAC 保护下运行时必须提示用户先退出，不能对运行中进程补做改名。
+- 注入成功（或发现 `Tonga.dll` 已加载/已有控制 listener）后立即恢复；取消等待、启动失败、返回启动页、断开以及关闭时也要恢复。新增失败分支时必须检查是否需要恢复 EAAC。
+- 保留原版语义：`Disable` 可用活动文件覆盖旧 `.bak`；`Restore` 不覆盖已存在的活动文件，若 `.exe` 与 `.bak` 同时存在则报告 `Conflict` 并保留两者。修改这些语义需同步更新测试和文档。
+
+### 启动、注入与控制端口
+
+- 启动 BFV 使用与原版一致的隐藏 `ShellExecuteA(open, bfv.exe, SW_HIDE, 空参数, 空工作目录)` 请求，不直接向用户展示中间 `bfv.exe`。
+- 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试。等待流程没有固定总超时，只能由取消或关闭结束。不要把它改回只看单个初始进程或加短超时。
+- 模块状态区分已加载、未加载、无法读取。`Unknown` 不能当作“未加载”；已有本地控制 listener 时应跳过注入直接尝试 RCON，找不到 listener 时提示用户先退出 BFV。
+- 不要擅自修改、替换或下载 `Tonga.dll`。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。
+
+### 本地控制协议
+
+- RCON 帧为 4 字节小端长度前缀加 JSON 字节，长度包含结尾 NUL；解析时兼容带/不带 NUL 的回复。
+- 认证字段是 `m_Password`，值为 `rcon_pass + "w1@f._KDSFXV"` 的 UTF-8 SHA-256 小写十六进制。公开 MARNE 文档写的是旧字段 `password`；以当前实现和测试为准。
+- 所有标量值必须是 JSON 字符串，布尔标志用 `"0"`/`"1"`（例如 `m_Port`、`m_MaxClientCount`、`m_IsSpectator`、`m_UseProxy`、`m_Tickrate` 等）。不要“顺手”改成 JSON 数字或布尔值。
+- 主机加入密码字段是 `server` 命令的 `m_Password`，不是 `m_ServerPassword`。
+- 本地控制端口优先取最近日志的 `Remote control is listening on port N`，再取 `lanip` 的末尾端口，最后回退到 BFV 的唯一 LISTEN 端口。不要把 `rcon_port` 当作本地控制端口。
+- 认证失败不要自动重试；keepalive 为 10 秒。认证成功后若连接丢失，要重新锁定功能页。
+
+## 配置与数据安全
+
+- 原 `%APPDATA%\TONGA\Tonga.cfg` 由 `TongaConfig` 读取；保存时必须保留未知字段和原 JSON 类型，只更新明确修改的键。`Tonga.cfg`、`logs\*-TONGA.log` 和 `ServerSettings.txt` 属于 TONGA 运行时，位置固定为 `%APPDATA%\TONGA`，不要迁移到启动器目录。
+- 启动器自己的设置和日志保存在启动器目录的 `settings.json` 与 `launcher.log`；启动器目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`。首次启动由 `LauncherDataMigration` 从上一个数据目录 `%LOCALAPPDATA%\TongaLan` 导入缺失文件（便携目录和新的回退目录都会导入），不覆盖已有文件并保留旧文件作为备份。写入使用临时文件后原子替换，UTF-8 无 BOM，保持现有 JSON 格式。
+- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前记录哈希为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`（9,426,944 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
+- `rcon_pass` 视为秘密：不要打印到日志、控制台或异常消息，也不要提交任何真实密码、令牌、用户目录内容或本机路径。
+- 不要覆盖原始 `TongaLauncher.exe` 或 `Tonga.dll`。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
+
+## 改动与文档同步
+
+- 协议、UA/配置格式、UI 流程、EAAC/注入时序或测试范围改变时，更新 `README.md` 和 `doc/整体设计与实现.md`，涉及 UI 时同时更新 `doc/UI设计与实现.md`，页面/模块边界变化时更新 `doc/架构与协同开发.md`；运行时接口或行为结论变化时更新 `doc/TONGA运行时接口与行为约束.md`。版本过程记录和验证日志放在 `doc/development/`。
+- 文档必须区分“已自动化测试”“已在真实 BFV/TONGA 验证”和“仅离线测试/待验证”。不要把仅经过 mock 或离线协议测试验证的 Join、Host、`updateserver`、`restartround`、管理命令、地图轮换或服务器设置写成真实环境已验证。
+- 提升版本时，至少同步 `TongaPilot.App.csproj` 的 `<Version>`、启动日志中的版本文字和 README 顶部版本说明（以及适用的 User-Agent 版本）。
+- 发布命令见 README；每次修改源码后都必须重新构建并生成 `dist/` 产物（见“构建与测试”）。发布后应说明实际构建配置、验证范围和未验证项。
+- 完成前运行与改动相关的 Debug 构建、Release 构建和默认离线测试；改动 UI 启动路径时再运行 `--ui-smoke-test`，并报告确切的通过/失败结果。

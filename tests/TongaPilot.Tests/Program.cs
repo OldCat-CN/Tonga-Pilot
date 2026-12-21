@@ -315,6 +315,9 @@ internal static class Program
         var console = RconCommands.ConsoleCommand("status");
         Check((string?)console["command"] == "consolecmd" && (string?)console["m_Value"] == "status",
             "console command shape is wrong");
+        var lobby = RconCommands.ReturnToLobby();
+        Check((string?)lobby["command"] == "consolecmd" && (string?)lobby["m_Value"] == "disconnect",
+            "return-to-lobby command must use BFV's disconnect console command");
         return Task.CompletedTask;
     }
 
@@ -806,10 +809,21 @@ internal static class Program
         Check(roster.Snapshot().Select(player => player.Name).SequenceEqual(new[] { "Bob" }),
             "removeplayer removed the wrong player");
 
-        Check(!roster.Apply(new RconMessage(new JsonObject
+        Check(roster.Apply(new RconMessage(new JsonObject
         {
             ["command"] = "clientstate",
-            ["m_LevelName"] = "Rotterdam"
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_LevelName"] = "Iwo Jima",
+            ["m_Mode"] = "Breakthrough0"
+        })), "clientstate must track the current level");
+        Check(roster.CurrentLevel == "Levels/MP/MP_IwoJima/MP_IwoJima",
+            "clientstate level was not retained");
+        Check(roster.CurrentMode == "Breakthrough0",
+            "clientstate mode was not retained");
+        Check(!roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "modlist",
+            ["m_List"] = "[]"
         })), "non-roster pushes must be ignored");
         Check(!roster.Apply(new RconMessage(new JsonObject
         {
@@ -818,7 +832,8 @@ internal static class Program
         })), "an empty player name must be ignored");
 
         roster.Clear();
-        Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0,
+        Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0 &&
+              roster.CurrentLevel is null && roster.CurrentMode is null,
             "clearing the roster left state behind");
         return Task.CompletedTask;
     }

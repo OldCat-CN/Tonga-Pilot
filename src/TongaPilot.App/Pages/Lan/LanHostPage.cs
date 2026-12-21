@@ -343,10 +343,8 @@ internal sealed class LanHostPage : AppPage
 
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
             Host.LanSession.SetHosting(new LanRoomSnapshot(
-                host.ServerName,
-                host.Level,
-                host.Mode,
-                host.MaxPlayers,
+                host,
+                directory.Room.Id,
                 directory.Room.ShareCode,
                 adapterItem.Adapter.DisplayName,
                 adapterItem.Adapter.Address.ToString(),

@@ -19,8 +19,9 @@ public sealed record RconRoomPlayer(
 /// Thread-safe cache of the host roster built from unsolicited TONGA control
 /// messages. The runtime currently reports playerstats (name and player
 /// counters), switchteam (name and team id) and removeplayer (name); it does
-/// not expose a synchronous full-roster query. This type only parses those
-/// observed messages and never invents missing team or player data.
+/// not expose a synchronous full-roster query. The clientstate push is only
+/// used to retain the current level/mode for team/faction labels, never to
+/// invent player data or a team assignment.
 /// </summary>
 public sealed class RconRoomRoster
 {
@@ -28,6 +29,8 @@ public sealed class RconRoomRoster
     private readonly Dictionary<string, RconRoomPlayer> _players =
         new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset? _lastUpdateUtc;
+    private string? _currentLevel;
+    private string? _currentMode;
 
     public DateTimeOffset? LastUpdateUtc
     {
@@ -38,12 +41,34 @@ public sealed class RconRoomRoster
         }
     }
 
+    /// <summary>The level carried by the latest clientstate push, when present.</summary>
+    public string? CurrentLevel
+    {
+        get
+        {
+            lock (_gate)
+                return _currentLevel;
+        }
+    }
+
+    /// <summary>The mode carried by the latest clientstate push, when present.</summary>
+    public string? CurrentMode
+    {
+        get
+        {
+            lock (_gate)
+                return _currentMode;
+        }
+    }
+
     public void Clear()
     {
         lock (_gate)
         {
             _players.Clear();
             _lastUpdateUtc = null;
+            _currentLevel = null;
+            _currentMode = null;
         }
     }
 
@@ -105,6 +130,23 @@ public sealed class RconRoomRoster
                 {
                     applicable = true;
                     changed = _players.Remove(name.Trim());
+                }
+            }
+            else if (string.Equals(command, "clientstate", StringComparison.OrdinalIgnoreCase))
+            {
+                var level = ReadText(payload["m_Level"]);
+                if (!string.IsNullOrWhiteSpace(level))
+                {
+                    var trimmed = level.Trim();
+                    changed = !string.Equals(_currentLevel, trimmed, StringComparison.OrdinalIgnoreCase);
+                    _currentLevel = trimmed;
+                }
+                var mode = ReadText(payload["m_Mode"]);
+                if (!string.IsNullOrWhiteSpace(mode))
+                {
+                    var trimmed = mode.Trim();
+                    changed |= !string.Equals(_currentMode, trimmed, StringComparison.OrdinalIgnoreCase);
+                    _currentMode = trimmed;
                 }
             }
 

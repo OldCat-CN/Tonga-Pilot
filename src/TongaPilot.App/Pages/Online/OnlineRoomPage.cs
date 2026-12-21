@@ -193,8 +193,8 @@ internal sealed class OnlineRoomPage : AppPage
             BackColor = Color.Transparent,
             MinimumSize = new Size(760, 640)
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -372,7 +372,7 @@ internal sealed class OnlineRoomPage : AppPage
         column.RowStyles.Add(new RowStyle(SizeType.Percent, 56));
         column.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
 
-        _playerControl = new RoomPlayerControl(Host)
+        _playerControl = new RoomPlayerControl(Host, () => Host.RoomSession.Current?.HostSettings.Level)
         {
             Dock = DockStyle.Fill,
             Margin = new Padding(8, 0, 0, 8)

@@ -10,35 +10,43 @@ namespace TongaPilot;
 
 /// <summary>
 /// Shared host-only player panel used by both online and LAN room control
-/// pages. The runtime pushes playerstats/switchteam/removeplayer over the
-/// local control connection; this control renders the cached roster and sends
-/// the existing switchteam/kickplayer commands by player name.
+/// pages. Team 1 and team 2 are rendered side by side with the current map's
+/// faction markers; the runtime supplies player/team events over the local
+/// control connection and the existing switchteam/kickplayer commands are sent
+/// by player name.
 /// </summary>
 internal sealed class RoomPlayerControl : UserControl
 {
-    private static readonly string[] ColumnHeaderSources =
+    private static readonly string[] TeamColumnSources =
     {
-        "玩家", "队伍", "击杀", "阵亡", "延迟"
+        "玩家", "击杀", "阵亡", "延迟"
     };
 
     private readonly ILauncherHost _host;
+    private readonly Func<string?> _levelProvider;
     private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 750 };
-    private Label _playerCountLabel = null!;
+    private Label _totalCountLabel = null!;
     private Label _hintLabel = null!;
-    private Label _emptyLabel = null!;
+    private TeamBadge _team1Badge = null!;
+    private TeamBadge _team2Badge = null!;
+    private Label _team1NameLabel = null!;
+    private Label _team2NameLabel = null!;
+    private HudListView _team1List = null!;
+    private HudListView _team2List = null!;
     private Label _statusLabel = null!;
-    private HudListView _playerList = null!;
     private UiTextBox _reasonBox = null!;
     private Button _switchButton = null!;
     private Button _kickButton = null!;
     private bool _busy;
+    private bool _syncingSelection;
     private string _lastRosterSignature = string.Empty;
     private string _statusSource = string.Empty;
     private object?[] _statusArgs = Array.Empty<object?>();
 
-    public RoomPlayerControl(ILauncherHost host)
+    public RoomPlayerControl(ILauncherHost host, Func<string?>? levelProvider = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _levelProvider = levelProvider ?? (() => null);
         BackColor = Color.Transparent;
         MinimumSize = new Size(300, 220);
         BuildUi();
@@ -60,7 +68,6 @@ internal sealed class RoomPlayerControl : UserControl
     public void RefreshLanguage()
     {
         UpdateColumnHeaders();
-        _hintLabel.Text = Loc.T("玩家状态来自运行时推送；换边与踢出会立即影响当前房间。");
         RefreshStatusText();
         _lastRosterSignature = string.Empty;
         UpdateRoster();
@@ -119,7 +126,7 @@ internal sealed class RoomPlayerControl : UserControl
             Font = UiTheme.SectionFont,
             Margin = new Padding(0, 0, 10, 0)
         });
-        _playerCountLabel = new Label
+        _totalCountLabel = new Label
         {
             AutoSize = true,
             ForeColor = UiTheme.Accent,
@@ -127,7 +134,7 @@ internal sealed class RoomPlayerControl : UserControl
             Font = UiTheme.TechBoldFont,
             Margin = new Padding(0, 4, 0, 0)
         };
-        heading.Controls.Add(_playerCountLabel);
+        heading.Controls.Add(_totalCountLabel);
         layout.Controls.Add(heading, 0, 0);
 
         _hintLabel = new Label
@@ -136,52 +143,37 @@ internal sealed class RoomPlayerControl : UserControl
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
-            MaximumSize = new Size(560, 0),
+            MaximumSize = new Size(760, 0),
             Margin = new Padding(0, 0, 0, 6)
         };
         layout.Controls.Add(_hintLabel, 0, 1);
 
-        var listHost = new Panel
+        var teams = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 1,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        _playerList = new HudListView
-        {
-            Dock = DockStyle.Fill,
-            View = System.Windows.Forms.View.Details,
-            FullRowSelect = true,
-            MultiSelect = false,
-            HideSelection = false,
-            GridLines = true,
-            HeaderStyle = ColumnHeaderStyle.Nonclickable,
-            UseCompatibleStateImageBehavior = false,
-            BorderStyle = BorderStyle.FixedSingle
-        };
-        var widths = new[] { 180, 70, 55, 55, 65 };
-        for (var i = 0; i < ColumnHeaderSources.Length; i++)
-        {
-            _playerList.Columns.Add(
-                Loc.T(ColumnHeaderSources[i]),
-                widths[Math.Min(i, widths.Length - 1)],
-                i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right);
-        }
-        _playerList.SelectedIndexChanged += (_, _) => UpdateActionButtons();
-        listHost.Controls.Add(_playerList);
+        teams.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        teams.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
-        _emptyLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = false,
-            TextAlign = ContentAlignment.MiddleCenter,
-            ForeColor = UiTheme.TextMuted,
-            BackColor = Color.Transparent,
-            Text = "尚未收到运行时推送的玩家状态。"
-        };
-        listHost.Controls.Add(_emptyLabel);
-        _emptyLabel.BringToFront();
-        layout.Controls.Add(listHost, 0, 2);
+        var team1 = CreateTeamPanel(left: true);
+        _team1Badge = team1.Badge;
+        _team1NameLabel = team1.NameLabel;
+        _team1List = team1.List;
+        _team1List.SelectedIndexChanged += (_, _) => OnTeamSelectionChanged(_team1List, _team2List);
+
+        var team2 = CreateTeamPanel(left: false);
+        _team2Badge = team2.Badge;
+        _team2NameLabel = team2.NameLabel;
+        _team2List = team2.List;
+        _team2List.SelectedIndexChanged += (_, _) => OnTeamSelectionChanged(_team2List, _team1List);
+
+        teams.Controls.Add(team1.Panel, 0, 0);
+        teams.Controls.Add(team2.Panel, 1, 0);
+        layout.Controls.Add(teams, 0, 2);
 
         _reasonBox = new UiTextBox
         {
@@ -213,7 +205,7 @@ internal sealed class RoomPlayerControl : UserControl
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
-            MaximumSize = new Size(560, 0),
+            MaximumSize = new Size(760, 0),
             Margin = new Padding(0, 4, 0, 0),
             Visible = false
         };
@@ -223,11 +215,83 @@ internal sealed class RoomPlayerControl : UserControl
         Controls.Add(card);
     }
 
+    private (TableLayoutPanel Panel, TeamBadge Badge, Label NameLabel, HudListView List) CreateTeamPanel(bool left)
+    {
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = left ? new Padding(0, 0, 6, 0) : new Padding(6, 0, 0, 0)
+        };
+        panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        panel.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var header = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        var badge = new TeamBadge();
+        var nameLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextPrimary,
+            BackColor = Color.Transparent,
+            Font = UiTheme.SectionFont,
+            Margin = new Padding(0, 1, 0, 0)
+        };
+        header.Controls.Add(badge);
+        header.Controls.Add(nameLabel);
+        panel.Controls.Add(header, 0, 0);
+
+        var listHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        var list = new HudListView
+        {
+            Dock = DockStyle.Fill,
+            View = System.Windows.Forms.View.Details,
+            FullRowSelect = true,
+            MultiSelect = false,
+            HideSelection = false,
+            GridLines = true,
+            HeaderStyle = ColumnHeaderStyle.Nonclickable,
+            UseCompatibleStateImageBehavior = false,
+            BorderStyle = BorderStyle.FixedSingle
+        };
+        var widths = new[] { 130, 50, 50, 55 };
+        for (var i = 0; i < TeamColumnSources.Length; i++)
+        {
+            list.Columns.Add(
+                Loc.T(TeamColumnSources[i]),
+                widths[i],
+                i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right);
+        }
+        listHost.Controls.Add(list);
+        panel.Controls.Add(listHost, 0, 1);
+
+        return (panel, badge, nameLabel, list);
+    }
+
     private void UpdateRoster()
     {
         var players = _host.RoomRoster.Snapshot();
         var hasData = _host.RoomRoster.LastUpdateUtc is not null;
-        var signature = BuildRosterSignature(players, hasData);
+        var level = CurrentLevel() ?? string.Empty;
+        var mode = CurrentMode() ?? string.Empty;
+        var factions = MapFactions.ForMap(level, mode);
+        var team1 = players.Where(player => player.TeamId == 1).ToArray();
+        var team2 = players.Where(player => player.TeamId == 2).ToArray();
+        var unknown = players.Count - team1.Length - team2.Length;
+        var signature = BuildRosterSignature(players, hasData, level, mode, unknown);
         if (string.Equals(signature, _lastRosterSignature, StringComparison.Ordinal))
         {
             UpdateActionButtons();
@@ -236,76 +300,135 @@ internal sealed class RoomPlayerControl : UserControl
 
         _lastRosterSignature = signature;
         var selectedName = SelectedPlayer()?.Name;
-        _playerList.BeginUpdate();
+
+        _team1Badge.SetFaction(factions.Team1);
+        _team1NameLabel.Tag = null;
+        _team1NameLabel.Text = $"{Loc.T(factions.Team1.NameSource)}  ·  {team1.Length}";
+        _team2Badge.SetFaction(factions.Team2);
+        _team2NameLabel.Tag = null;
+        _team2NameLabel.Text = $"{Loc.T(factions.Team2.NameSource)}  ·  {team2.Length}";
+
+        _syncingSelection = true;
         try
         {
-            _playerList.Items.Clear();
+            PopulateTeam(_team1List, team1, selectedName);
+            PopulateTeam(_team2List, team2, selectedName);
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        _totalCountLabel.Tag = null;
+        _totalCountLabel.Text = !hasData
+            ? Loc.T("等待运行时推送")
+            : Loc.F("{0} 名玩家", players.Count);
+        _hintLabel.Tag = null;
+        _hintLabel.Text = !hasData
+            ? Loc.T("尚未收到运行时推送的玩家状态。")
+            : unknown > 0
+                ? Loc.F("玩家状态来自运行时推送；仍有 {0} 名玩家未收到队伍信息。", unknown)
+                : Loc.T("玩家状态来自运行时推送；换边与踢出会立即影响当前房间。");
+        UpdateActionButtons();
+    }
+
+    private string? CurrentLevel()
+    {
+        var current = _host.RoomRoster.CurrentLevel;
+        if (!string.IsNullOrWhiteSpace(current))
+            return current;
+
+        var provided = _levelProvider();
+        if (!string.IsNullOrWhiteSpace(provided))
+            return provided;
+
+        return _host.LanSession.Current?.Settings.Level
+               ?? _host.RoomSession.Current?.HostSettings.Level;
+    }
+
+    private string? CurrentMode()
+    {
+        var current = _host.RoomRoster.CurrentMode;
+        if (!string.IsNullOrWhiteSpace(current))
+            return current;
+
+        return _host.LanSession.Current?.Settings.Mode
+               ?? _host.RoomSession.Current?.HostSettings.Mode;
+    }
+
+    private static void PopulateTeam(HudListView list, IReadOnlyList<RconRoomPlayer> players, string? selectedName)
+    {
+        list.BeginUpdate();
+        try
+        {
+            list.Items.Clear();
             foreach (var player in players)
             {
                 var item = new ListViewItem(player.Name)
                 {
-                    Tag = player.Name
+                    Tag = player
                 };
-                item.SubItems.Add(TeamDisplay(player.TeamId));
                 item.SubItems.Add(player.Kills ?? "—");
                 item.SubItems.Add(player.Deaths ?? "—");
                 item.SubItems.Add(player.Latency ?? "—");
-                _playerList.Items.Add(item);
-            }
-
-            if (!string.IsNullOrEmpty(selectedName))
-            {
-                foreach (ListViewItem item in _playerList.Items)
+                list.Items.Add(item);
+                if (!string.IsNullOrEmpty(selectedName) &&
+                    string.Equals(player.Name, selectedName, StringComparison.OrdinalIgnoreCase))
                 {
-                    if (string.Equals(item.Tag as string, selectedName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        item.Selected = true;
-                        item.EnsureVisible();
-                        break;
-                    }
+                    item.Selected = true;
                 }
             }
         }
         finally
         {
-            _playerList.EndUpdate();
+            list.EndUpdate();
         }
-
-        _playerCountLabel.Tag = null;
-        _playerCountLabel.Text = !hasData
-            ? Loc.T("等待运行时推送")
-            : Loc.F("{0} 名玩家", players.Count);
-        _emptyLabel.Visible = players.Count == 0;
-        _emptyLabel.Tag = null;
-        _emptyLabel.Text = hasData
-            ? Loc.T("当前没有玩家。")
-            : Loc.T("尚未收到运行时推送的玩家状态。");
-        UpdateActionButtons();
     }
 
-    private static string BuildRosterSignature(IReadOnlyList<RconRoomPlayer> players, bool hasData)
+    private static string BuildRosterSignature(
+        IReadOnlyList<RconRoomPlayer> players,
+        bool hasData,
+        string level,
+        string mode,
+        int unknown)
     {
-        return (hasData ? "1" : "0") + "|" +
+        return (hasData ? "1" : "0") + "|" + level + "|" + mode + "|" + unknown + "|" +
                string.Join("\n", players.Select(player =>
                    $"{player.Name}|{player.TeamId}|{player.Rank}|{player.Kills}|{player.Deaths}|{player.Score}|{player.Latency}"));
     }
 
+    private void OnTeamSelectionChanged(HudListView source, HudListView other)
+    {
+        if (_syncingSelection)
+            return;
+
+        _syncingSelection = true;
+        try
+        {
+            if (source.SelectedItems.Count > 0)
+                other.SelectedItems.Clear();
+        }
+        finally
+        {
+            _syncingSelection = false;
+        }
+
+        UpdateActionButtons();
+    }
+
     private RconRoomPlayer? SelectedPlayer()
     {
-        if (_playerList.SelectedItems.Count == 0)
-            return null;
-
-        var name = _playerList.SelectedItems[0].Tag as string;
-        if (string.IsNullOrEmpty(name))
-            return null;
-
-        return _host.RoomRoster.Snapshot()
-            .FirstOrDefault(player => string.Equals(player.Name, name, StringComparison.OrdinalIgnoreCase));
+        var item = _team1List.SelectedItems.Count > 0
+            ? _team1List.SelectedItems[0]
+            : _team2List.SelectedItems.Count > 0
+                ? _team2List.SelectedItems[0]
+                : null;
+        return item?.Tag as RconRoomPlayer;
     }
 
     private void UpdateActionButtons()
     {
-        var hasPlayer = !_busy && _playerList.SelectedItems.Count > 0;
+        var hasPlayer = !_busy && SelectedPlayer() is not null;
         _switchButton.Enabled = hasPlayer;
         _kickButton.Enabled = hasPlayer;
         _reasonBox.Enabled = hasPlayer;
@@ -364,20 +487,13 @@ internal sealed class RoomPlayerControl : UserControl
 
     private void UpdateColumnHeaders()
     {
-        for (var i = 0; i < ColumnHeaderSources.Length; i++)
-            _playerList.Columns[i].Text = Loc.T(ColumnHeaderSources[i]);
-    }
-
-    private static string TeamDisplay(int? teamId)
-    {
-        if (teamId is null)
-            return Loc.T("未知");
-        return teamId.Value switch
+        for (var i = 0; i < TeamColumnSources.Length; i++)
         {
-            1 => Loc.T("队伍 1"),
-            2 => Loc.T("队伍 2"),
-            _ => Loc.F("队伍 {0}", teamId.Value)
-        };
+            if (i < _team1List.Columns.Count)
+                _team1List.Columns[i].Text = Loc.T(TeamColumnSources[i]);
+            if (i < _team2List.Columns.Count)
+                _team2List.Columns[i].Text = Loc.T(TeamColumnSources[i]);
+        }
     }
 
     private void SetStatus(string source, params object?[] args)

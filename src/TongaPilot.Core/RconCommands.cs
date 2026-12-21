@@ -147,6 +147,13 @@ public static class RconCommands
         };
     }
 
+    /// <summary>
+    /// BFV's client console command for leaving the current hosted match and
+    /// returning to the frontend. The launcher still treats this as a console
+    /// command because the runtime has no dedicated leave-room request.
+    /// </summary>
+    public static JsonObject ReturnToLobby() => ConsoleCommand("disconnect");
+
     public static JsonObject MapRotation(string value)
     {
         return new JsonObject

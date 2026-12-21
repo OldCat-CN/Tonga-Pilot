@@ -1,6 +1,6 @@
 # TONGA 运行时接口与行为约束
 
-当前版本：0.12.1（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前版本：0.13.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
@@ -33,7 +33,7 @@
 - 认证后每 10 秒发送 keepalive；认证失败不自动重试。
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
-- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送，连接前已在场的玩家是否补发仍需真实对局验证；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。不得把这些字段当作跨运行时版本的固定契约。
+- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送，连接前已在场的玩家是否补发仍需真实对局验证；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体美军/英军/德军/日军由地图和模式决定）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 
 ## 4. 公共目录与外部服务
@@ -49,6 +49,7 @@
 - `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log` 和 `%APPDATA%\TONGA\ServerSettings.txt` 属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。
 - `%APPDATA%\TONGA\lan-mode.bin` 是 0.10.0 启动器与 LAN 补丁运行时共享的 312 字节短期会话文件：启动器写入（15 分钟过期），运行时在工作线程启动时读取；在线 Rendezvous 路径不会读取或写入该文件。
 - `Tonga.cfg` 的 `preround` 沿用原版 `NO_PREROUND` 语义：`1` 表示禁用准备阶段，`0` 表示保留准备阶段。`server` / `updateserver` 的 `m_DisablePreRound` 直接使用该状态；原版切换运行中的准备阶段时会发送 `consolecmd` 的 `Game.DisablePreRound 1/0`。运行中切换的立即生效范围仍需在真实 BFV 中验证。
+- 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd`，其 `m_Value` 为 `disconnect`，尝试离开当前主机对局并返回 BFV 大厅；当前实现的命令形状有离线测试，真实 BFV 中的实际返回大厅效果尚未验证。发送失败不会阻止启动器关闭房间。
 - 原版 TONGA 启动器的 `ticketcount` 与 `roundtime` 都使用 0–300% 的滑块；`ticketcount` 为 0 时界面显示 `UNLIMITED`，`roundtime` 为 0 时显示 `0 %`。本版按该范围提供滑块并改为整十吸附。
 - 读取和写回 `Tonga.cfg` 时必须保留未知字段及其原 JSON 类型；只更新明确修改的键。
 - 启动器自有 `settings.json` 和 `launcher.log` 默认位于启动器目录，目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`。

@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using TongaPilot.Core;
 
 namespace TongaPilot;
 
@@ -120,10 +122,10 @@ public sealed partial class MainForm
         _returnToStartButton.Click += async (_, _) => await ReturnToStartAsync();
         _closeRoomTopButton = MakeTopButton("关闭房间");
         _closeRoomTopButton.Visible = false;
-        _closeRoomTopButton.Click += (_, _) => CloseHostedRoom();
+        _closeRoomTopButton.Click += async (_, _) => await CloseHostedRoomAsync();
         _returnRoomTopButton = MakeTopButton("返回房间控制台");
         _returnRoomTopButton.Visible = false;
-        _returnRoomTopButton.Click += (_, _) => ShowFeaturePage(PageIds.RoomConsole);
+        _returnRoomTopButton.Click += (_, _) => ReturnToHostedRoom();
 
         bar.Controls.Add(_closeRoomTopButton);
         bar.Controls.Add(_returnRoomTopButton);
@@ -246,13 +248,16 @@ public sealed partial class MainForm
         var onSettings = ReferenceEquals(selected, _settingsTab);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
+        var onRotation = ReferenceEquals(selected, _pages.Find(PageIds.Rotation)?.View);
+        var onServerSettings = ReferenceEquals(selected, _pages.Find(PageIds.ServerSettings)?.View);
         var onLanSetup = ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
         var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
         var lanHosting = _lanSession.Current is not null;
         var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
-        var showReturnRoom = _featureUiShown && hosting && onConsole;
+        var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings)) ||
+                             (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole));
         var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
         var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom &&
                               !onLanSetup && !onLanRoom;
@@ -265,14 +270,22 @@ public sealed partial class MainForm
         // refresh and tonga:// link entry live on the online room list page.
     }
 
-    private void CloseHostedRoom()
+    private void ReturnToHostedRoom()
+    {
+        if (_lanSession.Current is not null)
+            ShowFeaturePage(PageIds.LanRoom);
+        else
+            ShowFeaturePage(PageIds.RoomConsole);
+    }
+
+    private async Task CloseHostedRoomAsync()
     {
         var selected = _tabs?.SelectedTab;
         var onLanPage = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View) ||
                         ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
         if (onLanPage)
         {
-            CloseLanHostedRoom();
+            await CloseLanHostedRoomAsync();
             return;
         }
 
@@ -283,19 +296,20 @@ public sealed partial class MainForm
         }
 
         if (UiMessageBox.Show(this,
-                Loc.T("关闭房间将结束当前房主控制并返回主菜单。BFV 不会被关闭。继续？"),
+                Loc.T("关闭房间将断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？"),
                 Loc.T("关闭房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
 
+        await TryReturnGameToLobbyAsync();
         _roomSession.Clear();
         _roomRoster.Clear();
         _log.Info("Hosted room session closed from the room console.");
         ShowFeaturePage(PageIds.MainMenu);
     }
 
-    private void CloseLanHostedRoom()
+    private async Task CloseLanHostedRoomAsync()
     {
         if (_lanSession.Current is null)
         {
@@ -304,17 +318,38 @@ public sealed partial class MainForm
         }
 
         if (UiMessageBox.Show(this,
-                Loc.T("关闭房间将停止局域网广播并结束启动器侧房主控制。BFV 不会被关闭。继续？"),
+                Loc.T("关闭房间将停止局域网广播、断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？"),
                 Loc.T("关闭房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
 
+        await TryReturnGameToLobbyAsync();
         var stopped = _lanSession.RequestClose();
         _log.Info(stopped
             ? "LAN room broadcast stopped and host session closed."
             : "LAN room host session closed without an active broadcast.");
         ShowFeaturePage(PageIds.MainMenu);
+    }
+
+    private async Task TryReturnGameToLobbyAsync()
+    {
+        var rcon = _rcon;
+        if (rcon is null || !rcon.IsAuthenticated)
+        {
+            _log.Warn("Could not request lobby return because the local control connection is unavailable.");
+            return;
+        }
+
+        try
+        {
+            await rcon.SendAsync(RconCommands.ReturnToLobby(), _lifetime.Token);
+            _log.Info("Requested BFV lobby return with the disconnect console command.");
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not request BFV lobby return: " + ex.Message);
+        }
     }
 
     private void OnSelectedPageChanged()

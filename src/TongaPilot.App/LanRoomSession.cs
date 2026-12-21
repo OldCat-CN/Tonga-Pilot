@@ -1,12 +1,11 @@
 using System;
+using TongaPilot.Core;
 
 namespace TongaPilot;
 
 internal sealed record LanRoomSnapshot(
-    string ServerName,
-    string Level,
-    string Mode,
-    int MaxPlayers,
+    HostSettings Settings,
+    string RoomId,
     string ShareCode,
     string AdapterName,
     string HostAddress,
@@ -14,8 +13,9 @@ internal sealed record LanRoomSnapshot(
 
 /// <summary>
 /// Neutral state for the LAN room hosted by this launcher instance. The room
-/// password and runtime session material never enter this snapshot. The shell
-/// uses it for navigation and the dedicated LAN room control page reads it.
+/// password and runtime session material stay memory-only and are never
+/// persisted by this type. The shell uses the snapshot for navigation and the
+/// LAN room control page reads/updates its in-memory settings.
 /// </summary>
 internal sealed class LanRoomSession
 {
@@ -27,8 +27,21 @@ internal sealed class LanRoomSession
 
     public void SetHosting(LanRoomSnapshot snapshot, Func<bool> closeRequest)
     {
-        Current = snapshot ?? throw new ArgumentNullException(nameof(snapshot));
+        if (snapshot is null)
+            throw new ArgumentNullException(nameof(snapshot));
+        Current = Clone(snapshot);
         _closeRequest = closeRequest ?? throw new ArgumentNullException(nameof(closeRequest));
+        Revision++;
+    }
+
+    public void UpdateHosting(HostSettings settings)
+    {
+        if (settings is null)
+            throw new ArgumentNullException(nameof(settings));
+        if (Current is null)
+            return;
+
+        Current = Current with { Settings = Clone(settings) };
         Revision++;
     }
 
@@ -64,4 +77,22 @@ internal sealed class LanRoomSession
 
         return stopped;
     }
+
+    private static LanRoomSnapshot Clone(LanRoomSnapshot snapshot) =>
+        snapshot with { Settings = Clone(snapshot.Settings) };
+
+    private static HostSettings Clone(HostSettings source) => new()
+    {
+        ServerName = source.ServerName,
+        ServerPassword = source.ServerPassword,
+        Level = source.Level,
+        Mode = source.Mode,
+        MaxPlayers = source.MaxPlayers,
+        TicketCountScale = source.TicketCountScale,
+        RoundTimeLimit = source.RoundTimeLimit,
+        TickRate = source.TickRate,
+        DisablePreRound = source.DisablePreRound,
+        IsSpectator = source.IsSpectator,
+        UseProxy = source.UseProxy
+    };
 }

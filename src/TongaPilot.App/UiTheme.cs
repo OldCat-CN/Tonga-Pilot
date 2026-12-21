@@ -83,6 +83,7 @@ internal static class UiTheme
     public static readonly Font DisplaySmallFont = new(DisplayFontFamilyName, 11F, FontStyle.Bold, GraphicsUnit.Point);
 
     private static readonly ConditionalWeakTable<Control, object> StyledControls = new();
+    private static readonly ConditionalWeakTable<ListView, ColumnHeader> HeaderFillers = new();
     private static readonly object Marker = new();
 
     /// <summary>
@@ -519,6 +520,63 @@ internal static class UiTheme
                 : TextFormatFlags.Left;
             TextRenderer.DrawText(e.Graphics, text, list.Font, bounds, Color.White, flags);
         };
+
+        EnsureHeaderFillerColumn(list);
+    }
+
+    /// <summary>
+    /// The owner-drawn header only paints real column headers; the unused part
+    /// to the right of the last column is left to the native header control and
+    /// shows up as a bright white strip under the dark theme. Add an empty
+    /// filler column sized to the remaining header width so every pixel of the
+    /// header goes through DrawColumnHeader.
+    /// </summary>
+    private static void EnsureHeaderFillerColumn(ListView list)
+    {
+        if (list.View != View.Details || list.Columns.Count == 0 ||
+            HeaderFillers.TryGetValue(list, out _))
+        {
+            return;
+        }
+
+        var filler = new ColumnHeader { Text = string.Empty, Width = 0 };
+        list.Columns.Add(filler);
+        HeaderFillers.Add(list, filler);
+
+        list.HandleCreated += (_, _) => FitHeaderFiller(list);
+        list.Resize += (_, _) => FitHeaderFiller(list);
+        list.ClientSizeChanged += (_, _) => FitHeaderFiller(list);
+        list.VisibleChanged += (_, _) => FitHeaderFiller(list);
+        list.ColumnWidthChanged += (_, e) =>
+        {
+            if (HeaderFillers.TryGetValue(list, out var filler) && e.ColumnIndex == filler.Index)
+                return;
+            FitHeaderFiller(list);
+        };
+        FitHeaderFiller(list);
+    }
+
+    internal static void RefreshListViewHeaderFiller(ListView list) => FitHeaderFiller(list);
+
+    private static void FitHeaderFiller(ListView list)
+    {
+        if (list.IsDisposed || !HeaderFillers.TryGetValue(list, out var filler))
+            return;
+
+        // Use the client width (which excludes the vertical scrollbar) rather
+        // than the native header width: sizing the filler to the header would
+        // make the total column width exceed the row area and introduce a
+        // horizontal scrollbar. Any header pixels right of this width are in
+        // the scrollbar gutter and are not part of the viewport.
+        var available = list.ClientSize.Width;
+        var otherWidth = 0;
+        foreach (ColumnHeader column in list.Columns)
+        {
+            if (!ReferenceEquals(column, filler))
+                otherWidth += column.Width;
+        }
+
+        filler.Width = Math.Max(0, available - otherWidth);
     }
 
     private static HorizontalAlignment ColumnAlignment(ListView list, int columnIndex)

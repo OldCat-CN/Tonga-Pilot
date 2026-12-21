@@ -13,6 +13,17 @@ namespace TongaPilot;
 public sealed partial class MainForm
 {
     private const string InjectionReadyModuleName = "Extension.Twinkle.Codec.dll";
+    private const int RoutineRconPushLogIntervalSeconds = 60;
+    private static readonly HashSet<string> RoutineRconPushCommands = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "clientstate",
+        "modlist",
+        "playerstats",
+        "switchteam"
+    };
+    private readonly object _rconLogGate = new();
+    private readonly Dictionary<string, (DateTimeOffset At, int Suppressed)> _rconRoutineLogs =
+        new(StringComparer.Ordinal);
     private CancellationTokenSource? _launchWaitCts;
 
     private void SetLaunchWaiting(bool waiting)
@@ -689,7 +700,7 @@ public sealed partial class MainForm
             rcon.MessageReceived += message =>
             {
                 if (!_closing)
-                    _log.Info("RCON << " + message.Summary);
+                    LogRconReceivedMessage(message);
             };
             rcon.Notice += notice =>
             {
@@ -737,5 +748,43 @@ public sealed partial class MainForm
                 Loc.T("TONGA 控制连接"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
         }
+    }
+
+    /// <summary>
+    /// TONGA pushes routine state snapshots (clientstate/modlist/playerstats/
+    /// switchteam) every couple of seconds. Writing every push to the launcher
+    /// log floods the log file and wakes the log-backed console pages on the UI
+    /// thread, so keep the first line, throttle repeats, and report how many
+    /// were skipped when the summary is next written.
+    /// </summary>
+    private void LogRconReceivedMessage(RconMessage message)
+    {
+        var summary = message.Summary;
+        var command = message.Command;
+        if (string.IsNullOrEmpty(command) || !RoutineRconPushCommands.Contains(command))
+        {
+            _log.Info("RCON << " + summary);
+            return;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        int suppressed;
+        lock (_rconLogGate)
+        {
+            _rconRoutineLogs.TryGetValue(summary, out var previous);
+            if (now - previous.At < TimeSpan.FromSeconds(RoutineRconPushLogIntervalSeconds))
+            {
+                _rconRoutineLogs[summary] = (previous.At, previous.Suppressed + 1);
+                return;
+            }
+
+            suppressed = previous.Suppressed;
+            _rconRoutineLogs[summary] = (now, 0);
+        }
+
+        var suffix = suppressed > 0
+            ? $" (+{suppressed} repeated push message(s) suppressed)"
+            : string.Empty;
+        _log.Info("RCON << " + summary + suffix);
     }
 }

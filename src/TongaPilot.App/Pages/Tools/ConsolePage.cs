@@ -1,5 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -8,10 +11,19 @@ namespace TongaPilot;
 
 internal sealed class ConsolePage : AppPage
 {
+    private const int MaxOutputLength = 250_000;
+    private const int KeepOutputLength = 120_000;
+    private const int MaxPendingLogChars = 250_000;
+
     private TextBox _output = null!;
     private TextBox _input = null!;
     private Button _sendButton = null!;
     private Button _clearButton = null!;
+    private readonly object _pendingLogGate = new();
+    private readonly Queue<string> _pendingLogLines = new();
+    private int _pendingLogChars;
+    private int _logFlushScheduled;
+    private int _logActive;
 
     public ConsolePage(ILauncherHost host)
         : base(PageIds.Console, "控制台", host)
@@ -20,24 +32,64 @@ internal sealed class ConsolePage : AppPage
         Host.Log.LineWritten += OnLogLine;
     }
 
+    public override void OnActivated()
+    {
+        Volatile.Write(ref _logActive, 1);
+        FlushLogLines();
+    }
+
+    public override void OnDeactivated()
+    {
+        Volatile.Write(ref _logActive, 0);
+    }
+
     public override void Dispose()
     {
+        Volatile.Write(ref _logActive, 0);
         Host.Log.LineWritten -= OnLogLine;
     }
 
     private void OnLogLine(string line)
     {
-        RunOnUi(() => AppendLogLine(line));
+        lock (_pendingLogGate)
+        {
+            _pendingLogLines.Enqueue(line);
+            _pendingLogChars += line.Length + Environment.NewLine.Length;
+            while (_pendingLogChars > MaxPendingLogChars && _pendingLogLines.Count > 1)
+            {
+                var dropped = _pendingLogLines.Dequeue();
+                _pendingLogChars -= dropped.Length + Environment.NewLine.Length;
+            }
+        }
+
+        // Hidden pages keep only a bounded backlog; the visible console appends
+        // once per coalesced UI flush instead of one BeginInvoke per log line.
+        if (Volatile.Read(ref _logActive) == 0)
+            return;
+        if (Interlocked.Exchange(ref _logFlushScheduled, 1) == 0)
+            RunOnUi(FlushLogLines);
     }
 
-    private void AppendLogLine(string line)
+    private void FlushLogLines()
     {
-        if (_output is null || _output.IsDisposed)
+        Interlocked.Exchange(ref _logFlushScheduled, 0);
+        if (_output is null || _output.IsDisposed || Volatile.Read(ref _logActive) == 0)
             return;
 
-        if (_output.TextLength > 250_000)
-            _output.Text = _output.Text[^120_000..];
-        _output.AppendText(line + Environment.NewLine);
+        var batch = new StringBuilder();
+        lock (_pendingLogGate)
+        {
+            while (_pendingLogLines.Count > 0)
+                batch.AppendLine(_pendingLogLines.Dequeue());
+            _pendingLogChars = 0;
+        }
+
+        if (batch.Length == 0)
+            return;
+
+        _output.AppendText(batch.ToString());
+        if (_output.TextLength > MaxOutputLength)
+            _output.Text = _output.Text[^KeepOutputLength..];
     }
 
     private void BuildUi()

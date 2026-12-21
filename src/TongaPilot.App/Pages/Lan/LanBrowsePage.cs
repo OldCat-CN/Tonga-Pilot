@@ -34,6 +34,9 @@ internal sealed class LanBrowsePage : AppPage
     private string _statusSource = "选择网卡开始发现。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private string _lastSignature = string.Empty;
+    private readonly Dictionary<string, ListViewItem> _rowsByKey = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _displayedAges = new(StringComparer.Ordinal);
+    private const int AgeColumnIndex = 5;
 
     public LanBrowsePage(ILauncherHost host)
         : base(PageIds.LanList, "局域网房间列表", host)
@@ -337,8 +340,7 @@ internal sealed class LanBrowsePage : AppPage
             var browser = new LanDirectoryBrowser(item.Adapter);
             browser.Start();
             _browser = browser;
-            _lastSignature = string.Empty;
-            _list.Items.Clear();
+            ClearRoomRows();
             _timer.Start();
             SetStatus("正在发现局域网房间...");
         }
@@ -375,8 +377,7 @@ internal sealed class LanBrowsePage : AppPage
             var browser = new LanDirectoryBrowser(item.Adapter, lookup.Host, lookup.RoomId);
             browser.Start();
             _browser = browser;
-            _lastSignature = string.Empty;
-            _list.Items.Clear();
+            ClearRoomRows();
             _timer.Start();
             SetStatus("正在定向查询 {0}...", lookup.Pinned
                 ? LanWire.FormatShareCode(lookup.Host, lookup.RoomId!)
@@ -402,13 +403,20 @@ internal sealed class LanBrowsePage : AppPage
             try { browser.Dispose(); } catch { }
         }
 
-        if (_list is not null && !_list.IsDisposed)
-            _list.Items.Clear();
-        _lastSignature = string.Empty;
+        ClearRoomRows();
         if (statusSource is not null)
             SetStatus(statusSource);
         UpdateListenButtonText();
         UpdateButtons();
+    }
+
+    private void ClearRoomRows()
+    {
+        _lastSignature = string.Empty;
+        _rowsByKey.Clear();
+        _displayedAges.Clear();
+        if (_list is not null && !_list.IsDisposed)
+            _list.Items.Clear();
     }
 
     private void UpdateDiscoveryList()
@@ -422,46 +430,97 @@ internal sealed class LanBrowsePage : AppPage
 
         var rooms = browser.GetRooms();
         var selectedKey = SelectedRoomKey();
-        var signature = string.Join("\n", rooms.Select(item =>
-            $"{item.Room.Host}|{item.Room.Id}|{item.Room.GamePort}|{item.Room.Label}|{item.LastSeenUtc.Ticks}"));
-        if (!string.Equals(signature, _lastSignature, StringComparison.Ordinal))
+        var signature = BuildRoomStructureSignature(rooms);
+        var structureChanged = !string.Equals(signature, _lastSignature, StringComparison.Ordinal);
+        if (structureChanged)
         {
             _lastSignature = signature;
-            _list.BeginUpdate();
-            try
-            {
-                _list.Items.Clear();
-                var now = DateTimeOffset.UtcNow;
-                foreach (var item in rooms)
-                {
-                    var room = item.Room;
-                    var age = Math.Max(0, (int)(now - item.LastSeenUtc).TotalSeconds);
-                    var listItem = new ListViewItem(room.Label)
-                    {
-                        Tag = room
-                    };
-                    listItem.SubItems.Add(room.Host.ToString());
-                    listItem.SubItems.Add(room.GamePort.ToString());
-                    listItem.SubItems.Add(room.Id);
-                    listItem.SubItems.Add(room.ShareCode);
-                    listItem.SubItems.Add(Loc.F("{0} 秒前", age));
-                    listItem.SubItems.Add(Loc.T(room.IsDirectJoinable ? "是" : "否"));
-                    _list.Items.Add(listItem);
-                    if (selectedKey is not null && selectedKey == $"{room.Host}|{room.Id}")
-                        listItem.Selected = true;
-                }
-            }
-            finally
-            {
-                _list.EndUpdate();
-            }
+            RebuildRoomRows(rooms, selectedKey);
         }
+
+        UpdateRoomAges(rooms);
 
         if (!string.IsNullOrEmpty(browser.LastError))
             SetStatus("局域网发现失败：{0}", browser.LastError);
 
-        UpdateJoinButton();
+        if (structureChanged)
+            UpdateJoinButton();
     }
+
+    private static string BuildRoomStructureSignature(IReadOnlyList<LanDiscoveredRoom> rooms)
+    {
+        // Last-seen timestamps change on every periodic handshake, but that only
+        // affects the age text. Clearing and rebuilding all rows for that would
+        // make the list visibly flicker every few seconds.
+        return string.Join("\n", rooms.Select(item =>
+            $"{item.Room.Host}|{item.Room.Id}|{item.Room.GamePort}|{item.Room.Label}|{item.Room.IsDirectJoinable}"));
+    }
+
+    private void RebuildRoomRows(IReadOnlyList<LanDiscoveredRoom> rooms, string? selectedKey)
+    {
+        _list.BeginUpdate();
+        try
+        {
+            _list.Items.Clear();
+            _rowsByKey.Clear();
+            _displayedAges.Clear();
+            var now = DateTimeOffset.UtcNow;
+            foreach (var item in rooms)
+            {
+                var room = item.Room;
+                var key = RoomKey(room);
+                var age = MaxAgeSeconds(now, item.LastSeenUtc);
+                var listItem = new ListViewItem(room.Label)
+                {
+                    Tag = room
+                };
+                listItem.SubItems.Add(room.Host.ToString());
+                listItem.SubItems.Add(room.GamePort.ToString());
+                listItem.SubItems.Add(room.Id);
+                listItem.SubItems.Add(room.ShareCode);
+                listItem.SubItems.Add(Loc.F("{0} 秒前", age));
+                listItem.SubItems.Add(Loc.T(room.IsDirectJoinable ? "是" : "否"));
+                _list.Items.Add(listItem);
+                _rowsByKey[key] = listItem;
+                _displayedAges[key] = age;
+                if (selectedKey is not null && selectedKey == key)
+                    listItem.Selected = true;
+            }
+        }
+        finally
+        {
+            _list.EndUpdate();
+        }
+    }
+
+    private void UpdateRoomAges(IReadOnlyList<LanDiscoveredRoom> rooms)
+    {
+        if (rooms.Count == 0)
+            return;
+
+        var now = DateTimeOffset.UtcNow;
+        foreach (var item in rooms)
+        {
+            var key = RoomKey(item.Room);
+            if (!_rowsByKey.TryGetValue(key, out var listItem) ||
+                listItem.SubItems.Count <= AgeColumnIndex)
+            {
+                continue;
+            }
+
+            var age = MaxAgeSeconds(now, item.LastSeenUtc);
+            if (_displayedAges.TryGetValue(key, out var shown) && shown == age)
+                continue;
+
+            _displayedAges[key] = age;
+            listItem.SubItems[AgeColumnIndex].Text = Loc.F("{0} 秒前", age);
+        }
+    }
+
+    private static int MaxAgeSeconds(DateTimeOffset now, DateTimeOffset lastSeenUtc)
+        => Math.Max(0, (int)(now - lastSeenUtc).TotalSeconds);
+
+    private static string RoomKey(LanRoom room) => $"{room.Host}|{room.Id}";
 
     private string? SelectedRoomKey()
     {
@@ -470,7 +529,7 @@ internal sealed class LanBrowsePage : AppPage
         {
             return null;
         }
-        return $"{room.Host}|{room.Id}";
+        return RoomKey(room);
     }
 
     private LanRoom? SelectedRoom => _list.SelectedItems.Count > 0

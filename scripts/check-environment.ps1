@@ -72,14 +72,9 @@ if (-not (Test-Path -LiteralPath $solutionPath -PathType Leaf)) {
 }
 Write-TongaPilotSuccess '解决方案文件存在'
 
-$runtimeDllPath = Join-Path $root 'runtime\Tonga.dll'
-if (-not (Test-Path -LiteralPath $runtimeDllPath -PathType Leaf)) {
-    throw "缺少随附运行时文件：$runtimeDllPath。请从仓库恢复原始 Tonga.dll。"
-}
-$runtimeDll = Get-Item -LiteralPath $runtimeDllPath
-$runtimeHash = (Get-FileHash -LiteralPath $runtimeDllPath -Algorithm SHA256).Hash
-Write-TongaPilotSuccess "runtime\Tonga.dll 存在（$($runtimeDll.Length) 字节）"
-Write-Host "  SHA-256：$runtimeHash"
+$runtimeDll = Assert-TongaPilotRuntimeDll -Root $root
+Write-TongaPilotSuccess "runtime\Tonga.dll 存在且大小、SHA-256 与固定记录一致（$($runtimeDll.Length) 字节）"
+Write-Host "  SHA-256：$($runtimeDll.Sha256)"
 
 $version = Get-TongaPilotVersion -Root $root
 Write-TongaPilotSuccess "项目版本：$version（取自 TongaPilot.App.csproj 的 <Version>）"

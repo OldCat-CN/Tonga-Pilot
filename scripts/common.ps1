@@ -3,6 +3,11 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# 随发布启动器一起分发的静态运行时。升级 Tonga.dll 时，必须在同一个经审核的改动中
+# 同步更新此处、runtime/README.md 和所有记录哈希的文档，并说明来源与验证结果。
+$script:TongaPilotExpectedRuntimeDllSize = 9426944
+$script:TongaPilotExpectedRuntimeDllSha256 = 'B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8'
+
 function Get-TongaPilotRoot {
     [CmdletBinding()]
     param(
@@ -128,6 +133,35 @@ function Get-TongaPilotVersion {
     return $versionNode.InnerText.Trim()
 }
 
+function Assert-TongaPilotRuntimeDll {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root
+    )
+
+    $runtimeDllPath = Join-Path $Root 'runtime\Tonga.dll'
+    if (-not (Test-Path -LiteralPath $runtimeDllPath -PathType Leaf)) {
+        throw "缺少随附运行时文件：$runtimeDllPath。请从仓库恢复原始 Tonga.dll。"
+    }
+
+    $runtimeDll = Get-Item -LiteralPath $runtimeDllPath
+    if ($runtimeDll.Length -ne $script:TongaPilotExpectedRuntimeDllSize) {
+        throw "随附 runtime\Tonga.dll 大小不符：期望 $($script:TongaPilotExpectedRuntimeDllSize) 字节，实际 $($runtimeDll.Length) 字节（$runtimeDllPath）。该文件不应由普通改动替换；如确认升级运行时，必须同步更新 scripts/common.ps1、runtime/README.md 及相关文档。"
+    }
+
+    $actualHash = (Get-FileHash -LiteralPath $runtimeDllPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $script:TongaPilotExpectedRuntimeDllSha256) {
+        throw "随附 runtime\Tonga.dll 哈希与固定值不一致：期望 $($script:TongaPilotExpectedRuntimeDllSha256)，实际 $actualHash（$runtimeDllPath）。该文件不应由普通改动替换；如确认升级运行时，必须同步更新 scripts/common.ps1、runtime/README.md 及相关文档。"
+    }
+
+    return [pscustomobject]@{
+        Path   = $runtimeDllPath
+        Length = $runtimeDll.Length
+        Sha256 = $actualHash
+    }
+}
+
 function Invoke-TongaPilotProcess {
     [CmdletBinding()]
     param(
@@ -189,6 +223,7 @@ function Invoke-TongaPilotBuild {
         throw "找不到解决方案文件：$solutionPath"
     }
 
+    $null = Assert-TongaPilotRuntimeDll -Root $Root
     $scmArguments = @(Get-TongaPilotSourceControlArguments -Root $Root)
 
     foreach ($config in $Configuration) {
@@ -225,6 +260,8 @@ function Invoke-TongaPilotOfflineTests {
     if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) {
         throw "找不到 $Configuration 测试运行器：$testExe。请先执行构建。"
     }
+
+    $null = Assert-TongaPilotRuntimeDll -Root $Root
 
     Write-TongaPilotStep "运行 $Configuration 离线自动化测试"
     Invoke-TongaPilotProcess -FilePath $testExe -WorkingDirectory $Root -Description "运行 $Configuration 离线测试"
@@ -396,14 +433,14 @@ function Assert-TongaPilotArtifact {
         throw "启动器版本不一致：期望 $ExpectedVersion，实际 $actualVersion（$exePath）。"
     }
 
-    $runtimeDllPath = Join-Path $Root 'runtime\Tonga.dll'
-    if (-not (Test-Path -LiteralPath $runtimeDllPath -PathType Leaf)) {
-        throw "找不到随附运行时源文件：$runtimeDllPath"
+    $runtimeDllInfo = Assert-TongaPilotRuntimeDll -Root $Root
+    $publishedDll = Get-Item -LiteralPath $dllPath
+    if ($publishedDll.Length -ne $runtimeDllInfo.Length) {
+        throw "发布产物 Tonga.dll 大小不一致：期望 $($runtimeDllInfo.Length) 字节，实际 $($publishedDll.Length) 字节（$dllPath）。"
     }
-    $expectedHash = (Get-FileHash -LiteralPath $runtimeDllPath -Algorithm SHA256).Hash
-    $actualHash = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash
-    if ($actualHash -ne $expectedHash) {
-        throw "Tonga.dll 哈希不一致：期望 $expectedHash，实际 $actualHash（$dllPath）。"
+    $actualHash = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    if ($actualHash -ne $runtimeDllInfo.Sha256) {
+        throw "发布产物 Tonga.dll 哈希与固定值不一致：期望 $($runtimeDllInfo.Sha256)，实际 $actualHash（$dllPath）。"
     }
 
     $publishedName = Split-Path -Leaf $OutputDirectory
@@ -428,6 +465,7 @@ function Invoke-TongaPilotPublish {
     }
 
     $version = Get-TongaPilotVersion -Root $Root
+    $null = Assert-TongaPilotRuntimeDll -Root $Root
     $scmArguments = @(Get-TongaPilotSourceControlArguments -Root $Root)
     $targets = @(Get-TongaPilotPublishTargets -Mode $Mode)
 

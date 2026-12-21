@@ -20,6 +20,9 @@ $timeoutSeconds = 30
 
 Write-TongaPilotStep "开始完整验证：Tonga-Pilot $version"
 
+$runtimeDll = Assert-TongaPilotRuntimeDll -Root $root
+Write-TongaPilotSuccess "随附运行时校验通过：runtime\Tonga.dll（$($runtimeDll.Length) 字节，SHA-256 $($runtimeDll.Sha256)）"
+
 Invoke-TongaPilotBuild -Root $root -DotNetPath $dotnet -Configuration $configurations
 
 if (-not $SkipTests) {

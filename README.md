@@ -137,6 +137,8 @@ TongaPilot.sln
 
 完整的环境要求、项目配置、测试/发布步骤和常见排错见 [编译与构建](doc/编译与构建.md)。常用流程也可直接使用 `scripts\` 中的 PowerShell 脚本（如 `.\scripts\verify.ps1`），脚本说明与参数见 [scripts/README.md](scripts/README.md)。
 
+GitHub Actions 的 `CI` 工作流在 PR 和 `main` 推送时直接执行同一个 `scripts\verify.ps1`，校验构建、26 项离线测试、UI 冒烟、两种发布产物和 `runtime/Tonga.dll` 固定哈希。仅配置工作流不会自动阻止不满足条件的合并；`main` 分支保护、必需检查 `verify`、签名与线性历史设置见 [CI 与合并验证](doc/CI与合并验证.md)。稳定版构建由负责人手动创建的 `vX.Y.Z` tag 触发，只上传验证产物，不自动发布。
+
 ```powershell
 # 1. 构建 Debug 与 Release
 dotnet build TongaPilot.sln -c Debug
@@ -183,6 +185,7 @@ tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe --inject-se
   - [整体设计与实现](doc/整体设计与实现.md) — 项目定位、分层架构、启动/协议流程与边界
   - [UI 设计与实现](doc/UI设计与实现.md) — HUD 主题、窗口结构、交互规则与本地化机制
   - [架构与协同开发](doc/架构与协同开发.md) — `AppPage` 模块契约、在线/LAN 解耦、版本号与 PR 协同规则
+  - [CI 与合并验证](doc/CI与合并验证.md) — GitHub Actions、必需检查、分支保护、发布构建与验证边界
   - [TONGA 运行时接口与行为约束](doc/TONGA运行时接口与行为约束.md) — 注入时序、RCON 帧格式与目录接口规范
   - [文档总览](doc/README.md) · [历史开发与验证记录](doc/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)
 - **外部参考**：

@@ -9,7 +9,7 @@
 - Windows 10 / 11 x64。
 - PowerShell 5.1（Windows 自带）或 PowerShell 7+。
 - .NET SDK 8.0 或更高版本，需能够构建 `net8.0-windows`；可先运行“环境检查”脚本。
-- 仓库中存在 `runtime/Tonga.dll`；脚本只读取并校验它，不会修改或替换。
+- 仓库中存在 `runtime/Tonga.dll`；脚本只读取，并在构建、测试入口和发布前对照 `common.ps1` 中固定记录的大小与 SHA-256 校验它，不会修改或替换。普通改动不得替换该文件；确需升级时必须在同一审核改动中同步更新记录和文档。
 - 框架依赖版运行还需要本机 x64 .NET Desktop Runtime 8+；自包含版不需要。
 - 可选：Git。若检测到仓库使用 SHA-256 Git 对象格式，脚本会自动为构建、清理和发布命令附加 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`，避免部分 .NET SDK 8 版本读取源版本信息失败。
 - 如果本机 PowerShell 执行策略阻止脚本，可使用：
@@ -157,13 +157,14 @@
 
 完整验证流程，依次执行：
 
-1. 构建 Debug 和 Release；
-2. 在 Debug 和 Release 下运行离线自动化测试；
-3. 在 Debug 和 Release 下运行两组 UI 冒烟参数；
-4. 清理并发布框架依赖版和自包含版；
-5. 校验两个发布目录的启动器版本和 `Tonga.dll` 哈希；
-6. 对两个发布版再次运行两组 UI 冒烟参数；
-7. 删除发布版冒烟测试在 `dist\` 中生成的 `settings.json`、`launcher.log`。
+1. 校验 `runtime/Tonga.dll` 与固定大小、SHA-256 一致；
+2. 构建 Debug 和 Release；
+3. 在 Debug 和 Release 下运行离线自动化测试；
+4. 在 Debug 和 Release 下运行两组 UI 冒烟参数；
+5. 清理并发布框架依赖版和自包含版；
+6. 校验两个发布目录的启动器版本和 `Tonga.dll` 大小、固定哈希；
+7. 对两个发布版再次运行两组 UI 冒烟参数；
+8. 删除发布版冒烟测试在 `dist\` 中生成的 `settings.json`、`launcher.log`。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -177,7 +178,7 @@
 .\scripts\verify.ps1 -SkipPublish
 ```
 
-该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。真实环境验证仍需按项目规则在明确授权下单独进行。
+该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。真实环境验证仍需按项目规则在明确授权下单独进行。GitHub Actions 的 `CI` 工作流直接调用该脚本作为 `verify` 必需检查；分支保护和工作流说明见 [CI 与合并验证](../doc/CI与合并验证.md)。
 
 ### clean.ps1
 
@@ -197,7 +198,7 @@
 
 ### check-environment.ps1
 
-只读检查脚本：输出操作系统/x64、PowerShell 版本、dotnet 路径与版本、可用的 .NET 8+ SDK、Desktop Runtime 状态、项目版本、`runtime/Tonga.dll` 的大小与 SHA-256，以及是否检测到 SHA-256 Git 对象格式。缺少 Desktop Runtime 或 Git 时给出警告而不是错误，因为仍可构建或发布自包含版。
+只读检查脚本：输出操作系统/x64、PowerShell 版本、dotnet 路径与版本、可用的 .NET 8+ SDK、Desktop Runtime 状态、项目版本、`runtime/Tonga.dll` 的大小与 SHA-256，并对照固定记录校验；还会报告是否检测到 SHA-256 Git 对象格式。缺少 Desktop Runtime 或 Git 时给出警告而不是错误，因为仍可构建或发布自包含版；运行时文件大小或哈希不符则直接失败。
 
 ```powershell
 .\scripts\check-environment.ps1
@@ -205,7 +206,7 @@
 
 ### common.ps1
 
-公共函数集合，供其他脚本点源引用。它集中处理仓库根目录定位、`dotnet` 解析、`<Version>` 读取、Git 对象格式兼容参数、进程执行、构建、测试、UI 冒烟、发布、产物校验和受限的发布目录清理。请勿直接执行该文件。
+公共函数集合，供其他脚本点源引用。它集中处理仓库根目录定位、`dotnet` 解析、`<Version>` 读取、`Tonga.dll` 固定大小/哈希校验、Git 对象格式兼容参数、进程执行、构建、测试、UI 冒烟、发布、产物校验和受限的发布目录清理。请勿直接执行该文件。
 
 ## 退出码与构建产物
 

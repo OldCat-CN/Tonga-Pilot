@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DOTNET_NOLOGO: "1"
+
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 8.0.x
+
+      # 这一步同时执行 Debug/Release 构建、两套离线测试、UI 冒烟、
+      # 两种发布和 Tonga.dll 固定哈希校验；脚本遇错立即以非零退出码结束。
+      - name: Verify build, tests, UI smoke and publish artifacts
+        shell: pwsh
+        run: ./scripts/verify.ps1
+
+      - name: Upload verified publish artifacts
+        if: success()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-dist-${{ github.run_id }}-${{ github.job }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-failure-${{ github.run_id }}-${{ github.job }}
+          path: |
+            src/TongaPilot.App/bin/**/launcher.log
+            dist/**/launcher.log
+            tests/TongaPilot.Tests/bin/**/launcher.log
+          if-no-files-found: ignore
+          retention-days: 7

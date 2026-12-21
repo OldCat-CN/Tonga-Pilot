@@ -106,9 +106,12 @@ internal sealed class LauncherTabControl : Panel
                 page.Visible = true;
                 page.BringToFront();
                 EnsureSelectedVisible();
+                // 新页面第一次显示时，旧页面和父级容器已经形成有效区域；
+                // 明确把整棵子树标脏，避免依赖 ShowWindow 的隐式重绘。
+                page.Invalidate(true);
             }
 
-            Invalidate();
+            Invalidate(true);
             SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
         }
     }

@@ -1,8 +1,8 @@
 # Tonga-Pilot Route B 实现说明：独立重写 TONGA BFV 启动器
 
-> 过程性文档：本文记录 0.3–0.8.1 的实现过程、协议核对和版本验证；当前设计以 [整体设计与实现](../整体设计与实现.md)、[UI 设计与实现](../UI设计与实现.md) 和 [架构与协同开发](../架构与协同开发.md) 为准。
+> 过程性文档：本文记录 0.3–0.8.2 的实现过程、协议核对和版本验证；当前设计以 [整体设计与实现](../整体设计与实现.md)、[UI 设计与实现](../UI设计与实现.md) 和 [架构与协同开发](../架构与协同开发.md) 为准。
 
-- 版本：0.8.1（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）
+- 版本：0.8.2（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）
 - 源码根目录：仓库根目录
 - 日期：2026-12-21
 - 相关运行时约束：[TONGA 运行时接口与行为约束](../TONGA运行时接口与行为约束.md)
@@ -21,6 +21,7 @@
   - `dist\Tonga-Pilot-selfcontained\TongaPilotLauncher.exe`（自包含单文件，164,881,013 字节，SHA-256 `2F9134CF5516C9872FAD97C4E8C5C98DA85306217242253C3409A189E9290E12`）
   - 两个发布目录均附带 `Tonga.dll`（9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`），与 `runtime/Tonga.dll` 一致；单文件发布通过 `ExcludeFromSingleFile` 保留为外部伴随文件。
 - 未发布（PR 版本 0.8.1，2026-12-21）：新增版本号、PR 与稳定版发布协同规则；版本号唯一来源统一为 `TongaPilot.App.csproj` 的 `<Version>`，启动页/状态栏、`User-Agent` 和启动日志由程序集版本派生。版本号已升至 0.8.1，但该版本只是 PR/开发版本，尚未由项目负责人发布为稳定版；验证记录见 8.3。
+- 未发布（PR 版本 0.8.2，2026-12-21）：修复功能页解锁、页面切换和 150% DPI 下部分控件/卡片需要等待后才补齐的渲染问题。背景缓存改在 `OnLoad` 后按最终 DPI 客户区尺寸预热，`LauncherBackdrop.Paint` 按 `Graphics.VisibleClipBounds` 只复制脏区，主窗口增加 `ResizeRedraw`；`LauncherTabControl` 切换页面时使新页面整棵子树失效，`SetFeatureUi` 批量暂停布局并在结束时整窗失效，同时保留 `WS_EX_COMPOSITED`。该版本仅为 PR/开发版本，尚未发布为稳定版；验证记录见 8.3。
 
 可明确得出的结论：
 
@@ -155,7 +156,7 @@
 - 主窗口在 `OnPaintBackground` 中绘制统一的全局背景，HUD 指令轨、页面容器和底部状态栏都以透明方式透出同一张缓存背景；0.7.1 在背景图上缓存叠加网格、扫描线、角标、右缘刻度与准星，移除标题栏/品牌区后背景仍贯穿整窗。
 - 使用自绘 `LauncherTabControl` 替代原生 `TabControl`，保留原有 `TabPages` / `SelectedTab` / `SelectedIndex` 语义，启动页/功能页门禁和页面增删逻辑不变；0.7.0 起页签栏隐藏（`ShowTabStrip=false`），容器仅承担页面管理，导航全部由按钮完成。
 - 启动页以外的页面套半透明 HUD 内容板（切角、1px 青蓝边框、亮色角标、边缘刻度）；启动页自身使用居中的单张 HUD 卡，主菜单右侧使用纵向工具栏卡。卡片内部使用自动滚动，避免长页面内容被裁剪。按钮、输入框、下拉框、数字框、自绘复选框、列表和卡片统一为近黑蓝/霓虹青主题；启用状态的输入/下拉/数字框文字为纯白色。系统原生下拉箭头、数字微调按钮、文本框边框与文本框滚动条仍由 Windows 绘制，ListView 滚动条使用暗色主题、网格改为自绘 1px 分隔线。
-- 背景图在窗口显示前完成解码和首次缓存；主窗体启用双缓冲与 `WS_EX_COMPOSITED`，并去掉 `Shown` 后重复的状态刷新，减少启动时的重绘和闪烁。
+- 背景图在 `OnLoad` 后按最终 DPI 客户区尺寸完成解码和首次缓存；主窗体启用双缓冲与 `WS_EX_COMPOSITED`，并去掉 `Shown` 后重复的状态刷新。背景绘制只复制 `Graphics.VisibleClipBounds` 对应的缓存脏区；页面切换显式使新页面整棵子树失效，功能页解锁/锁定批量暂停布局并整窗失效，降低透明层级重绘与整窗合成成本。0.8.2 保留 `WS_EX_COMPOSITED`：临时关闭该样式时，在 144 DPI 下可观察到逐控件中间帧，因此最终选择优化背景绘制和失效范围，而不是移除整窗合成。
 - 0.5.0 起各页面统一使用 `PageTitleFont`，设置页/管理页/轮换/服务器设置/控制台都补齐了同级页标题；普通按钮统一使用 `StyleStandardButton`（相同字号、内边距、最小高度），启动页主按钮和主菜单入口统一使用大号样式。标签列改为自动宽度、主菜单说明行改为自动高度，修复了 150% DPI 下标签换行和说明文字被裁切的问题。
 - 0.7.0 起页签栏隐藏：启动页“设置与诊断”、主菜单四个主按钮和“更多工具”、页面顶部返回按钮共同代替页签；主窗口改用无边框自绘标题栏和内部窗口按钮，并按当前 DPI 计算拖动/缩放命中。语言选择器固定在状态栏最右侧，目录状态移到在线房间列表页工具栏；主机、LAN 和轮换下拉框使用 `MapCatalog` 的官方双语显示名，内部发送值不变。语言切换通过 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 批量暂停布局、只立即重排当前页，隐藏页在首次显示时由 `PerformLayoutTree` 补布局。
 - 0.7.1 起传统标题栏/品牌标题区移除，顶部只保留透明 HUD 指令轨（上下文导航按钮与内部窗控），拖动/双击最大化/边缘缩放和 PerMonitorV2 DPI 行为保持不变。启动页改为居中的单张 HUD 启动卡；主菜单改为左侧 2×2 命令甲板 + 右侧“更多工具”纵向工具栏。先前仅作版式占位的遥测图表（柱状/雷达/波形）已移除，实时状态仍由原有状态文案和服务器/RCON 状态字段提供；未添加绕过启动/RCON 门禁的入口。
@@ -364,7 +365,7 @@
 - 测试机同时保留原版 TONGA 文件；原版运行时 `useMaxima=0`、mods=0，默认客户端启动路径是 `ShellExecuteA`（不是 Maxima）。
 - 本轮真实启动测试结束后，测试用 BFV 和启动器均已关闭，EAAC 活动文件已恢复；未修改 `bfv.exe`、`Tonga.dll`、`Tonga.cfg` 或原版 `TongaLauncher.exe`。
 
-### 8.2 自动化测试（25 项通过）
+### 8.2 自动化测试（26 项通过）
 
 `tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe`：
 
@@ -399,6 +400,7 @@
 - 0.7.1（2026-12-21，HUD / Sci-Fi FUI 视觉重构）：Debug 与 Release 构建均为 0 警告、0 错误；23 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与 `--ui-smoke-tab=1` 设置页）均退出码 0。发布可执行文件版本为 0.7.1；框架依赖版 3,422,304 字节（SHA-256 `BE32250A28583689EE28DA24CB5878F96D12798FC70D6C34674E6A4BF125F257`），自包含版 164,873,333 字节（SHA-256 `336DEB433BC587A981B4413CCF13706251EDA4E9C0168134DDED2A09284A3A5D`）；两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。启动页、主菜单、设置页、在线房间设置、在线房间列表、局域网设置/列表、地图轮换、服务器设置、控制台和管理页的中英文外观通过未纳入仓库的临时离屏预览（150% DPI）核对，预览入口已移除；本轮同时移除了启动页/主菜单的占位遥测图表，并核对了行内标签/输入/按钮的垂直居中和按钮 margin。启动确认框已移除，其余消息/确认/输入弹窗改用 HUD 弹窗并精简文案；临时离屏预览核对了一个 HUD 确认弹窗的布局并确认可正常关闭，预览入口已移除；其余弹窗沿用同一 `HudDialog`/`UiMessageBox` 布局，未逐一通过真实操作触发。常规代码仍要求 RCON 认证后才显示功能页。未重新运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - 0.8.0（2026-12-21，页面/功能模块化与在线/LAN 解耦）：Debug 与 Release 构建均为 0 警告、0 错误；25 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与同时传入 `--ui-smoke-tab=1` 的设置页）均退出码 0。发布可执行文件版本为 0.8.0；框架依赖版 3,429,984 字节（SHA-256 `BB1E78286F4D0A5FEE572D1150979D5FBEC64BCF0E6DA7E45B49C00456F0A617`），自包含版 164,881,013 字节（SHA-256 `2F9134CF5516C9872FAD97C4E8C5C98DA85306217242253C3409A189E9290E12`）；两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。本轮只做架构重构与离线/UI 冒烟验证，未重新运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - 0.8.1（2026-12-21，PR/开发版本，尚未发布为稳定版；版本号/发布协同规则）：Debug 与 Release 构建均为 0 警告、0 错误；26 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与同时传入 `--ui-smoke-tab=1` 的设置页）均退出码 0。程序集 `ProductVersion` 为 0.8.1，四种产物的启动日志均记录 `Tonga-Pilot started (independent rewrite 0.8.1 ...)`；本轮未单独执行界面版本截屏核对。框架依赖版 3,936,864 字节（SHA-256 `C0D1E4CBE080DEBAB6E114CBD9C298643D4CB8EDCEC07589F06FD72461C53E11`），自包含版 165,391,989 字节（SHA-256 `8938366E5F24A9111364C526B46A49E8F0835B1206C3B60CFF183B9127307E4A`）；两个发布目录的 `Tonga.dll` 哈希与 `runtime/Tonga.dll` 一致。构建/发布在 SHA-256 Git 工作区中使用了 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`，以绕过本机 .NET SDK 8.0.423 的 Git 任务不支持 `objectformat` 扩展的问题。本轮未重新运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
+- 0.8.2（2026-12-21，PR/开发版本，尚未发布为稳定版；渲染修复）：Debug 与 Release 构建均为 0 警告、0 错误；26 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与同时传入 `--ui-smoke-tab=1` 的设置页）均退出码 0。程序集 `ProductVersion` 为 0.8.2，四种产物的启动日志均记录 `Tonga-Pilot started (independent rewrite 0.8.2 HUD, modular pages)`；框架依赖版 3,936,864 字节（SHA-256 `C05338EA484C2B2EBDCC5CB5908560A48CEF722CA83B66207DA8865B5948E8C3`），自包含版 165,391,989 字节（SHA-256 `760799BBABAA9387E1B18A9DF13A29EA8A2BB057F30E7ABE643EF98AA1E3836D`）；两个发布目录的 `Tonga.dll` 均为 9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`，与 `runtime/Tonga.dll` 一致。构建/发布在 SHA-256 Git 工作区中使用了 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`，以绕过本机 .NET SDK 8.0.423 的 Git 任务不支持 `objectformat` 扩展的问题。另用未纳入仓库的临时渲染探针（不修改生产代码；不连接真实 BFV/RCON；将目录客户端指向本机不可达地址以避开公共 API）在 144 DPI 下验证页面切换与真实 `SetFeatureUi(true)` 路径，主菜单在 50/300/1300 ms 截屏中均已完整；在手动页面切换路径下，保留 `WS_EX_COMPOSITED` 时修复后的主菜单成图与修复前基线成图逐字节一致，临时关闭该样式时可观察到逐控件中间帧，因此最终保留该样式并优化背景绘制与失效范围。本轮未重新运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - UI 冒烟测试（`--ui-smoke-test`，设置页冒烟需同时传入 `--ui-smoke-test --ui-smoke-tab=1`）在 Debug、Release、框架依赖发布版、自包含发布版上均退出码 0；初始界面只有“启动 / 设置与诊断”，且不会自动刷新服务器目录。0.4.0 曾核对启动页、主菜单、在线房间设置、局域网房间设置和设置页的布局；0.5.0 通过临时离屏绘制核对启动页、设置页和主要功能页在 150% DPI 下的布局（未把该工具加入仓库）；0.6.0 另核对设置页的 Tonga.dll 来源/哈希、默认版本按钮和打开启动器目录按钮，并确认日志中的 Tonga.dll 路径来自启动器目录；0.6.1 核对设置页已无“注册 tonga:// 处理程序”按钮、处理程序状态行，诊断信息不含 tonga:// handler 行。中英文界面均核对。
 - 原版 TONGA 真实启动验证（2026-12-21）：
   - 在首页点击“启动 TONGA”后，EAAC 活动文件被改名为 `.bak`；欢迎页点击“开始游戏”后，发出隐藏的 `ShellExecuteA` 请求。

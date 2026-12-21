@@ -29,6 +29,9 @@ internal static class LauncherBackdrop
     /// </summary>
     internal static void WarmUp(Size size)
     {
+        if (size.Width <= 0 || size.Height <= 0)
+            return;
+
         lock (Sync)
         {
             EnsureCacheLocked(size);
@@ -36,11 +39,18 @@ internal static class LauncherBackdrop
     }
 
     /// <summary>
-    /// 把整个窗口的背景绘制到目标 Graphics（原点为窗口客户区左上角）。
+    /// 把窗口背景的可见脏区绘制到目标 Graphics（原点为窗口客户区左上角）。
+    /// 透明子控件会通过父级背景绘制回到这里；只复制当前可见区域，避免
+    /// 每次小范围重绘都提交整张高 DPI 位图。
     /// </summary>
-    internal static void Paint(Graphics graphics, Size clientSize)
+    internal static void Paint(Graphics graphics, Size clientSize, Rectangle visibleClip)
     {
         if (clientSize.Width <= 0 || clientSize.Height <= 0)
+            return;
+
+        var bounds = new Rectangle(0, 0, clientSize.Width, clientSize.Height);
+        visibleClip.Intersect(bounds);
+        if (visibleClip.Width <= 0 || visibleClip.Height <= 0)
             return;
 
         lock (Sync)
@@ -52,7 +62,19 @@ internal static class LauncherBackdrop
                 return;
             }
 
-            graphics.DrawImageUnscaled(cache, 0, 0);
+            var state = graphics.Save();
+            try
+            {
+                // 缓存已按目标窗口尺寸排版；这里只做 1:1 的脏区复制。
+                graphics.CompositingMode = CompositingMode.SourceCopy;
+                graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+                graphics.PixelOffsetMode = PixelOffsetMode.None;
+                graphics.DrawImage(cache, visibleClip, visibleClip, GraphicsUnit.Pixel);
+            }
+            finally
+            {
+                graphics.Restore(state);
+            }
         }
     }
 

@@ -298,16 +298,25 @@ public sealed partial class MainForm
             // the start page. Removing the selected start page first makes the
             // tab control jump to Settings and briefly paints that page.
             _featureUiShown = true;
-            for (var i = 0; i < featureViews.Length; i++)
+            _tabs.SuspendLayout();
+            try
             {
-                var page = featureViews[i];
-                if (!_tabs.TabPages.Contains(page))
-                    _tabs.TabPages.Insert(i, page);
+                for (var i = 0; i < featureViews.Length; i++)
+                {
+                    var page = featureViews[i];
+                    if (!_tabs.TabPages.Contains(page))
+                        _tabs.TabPages.Insert(i, page);
+                }
+
+                _tabs.SelectedTab = _mainMenuTab;
+                if (_tabs.TabPages.Contains(_startTab))
+                    _tabs.TabPages.Remove(_startTab);
+            }
+            finally
+            {
+                _tabs.ResumeLayout(true);
             }
 
-            _tabs.SelectedTab = _mainMenuTab;
-            if (_tabs.TabPages.Contains(_startTab))
-                _tabs.TabPages.Remove(_startTab);
             _tabs.RefreshTabs();
             NotifyFeatureAccessChanged();
         }
@@ -318,14 +327,22 @@ public sealed partial class MainForm
             _featureUiShown = false;
             _roomSession.Clear();
             NotifyFeatureAccessChanged();
-            if (!_tabs.TabPages.Contains(_startTab))
-                _tabs.TabPages.Insert(0, _startTab);
-            _tabs.SelectedTab = _startTab;
-
-            foreach (var page in featureViews)
+            _tabs.SuspendLayout();
+            try
             {
-                if (_tabs.TabPages.Contains(page))
-                    _tabs.TabPages.Remove(page);
+                if (!_tabs.TabPages.Contains(_startTab))
+                    _tabs.TabPages.Insert(0, _startTab);
+                _tabs.SelectedTab = _startTab;
+
+                foreach (var page in featureViews)
+                {
+                    if (_tabs.TabPages.Contains(page))
+                        _tabs.TabPages.Remove(page);
+                }
+            }
+            finally
+            {
+                _tabs.ResumeLayout(true);
             }
 
             _tabs.RefreshTabs();
@@ -338,6 +355,9 @@ public sealed partial class MainForm
 
         UpdateStatusLabels();
         UpdateStartPageState();
+        // 解锁/锁定会同时改变页面集合、指令轨按钮和状态文本；一次整窗
+        // 失效确保这些同步发生的布局变化不会留下遗漏的子窗口表面。
+        Invalidate(true);
     }
 
     private void NotifyFeatureAccessChanged()

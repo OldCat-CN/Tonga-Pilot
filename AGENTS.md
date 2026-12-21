@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.9.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.9.2，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -42,7 +42,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 0.7.0 起主窗口不再显示页签：启动页只用按钮进入“设置与诊断”，解锁后由主菜单按钮和右侧工具栏进入各功能页；保留的自绘标签页容器只负责页面切换和门禁，不绘制标签栏。不要恢复页签或将高级页隐藏为不可访问。0.7.1 移除传统标题栏和品牌标题区，顶部只保留透明 HUD 指令轨及内部最小化/最大化/还原/关闭按钮；保留拖动、边缘缩放、工作区约束和 DPI 行为。
 - 语言切换不能重新扫描 BFV、重算 Tonga.dll 哈希或同步重排所有隐藏页面。`MainForm.ApplyLanguage` 使用 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 批量暂停布局，只立即布局当前页和窗口框架；隐藏页再次可见时必须补做布局（`_deferredLanguagePages` / `UiLocalization.PerformLayoutTree`）。底部状态文本缓存源文案，服务器列表在语言切换时优先原地更新行，只有非空筛选或仍隐藏时才重建/延迟。
 - 地图与游戏模式下拉框显示 BFV 官方中文名和对应英文名，内部仍保存并发送原 TONGA 值；映射集中在 `MapCatalog`，默认值、未知值、可编辑自定义值和轮换文本解析必须保持互通；轮换文本解析在 `TongaPilot.Core.RotationText`。新增或修改映射时同步补充对应的 `en-US*.json`。
-- 0.5.0 起 UI 字号、按钮规格、页标题和输入高度集中在 `UiTheme`（`BodyFont`、`PageTitleFont`、`SectionFont`、`TechFont`、`StyleStandardButton`、`StyleLargePrimaryButton` 等）。0.7.1 起统一为 HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角边框和角标；普通按钮使用自绘切角 `UiButton`，窗口控制使用 `UiWindowButton`，切角/角标/刻度/分隔线集中在 `HudWidgets.cs` 与 `LauncherCardPanel.cs`。行内混合控件通过 `UiTheme.CenterFlowChildren` 或 `UiTheme.CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；不要恢复“按钮与行同高”或附加占位图表。新增页面/按钮应复用这些 token，不要在各页面随意写新的字号、硬编码颜色或按钮内边距。带提示的空输入框统一使用 `UiTextBox` 的 `HintText`（原生 cue banner），不要使用 WinForms `TextBox.PlaceholderText`（会在 `WM_PAINT` 中持续自我失效并导致整页闪烁）；需要 HUD 外观的不可编辑下拉选择器使用 `HudComboBox`。
+- 0.5.0 起 UI 字号、按钮规格、页标题和输入高度集中在 `UiTheme`（`BodyFont`、`PageTitleFont`、`SectionFont`、`TechFont`、`StyleStandardButton`、`StyleLargePrimaryButton` 等）。0.7.1 起统一为 HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角边框和角标；普通按钮使用自绘切角 `UiButton`，窗口控制使用 `UiWindowButton`，切角/角标/刻度/分隔线集中在 `HudWidgets.cs` 与 `LauncherCardPanel.cs`。行内混合控件通过 `UiTheme.CenterFlowChildren` 或 `UiTheme.CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；不要恢复“按钮与行同高”或附加占位图表。新增页面/按钮应复用这些 token，不要在各页面随意写新的字号、硬编码颜色或按钮内边距。带提示的空输入框统一使用 `UiTextBox` 的 `HintText`（原生 cue banner），不要使用 WinForms `TextBox.PlaceholderText`（会在 `WM_PAINT` 中持续自我失效并导致整页闪烁）；所有下拉选择器（固定列表与可编辑输入）统一使用 `HudComboBox`，其切角透明区域由窗口区域裁出，字段和下拉列表文字保留左右内边距。
 
 ## 修改提交与远端同步
 

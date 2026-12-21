@@ -91,7 +91,7 @@ internal sealed class RotationPage : AppPage
         layout.SetColumnSpan(explanation, 2);
         row++;
 
-        _mapBox = new ComboBox
+        _mapBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDown,
@@ -107,7 +107,7 @@ internal sealed class RotationPage : AppPage
         MapCatalog.SelectMapValue(_mapBox, initialMap);
         UiFactory.AddHostRow(layout, row++, "地图", _mapBox);
 
-        _modeBox = new ComboBox
+        _modeBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDown,

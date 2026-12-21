@@ -171,6 +171,7 @@ public sealed partial class MainForm
         _languageCombo = new HudComboBox
         {
             Width = 180,
+            DropDownStyle = ComboBoxStyle.DropDownList,
             Margin = new Padding(0, 0, 0, 0)
         };
         foreach (var option in LauncherLocalization.SupportedLanguages)

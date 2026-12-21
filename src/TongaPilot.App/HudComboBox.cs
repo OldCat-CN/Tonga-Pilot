@@ -7,28 +7,72 @@ using System.Windows.Forms;
 namespace TongaPilot;
 
 /// <summary>
-/// HUD-styled drop-down list. The native ComboBox paints the drop-down button
-/// with the system/visual-style colors, which shows up as a bright strip even
-/// when the field itself is dark. This control keeps the native drop-down list
-/// and keyboard behavior but paints the closed field, border and chevron with
-/// the launcher palette. It is intended for <see cref="ComboBoxStyle.DropDownList"/>.
+/// HUD-styled ComboBox for both <see cref="ComboBoxStyle.DropDownList"/> and
+/// editable <see cref="ComboBoxStyle.DropDown"/>. The native ComboBox paints
+/// the closed field and drop-down button with system colors, so this control
+/// keeps the native drop-down list, auto-complete and keyboard behavior but
+/// paints the closed field, border and chevron with the launcher palette. A
+/// window region removes the two cut corners so the parent page shows through.
 /// </summary>
 internal sealed class HudComboBox : ComboBox
 {
     private const int WmPaint = 0x000F;
     private const int WmEraseBkgnd = 0x0014;
+    private const int EmSetMargins = 0x00D3;
+    private const int EcLeftMargin = 0x0001;
+    private const int EcRightMargin = 0x0002;
+    private const int RgnOr = 2;
 
     private bool _hovered;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Point32
+    {
+        public int X;
+        public int Y;
+    }
 
     [DllImport("user32.dll")]
     private static extern bool ValidateRect(IntPtr hWnd, IntPtr lpRect);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string className, string? windowName);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreatePolygonRgn(Point32[] points, int count, int mode);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowRgn(IntPtr hWnd, IntPtr hRgn, bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
     public HudComboBox()
     {
-        DropDownStyle = ComboBoxStyle.DropDownList;
         FlatStyle = FlatStyle.Flat;
         DrawMode = DrawMode.OwnerDrawFixed;
         ItemHeight = 22;
+        DpiChangedAfterParent += (_, _) =>
+        {
+            UpdateWindowRegion();
+            UpdateEditMargins();
+        };
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UpdateWindowRegion();
+        UpdateEditMargins();
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateWindowRegion();
     }
 
     protected override void OnMouseEnter(EventArgs e)
@@ -99,22 +143,27 @@ internal sealed class HudComboBox : ComboBox
         using (var border = new Pen(borderColor, 1f))
             graphics.DrawPath(border, path);
 
-        var padding = (int)Math.Round(12f * scale);
-        var chevronSpace = (int)Math.Round(22f * scale);
-        var textRect = new Rectangle(
-            padding,
-            0,
-            Math.Max(0, bounds.Width - padding - chevronSpace),
-            bounds.Height);
-        TextRenderer.DrawText(
-            graphics,
-            Text ?? string.Empty,
-            Font,
-            textRect,
-            Enabled ? UiTheme.TextPrimary : UiTheme.DisabledText,
-            TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
-            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
-            TextFormatFlags.SingleLine);
+        if (DropDownStyle == ComboBoxStyle.DropDownList)
+        {
+            // Editable fields are painted by the native child edit control;
+            // only the fixed-list selector needs text drawn here.
+            var padding = (int)Math.Round(12f * scale);
+            var chevronSpace = (int)Math.Round(22f * scale);
+            var textRect = new Rectangle(
+                padding,
+                0,
+                Math.Max(0, bounds.Width - padding - chevronSpace),
+                bounds.Height);
+            TextRenderer.DrawText(
+                graphics,
+                Text ?? string.Empty,
+                Font,
+                textRect,
+                Enabled ? UiTheme.TextPrimary : UiTheme.DisabledText,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
+                TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix |
+                TextFormatFlags.SingleLine);
+        }
 
         var centerX = bounds.Width - 13f * scale;
         var centerY = bounds.Height / 2f;
@@ -131,5 +180,62 @@ internal sealed class HudComboBox : ComboBox
                 new PointF(centerX, centerY + halfHeight),
                 new PointF(centerX + halfWidth, centerY - halfHeight)
             });
+    }
+
+    private float CutSize => Math.Max(6f, 8f * DeviceDpi / 96f);
+
+    /// <summary>
+    /// Editable ComboBox styles host a native EDIT child. Give its text the
+    /// same left inset as the fixed-list HUD field instead of letting it touch
+    /// the cut-corner border.
+    /// </summary>
+    private void UpdateEditMargins()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        if (DropDownStyle is not (ComboBoxStyle.DropDown or ComboBoxStyle.Simple))
+            return;
+
+        var edit = FindWindowEx(Handle, IntPtr.Zero, "Edit", null);
+        if (edit == IntPtr.Zero)
+            return;
+
+        var scale = Math.Max(1f, DeviceDpi / 96f);
+        var left = (int)Math.Round(9f * scale);
+        var right = (int)Math.Round(4f * scale);
+        var margins = (IntPtr)((right << 16) | (left & 0xFFFF));
+        SendMessage(edit, EmSetMargins, (IntPtr)(EcLeftMargin | EcRightMargin), margins);
+    }
+
+    private void UpdateWindowRegion()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+
+        var width = ClientSize.Width;
+        var height = ClientSize.Height;
+        if (width <= 2 || height <= 2)
+            return;
+
+        var cut = Math.Min(CutSize, Math.Min(width, height) / 2f);
+        var c = (int)Math.Ceiling(cut);
+        var points = new[]
+        {
+            new Point32 { X = c, Y = 0 },
+            new Point32 { X = width, Y = 0 },
+            new Point32 { X = width, Y = height - c },
+            new Point32 { X = width - c, Y = height },
+            new Point32 { X = 0, Y = height },
+            new Point32 { X = 0, Y = c }
+        };
+
+        var region = CreatePolygonRgn(points, points.Length, RgnOr);
+        if (region == IntPtr.Zero)
+            return;
+
+        if (SetWindowRgn(Handle, region, true) == 0)
+        {
+            DeleteObject(region);
+        }
     }
 }

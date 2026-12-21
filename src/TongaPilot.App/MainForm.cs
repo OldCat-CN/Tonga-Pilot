@@ -364,6 +364,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         _statusLanguageCombo = new HudComboBox
         {
             Width = 170,
+            DropDownStyle = ComboBoxStyle.DropDownList,
             Margin = new Padding(0, 0, 0, 0)
         };
         foreach (var option in LauncherLocalization.SupportedLanguages)

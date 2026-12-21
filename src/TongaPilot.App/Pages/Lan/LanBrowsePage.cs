@@ -138,7 +138,7 @@ internal sealed class LanBrowsePage : AppPage
             ForeColor = UiTheme.TextSecondary,
             Margin = new Padding(0, 8, 8, 0)
         });
-        _adapterCombo = new ComboBox
+        _adapterCombo = new HudComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 340,

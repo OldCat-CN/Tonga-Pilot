@@ -42,7 +42,7 @@ internal sealed class HostSettingsEditor
         _passwordBox = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
         AddRow("加入密码（可留空）", _passwordBox);
 
-        _mapCombo = new ComboBox
+        _mapCombo = new HudComboBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDown,
@@ -65,7 +65,7 @@ internal sealed class HostSettingsEditor
         _layout.SetColumnSpan(_mapHint, 2);
         _row++;
 
-        _modeCombo = new ComboBox
+        _modeCombo = new HudComboBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDown,

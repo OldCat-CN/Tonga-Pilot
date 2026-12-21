@@ -130,7 +130,7 @@ internal sealed class LanHostPage : AppPage
         _editor.SetUseProxyVisible(false);
         row = _editor.NextRow;
 
-        _adapterCombo = new ComboBox
+        _adapterCombo = new HudComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 340,

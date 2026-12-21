@@ -392,11 +392,17 @@ internal static class UiTheme
                 using var brush = new SolidBrush(selected ? SelectionBack : InputSurface);
                 e.Graphics.FillRectangle(brush, e.Bounds);
                 var text = combo.GetItemText(combo.Items[e.Index]);
+                var padding = (int)Math.Round(8f * Math.Max(1f, combo.DeviceDpi / 96f));
+                var textBounds = new Rectangle(
+                    e.Bounds.X + padding,
+                    e.Bounds.Y,
+                    Math.Max(0, e.Bounds.Width - padding),
+                    e.Bounds.Height);
                 TextRenderer.DrawText(
                     e.Graphics,
                     text,
                     combo.Font,
-                    e.Bounds,
+                    textBounds,
                     Color.White,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);

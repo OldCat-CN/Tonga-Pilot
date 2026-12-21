@@ -50,6 +50,7 @@ internal static class Program
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);
         await RunAsync("module state of current process", CurrentProcessModuleState);
+        await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("map rotation text normalization", RotationTextParsing);
@@ -606,6 +607,14 @@ internal static class Program
             Check(LauncherLocalization.T("主菜单") == "Main Menu", "main-menu label was not translated");
             Check(LauncherLocalization.T("语言") == "Language", "language label was not translated");
             Check(LauncherLocalization.T("更多工具") == "More Tools", "tools heading was not translated");
+            Check(LauncherLocalization.T("连接游戏") == "Connect Game", "connect-game label was not translated");
+            Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
+            Check(LauncherLocalization.F("等待 Steam/EA 拉起 BFV（已等待 {0} 秒）", 12) ==
+                  "Waiting for Steam/EA to start BFV (12 s elapsed)", "Steam launch stage text was not translated");
+            Check(LauncherLocalization.F(
+                      "等待 BFV 初始化（已等待 {0} 秒）；长时间无进展时请检查 Steam/EA 启动链和登录状态", 95) ==
+                  "Waiting for BFV initialization (95 s elapsed); if this takes unusually long, check the Steam/EA launch chain and sign-in state",
+                "long-wait BFV initialization text was not translated");
             Check(LauncherLocalization.T("菲耶尔 652") == "Fjell 652", "official map name was not translated");
             Check(LauncherLocalization.T("征服（大型）") == "Conquest (Large)", "mode variant name was not translated");
             Check(LauncherLocalization.T("最后一战") == "Final Stand", "Final Stand mode name was not translated");
@@ -1190,6 +1199,33 @@ internal static class Program
             "the module probe should report a module present in the current process");
         Check(ProcessModuleProbe.TryHasModule(process, "Tonga.dll", out var probeNotLoaded) && !probeNotLoaded,
             "the module probe should report Tonga.dll absent in the current process");
+        Check(ProcessModuleProbe.TryHasModules(process, new[] { "kernel32.dll", "Tonga.dll" }, out var probeStates) &&
+              probeStates.Length == 2 && probeStates[0] && !probeStates[1],
+            "the combined module probe should read several module states in one pass");
+        return Task.CompletedTask;
+    }
+
+    private static Task PendingLaunchReuse()
+    {
+        var tracker = new PendingLaunchRequest();
+        var now = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+        Check(!tracker.HasPending, "a new launch tracker should not contain a pending request");
+        Check(!tracker.TryBeginReuse(now, TimeSpan.FromMinutes(3), out _),
+            "an empty launch tracker should not reuse a request");
+
+        tracker.RecordRequested(now);
+        Check(tracker.HasPending && tracker.RequestedAtUtc == now,
+            "the tracker should retain the launch request time in UTC");
+        Check(tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), out var age) &&
+              age == TimeSpan.FromSeconds(65),
+            "a retry inside the reuse window should reuse the original launch request");
+        Check(tracker.TryBeginReuse(now.AddMinutes(3), TimeSpan.FromMinutes(3), out _),
+            "the reuse window boundary should still be reusable");
+        Check(!tracker.TryBeginReuse(now.AddMinutes(3).AddSeconds(1), TimeSpan.FromMinutes(3), out _),
+            "a retry after the reuse window should issue a new launch request");
+
+        tracker.Clear();
+        Check(!tracker.HasPending, "clearing the tracker should remove the pending request");
         return Task.CompletedTask;
     }
 

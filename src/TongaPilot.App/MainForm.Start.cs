@@ -172,7 +172,7 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 8)
         };
 
-        _startGameButton = new UiButton { Text = "启动游戏" };
+        _startGameButton = new UiButton { Text = "启动游戏", Tag = "启动游戏" };
         UiTheme.StyleLargePrimaryButton(_startGameButton);
         _startGameButton.Margin = new Padding(0, 0, 12, 0);
         _startGameButton.Click += async (_, _) => await StartGameAsync();
@@ -410,6 +410,9 @@ public sealed partial class MainForm
         }
 
         var running = BfvLocator.FindRunning();
+        var pendingReusable = running is null &&
+                              _pendingLaunch.TryBeginReuse(
+                                  DateTime.UtcNow, PendingLaunchReuseWindow, out _);
         string status;
         Color color;
 
@@ -420,12 +423,20 @@ public sealed partial class MainForm
         }
         else if (running is null)
         {
-            status = "BFV 未运行。点击“启动游戏”开始。";
-            color = UiTheme.TextPrimary;
+            if (pendingReusable)
+            {
+                status = "已停止等待；Steam/EA 启动请求仍在进行，点击“继续等待”会继续等待，不会重复发起启动。";
+                color = StartWarningColor;
+            }
+            else
+            {
+                status = "BFV 未运行。点击“启动游戏”开始。";
+                color = UiTheme.TextPrimary;
+            }
         }
         else if (running.TongaModuleState == TongaModuleState.Loaded)
         {
-            status = "BFV 已运行并加载 Tonga.dll，点击“启动游戏”连接。";
+            status = "BFV 已运行并加载 Tonga.dll，点击“连接游戏”直接连接（不会重启游戏）。";
             color = StartOkColor;
         }
         else if (running.TongaModuleState == TongaModuleState.Unknown)
@@ -443,7 +454,26 @@ public sealed partial class MainForm
             color = BfvLocator.IsEaacActive() ? StartErrorColor : UiTheme.TextPrimary;
         }
 
+        UpdateStartGameButtonText(
+            running?.TongaModuleState == TongaModuleState.Loaded,
+            pendingReusable);
         SetStartPageStatusCore(status, color, true);
+    }
+
+    private void UpdateStartGameButtonText(bool runningGameLoaded, bool pendingReusable)
+    {
+        if (_startGameButton is null || _startGameButton.IsDisposed)
+            return;
+
+        var source = runningGameLoaded
+            ? "连接游戏"
+            : pendingReusable
+                ? "继续等待"
+                : "启动游戏";
+        _startGameButton.Tag = source;
+        var text = Loc.T(source);
+        if (!string.Equals(_startGameButton.Text, text, StringComparison.Ordinal))
+            _startGameButton.Text = text;
     }
 
     private string? GetGamePathForEaac()

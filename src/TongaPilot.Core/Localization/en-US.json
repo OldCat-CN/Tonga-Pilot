@@ -413,5 +413,15 @@
   "同盟国": "Allies",
   "轴心国": "Axis",
   "玩家状态来自运行时推送；仍有 {0} 名玩家未收到队伍信息。": "Player state comes from runtime pushes; {0} player(s) have not received a team yet.",
-  "运行中设置": "Runtime Settings"
+  "运行中设置": "Runtime Settings",
+  "连接游戏": "Connect Game",
+  "继续等待": "Continue Waiting",
+  "已停止等待；Steam/EA 启动请求仍在进行，点击“继续等待”会继续等待，不会重复发起启动。": "Stopped waiting. The Steam/EA launch request is still pending; click “Continue Waiting” to keep waiting without sending another launch request.",
+  "BFV 已运行并加载 Tonga.dll，点击“连接游戏”直接连接（不会重启游戏）。": "BFV is running with Tonga.dll loaded. Click “Connect Game” to connect directly without restarting the game.",
+  "等待 Steam/EA 拉起 BFV（已等待 {0} 秒）": "Waiting for Steam/EA to start BFV ({0} s elapsed)",
+  "等待 Steam/EA 拉起 BFV（已等待 {0} 秒）；长时间无进展时请检查 Steam/EA 启动链和登录状态": "Waiting for Steam/EA to start BFV ({0} s elapsed); if this takes unusually long, check the Steam/EA launch chain and sign-in state",
+  "等待 BFV 初始化（已等待 {0} 秒）": "Waiting for BFV initialization ({0} s elapsed)",
+  "等待 BFV 初始化（已等待 {0} 秒）；长时间无进展时请检查 Steam/EA 启动链和登录状态": "Waiting for BFV initialization ({0} s elapsed); if this takes unusually long, check the Steam/EA launch chain and sign-in state",
+  "等待控制端口/RCON 认证（已等待 {0} 秒）": "Waiting for control port / RCON authentication ({0} s elapsed)",
+  "等待控制端口/RCON 认证（已等待 {0} 秒）；长时间无进展时请检查 Steam/EA 启动链和登录状态": "Waiting for control port / RCON authentication ({0} s elapsed); if this takes unusually long, check the Steam/EA launch chain and sign-in state"
 }

@@ -12,14 +12,14 @@ namespace TongaPilot;
 /// </summary>
 internal static class UiLocalization
 {
-    private sealed class PlaceholderSource
+    private sealed class HintSource
     {
-        public PlaceholderSource(string source) => Source = source;
+        public HintSource(string source) => Source = source;
 
         public string Source { get; }
     }
 
-    private static readonly ConditionalWeakTable<TextBox, PlaceholderSource> Placeholders = new();
+    private static readonly ConditionalWeakTable<UiTextBox, HintSource> HintSources = new();
 
     public static void Apply(Control root)
     {
@@ -68,27 +68,27 @@ internal static class UiLocalization
 
     private static void ApplyControl(Control control)
     {
-        if (control is TextBox textBox)
+        if (control is UiTextBox hintBox)
         {
-            if (!Placeholders.TryGetValue(textBox, out var placeholder))
+            if (!HintSources.TryGetValue(hintBox, out var hint))
             {
-                if (LauncherLocalization.HasSource(textBox.PlaceholderText))
+                if (LauncherLocalization.HasSource(hintBox.HintText))
                 {
-                    placeholder = new PlaceholderSource(textBox.PlaceholderText);
-                    Placeholders.Add(textBox, placeholder);
+                    hint = new HintSource(hintBox.HintText);
+                    HintSources.Add(hintBox, hint);
                 }
             }
 
-            if (placeholder is not null)
+            if (hint is not null)
             {
-                var translatedPlaceholder = Loc.T(placeholder.Source);
-                if (!string.Equals(textBox.PlaceholderText, translatedPlaceholder, StringComparison.Ordinal))
-                    textBox.PlaceholderText = translatedPlaceholder;
+                var translatedHint = Loc.T(hint.Source);
+                if (!string.Equals(hintBox.HintText, translatedHint, StringComparison.Ordinal))
+                    hintBox.HintText = translatedHint;
             }
         }
 
-        // Never translate user-entered text or ComboBox data; only their
-        // placeholder/property text is localized above.
+        // Never translate user-entered text or ComboBox data; only the
+        // UiTextBox hint text is localized above.
         if (control is TextBoxBase or ComboBox or ListControl)
             return;
 

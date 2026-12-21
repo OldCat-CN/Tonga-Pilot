@@ -8,8 +8,8 @@ namespace TongaPilot;
 
 internal sealed class AdminPage : AppPage
 {
-    private TextBox _playerBox = null!;
-    private TextBox _reasonBox = null!;
+    private UiTextBox _playerBox = null!;
+    private UiTextBox _reasonBox = null!;
     private Button _switchButton = null!;
     private Button _kickButton = null!;
     private Button _banButton = null!;
@@ -68,17 +68,17 @@ internal sealed class AdminPage : AppPage
         layout.SetColumnSpan(explanation, 2);
         row++;
 
-        _playerBox = new TextBox
+        _playerBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
-            PlaceholderText = "玩家名称"
+            HintText = "玩家名称"
         };
         UiFactory.AddHostRow(layout, row++, "玩家名称", _playerBox);
 
-        _reasonBox = new TextBox
+        _reasonBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
-            PlaceholderText = "仅用于 kickplayer"
+            HintText = "仅用于 kickplayer"
         };
         UiFactory.AddHostRow(layout, row++, "踢出原因（可选）", _reasonBox);
 

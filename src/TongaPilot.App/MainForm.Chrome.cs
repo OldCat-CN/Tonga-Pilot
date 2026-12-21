@@ -124,27 +124,11 @@ public sealed partial class MainForm
         _returnRoomTopButton = MakeTopButton("返回房间控制台");
         _returnRoomTopButton.Visible = false;
         _returnRoomTopButton.Click += (_, _) => ShowFeaturePage(PageIds.RoomConsole);
-        _openLinkTopButton = MakeTopButton("打开 TONGA 链接...");
-        _openLinkTopButton.Visible = false;
-        _openLinkTopButton.Click += async (_, _) =>
-        {
-            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
-                await linkHandler.OpenLinkPromptAsync();
-        };
-        _refreshTopButton = MakeTopButton("刷新目录");
-        _refreshTopButton.Visible = false;
-        _refreshTopButton.Click += async (_, _) =>
-        {
-            if (_pages.Find<IOnlineDirectoryController>() is { } directoryController)
-                await directoryController.RefreshAsync(userInitiated: true);
-        };
 
         bar.Controls.Add(_closeRoomTopButton);
         bar.Controls.Add(_returnRoomTopButton);
         bar.Controls.Add(_returnToMainButton);
         bar.Controls.Add(_returnToStartButton);
-        bar.Controls.Add(_openLinkTopButton);
-        bar.Controls.Add(_refreshTopButton);
         _actionBar = bar;
         return bar;
     }
@@ -271,12 +255,9 @@ public sealed partial class MainForm
         _returnToStartButton.Visible = showReturnStart;
         _closeRoomTopButton.Visible = showCloseRoom;
         _returnRoomTopButton.Visible = showReturnRoom;
-        _openLinkTopButton.Visible = _featureUiShown;
-        _refreshTopButton.Visible = _featureUiShown;
-        _refreshTopButton.Enabled = _featureUiShown &&
-                                    _pages.Find<IOnlineDirectoryController>()?.IsBusy != true;
         // The transparent HUD rail and its window buttons always stay in place;
-        // only the contextual navigation buttons appear or disappear.
+        // only the contextual navigation buttons appear or disappear. Directory
+        // refresh and tonga:// link entry live on the online room list page.
     }
 
     private void CloseHostedRoom()

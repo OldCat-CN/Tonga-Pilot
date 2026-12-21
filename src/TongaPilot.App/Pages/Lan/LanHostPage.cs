@@ -16,7 +16,7 @@ internal sealed class LanHostPage : AppPage
     private HostSettingsEditor _editor = null!;
     private ComboBox _adapterCombo = null!;
     private Button _refreshAdaptersButton = null!;
-    private TextBox _displayNameBox = null!;
+    private UiTextBox _displayNameBox = null!;
     private Button _createButton = null!;
     private Button _stopButton = null!;
     private Button _copyCodeButton = null!;
@@ -152,10 +152,10 @@ internal sealed class LanHostPage : AppPage
         UiTheme.CenterFlowChildren(adapterRow);
         UiFactory.AddHostRow(layout, row++, "局域网网卡", adapterRow);
 
-        _displayNameBox = new TextBox
+        _displayNameBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
-            PlaceholderText = "局域网中显示的房间名称"
+            HintText = "局域网中显示的房间名称"
         };
         UiFactory.AddHostRow(layout, row++, "局域网显示名称", _displayNameBox);
 

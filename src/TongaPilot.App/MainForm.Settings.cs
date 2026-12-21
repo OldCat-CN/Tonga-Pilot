@@ -168,9 +168,8 @@ public sealed partial class MainForm
         root.SetColumnSpan(_logPathLabel, 2);
         row++;
 
-        _languageCombo = new ComboBox
+        _languageCombo = new HudComboBox
         {
-            DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 180,
             Margin = new Padding(0, 0, 0, 0)
         };

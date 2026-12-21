@@ -22,7 +22,7 @@ internal sealed class LanBrowsePage : AppPage
     private ComboBox _adapterCombo = null!;
     private Button _refreshButton = null!;
     private Button _listenButton = null!;
-    private TextBox _manualBox = null!;
+    private UiTextBox _manualBox = null!;
     private Button _manualButton = null!;
     private ListView _list = null!;
     private Button _joinButton = null!;
@@ -188,10 +188,10 @@ internal sealed class LanBrowsePage : AppPage
             ForeColor = UiTheme.TextSecondary,
             Margin = new Padding(0, 8, 8, 0)
         });
-        _manualBox = new TextBox
+        _manualBox = new UiTextBox
         {
             Width = 360,
-            PlaceholderText = "IP 或 LL1/IP/登记ID",
+            HintText = "IP 或 LL1/IP/登记ID",
             Margin = new Padding(0, 3, 6, 3)
         };
         _manualBox.KeyDown += (_, e) =>

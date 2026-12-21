@@ -16,7 +16,7 @@ internal sealed class ConsolePage : AppPage
     private const int MaxPendingLogChars = 250_000;
 
     private TextBox _output = null!;
-    private TextBox _input = null!;
+    private UiTextBox _input = null!;
     private Button _sendButton = null!;
     private Button _clearButton = null!;
     private readonly object _pendingLogGate = new();
@@ -153,9 +153,9 @@ internal sealed class ConsolePage : AppPage
         layout.Controls.Add(_output, 0, 2);
         layout.SetColumnSpan(_output, 2);
 
-        _input = new TextBox
+        _input = new UiTextBox
         {
-            PlaceholderText = "输入 BFV 控制台命令，Enter 发送",
+            HintText = "输入 BFV 控制台命令，Enter 发送",
             Margin = new Padding(0, 0, 6, 0)
         };
         UiTheme.CenterRowControl(_input, stretchWidth: true);

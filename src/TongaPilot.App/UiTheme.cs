@@ -69,6 +69,9 @@ internal static class UiTheme
     public const int StandardButtonMinHeight = 32;
     public const int LargeButtonMinWidth = 232;
     public const int LargeButtonMinHeight = 54;
+    public const int CommandRailButtonMinWidth = 250;
+    public const int CommandRailButtonMaxWidth = 320;
+    public const int CommandRailButtonHeight = 40;
     public const int InputHeight = 30;
 
     public static readonly Font BodyFont = new(FontFamilyName, 9.5F, FontStyle.Regular, GraphicsUnit.Point);

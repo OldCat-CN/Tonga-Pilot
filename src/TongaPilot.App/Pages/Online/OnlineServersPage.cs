@@ -24,7 +24,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     private readonly List<ServerInfo> _servers = new();
     private readonly System.Windows.Forms.Timer _autoRefreshTimer = new() { Interval = 30000 };
-    private TextBox _filterBox = null!;
+    private UiTextBox _filterBox = null!;
     private CheckBox _autoRefreshCheck = null!;
     private Button _refreshButton = null!;
     private ListView _serverList = null!;
@@ -216,10 +216,10 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         _refreshButton = UiFactory.MakeSmallButton("刷新目录");
         _refreshButton.Click += async (_, _) => await RefreshAsync(userInitiated: true);
 
-        _filterBox = new TextBox
+        _filterBox = new UiTextBox
         {
             Width = 310,
-            PlaceholderText = "筛选：名称 / 房间号 / 地图 / 模式 / 地区",
+            HintText = "筛选：名称 / 房间号 / 地图 / 模式 / 地区",
             Margin = new Padding(8, 4, 4, 4)
         };
         _filterBox.TextChanged += (_, _) => ApplyServerFilter();

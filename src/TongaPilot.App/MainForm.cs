@@ -53,8 +53,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _returnToMainButton = null!;
     private Button _closeRoomTopButton = null!;
     private Button _returnRoomTopButton = null!;
-    private Button _openLinkTopButton = null!;
-    private Button _refreshTopButton = null!;
     private LauncherTabControl _tabs = null!;
     private LauncherTabPage _startTab = null!;
     private LauncherTabPage _mainMenuTab = null!;
@@ -62,7 +60,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _startStatusLabel = null!;
     private Button _startSettingsButton = null!;
     private Button _cancelWaitButton = null!;
-    private ComboBox _statusLanguageCombo = null!;
+    private HudComboBox _statusLanguageCombo = null!;
     private bool _featureUiShown;
     private Control _statusStrip = null!;
     private Label _gameStatusLabel = null!;
@@ -93,7 +91,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _browseDllButton = null!;
 
     private Label _dllHashLabel = null!;
-    private ComboBox _languageCombo = null!;
+    private HudComboBox _languageCombo = null!;
 
     protected override CreateParams CreateParams
     {
@@ -211,9 +209,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
         _mainMenuTab = _pages.Find(PageIds.MainMenu)?.View
             ?? throw new InvalidOperationException("The main menu page is missing.");
-        var directoryController = _pages.Find<IOnlineDirectoryController>();
-        if (directoryController is not null)
-            directoryController.BusyChanged += (_, _) => UpdateNavigationChrome();
         UiTheme.ApplyToPage(_settingsTab);
         UiTheme.WrapContentInCard(_settingsTab);
         UiTheme.ApplyToPage(_startTab);
@@ -366,10 +361,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             ForeColor = UiTheme.TextSecondary,
             Margin = new Padding(0, 4, 8, 0)
         });
-        _statusLanguageCombo = new ComboBox
+        _statusLanguageCombo = new HudComboBox
         {
             Width = 170,
-            DropDownStyle = ComboBoxStyle.DropDownList,
             Margin = new Padding(0, 0, 0, 0)
         };
         foreach (var option in LauncherLocalization.SupportedLanguages)

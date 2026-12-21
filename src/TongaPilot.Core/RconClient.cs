@@ -126,13 +126,13 @@ public sealed class RconClient : IAsyncDisposable
             var authFrame = RconFraming.Encode(RconCommands.Authentication(password));
             await client.SendFrameAsync(authFrame, cancellationToken).ConfigureAwait(false);
 
-            var timeout = Task.Delay(TimeSpan.FromSeconds(4), cancellationToken);
+            var timeout = Task.Delay(TimeSpan.FromSeconds(10), cancellationToken);
             var winner = await Task.WhenAny(client._authCompletion.Task, timeout).ConfigureAwait(false);
             if (winner != client._authCompletion.Task)
             {
                 if (cancellationToken.IsCancellationRequested)
                     throw new OperationCanceledException(cancellationToken);
-                throw new RconConnectionException("The TONGA control port did not answer the authentication request within 4 seconds.");
+                throw new RconConnectionException("The TONGA control port did not answer the authentication request within 10 seconds.");
             }
 
             if (await client._authCompletion.Task.ConfigureAwait(false) != AuthState.Success)

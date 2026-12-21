@@ -89,6 +89,16 @@ internal static class UiTheme
     private static readonly ConditionalWeakTable<ListView, ColumnHeader> HeaderFillers = new();
     private static readonly object Marker = new();
 
+    // ListView owner-draw runs for every visible row on every scroll frame.
+    // Reuse these GDI+ objects instead of allocating per cell (2+ objects per
+    // cell) and let the native list control double-buffer row scrolling.
+    private static readonly SolidBrush InputSurfaceBrush = new(InputSurface);
+    private static readonly SolidBrush RowAlternateBrush = new(RowAlternate);
+    private static readonly SolidBrush SelectionBackBrush = new(SelectionBack);
+    private static readonly SolidBrush HeaderSurfaceBrush = new(HeaderSurface);
+    private static readonly Pen HeaderBorderPen = new(CardBorder, 1f);
+    private static readonly Pen RowSeparatorPen = new(Color.FromArgb(42, Accent), 1f);
+
     /// <summary>
     /// FlowLayoutPanel aligns children to the top of their row. Mixed rows
     /// (labels, inputs and buttons) therefore look offset when their heights
@@ -492,10 +502,8 @@ internal static class UiTheme
         list.OwnerDraw = true;
         list.DrawColumnHeader += (_, e) =>
         {
-            using var background = new SolidBrush(HeaderSurface);
-            e.Graphics.FillRectangle(background, e.Bounds);
-            using var border = new Pen(CardBorder, 1f);
-            e.Graphics.DrawLine(border, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            e.Graphics.FillRectangle(HeaderSurfaceBrush, e.Bounds);
+            e.Graphics.DrawLine(HeaderBorderPen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             TextRenderer.DrawText(
                 e.Graphics,
                 e.Header?.Text ?? string.Empty,
@@ -505,20 +513,20 @@ internal static class UiTheme
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
-        list.DrawItem += (_, e) => e.DrawDefault = false;
+        list.DrawItem += (_, e) =>
+        {
+            e.DrawDefault = false;
+            var background = e.Item?.Selected == true
+                ? SelectionBackBrush
+                : (e.ItemIndex & 1) == 1 ? RowAlternateBrush : InputSurfaceBrush;
+            e.Graphics.FillRectangle(background, e.Bounds);
+            e.Graphics.DrawLine(RowSeparatorPen, e.Bounds.Left, e.Bounds.Bottom - 1,
+                e.Bounds.Right, e.Bounds.Bottom - 1);
+        };
         list.DrawSubItem += (_, e) =>
         {
             var bounds = e.Bounds;
-            var selected = e.Item?.Selected == true;
-            var background = selected ? SelectionBack : ((e.ItemIndex & 1) == 1 ? RowAlternate : InputSurface);
-            using var brush = new SolidBrush(background);
-            e.Graphics.FillRectangle(brush, bounds);
-
-            using (var separator = new Pen(Color.FromArgb(42, Accent), 1f))
-            {
-                e.Graphics.DrawLine(separator, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
-                e.Graphics.DrawLine(separator, bounds.Right - 1, bounds.Top, bounds.Right - 1, bounds.Bottom);
-            }
+            e.Graphics.DrawLine(RowSeparatorPen, bounds.Right - 1, bounds.Top, bounds.Right - 1, bounds.Bottom);
 
             var text = e.SubItem?.Text ?? string.Empty;
             var align = ColumnAlignment(list, e.ColumnIndex);

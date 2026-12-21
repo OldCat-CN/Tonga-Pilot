@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本：0.9.2（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本：0.9.3（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -134,11 +134,13 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 
 - 工具栏：`刷新目录`、筛选框、`自动刷新（30 秒）`、房间数量、目录状态。
 - 列表列：ID、名称、地图、模式、人数、旁观、Bot、Tick、地区、密码、Mod、地址。表头不可排序，保留 API 返回顺序。
-- 筛选按空格分词，所有词都必须命中房间 ID、名称、地图内部值/显示名、模式、地区、国家或主机，不区分大小写。
+- 筛选按空格分词，所有词都必须命中房间 ID、名称、地图内部值/显示名、模式、地区、国家或主机，不区分大小写。筛选框输入在停止输入约 200 ms 后应用，避免逐键重建列表。
 - 支持双击加入、按钮加入、旁观、复制 `tonga://` 链接、打开链接输入框；密码房间先输入密码，再加入确认。
 - 目录分页、去重和部分失败由 `TongaApiClient` 处理；手动刷新部分失败时提示，自动刷新只更新状态和日志。
 - 新目录的地图和模式通过 `MapModeOptions` 发布，不直接访问主机页控件。
-- 列表语言切换优先原位更新行；非空筛选时重建筛选结果；隐藏时延迟到再次显示再刷新。
+- 目录刷新和自动刷新优先原地更新行：显示顺序和房间 ID 不变时只改写变化的单元格；集合或顺序变化时重建列表，并在非筛选场景尽量保留顶部可见房间，避免 30 秒刷新把列表跳回顶部。
+- 列表绘制使用原生双缓冲、缓存的 GDI 画刷/画笔，并由每行 `DrawItem` 统一绘制背景和横分隔线，减少滚动时的重绘对象分配和闪烁。
+- 列表语言切换优先原位更新行；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
 
 ### 5.3 在线房间设置
 
@@ -224,7 +226,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 颜色、字号、按钮规格、输入高度集中在 `UiTheme`；普通按钮为自绘 `UiButton`，窗口控制为 `UiWindowButton`。
 - 字体：正文字体 Microsoft YaHei UI，技术标记/等宽字体 Consolas，标题 Bahnschrift。
 - 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。背景缓存于 `OnLoad` 后按最终 DPI 客户区尺寸预热；绘制时只从缓存复制 `Graphics` 当前可见脏区。页面切换时显式使新页面整棵子树失效，功能页解锁/锁定批量暂停布局并整窗失效；主窗口保留 `WS_EX_COMPOSITED` 整窗离屏合成，避免透明页面切换出现逐控件中间帧。0.8.2 修复了 150% DPI 下解锁/切页后部分控件和卡片稍后才补齐的问题。
-- 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。ListView 使用深色自绘行，并在列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
+- 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。列表统一使用 `HudListView`（通过 WinForms 自身的双缓冲属性启用原生 `LVS_EX_DOUBLEBUFFER`，避免原生 ListView 在 `HandleCreated` 后重建扩展样式时丢失该位）；使用深色自绘行、缓存的 GDI 资源和每行一次背景填充；列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
 - 行内混合控件通过 `UiTheme.CenterFlowChildren` / `CenterRowControl` 垂直居中；普通按钮高度 32 并保留上下 margin。
 - 输入框、下拉框、数字框启用状态文字为纯白色。**所有下拉选择器**（语言、局域网网卡、地图/模式、地图轮换）统一使用 `HudComboBox`：它同时支持 `DropDownList` 和可编辑 `DropDown`，保留原生下拉列表、自动补全和键盘行为，但用与页面一致的深色切角字段、青色边框/箭头替换原生外观。切角透明区域通过 `SetWindowRgn` 窗口区域裁出，切角外直接透出页面背景；固定列表字段文本左侧留 12 逻辑像素内边距，可编辑字段通过 `EM_SETMARGINS` 给内部 EDIT 子控件设置左侧 9 逻辑像素、右侧 4 逻辑像素的文本内边距。数字框微调按钮、文本框边框和滚动条仍由 Windows 绘制，是已知外观例外。
 - 带提示的空输入框统一使用 `UiTextBox` + `HintText`（原生 cue banner），不要恢复 WinForms `PlaceholderText`；提示文案仍由 `UiLocalization` 按源文案翻译。
@@ -282,7 +284,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [AdminPage.cs](../src/TongaPilot.App/Pages/Tools/AdminPage.cs) | 玩家管理命令 |
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
-| [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs) | 原生 cue banner 输入框、HUD 自绘下拉框 |
+| [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | 原生 cue banner 输入框、HUD 自绘下拉框、原生双缓冲列表 |
 | [UiMessageBox.cs](../src/TongaPilot.App/UiMessageBox.cs)、[UiPrompt.cs](../src/TongaPilot.App/UiPrompt.cs)、[HudDialog.cs](../src/TongaPilot.App/HudDialog.cs) | HUD 弹窗和输入框 |
 | [LauncherTabControl.cs](../src/TongaPilot.App/LauncherTabControl.cs) | 页面容器，页签条不绘制 |
 | [LauncherBackdrop.cs](../src/TongaPilot.App/LauncherBackdrop.cs) | 全局背景与 HUD 叠加 |

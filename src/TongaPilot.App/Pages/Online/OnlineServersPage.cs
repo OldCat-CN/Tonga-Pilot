@@ -16,6 +16,7 @@ namespace TongaPilot;
 /// </summary>
 internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDirectoryController
 {
+    private const int ServerSubItemCount = 12;
     private static readonly int[] ServerColumnBaseWidths = { 90, 280, 180, 125, 80, 60, 45, 45, 85, 55, 55, 150 };
     private static readonly string[] ServerColumnHeaderSources =
     {
@@ -24,6 +25,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     private readonly List<ServerInfo> _servers = new();
     private readonly System.Windows.Forms.Timer _autoRefreshTimer = new() { Interval = 30000 };
+    private readonly System.Windows.Forms.Timer _filterTimer = new() { Interval = 200 };
     private UiTextBox _filterBox = null!;
     private CheckBox _autoRefreshCheck = null!;
     private Button _refreshButton = null!;
@@ -37,12 +39,14 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private Button _openLinkButton = null!;
     private int _refreshInFlight;
     private bool _languageDirty;
+    private bool _updatingServerList;
 
     public OnlineServersPage(ILauncherHost host)
         : base(PageIds.OnlineList, "在线房间列表", host)
     {
         BuildUi();
         _autoRefreshTimer.Tick += AutoRefreshTimer_Tick;
+        _filterTimer.Tick += FilterTimer_Tick;
         View.HandleCreated += (_, _) => ScaleServerColumns();
         ScaleServerColumns();
     }
@@ -84,6 +88,8 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     {
         _autoRefreshTimer.Stop();
         _autoRefreshTimer.Dispose();
+        _filterTimer.Stop();
+        _filterTimer.Dispose();
     }
 
     public override void OnFeatureAccessChanged(bool granted)
@@ -97,6 +103,12 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (!Host.IsFeatureUiShown || !_autoRefreshCheck.Checked)
             return;
         _ = RefreshAsync(userInitiated: false);
+    }
+
+    private void FilterTimer_Tick(object? sender, EventArgs e)
+    {
+        _filterTimer.Stop();
+        ApplyServerFilter(revealSelection: true);
     }
 
     public async Task RefreshAsync(bool userInitiated)
@@ -117,7 +129,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _servers.Clear();
             _servers.AddRange(result.Servers);
             PublishServerOptions(result.Servers);
-            ApplyServerFilter();
+            ApplyServerFilter(revealSelection: false);
 
             Host.DirectoryStatus.RoomCount = _servers.Count;
             SetDirectoryStatus("目录: {0} 个房间 / {1} 页{2}", _servers.Count, result.PagesLoaded,
@@ -222,7 +234,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             HintText = "筛选：名称 / 房间号 / 地图 / 模式 / 地区",
             Margin = new Padding(8, 4, 4, 4)
         };
-        _filterBox.TextChanged += (_, _) => ApplyServerFilter();
+        _filterBox.TextChanged += (_, _) =>
+        {
+            _filterTimer.Stop();
+            _filterTimer.Start();
+        };
 
         _autoRefreshCheck = new UiCheckBox
         {
@@ -259,7 +275,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         toolbar.Controls.Add(_directoryStatusLabel);
         UiTheme.CenterFlowChildren(toolbar);
 
-        _serverList = new ListView
+        _serverList = new HudListView
         {
             Dock = DockStyle.Fill,
             View = System.Windows.Forms.View.Details,
@@ -278,7 +294,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _serverList.Columns.Add(Loc.T(header), baseWidth,
                 i is 0 or 4 or 5 or 6 or 7 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
         }
-        _serverList.SelectedIndexChanged += (_, _) => UpdateSelectedServerUi();
+        _serverList.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_updatingServerList)
+                UpdateSelectedServerUi();
+        };
         _serverList.DoubleClick += async (_, _) => await JoinSelectedServerAsync(false);
 
         var bottom = new TableLayoutPanel
@@ -366,60 +386,157 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         UiTheme.RefreshListViewHeaderFiller(_serverList);
     }
 
-    private void ApplyServerFilter()
+    private void ApplyServerFilter(bool revealSelection)
     {
         if (View.IsDisposed || _serverList is null)
             return;
 
+        _filterTimer.Stop();
+
         var selectedId = SelectedServer?.Id;
+        var topId = TopVisibleServerId();
         var query = _filterBox.Text.Trim();
         var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var visible = new List<ServerInfo>();
+        foreach (var server in _servers)
+        {
+            if (Matches(server, tokens))
+                visible.Add(server);
+        }
 
-        _serverList.BeginUpdate();
+        var sameOrder = _serverList.Items.Count == visible.Count;
+        if (sameOrder)
+        {
+            for (var i = 0; i < visible.Count; i++)
+            {
+                if (_serverList.Items[i].Tag is not ServerInfo current || current.Id != visible[i].Id)
+                {
+                    sameOrder = false;
+                    break;
+                }
+            }
+        }
+
+        _updatingServerList = true;
         try
         {
-            _serverList.Items.Clear();
-            var shown = 0;
-            foreach (var server in _servers)
+            _serverList.BeginUpdate();
+            try
             {
-                if (!Matches(server, tokens))
-                    continue;
-
-                var item = new ListViewItem(server.Id.ToString())
+                if (sameOrder)
                 {
-                    Tag = server
-                };
-                item.SubItems.Add(server.Name);
-                item.SubItems.Add(MapCatalog.DisplayName(server.MapName));
-                item.SubItems.Add(MapCatalog.ModeDisplayName(server.GameMode));
-                item.SubItems.Add($"{server.CurrentPlayers}/{server.MaxPlayers}");
-                item.SubItems.Add(server.CurrentSpectators.ToString());
-                item.SubItems.Add(server.BotCount.ToString());
-                item.SubItems.Add(server.TickRate.ToString());
-                item.SubItems.Add(string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region);
-                item.SubItems.Add(Loc.T(server.Password ? "是" : "否"));
-                item.SubItems.Add(Loc.T(server.IsModded ? "是" : "否"));
-                item.SubItems.Add(string.IsNullOrWhiteSpace(server.EndpointIp)
-                    ? string.Empty
-                    : $"{server.EndpointIp}:{EndpointPort(server)}");
-                _serverList.Items.Add(item);
-                shown++;
+                    for (var i = 0; i < visible.Count; i++)
+                        UpdateServerRow(_serverList.Items[i], visible[i]);
+                }
+                else
+                {
+                    _serverList.Items.Clear();
+                    foreach (var server in visible)
+                    {
+                        var item = CreateServerItem(server);
+                        _serverList.Items.Add(item);
+                        if (selectedId is not null && server.Id == selectedId)
+                            item.Selected = true;
+                    }
+                }
 
-                if (selectedId is not null && server.Id == selectedId)
-                    item.Selected = true;
+                _countLabel.Text = Loc.F("显示 {0} / {1} 个房间", visible.Count, _servers.Count);
+            }
+            finally
+            {
+                _serverList.EndUpdate();
             }
 
-            _countLabel.Text = Loc.F("显示 {0} / {1} 个房间", shown, _servers.Count);
+            if (!sameOrder)
+            {
+                if (revealSelection && _serverList.SelectedItems.Count > 0)
+                    _serverList.SelectedItems[0].EnsureVisible();
+                else if (!revealSelection && topId is not null)
+                    RestoreTopItem(topId.Value);
+            }
         }
         finally
         {
-            _serverList.EndUpdate();
+            _updatingServerList = false;
         }
 
-        if (_serverList.SelectedItems.Count > 0)
-            _serverList.SelectedItems[0].EnsureVisible();
         _languageDirty = false;
         UpdateSelectedServerUi();
+    }
+
+    private ListViewItem CreateServerItem(ServerInfo server)
+    {
+        var item = new ListViewItem(server.Id.ToString()) { Tag = server };
+        for (var i = 1; i < ServerSubItemCount; i++)
+            item.SubItems.Add(string.Empty);
+        UpdateServerRow(item, server);
+        return item;
+    }
+
+    private static void UpdateServerRow(ListViewItem item, ServerInfo server)
+    {
+        item.Tag = server;
+        var location = string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region;
+        SetServerCell(item, 0, server.Id.ToString());
+        SetServerCell(item, 1, server.Name);
+        SetServerCell(item, 2, MapCatalog.DisplayName(server.MapName));
+        SetServerCell(item, 3, MapCatalog.ModeDisplayName(server.GameMode));
+        SetServerCell(item, 4, $"{server.CurrentPlayers}/{server.MaxPlayers}");
+        SetServerCell(item, 5, server.CurrentSpectators.ToString());
+        SetServerCell(item, 6, server.BotCount.ToString());
+        SetServerCell(item, 7, server.TickRate.ToString());
+        SetServerCell(item, 8, location);
+        SetServerCell(item, 9, Loc.T(server.Password ? "是" : "否"));
+        SetServerCell(item, 10, Loc.T(server.IsModded ? "是" : "否"));
+        SetServerCell(item, 11, string.IsNullOrWhiteSpace(server.EndpointIp)
+            ? string.Empty
+            : $"{server.EndpointIp}:{EndpointPort(server)}");
+    }
+
+    private static void SetServerCell(ListViewItem item, int index, string text)
+    {
+        if (index >= item.SubItems.Count ||
+            string.Equals(item.SubItems[index].Text, text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        item.SubItems[index].Text = text;
+    }
+
+    private int? TopVisibleServerId()
+    {
+        if (_serverList is null || _serverList.Items.Count == 0)
+            return null;
+        try
+        {
+            return (_serverList.TopItem?.Tag as ServerInfo)?.Id;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private void RestoreTopItem(int serverId)
+    {
+        if (!_serverList.IsHandleCreated)
+            return;
+
+        foreach (ListViewItem item in _serverList.Items)
+        {
+            if (item.Tag is not ServerInfo server || server.Id != serverId)
+                continue;
+
+            try
+            {
+                _serverList.TopItem = item;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            return;
+        }
     }
 
     private void RefreshServerListLanguage()
@@ -437,7 +554,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         if (!string.IsNullOrWhiteSpace(_filterBox.Text))
         {
-            ApplyServerFilter();
+            ApplyServerFilter(revealSelection: false);
             return;
         }
 

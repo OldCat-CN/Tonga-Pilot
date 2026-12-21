@@ -209,7 +209,7 @@ internal sealed class LanBrowsePage : AppPage
         UiTheme.CenterFlowChildren(manualFlow);
         layout.Controls.Add(manualFlow, 0, 2);
 
-        _list = new ListView
+        _list = new HudListView
         {
             Dock = DockStyle.Fill,
             View = System.Windows.Forms.View.Details,

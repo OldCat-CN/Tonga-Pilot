@@ -156,7 +156,7 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 > 修改源码后必须重新编译并生成产物；发布时按上面的命令同时更新 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained`。
 >
-> 版本号规则见 [架构与协同开发](doc/架构与协同开发.md) 第 9 节：每个 PR 都必须更新 `TongaPilot.App.csproj` 的 `<Version>`；`vX.Y.Z` tag 和稳定版只由项目负责人手动发布。
+> 版本号规则见 [架构与协同开发](doc/架构与协同开发.md) 第 9 节：每个 PR 都必须更新 `TongaPilot.App.csproj` 的 `<Version>`；PR 只在明确要求时创建；`vX.Y.Z` tag 和稳定版只由项目负责人手动发布。
 
 UI 冒烟测试（开发用）：
 

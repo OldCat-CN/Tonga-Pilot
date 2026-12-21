@@ -131,6 +131,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 采用语义化版本 `MAJOR.MINOR.PATCH`。当前处于 `0.x` 阶段：不兼容变更和新功能里程碑升 MINOR，修复、维护、文档、测试和构建脚本变动升 PATCH；进入 `1.0.0` 后不兼容变更升 MAJOR、兼容新功能升 MINOR、其余升 PATCH。一个 PR 包含多种变更时取最高版本位。
 - **每个 PR 都必须更新本次 PR 对应的正式版本号**：修改 `src/TongaPilot.App/TongaPilot.App.csproj` 的 `<Version>X.Y.Z</Version>`（三位数字，不带 `v`）。该 PR 版本号是代码/开发版本标识，不等同于稳定版发布。
 - 版本号以合并时的目标分支版本为基准计算；如果目标分支在本 PR 分支创建后已经更新了版本号，先 rebase/合并最新目标分支，再按本 PR 的最高变更级别重新递增。禁止合并出重复版本号，也禁止把同一版本号用于两份不同内容。
+- **PR 只在明确要求时创建**：不要每次修改后自动创建、主动建议创建或默认把修改转成 PR。只有用户或项目负责人明确要求创建 PR 时才创建 PR；没有 PR 要求的日常修改按当前分支的提交/推送流程处理。创建 PR 时仍须按本节规则更新本次 PR 的版本号和相关文档。
 - **稳定版只由项目负责人手动发布**：负责人在选定的已合并提交上创建 `vX.Y.Z` tag（必须对应 `<Version>` 为 `X.Y.Z` 的提交）并对外发布。PR 作者和普通合并不得自行打发布 tag、声称版本已发布或改写已发布历史；不是每个 PR 版本都会成为稳定版。
 - 版本号的唯一来源是 `TongaPilot.App.csproj` 的 `<Version>`。`LauncherVersion` 从程序集元数据读取，界面、`User-Agent` 和启动日志都必须使用它或从它派生，不要在代码中硬编码版本号。
 - 更新版本号的 PR 必须同时同步：`README.md` 顶部当前版本与状态、本文件开头的当前版本、相关设计文档页首的“当前版本”、`doc/development/Route-B-实现说明.md` 中的 PR/未发布版本记录。不要改写历史版本记录和已发布 tag。

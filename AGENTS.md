@@ -42,6 +42,13 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 地图与游戏模式下拉框显示 BFV 官方中文名和对应英文名，内部仍保存并发送原 TONGA 值；映射集中在 `MapCatalog`，默认值、未知值、可编辑自定义值和轮换文本解析必须保持互通；轮换文本解析在 `TongaPilot.Core.RotationText`。新增或修改映射时同步补充对应的 `en-US*.json`。
 - 0.5.0 起 UI 字号、按钮规格、页标题和输入高度集中在 `UiTheme`（`BodyFont`、`PageTitleFont`、`SectionFont`、`TechFont`、`StyleStandardButton`、`StyleLargePrimaryButton` 等）。0.7.1 起统一为 HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角边框和角标；普通按钮使用自绘切角 `UiButton`，窗口控制使用 `UiWindowButton`，切角/角标/刻度/分隔线集中在 `HudWidgets.cs` 与 `LauncherCardPanel.cs`。行内混合控件通过 `UiTheme.CenterFlowChildren` 或 `UiTheme.CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；不要恢复“按钮与行同高”或附加占位图表。新增页面/按钮应复用这些 token，不要在各页面随意写新的字号、硬编码颜色或按钮内边距。
 
+## 修改提交与远端同步
+
+- **每次修改完成后都必须提交并推送到远端。** 不能只留在本地工作区，也不能只做本地提交。代码、文档、测试、脚本、项目配置和本文件（`AGENTS.md`）的修改均适用；只有用户明确要求本次不提交或不推送时才例外。
+- 提交前完成与改动相关的构建、测试和差异检查，确认只包含预期修改，不夹带无关文件、本机配置、密钥、`dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
+- 推送到当前分支已配置的上游分支（`git push`）；当前分支没有上游时，按现有分支命名约定推送到 `origin/<当前分支>`。推送前检查远端状态，远端已更新时先同步或变基并解决冲突；推送失败（权限、网络、冲突等）必须处理或明确报告，不能把未推送的本地提交说成已同步。未经用户明确要求，不要推送到 `main` 或其他分支，也不要使用 `--force` 或 `--force-with-lease` 改写远端历史。
+- 提交信息应准确说明本次改动。**提交并推送远端不等于创建 PR**：PR 仍只在用户或项目负责人明确要求时创建，遵循“版本号与发布协同”一节的规则。
+
 ## 构建与测试
 
 在仓库根目录（`TongaPilot.sln` 所在目录）执行：
@@ -131,7 +138,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 采用语义化版本 `MAJOR.MINOR.PATCH`。当前处于 `0.x` 阶段：不兼容变更和新功能里程碑升 MINOR，修复、维护、文档、测试和构建脚本变动升 PATCH；进入 `1.0.0` 后不兼容变更升 MAJOR、兼容新功能升 MINOR、其余升 PATCH。一个 PR 包含多种变更时取最高版本位。
 - **每个 PR 都必须更新本次 PR 对应的正式版本号**：修改 `src/TongaPilot.App/TongaPilot.App.csproj` 的 `<Version>X.Y.Z</Version>`（三位数字，不带 `v`）。该 PR 版本号是代码/开发版本标识，不等同于稳定版发布。
 - 版本号以合并时的目标分支版本为基准计算；如果目标分支在本 PR 分支创建后已经更新了版本号，先 rebase/合并最新目标分支，再按本 PR 的最高变更级别重新递增。禁止合并出重复版本号，也禁止把同一版本号用于两份不同内容。
-- **PR 只在明确要求时创建**：不要每次修改后自动创建、主动建议创建或默认把修改转成 PR。只有用户或项目负责人明确要求创建 PR 时才创建 PR；没有 PR 要求的日常修改按当前分支的提交/推送流程处理。创建 PR 时仍须按本节规则更新本次 PR 的版本号和相关文档。
+- **PR 只在明确要求时创建**：不要每次修改后自动创建、主动建议创建或默认把修改转成 PR。只有用户或项目负责人明确要求创建 PR 时才创建 PR；没有 PR 要求的日常修改仍须按“修改提交与远端同步”一节提交并推送，但不创建 PR。创建 PR 时仍须按本节规则更新本次 PR 的版本号和相关文档。
 - **稳定版只由项目负责人手动发布**：负责人在选定的已合并提交上创建 `vX.Y.Z` tag（必须对应 `<Version>` 为 `X.Y.Z` 的提交）并对外发布。PR 作者和普通合并不得自行打发布 tag、声称版本已发布或改写已发布历史；不是每个 PR 版本都会成为稳定版。
 - 版本号的唯一来源是 `TongaPilot.App.csproj` 的 `<Version>`。`LauncherVersion` 从程序集元数据读取，界面、`User-Agent` 和启动日志都必须使用它或从它派生，不要在代码中硬编码版本号。
 - 更新版本号的 PR 必须同时同步：`README.md` 顶部当前版本与状态、本文件开头的当前版本、相关设计文档页首的“当前版本”、`doc/development/Route-B-实现说明.md` 中的 PR/未发布版本记录。不要改写历史版本记录和已发布 tag。
@@ -144,4 +151,4 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 文档必须区分“已自动化测试”“已在真实 BFV/TONGA 验证”和“仅离线测试/待验证”。不要把仅经过 mock 或离线协议测试验证的 Join、Host、`updateserver`、`restartround`、管理命令、地图轮换或服务器设置写成真实环境已验证。
 - 每个 PR 按“版本号与发布协同”更新 `TongaPilot.App.csproj` 的 `<Version>` 和相关版本说明；界面版本、`User-Agent` 和启动日志从程序集版本派生，不得各自写死。稳定版 tag 和对外发布由项目负责人手动完成。
 - 发布命令见 README；每次修改源码后都必须重新构建并生成 `dist/` 产物（见“构建与测试”）。发布后应说明实际构建配置、验证范围和未验证项。
-- 完成前运行与改动相关的 Debug 构建、Release 构建和默认离线测试；改动 UI 启动路径时再运行 `--ui-smoke-test`，并报告确切的通过/失败结果。
+- 完成前运行与改动相关的 Debug 构建、Release 构建和默认离线测试；改动 UI 启动路径时再运行 `--ui-smoke-test`，并报告确切的通过/失败结果。完成修改后按“修改提交与远端同步”提交并推送远端。

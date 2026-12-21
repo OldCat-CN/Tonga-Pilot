@@ -562,13 +562,6 @@ internal sealed class LanBrowsePage : AppPage
         if (password is null)
             return;
 
-        if (UiMessageBox.Show(View,
-                Loc.F("{0}\n加入局域网房间需要双方使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 Tonga.dll，游戏仍需登录 EA/Steam。", room.Label),
-                Loc.T("加入局域网房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
         if (!await Host.EnsureRuntimeAsync())
             return;
 

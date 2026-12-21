@@ -65,7 +65,6 @@
   "该房间当前不可直接加入。": "This room cannot be joined directly.",
   "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。": "Only private IPv4 peers on the same subnet are supported. Creating a room switches the current BFV session; LAN runtime mode requires the same Tonga-Pilot version and a Tonga.dll with that support on both sides. EA/Steam sign-in is still required.",
   "选择与房主同一子网的网卡来发现房间。加入房间需要双方使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 Tonga.dll。": "Select an adapter on the host subnet to discover rooms. Joining a room requires the same Tonga-Pilot version and a Tonga.dll with LAN runtime mode on both sides.",
-  "{0}\n加入局域网房间需要双方使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 Tonga.dll，游戏仍需登录 EA/Steam。": "{0}\nJoining a LAN room requires the same Tonga-Pilot version and a Tonga.dll with LAN runtime mode on both sides. EA/Steam sign-in is still required.",
   "当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。": "The current Tonga.dll does not support LAN runtime mode. Use the Tonga.dll shipped with the launcher, or restart the game and try again.",
   "无法准备 LAN 运行时模式，请重试。": "Could not prepare LAN runtime mode. Try again.",
   "局域网房间控制": "LAN Room Control",

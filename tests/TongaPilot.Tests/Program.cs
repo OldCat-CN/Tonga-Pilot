@@ -409,6 +409,7 @@ internal static class Program
                 TongaDllPath = @"C:\Games\Tonga.dll",
                 TongaDllPathExplicit = true,
                 ControlPort = 11790,
+                RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
                 HostLevel = "Levels/MP/MP_Rotterdam/MP_Rotterdam",
                 Language = LauncherLocalization.English
@@ -416,15 +417,26 @@ internal static class Program
             settings.Save(path);
             var loaded = LauncherSettings.Load(path);
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
+                  loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh && loaded.HostLevel == settings.HostLevel &&
                   loaded.Language == LauncherLocalization.English &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
-            Check(LauncherSettings.Load(Path.Combine(root, "missing-settings.json")).Language ==
-                  LauncherLocalization.SimplifiedChinese,
-                "a missing settings file must default to Simplified Chinese");
+            var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
+            Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
+                  missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
+                "a missing settings file must default to Simplified Chinese and a 10 second RCON timeout");
+            File.WriteAllText(path, "{\"controlPort\":11790}");
+            Check(LauncherSettings.Load(path).RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
+                "settings without a timeout field must default to 10 seconds");
+            File.WriteAllText(path, "{\"rconAuthTimeoutSeconds\":999}");
+            Check(LauncherSettings.Load(path).RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
+                "out-of-range RCON timeouts must fall back to the 10 second default");
             File.WriteAllText(path, "not json");
-            Check(LauncherSettings.Load(path).ControlPort == 0, "malformed settings must fall back to defaults");
+            var malformed = LauncherSettings.Load(path);
+            Check(malformed.ControlPort == 0 &&
+                  malformed.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
+                "malformed settings must fall back to defaults");
         }
         finally
         {
@@ -934,6 +946,35 @@ internal static class Program
 
         Check(rejected, "autherror was not surfaced as an authentication failure");
         await Task.WhenAny(serverTask, Task.Delay(1000));
+
+        using var silentListener = new TcpListener(IPAddress.Loopback, 0);
+        silentListener.Start();
+        var silentPort = ((IPEndPoint)silentListener.LocalEndpoint).Port;
+        var silentServerTask = Task.Run(async () =>
+        {
+            using var socket = await silentListener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            using var stream = socket.GetStream();
+            await ReadFrameAsync(stream);
+            await stream.ReadAsync(new byte[1]);
+        });
+
+        var timedOut = false;
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            await using var ignored = await RconClient.ConnectAsync(
+                "127.0.0.1", silentPort, "secret", CancellationToken.None,
+                TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(150));
+        }
+        catch (RconConnectionException ex)
+        {
+            timedOut = ex.Message.Contains("0.15 seconds", StringComparison.Ordinal);
+        }
+
+        stopwatch.Stop();
+        Check(timedOut, "a configured RCON auth timeout must be reported as a connection timeout");
+        Check(stopwatch.Elapsed < TimeSpan.FromSeconds(3), "the configured RCON auth timeout was not honored");
+        await Task.WhenAny(silentServerTask, Task.Delay(1000));
     }
 
     private static Task InjectionValidation()

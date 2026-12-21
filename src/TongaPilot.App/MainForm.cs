@@ -74,6 +74,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private TextBox _dllPathBox = null!;
     private TextBox _controlHostBox = null!;
     private NumericUpDown _controlPortNumeric = null!;
+    private NumericUpDown _rconAuthTimeoutNumeric = null!;
     private TextBox _rconPasswordBox = null!;
     private CheckBox _showRconPassword = null!;
     private Button _applyRconButton = null!;
@@ -99,7 +100,9 @@ public sealed partial class MainForm : Form, ILauncherHost
         get
         {
             var cp = base.CreateParams;
-            // 让整个窗口（包括透明子控件）在内存中合成后再绘制，消除启动时的可见闪烁。
+            // 保留整窗离屏合成，避免透明页面切换时出现逐控件中间帧。
+            // 背景已按脏区复制，页面切换也会显式使整棵子树失效，因此这里不会
+            // 再把每次透明重绘放大成整窗位图绘制。
             cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
             return cp;
         }
@@ -112,7 +115,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         AppIcon.Apply(this);
 
         DoubleBuffered = true;
-        SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
+        SetStyle(
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.ResizeRedraw,
+            true);
 
         try
         {
@@ -153,9 +160,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         BuildUi();
         BindUiFromSources();
         _initializing = false;
-
-        // 在窗口显示前解码并缓存背景，避免首次绘制卡顿或闪烁。
-        LauncherBackdrop.WarmUp(ClientSize);
 
         _instance.ArgumentsReceived += OnForwardedArguments;
 
@@ -274,10 +278,35 @@ public sealed partial class MainForm : Form, ILauncherHost
             _tabs.SelectedTab = _settingsTab;
     }
 
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+
+        // Load 发生在句柄创建和 PerMonitorV2 尺寸调整之后，此时才是最终客户区尺寸。
+        LauncherBackdrop.WarmUp(ClientSize);
+    }
+
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        // 全局背景覆盖整个窗口客户区；所有透明子控件都会从这里透出同一张缓存背景。
-        LauncherBackdrop.Paint(e.Graphics, ClientSize);
+        // 全局背景覆盖整个窗口客户区；透明子控件会逐级回到这里。优先使用
+        // Graphics 的实际可见区域（透明父级传来的 ClipRectangle 往往是整窗），
+        // 避免为一个小控件重绘整张背景。
+        var clip = e.ClipRectangle;
+        try
+        {
+            var visible = e.Graphics.VisibleClipBounds;
+            if (visible.Width > 0 && visible.Height > 0 &&
+                visible.Width < 1_000_000 && visible.Height < 1_000_000)
+            {
+                clip = Rectangle.Intersect(clip, Rectangle.Ceiling(visible));
+            }
+        }
+        catch
+        {
+            // 极端情况下退回 PaintEventArgs 提供的脏区。
+        }
+
+        LauncherBackdrop.Paint(e.Graphics, ClientSize, clip);
     }
 
     private Control BuildStatusStrip()
@@ -398,6 +427,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         _dllPathBox.Text = _runtimeDllPath ?? _settings.TongaDllPath;
         _controlHostBox.Text = string.IsNullOrWhiteSpace(_settings.ControlHost) ? "127.0.0.1" : _settings.ControlHost;
         _controlPortNumeric.Value = Math.Clamp(_settings.ControlPort, (int)_controlPortNumeric.Minimum, (int)_controlPortNumeric.Maximum);
+        _rconAuthTimeoutNumeric.Value = Math.Clamp(_settings.RconAuthTimeoutSeconds,
+            (int)_rconAuthTimeoutNumeric.Minimum, (int)_rconAuthTimeoutNumeric.Maximum);
         _rconPasswordBox.Text = _config.RconPassword;
 
         _pages.BindFromSettings();
@@ -655,6 +686,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             _settings.TongaDllPath = _dllPathBox.Text.Trim();
             _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
             _settings.ControlPort = (int)_controlPortNumeric.Value;
+            _settings.RconAuthTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);

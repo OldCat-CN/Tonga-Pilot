@@ -23,6 +23,7 @@
   "RCON 密码为空。生成一个 16 位随机密码并写入 Tonga.cfg？": "The RCON password is empty. Generate a 16-character random password and write it to Tonga.cfg?",
   "RCON 密码只有在重新启动 BFV / TONGA 运行时后才会在该运行时中生效；": "The RCON password only takes effect after restarting the BFV / TONGA runtime; ",
   "RCON 认证失败": "RCON Authentication Failed",
+  "RCON 认证超时（秒）": "RCON auth timeout (s)",
   "SHA-256: (文件不存在)": "SHA-256: (file not found)",
   "SHA-256: 无法读取文件 ({0})": "SHA-256: could not read file ({0})",
   "ServerSettings.txt 不存在；保存编辑框内容时会创建该文件。": "ServerSettings.txt does not exist; saving the editor contents will create it.",

@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -51,6 +52,8 @@ public sealed class RconAuthenticationException : Exception
 /// </summary>
 public sealed class RconClient : IAsyncDisposable
 {
+    public const int DefaultAuthenticationTimeoutSeconds = 10;
+
     private enum AuthState
     {
         None,
@@ -97,7 +100,8 @@ public sealed class RconClient : IAsyncDisposable
         int port,
         string password,
         CancellationToken cancellationToken = default,
-        TimeSpan? keepAliveInterval = null)
+        TimeSpan? keepAliveInterval = null,
+        TimeSpan? authTimeout = null)
     {
         if (string.IsNullOrWhiteSpace(host))
             throw new ArgumentException("A control host is required.", nameof(host));
@@ -105,7 +109,10 @@ public sealed class RconClient : IAsyncDisposable
             throw new ArgumentOutOfRangeException(nameof(port));
         if (keepAliveInterval is { } interval && interval <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(keepAliveInterval));
+        if (authTimeout is { } authTimeoutValue && authTimeoutValue <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(authTimeout));
 
+        var effectiveAuthTimeout = authTimeout ?? TimeSpan.FromSeconds(DefaultAuthenticationTimeoutSeconds);
         var tcp = new TcpClient { NoDelay = true };
         try
         {
@@ -126,13 +133,14 @@ public sealed class RconClient : IAsyncDisposable
             var authFrame = RconFraming.Encode(RconCommands.Authentication(password));
             await client.SendFrameAsync(authFrame, cancellationToken).ConfigureAwait(false);
 
-            var timeout = Task.Delay(TimeSpan.FromSeconds(4), cancellationToken);
+            var timeout = Task.Delay(effectiveAuthTimeout, cancellationToken);
             var winner = await Task.WhenAny(client._authCompletion.Task, timeout).ConfigureAwait(false);
             if (winner != client._authCompletion.Task)
             {
                 if (cancellationToken.IsCancellationRequested)
                     throw new OperationCanceledException(cancellationToken);
-                throw new RconConnectionException("The TONGA control port did not answer the authentication request within 4 seconds.");
+                var timeoutSeconds = effectiveAuthTimeout.TotalSeconds.ToString("0.###", CultureInfo.InvariantCulture);
+                throw new RconConnectionException($"The TONGA control port did not answer the authentication request within {timeoutSeconds} seconds.");
             }
 
             if (await client._authCompletion.Task.ConfigureAwait(false) != AuthState.Success)

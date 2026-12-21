@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.8.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.9.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -20,6 +20,8 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 | `src/TongaPilot.App/` | WinForms 入口和外壳；功能页按 `Pages/Online/`、`Pages/Lan/`、`Pages/Tools/` 拆分，页面逻辑通过 `AppPage` / `ILauncherHost` 与外壳协作。 |
 | `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`）及来源/哈希说明；构建时复制到 exe 同目录。 |
 | `tests/TongaPilot.Tests/` | 自包含控制台测试运行器，只引用 Core；另有显式的本机诊断/注入探针。 |
+| `scripts/` | PowerShell 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `verify.ps1`，说明见 `scripts/README.md`。 |
+| `.github/workflows/` | GitHub Actions 的离线验证和 `vX.Y.Z` 发布构建；分支保护与验证边界见 `doc/CI与合并验证.md`。 |
 | `doc/` | 当前整体设计与实现文档；历史过程记录、版本实施记录和验证日志在 `doc/development/`。 |
 | `dist/` | 已发布程序文件；每次修改源码后都要重新生成，不要手工改动。 |
 
@@ -45,9 +47,12 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 ## 修改提交与远端同步
 
 - **每次修改完成后都必须提交并推送到远端。** 不能只留在本地工作区，也不能只做本地提交。代码、文档、测试、脚本、项目配置和本文件（`AGENTS.md`）的修改均适用；只有用户明确要求本次不提交或不推送时才例外。
+- **每个提交都必须带已验证签名（GitHub 显示 `Verified`）。** 当前远程 `main` 分支规则要求 PR、线性历史和已验证签名（`Commits must have verified signatures`）。当前工作区采用 SSH 签名（`gpg.format=ssh`、`commit.gpgsign=true`）；换环境或新克隆后需重新配置签名，并把签名公钥登记为 GitHub 的 Signing Key。推送后要核对 GitHub 显示 `Verified`；未签名或未显示 `Verified` 的提交不能视为完成。
+- 如当前环境无法生成已验证签名，先停止并报告需要用户完成的步骤，不要用未签名提交、关闭规则、绕过 PR 或管理员权限规避；需要改写已推送历史时，必须先取得用户明确同意并使用 `--force-with-lease`。
 - 提交前完成与改动相关的构建、测试和差异检查，确认只包含预期修改，不夹带无关文件、本机配置、密钥、`dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
 - 推送到当前分支已配置的上游分支（`git push`）；当前分支没有上游时，按现有分支命名约定推送到 `origin/<当前分支>`。推送前检查远端状态，远端已更新时先同步或变基并解决冲突；推送失败（权限、网络、冲突等）必须处理或明确报告，不能把未推送的本地提交说成已同步。未经用户明确要求，不要推送到 `main` 或其他分支，也不要使用 `--force` 或 `--force-with-lease` 改写远端历史。
 - 提交信息应准确说明本次改动。**提交并推送远端不等于创建 PR**：PR 仍只在用户或项目负责人明确要求时创建，遵循“版本号与发布协同”一节的规则。
+- 合入 `main` 前必须通过 GitHub Actions 的必需检查 `verify`。CI 直接执行 `scripts/verify.ps1`，只做离线构建、测试、UI 冒烟、发布和产物校验；不要用跳过测试的方式规避，也不要把真实 BFV/EAAC/RCON 或双机局域网验证改成常规 CI 步骤。工作流、分支保护和发布构建说明见 `doc/CI与合并验证.md`。
 
 ## 构建与测试
 
@@ -70,6 +75,8 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 ```
 
 **强制要求：每次修改源码后都要重新编译并生成产物。** 至少重新构建 Debug/Release；交付前还必须重新发布 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained`。完成后检查生成时间、版本和测试/文档中的数量与哈希是否需要同步。
+
+构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验 `runtime/Tonga.dll`。不要用普通改动替换该文件；确需升级时，必须在同一个明确说明来源和验证结果的改动中同步更新脚本、文档和所有哈希记录。
 
 测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 26 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录回退与旧位置迁移、Tonga.dll 解析优先级、LL1 局域网房间协议/查房码和本机回环目录握手、`preround` 语义映射、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
@@ -123,7 +130,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 所有标量值必须是 JSON 字符串，布尔标志用 `"0"`/`"1"`（例如 `m_Port`、`m_MaxClientCount`、`m_IsSpectator`、`m_UseProxy`、`m_Tickrate` 等）。不要“顺手”改成 JSON 数字或布尔值。
 - 主机加入密码字段是 `server` 命令的 `m_Password`，不是 `m_ServerPassword`。
 - 本地控制端口优先取最近日志的 `Remote control is listening on port N`，再取 `lanip` 的末尾端口，最后回退到 BFV 的唯一 LISTEN 端口。不要把 `rcon_port` 当作本地控制端口。
-- 认证失败不要自动重试；keepalive 为 10 秒。认证成功后若连接丢失，要重新锁定功能页。
+- 认证失败不要自动重试；认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；keepalive 为 10 秒。认证成功后若连接丢失，要重新锁定功能页。
 
 ## 配置与数据安全
 

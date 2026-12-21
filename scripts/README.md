@@ -1,0 +1,217 @@
+# Tonga-Pilot 脚本
+
+本目录集中存放 Tonga-Pilot 的编译、测试、UI 冒烟测试、发布、清理和环境检查脚本。脚本会根据自身位置自动定位仓库根目录（`TongaPilot.sln` 所在目录），因此可以从任意工作目录调用，不需要先手动 `cd` 到仓库根目录。
+
+> **安全范围**：这些脚本只执行 .NET 构建、离线自动化测试、启动器 UI 冒烟测试和发布，不会启动 Battlefield V、不会修改 EAAC 文件、不会连接真实 RCON 或公共目录，也不会调用 `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机显式探针。
+
+## 环境要求
+
+- Windows 10 / 11 x64。
+- PowerShell 5.1（Windows 自带）或 PowerShell 7+。
+- .NET SDK 8.0 或更高版本，需能够构建 `net8.0-windows`；可先运行“环境检查”脚本。
+- 仓库中存在 `runtime/Tonga.dll`；脚本只读取，并在构建、测试入口和发布前对照 `common.ps1` 中固定记录的大小与 SHA-256 校验它，不会修改或替换。普通改动不得替换该文件；确需升级时必须在同一审核改动中同步更新记录和文档。
+- 框架依赖版运行还需要本机 x64 .NET Desktop Runtime 8+；自包含版不需要。
+- 可选：Git。若检测到仓库使用 SHA-256 Git 对象格式，脚本会自动为构建、清理和发布命令附加 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`，避免部分 .NET SDK 8 版本读取源版本信息失败。
+- 如果本机 PowerShell 执行策略阻止脚本，可使用：
+
+  ```powershell
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
+  ```
+
+## 快速开始
+
+在仓库根目录执行：
+
+```powershell
+# 1. 检查环境（只读，可随时运行）
+.\scripts\check-environment.ps1
+
+# 2. 构建 Debug 和 Release
+.\scripts\build.ps1
+
+# 3. 运行 Debug 和 Release 的离线自动化测试（默认会先构建）
+.\scripts\test.ps1
+
+# 4. 发布框架依赖版和自包含版到 dist\ 下
+.\scripts\publish.ps1
+
+# 5. 提交前/发布前的完整验证（构建 -> 测试 -> UI 冒烟 -> 发布 -> 产物校验）
+.\scripts\verify.ps1
+```
+
+脚本会把 `dotnet build` / `dotnet publish` 的完整参数和结果输出到控制台；任一命令失败时立即停止，并以非零退出码结束。
+
+## 脚本一览
+
+| 脚本 | 用途 | 默认行为 |
+| --- | --- | --- |
+| [build.ps1](build.ps1) | 编译解决方案 | 依次构建 Debug、Release |
+| [test.ps1](test.ps1) | 运行离线自动化测试 | 先构建所选配置，再运行对应的 `TongaPilot.Tests.exe` |
+| [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行两组冒烟参数 |
+| [publish.ps1](publish.ps1) | 发布单文件版本 | 清理并发布框架依赖版和自包含版 |
+| [verify.ps1](verify.ps1) | 完整验证流程 | 构建、测试、UI 冒烟、发布并校验发布产物 |
+| [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
+| [check-environment.ps1](check-environment.ps1) | 检查构建环境 | 只读检查平台、PowerShell、SDK、运行时、版本和 `Tonga.dll` |
+| [common.ps1](common.ps1) | 脚本公共函数 | 由其他脚本点源引用，不直接运行 |
+
+### 通用参数
+
+除 `common.ps1` 外，脚本均支持 `-DotNetPath`，默认值为 `dotnet`。若 `dotnet` 不在 `PATH` 中，可传入完整路径：
+
+```powershell
+.\scripts\build.ps1 -DotNetPath 'C:\Program Files\dotnet\dotnet.exe'
+```
+
+`build.ps1`、`test.ps1`、`ui-smoke-test.ps1` 的 `-Configuration` 接受 `Debug`、`Release` 或数组，默认是两者：
+
+```powershell
+.\scripts\build.ps1 -Configuration Debug
+.\scripts\build.ps1 -Configuration Debug, Release
+.\scripts\test.ps1 -Configuration Release -NoBuild
+```
+
+## 各脚本说明
+
+### build.ps1
+
+默认构建 Debug 和 Release。构建前后会使用与手动命令相同的解决方案和配置，不修改 `<Version>` 或项目配置。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Configuration` | `Debug`、`Release` 或两者，默认两者 |
+| `-Clean` | 构建前先对每个配置执行 `dotnet clean` |
+| `-NoRestore` | 构建时传入 `--no-restore`，适用于已还原依赖的环境 |
+| `-DotNetPath` | dotnet 可执行文件或命令名 |
+
+```powershell
+.\scripts\build.ps1
+.\scripts\build.ps1 -Configuration Release
+.\scripts\build.ps1 -Clean
+```
+
+### test.ps1
+
+先构建所选配置，再运行对应输出的离线测试运行器。该测试项目是自包含控制台程序，**不是** xUnit/NUnit，因此脚本不使用 `dotnet test`。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Configuration` | 参与的配置，默认 Debug 和 Release |
+| `-NoBuild` | 跳过构建，直接运行已存在的测试运行器 |
+| `-DotNetPath` | dotnet 可执行文件或命令名 |
+
+```powershell
+.\scripts\test.ps1
+.\scripts\test.ps1 -Configuration Debug
+.\scripts\test.ps1 -Configuration Debug -NoBuild
+```
+
+### ui-smoke-test.ps1
+
+对所选配置的 `TongaPilotLauncher.exe` 依次运行：
+
+1. `--ui-smoke-test`
+2. `--ui-smoke-test --ui-smoke-tab=1`（设置页冒烟必须同时传这两个参数）
+
+默认先构建，测试进程约 3.5 秒后自动退出；超时会终止本次启动的进程并报错。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Configuration` | 参与的配置，默认 Debug 和 Release |
+| `-NoBuild` | 跳过构建，直接使用已有输出 |
+| `-TimeoutSeconds` | 单个冒烟用例的超时，默认 30 秒，范围 5–300 |
+| `-DotNetPath` | dotnet 可执行文件或命令名 |
+
+```powershell
+.\scripts\ui-smoke-test.ps1
+.\scripts\ui-smoke-test.ps1 -Configuration Debug -NoBuild
+```
+
+> UI 冒烟只验证窗口启动、渲染和退出，不启动 BFV、不注入、不连接 RCON，也不代表真实游戏内交互已经验证。启动器只能存在一个实例；脚本会在启动前检测正在运行的 `TongaPilotLauncher` 进程并拒绝继续，避免单实例转发造成“测试通过”的误判。脚本只会终止自己启动且超时的冒烟进程，不会结束用户已有的启动器实例。
+
+### publish.ps1
+
+在 Release 配置下执行 win-x64 单文件发布。默认清理并重新生成两个目录，避免混入旧产物：
+
+| 模式 | 输出目录 | 说明 |
+| --- | --- | --- |
+| 框架依赖版 | `dist\Tonga-Pilot` | 需要本机 x64 .NET Desktop Runtime 8+ |
+| 自包含版 | `dist\Tonga-Pilot-selfcontained` | 内置 .NET 8 运行时 |
+
+`Tonga.dll` 始终作为外部伴随文件与 `TongaPilotLauncher.exe` 放在同一目录，不会被嵌入单文件 exe。发布完成后脚本会检查可执行文件版本与项目 `<Version>` 一致，并校验发布目录中的 `Tonga.dll` 与 `runtime\Tonga.dll` 的 SHA-256 一致。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Mode` | `Both`（默认）、`FrameworkDependent`、`SelfContained` |
+| `-SkipClean` | 保留发布目录中的旧文件，直接发布；一般不建议使用 |
+| `-DotNetPath` | dotnet 可执行文件或命令名 |
+
+```powershell
+.\scripts\publish.ps1
+.\scripts\publish.ps1 -Mode FrameworkDependent
+.\scripts\publish.ps1 -Mode SelfContained
+```
+
+> `publish.ps1` 会删除仓库 `dist\` 下对应的两个已知输出目录后再发布。请不要把需要保留的个人文件放在这些目录中。`dist\` 本身不入库，稳定版发布 tag 与对外分发仍由项目负责人按仓库规则处理。
+
+### verify.ps1
+
+完整验证流程，依次执行：
+
+1. 校验 `runtime/Tonga.dll` 与固定大小、SHA-256 一致；
+2. 构建 Debug 和 Release；
+3. 在 Debug 和 Release 下运行离线自动化测试；
+4. 在 Debug 和 Release 下运行两组 UI 冒烟参数；
+5. 清理并发布框架依赖版和自包含版；
+6. 校验两个发布目录的启动器版本和 `Tonga.dll` 大小、固定哈希；
+7. 对两个发布版再次运行两组 UI 冒烟参数；
+8. 删除发布版冒烟测试在 `dist\` 中生成的 `settings.json`、`launcher.log`。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-SkipTests` | 跳过离线自动化测试 |
+| `-SkipUiSmoke` | 跳过 Debug、Release 和发布版的 UI 冒烟测试 |
+| `-SkipPublish` | 跳过发布及发布产物校验 |
+| `-DotNetPath` | dotnet 可执行文件或命令名 |
+
+```powershell
+.\scripts\verify.ps1
+.\scripts\verify.ps1 -SkipPublish
+```
+
+该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。真实环境验证仍需按项目规则在明确授权下单独进行。GitHub Actions 的 `CI` 工作流直接调用该脚本作为 `verify` 必需检查；分支保护和工作流说明见 [CI 与合并验证](../doc/CI与合并验证.md)。
+
+### clean.ps1
+
+默认只对 Debug、Release 执行 `dotnet clean`。`-IncludeDist` 会额外删除 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained` 两个发布输出目录；不会删除 `runtime\Tonga.dll`、源码或其他目录。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Configuration` | `All`（默认）、`Debug`、`Release` |
+| `-IncludeDist` | 同时清理两个已知发布输出目录 |
+| `-DotNetPath` | dotnet 可执行文件或命令名 |
+
+```powershell
+.\scripts\clean.ps1
+.\scripts\clean.ps1 -Configuration Debug
+.\scripts\clean.ps1 -IncludeDist
+```
+
+### check-environment.ps1
+
+只读检查脚本：输出操作系统/x64、PowerShell 版本、dotnet 路径与版本、可用的 .NET 8+ SDK、Desktop Runtime 状态、项目版本、`runtime/Tonga.dll` 的大小与 SHA-256，并对照固定记录校验；还会报告是否检测到 SHA-256 Git 对象格式。缺少 Desktop Runtime 或 Git 时给出警告而不是错误，因为仍可构建或发布自包含版；运行时文件大小或哈希不符则直接失败。
+
+```powershell
+.\scripts\check-environment.ps1
+```
+
+### common.ps1
+
+公共函数集合，供其他脚本点源引用。它集中处理仓库根目录定位、`dotnet` 解析、`<Version>` 读取、`Tonga.dll` 固定大小/哈希校验、Git 对象格式兼容参数、进程执行、构建、测试、UI 冒烟、发布、产物校验和受限的发布目录清理。请勿直接执行该文件。
+
+## 退出码与构建产物
+
+- 成功时退出码为 0；任一构建、测试、UI 冒烟、发布或校验步骤失败时脚本立即停止，并以非零退出码退出。
+- 版本号始终从 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>` 读取，脚本不重复硬编码版本号。
+- Debug/Release 输出仍位于各项目的 `bin\` 目录；脚本不会手工修改 `bin\`、`obj\` 或 `dist\` 中的文件，只通过 `dotnet` 命令生成，或清理上述已知输出目录。
+- 在启动器目录或发布目录中运行过启动器后，可能生成 `settings.json`、`launcher.log` 等运行期文件。打包或提交前应确认这些文件不在发布物中；`verify.ps1` 会在发布版 UI 冒烟后清理它们。
+- 详细手动命令、项目配置、验证边界和常见排错仍见 [编译与构建](../doc/编译与构建.md)。

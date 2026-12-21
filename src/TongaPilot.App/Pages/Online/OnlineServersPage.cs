@@ -363,6 +363,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         var count = Math.Min(_serverList.Columns.Count, ServerColumnBaseWidths.Length);
         for (var i = 0; i < count; i++)
             _serverList.Columns[i].Width = (int)Math.Round(ServerColumnBaseWidths[i] * scale);
+        UiTheme.RefreshListViewHeaderFiller(_serverList);
     }
 
     private void ApplyServerFilter()

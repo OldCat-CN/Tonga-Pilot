@@ -21,12 +21,17 @@ public sealed partial class MainForm
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
     private const int WmNcLButtonDown = 0x00A1;
+    private const int WmEnterSizeMove = 0x0231;
+    private const int WmExitSizeMove = 0x0232;
 
     private TableLayoutPanel _header = null!;
     private FlowLayoutPanel _actionBar = null!;
     private UiWindowButton _minimizeWindowButton = null!;
     private UiWindowButton _maximizeWindowButton = null!;
     private UiWindowButton _closeWindowButton = null!;
+    private readonly System.Windows.Forms.Timer _backdropRefreshTimer = new() { Interval = 120 };
+    private bool _interactiveSizeMove;
+    private bool _backdropRenderInFlight;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
@@ -222,9 +227,99 @@ public sealed partial class MainForm
             _maximizeWindowButton.Invalidate();
             RefreshWindowButtonAccessibility();
         }
+    }
 
-        if (!maximized && IsHandleCreated)
-            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+    private void UpdateMaximizedBounds()
+    {
+        if (IsHandleCreated && WindowState == FormWindowState.Normal)
+            MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
+    }
+
+    private void InitializeBackdropRefresh()
+    {
+        _backdropRefreshTimer.Tick += (_, _) =>
+        {
+            _backdropRefreshTimer.Stop();
+            RequestBackdropRefresh();
+        };
+    }
+
+    private void ShutdownBackdropRefresh()
+    {
+        _backdropRefreshTimer.Stop();
+        _backdropRefreshTimer.Dispose();
+    }
+
+    private void ScheduleBackdropRefresh()
+    {
+        if (_closing || IsDisposed)
+            return;
+
+        var size = ClientSize;
+        if (size.Width <= 0 || size.Height <= 0 || LauncherBackdrop.IsCurrent(size))
+        {
+            _backdropRefreshTimer.Stop();
+            return;
+        }
+
+        _backdropRefreshTimer.Stop();
+        _backdropRefreshTimer.Start();
+    }
+
+    private void RequestBackdropRefresh()
+    {
+        if (_closing || IsDisposed || _backdropRenderInFlight)
+            return;
+
+        var size = ClientSize;
+        if (size.Width <= 0 || size.Height <= 0 || LauncherBackdrop.IsCurrent(size))
+            return;
+
+        _backdropRenderInFlight = true;
+        _ = RefreshBackdropAsync(size);
+    }
+
+    private async Task RefreshBackdropAsync(Size size)
+    {
+        Bitmap? rendered = null;
+        var renderedOk = false;
+        try
+        {
+            // GDI+ rendering is the expensive part; keep it off the UI thread
+            // so repeated or large-window resizes never freeze the message loop.
+            rendered = await Task.Run(() => LauncherBackdrop.Render(size));
+            renderedOk = true;
+            if (_closing || IsDisposed)
+                return;
+            if (ClientSize != size)
+                return;
+
+            LauncherBackdrop.Publish(rendered, size);
+            rendered = null;
+            Invalidate(true);
+        }
+        catch (Exception ex)
+        {
+            if (!_closing)
+                _log.Warn("Could not refresh the backdrop cache: " + ex.Message);
+        }
+        finally
+        {
+            rendered?.Dispose();
+            _backdropRenderInFlight = false;
+
+            // 只有成功拿到渲染结果且尺寸已在过程中再次变化时才重试；
+            // 渲染失败时保留预览缓存，等待下一次真实尺寸变化，避免无限重试。
+            if (renderedOk && !_closing && !IsDisposed && !_interactiveSizeMove)
+            {
+                var current = ClientSize;
+                if (current.Width > 0 && current.Height > 0 &&
+                    !LauncherBackdrop.IsCurrent(current))
+                {
+                    ScheduleBackdropRefresh();
+                }
+            }
+        }
     }
 
     private void RefreshWindowButtonAccessibility()
@@ -367,13 +462,15 @@ public sealed partial class MainForm
     {
         base.OnResize(e);
         RefreshWindowChromeState();
+        if (!_interactiveSizeMove)
+            ScheduleBackdropRefresh();
     }
 
     protected override void OnMove(EventArgs e)
     {
         base.OnMove(e);
-        if (WindowState == FormWindowState.Normal && IsHandleCreated && _maximizeWindowButton is not null)
-            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+        if (_maximizeWindowButton is not null)
+            UpdateMaximizedBounds();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -406,6 +503,22 @@ public sealed partial class MainForm
                 if (hit != HtClient)
                     m.Result = (IntPtr)hit;
             }
+            return;
+        }
+
+        if (m.Msg == WmEnterSizeMove)
+        {
+            _interactiveSizeMove = true;
+            _backdropRefreshTimer.Stop();
+            base.WndProc(ref m);
+            return;
+        }
+
+        if (m.Msg == WmExitSizeMove)
+        {
+            base.WndProc(ref m);
+            _interactiveSizeMove = false;
+            RequestBackdropRefresh();
             return;
         }
 

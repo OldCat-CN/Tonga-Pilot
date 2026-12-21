@@ -22,6 +22,9 @@ internal sealed class RoomPlayerControl : UserControl
         "玩家", "击杀", "阵亡", "延迟"
     };
 
+    private static readonly int[] TeamNumericColumnBaseWidths = { 46, 46, 52 };
+    private const int TeamNameColumnMinBaseWidth = 72;
+
     private readonly ILauncherHost _host;
     private readonly Func<string?> _levelProvider;
     private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 750 };
@@ -267,7 +270,13 @@ internal sealed class RoomPlayerControl : UserControl
             UseCompatibleStateImageBehavior = false,
             BorderStyle = BorderStyle.FixedSingle
         };
-        var widths = new[] { 130, 50, 50, 55 };
+        var widths = new[]
+        {
+            TeamNameColumnMinBaseWidth,
+            TeamNumericColumnBaseWidths[0],
+            TeamNumericColumnBaseWidths[1],
+            TeamNumericColumnBaseWidths[2]
+        };
         for (var i = 0; i < TeamColumnSources.Length; i++)
         {
             list.Columns.Add(
@@ -275,10 +284,48 @@ internal sealed class RoomPlayerControl : UserControl
                 widths[i],
                 i == 0 ? HorizontalAlignment.Left : HorizontalAlignment.Right);
         }
+        list.HandleCreated += (_, _) => FitTeamColumns(list);
+        list.Resize += (_, _) => FitTeamColumns(list);
+        list.ClientSizeChanged += (_, _) => FitTeamColumns(list);
+        list.DpiChangedAfterParent += (_, _) => FitTeamColumns(list);
+        FitTeamColumns(list);
         listHost.Controls.Add(list);
         panel.Controls.Add(listHost, 0, 1);
 
         return (panel, badge, nameLabel, list);
+    }
+
+    /// <summary>
+    /// Keeps the two team lists inside their cards. The old fixed widths summed
+    /// to 285 logical pixels per team, which forced a horizontal scrollbar at
+    /// the minimum window size and clipped columns at high DPI. Give the player
+    /// name the remaining width and keep the three numeric columns compact and
+    /// DPI-scaled.
+    /// </summary>
+    private static void FitTeamColumns(HudListView list)
+    {
+        if (list.IsDisposed || list.Columns.Count < TeamColumnSources.Length)
+            return;
+
+        var available = list.ClientSize.Width;
+        if (available <= 0)
+            return;
+
+        var scale = Math.Max(1f, list.DeviceDpi / 96f);
+        var numericTotal = 0;
+        for (var i = 0; i < TeamNumericColumnBaseWidths.Length; i++)
+        {
+            var width = Math.Max(1, (int)Math.Round(TeamNumericColumnBaseWidths[i] * scale));
+            numericTotal += width;
+            if (list.Columns[i + 1].Width != width)
+                list.Columns[i + 1].Width = width;
+        }
+
+        var nameWidth = Math.Max(
+            (int)Math.Round(TeamNameColumnMinBaseWidth * scale),
+            available - numericTotal);
+        if (list.Columns[0].Width != nameWidth)
+            list.Columns[0].Width = nameWidth;
     }
 
     private void UpdateRoster()

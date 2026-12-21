@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -88,6 +89,10 @@ internal static class UiTheme
     private static readonly ConditionalWeakTable<Control, object> StyledControls = new();
     private static readonly ConditionalWeakTable<ListView, ColumnHeader> HeaderFillers = new();
     private static readonly object Marker = new();
+    private static readonly PropertyInfo? DoubleBufferedProperty =
+        typeof(Control).GetProperty(
+            "DoubleBuffered",
+            BindingFlags.Instance | BindingFlags.NonPublic);
 
     // ListView owner-draw runs for every visible row on every scroll frame.
     // Reuse these GDI+ objects instead of allocating per cell (2+ objects per
@@ -143,7 +148,21 @@ internal static class UiTheme
     {
         if (page is not Form)
             page.BackColor = Color.Transparent;
+        EnableDoubleBuffering(page);
         ApplyTree(page);
+    }
+
+    /// <summary>
+    /// 为透明容器和自绘控件启用 WinForms 自身双缓冲。这里不使用
+    /// WS_EX_COMPOSITED：整窗离屏合成在拉伸时会重绘所有子窗口，帧开销远高于
+    /// 每个窗口各自双缓冲。原生输入/下拉/列表控件保留其自身绘制路径。
+    /// </summary>
+    internal static void EnableDoubleBuffering(Control control)
+    {
+        if (control is not (TextBoxBase or ComboBox or ListControl or Form))
+            DoubleBufferedProperty?.SetValue(control, true);
+        foreach (Control child in control.Controls)
+            EnableDoubleBuffering(child);
     }
 
     /// <summary>
@@ -181,8 +200,11 @@ internal static class UiTheme
 
             void UpdateCardScrollRange()
             {
-                card.AutoScrollMinSize = new Size(0, content.Height + card.Padding.Vertical);
-                card.Invalidate();
+                // 只在滚动范围真正变化时写入；否则每次拉伸都会无意义地触发
+                // 自动滚动布局和整张卡片的额外失效。
+                var wanted = new Size(0, content.Height + card.Padding.Vertical);
+                if (card.AutoScrollMinSize != wanted)
+                    card.AutoScrollMinSize = wanted;
             }
 
             content.SizeChanged += (_, _) => UpdateCardScrollRange();

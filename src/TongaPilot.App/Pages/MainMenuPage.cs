@@ -7,6 +7,7 @@ namespace TongaPilot;
 internal sealed class MainMenuPage : AppPage
 {
     private Button? _roomConsoleButton;
+    private FlowLayoutPanel? _toolPanel;
 
     public MainMenuPage(ILauncherHost host)
         : base(PageIds.MainMenu, "主菜单", host)
@@ -18,6 +19,12 @@ internal sealed class MainMenuPage : AppPage
     public override void OnActivated()
     {
         UpdateRoomConsoleButton();
+    }
+
+    public override void OnDpiChanged()
+    {
+        if (_toolPanel is not null)
+            ResizeToolButtons(_toolPanel);
     }
 
     private void BuildUi()
@@ -186,6 +193,7 @@ internal sealed class MainMenuPage : AppPage
         AddToolButton(tools, "控制台", () => Host.Navigate(PageIds.Console));
         AddToolButton(tools, "管理", () => Host.Navigate(PageIds.Admin));
         AddToolButton(tools, "设置与诊断", () => Host.Navigate(PageIds.Settings));
+        _toolPanel = tools;
         tools.Resize += (_, _) => ResizeToolButtons(tools);
         ResizeToolButtons(tools);
         layout.Controls.Add(tools, 0, 4);
@@ -212,14 +220,19 @@ internal sealed class MainMenuPage : AppPage
 
     private static void ResizeToolButtons(FlowLayoutPanel tools)
     {
-        var width = Math.Clamp(
-            tools.ClientSize.Width,
-            UiTheme.CommandRailButtonMinWidth,
-            UiTheme.CommandRailButtonMaxWidth);
+        var scale = Math.Max(1f, tools.DeviceDpi / 96f);
+        var minWidth = (int)Math.Round(UiTheme.CommandRailButtonMinWidth * scale);
+        var maxWidth = (int)Math.Round(UiTheme.CommandRailButtonMaxWidth * scale);
+        var height = (int)Math.Round(UiTheme.CommandRailButtonHeight * scale);
+        var width = Math.Clamp(tools.ClientSize.Width, minWidth, maxWidth);
         foreach (Control control in tools.Controls)
         {
-            if (control is Button button)
+            if (control is not Button button)
+                continue;
+            if (button.Width != width)
                 button.Width = width;
+            if (button.Height != height)
+                button.Height = height;
         }
     }
 

@@ -18,6 +18,7 @@ internal sealed class LanBrowsePage : AppPage
     {
         "房间名称", "主机", "端口", "登记 ID", "查房码", "最后发现", "可加入"
     };
+    private static readonly int[] LanColumnBaseWidths = { 260, 140, 70, 110, 230, 100, 70 };
 
     private ComboBox _adapterCombo = null!;
     private Button _refreshButton = null!;
@@ -43,7 +44,11 @@ internal sealed class LanBrowsePage : AppPage
     {
         BuildUi();
         _timer.Tick += (_, _) => UpdateDiscoveryList();
+        View.HandleCreated += (_, _) => ScaleLanColumns();
+        ScaleLanColumns();
     }
+
+    public override void OnDpiChanged() => ScaleLanColumns();
 
     public override void OnActivated()
     {
@@ -221,12 +226,11 @@ internal sealed class LanBrowsePage : AppPage
             UseCompatibleStateImageBehavior = false,
             BorderStyle = BorderStyle.FixedSingle
         };
-        var widths = new[] { 260, 140, 70, 110, 230, 100, 70 };
         for (var i = 0; i < LanColumnHeaderSources.Length; i++)
         {
             _list.Columns.Add(
                 Loc.T(LanColumnHeaderSources[i]),
-                widths[Math.Min(i, widths.Length - 1)],
+                LanColumnBaseWidths[Math.Min(i, LanColumnBaseWidths.Length - 1)],
                 i == 2 || i == 6 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
         }
         _list.SelectedIndexChanged += (_, _) => UpdateJoinButton();
@@ -273,6 +277,18 @@ internal sealed class LanBrowsePage : AppPage
         SetStatus("选择网卡开始发现。");
         UpdateJoinButton();
         UpdateListenButtonText();
+    }
+
+    private void ScaleLanColumns()
+    {
+        if (_list is null || _list.IsDisposed)
+            return;
+
+        var scale = Math.Max(1.0, View.DeviceDpi / 96.0);
+        var count = Math.Min(_list.Columns.Count, LanColumnBaseWidths.Length);
+        for (var i = 0; i < count; i++)
+            _list.Columns[i].Width = (int)Math.Round(LanColumnBaseWidths[i] * scale);
+        UiTheme.RefreshListViewHeaderFiller(_list);
     }
 
     private void ReloadAdapters()

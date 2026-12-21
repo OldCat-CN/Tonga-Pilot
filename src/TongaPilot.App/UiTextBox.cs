@@ -61,7 +61,6 @@ internal sealed class UiTextBox : UserControl
         ForeColorChanged += (_, _) => ApplyForeColor();
         DpiChangedAfterParent += (_, _) =>
         {
-            UpdateWindowRegion();
             PerformLayout();
             Invalidate();
         };
@@ -188,18 +187,6 @@ internal sealed class UiTextBox : UserControl
         remove => _edit.Leave -= value;
     }
 
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        UpdateWindowRegion();
-    }
-
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        UpdateWindowRegion();
-    }
-
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
@@ -235,6 +222,11 @@ internal sealed class UiTextBox : UserControl
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
+        // Paint the transparent parent background instead of using a Win32 window
+        // region. Regions had to be rebuilt on every resize tick, which made the
+        // many text fields visibly stutter while the window was stretched.
+        base.OnPaintBackground(e);
+
         var bounds = ClientRectangle;
         if (bounds.Width <= 2 || bounds.Height <= 2)
             return;
@@ -376,13 +368,6 @@ internal sealed class UiTextBox : UserControl
         if (!Enabled)
             return UiTheme.DisabledText;
         return _edit.Focused || _hovered ? UiTheme.AccentBorder : UiTheme.InputBorder;
-    }
-
-    private void UpdateWindowRegion()
-    {
-        if (IsDisposed || !IsHandleCreated)
-            return;
-        HudGeometry.ApplyCutCornerRegion(this, Math.Max(4f, 6f * DeviceDpi / 96f));
     }
 
     /// <summary>

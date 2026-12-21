@@ -26,6 +26,9 @@ internal sealed class HudComboBox : ComboBox
     private const int RgnOr = 2;
 
     private bool _hovered;
+    private IntPtr _regionHandle;
+    private Size _regionSize;
+    private float _regionCut;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Point32
@@ -150,7 +153,10 @@ internal sealed class HudComboBox : ComboBox
         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
 
         var scale = DeviceDpi / 96f;
-        using (var background = new SolidBrush(UiTheme.InputSurface))
+        var surface = !Enabled
+            ? UiTheme.InputDisabled
+            : Focused ? UiTheme.InputSurfaceFocus : UiTheme.InputSurface;
+        using (var background = new SolidBrush(surface))
             graphics.FillRectangle(background, bounds);
 
         var rect = new RectangleF(0.5f, 0.5f, Math.Max(0, bounds.Width - 1f), Math.Max(0, bounds.Height - 1f));
@@ -280,6 +286,12 @@ internal sealed class HudComboBox : ComboBox
             return;
 
         var cut = Math.Min(CutSize, Math.Min(width, height) / 2f);
+        if (_regionHandle == Handle && _regionSize.Width == width && _regionSize.Height == height &&
+            Math.Abs(_regionCut - cut) < 0.01f)
+        {
+            return;
+        }
+
         var c = (int)Math.Ceiling(cut);
         var points = new[]
         {
@@ -295,9 +307,17 @@ internal sealed class HudComboBox : ComboBox
         if (region == IntPtr.Zero)
             return;
 
-        if (SetWindowRgn(Handle, region, true) == 0)
+        // 重设区域时不要把整块控件立即同步重绘；延迟到消息队列中合并处理，
+        // 避免连续拉伸时多次中间帧造成闪烁。
+        if (SetWindowRgn(Handle, region, false) == 0)
         {
             DeleteObject(region);
+            return;
         }
+
+        _regionHandle = Handle;
+        _regionSize = new Size(width, height);
+        _regionCut = cut;
+        Invalidate();
     }
 }

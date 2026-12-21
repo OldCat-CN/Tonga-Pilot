@@ -95,19 +95,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _dllHashLabel = null!;
     private HudComboBox _languageCombo = null!;
 
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var cp = base.CreateParams;
-            // 保留整窗离屏合成，避免透明页面切换时出现逐控件中间帧。
-            // 背景已按脏区复制，页面切换也会显式使整棵子树失效，因此这里不会
-            // 再把每次透明重绘放大成整窗位图绘制。
-            cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
-            return cp;
-        }
-    }
-
     public MainForm(SingleInstanceGuard instance, string[] arguments)
     {
         _instance = instance;
@@ -161,11 +148,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         BindUiFromSources();
         _initializing = false;
 
+        InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
-        DpiChanged += (_, _) => _pages.NotifyDpiChanged();
+        DpiChanged += (_, _) =>
+        {
+            _pages.NotifyDpiChanged();
+            UpdateMaximizedBounds();
+        };
     }
 
     private void BuildUi()
@@ -238,6 +230,10 @@ public sealed partial class MainForm : Form, ILauncherHost
         RefreshWindowChromeState();
         UpdateNavigationChrome();
 
+        // 逐个控件的双缓冲替代 WS_EX_COMPOSITED 整窗离屏合成：后者的
+        // 整窗重合成在拉伸和透明控件较多时开销明显，关闭后配合每个控件的
+        // 双缓冲可以同时降低帧耗时并避免逐控件中间帧。
+        UiTheme.EnableDoubleBuffering(root);
         ResumeLayout(true);
     }
 
@@ -697,6 +693,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
         _closing = true;
+        ShutdownBackdropRefresh();
         SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();

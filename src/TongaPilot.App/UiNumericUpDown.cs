@@ -86,7 +86,6 @@ internal sealed class UiNumericUpDown : UserControl
         };
         DpiChangedAfterParent += (_, _) =>
         {
-            UpdateWindowRegion();
             PerformLayout();
             Invalidate();
         };
@@ -164,18 +163,6 @@ internal sealed class UiNumericUpDown : UserControl
 
     public new bool Focus() => _edit.Focus();
 
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        UpdateWindowRegion();
-    }
-
-    protected override void OnResize(EventArgs e)
-    {
-        base.OnResize(e);
-        UpdateWindowRegion();
-    }
-
     protected override void OnLayout(LayoutEventArgs e)
     {
         base.OnLayout(e);
@@ -196,6 +183,8 @@ internal sealed class UiNumericUpDown : UserControl
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
+        base.OnPaintBackground(e);
+
         var bounds = ClientRectangle;
         if (bounds.Width <= 2 || bounds.Height <= 2)
             return;
@@ -602,13 +591,6 @@ internal sealed class UiNumericUpDown : UserControl
     private int SpinWidth => Math.Max(18, (int)Math.Round(20f * DeviceDpi / 96f));
 
     private int SpinLeft => Math.Max(1, ClientSize.Width - 1 - SpinWidth);
-
-    private void UpdateWindowRegion()
-    {
-        if (IsDisposed || !IsHandleCreated)
-            return;
-        HudGeometry.ApplyCutCornerRegion(this, CutSize);
-    }
 
     /// <summary>
     /// Borderless edit child; it routes the mouse wheel to the numeric owner

@@ -40,6 +40,12 @@ internal sealed class LanHostPage : AppPage
 
     public override void OnActivated()
     {
+        if (Host.LanSession.Current is not null)
+        {
+            Host.Navigate(PageIds.LanRoom);
+            return;
+        }
+
         _editor.ClearSelection();
     }
 
@@ -73,7 +79,10 @@ internal sealed class LanHostPage : AppPage
     public override void OnFeatureAccessChanged(bool granted)
     {
         if (!granted)
+        {
             StopLanHostBroadcast(null);
+            Host.RoomRoster.Clear();
+        }
     }
 
     public override void Dispose()
@@ -325,6 +334,7 @@ internal sealed class LanHostPage : AppPage
             Host.Navigate(PageIds.LanSetup);
 
             StopLanHostBroadcast(null);
+            Host.RoomRoster.Clear();
             var directory = new LanDirectoryHost(adapterItem.Adapter, label);
             _directoryHost = directory;
             LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);
@@ -332,9 +342,19 @@ internal sealed class LanHostPage : AppPage
             _lifecycleTimer.Start();
 
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
+            Host.LanSession.SetHosting(new LanRoomSnapshot(
+                host.ServerName,
+                host.Level,
+                host.Mode,
+                host.MaxPlayers,
+                directory.Room.ShareCode,
+                adapterItem.Adapter.DisplayName,
+                adapterItem.Adapter.Address.ToString(),
+                directory.Room.GamePort), () => StopLanHostBroadcast(null));
             SetStatus("局域网房间正在广播。查房码: {0}", directory.Room.ShareCode);
             Host.Log.Info("LAN room broadcast started.");
             Host.Log.Info("LAN runtime mode armed for the host room.");
+            Host.Navigate(PageIds.LanRoom);
         }
         catch (SocketException ex)
         {
@@ -408,7 +428,7 @@ internal sealed class LanHostPage : AppPage
         }
     }
 
-    private void StopLanHostBroadcast(string? statusSource)
+    private bool StopLanHostBroadcast(string? statusSource)
     {
         _lifecycleTimer.Stop();
         var host = _directoryHost;
@@ -416,7 +436,10 @@ internal sealed class LanHostPage : AppPage
         if (host is not null)
         {
             try { host.Dispose(); } catch { }
+            Host.RoomRoster.Clear();
         }
+
+        Host.LanSession.Clear();
 
         try
         {
@@ -430,6 +453,7 @@ internal sealed class LanHostPage : AppPage
         if (statusSource is not null)
             SetStatus(statusSource);
         UpdateButtons();
+        return host is not null;
     }
 
     private void SetStatus(string source, params object?[] args)

@@ -700,10 +700,14 @@ public sealed partial class MainForm
                 host, port, _config.RconPassword, _lifetime.Token,
                 authTimeout: TimeSpan.FromSeconds(authTimeoutSeconds));
             _rcon = rcon;
+            _roomRoster.Clear();
             rcon.MessageReceived += message =>
             {
-                if (!_closing)
-                    LogRconReceivedMessage(message);
+                if (_closing)
+                    return;
+
+                _roomRoster.Apply(message);
+                LogRconReceivedMessage(message);
             };
             rcon.Notice += notice =>
             {

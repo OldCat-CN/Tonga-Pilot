@@ -26,6 +26,8 @@ internal interface ILauncherHost
     MapModeOptions MapOptions { get; }
     DirectoryStatus DirectoryStatus { get; }
     HostRoomSession RoomSession { get; }
+    LanRoomSession LanSession { get; }
+    RconRoomRoster RoomRoster { get; }
 
     Task<bool> EnsureRuntimeAsync();
     Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);

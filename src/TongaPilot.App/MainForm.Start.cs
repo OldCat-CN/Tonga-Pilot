@@ -326,6 +326,7 @@ public sealed partial class MainForm
             // cannot start LAN discovery while pages are being detached.
             _featureUiShown = false;
             _roomSession.Clear();
+            _roomRoster.Clear();
             NotifyFeatureAccessChanged();
             _tabs.SuspendLayout();
             try

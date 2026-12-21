@@ -38,6 +38,7 @@ internal static class Program
         await RunAsync("LAN room protocol and lookups", LanProtocolAndLookups);
         await RunAsync("LAN loopback directory handshake", LanLoopbackDirectory);
         await RunAsync("LAN runtime session file", LanRuntimeSessionFile);
+        await RunAsync("RCON room roster push parsing", RconRoomRosterParsing);
         await RunAsync("log remote-control port", LogRemoteControlPort);
         await RunAsync("Steam metadata parsing", SteamMetadata);
         await RunAsync("API paging and de-duplication", ApiPaging);
@@ -609,6 +610,10 @@ internal static class Program
                 "mode example hint was not translated");
             Check(LauncherLocalization.T("局域网房间设置") == "LAN Match Setup",
                 "LAN English overlay was not loaded");
+            Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
+                "LAN room control English text was not loaded");
+            Check(LauncherLocalization.T("玩家") == "Player",
+                "LAN roster column translation was not loaded");
             Check(LauncherLocalization.T("在线房间列表") == "Online Matches",
                 "online English overlay was not loaded");
             Check(LauncherLocalization.T("未提供的文本") == "未提供的文本", "missing English text must fall back to Chinese");
@@ -740,6 +745,82 @@ internal static class Program
             browser.Dispose();
             host.Dispose();
         }
+    }
+
+    private static Task RconRoomRosterParsing()
+    {
+        var roster = new RconRoomRoster();
+        Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0,
+            "a new room roster must start empty");
+
+        var stats = new RconMessage(new JsonObject
+        {
+            ["command"] = "playerstats",
+            ["m_Name"] = "Alice",
+            ["m_Rank"] = "12",
+            ["m_Kills"] = "7",
+            ["m_Deaths"] = "3",
+            ["m_Score"] = "1400",
+            ["m_Latency"] = "28"
+        });
+        Check(roster.Apply(stats), "the first playerstats push must add a player");
+        Check(roster.LastUpdateUtc is not null, "playerstats did not mark roster data as observed");
+        var alice = roster.Snapshot().Single();
+        Check(alice.Name == "Alice" && alice.TeamId is null && alice.Kills == "7" &&
+              alice.Deaths == "3" && alice.Score == "1400" && alice.Latency == "28",
+            "playerstats fields were not retained");
+
+        Check(!roster.Apply(stats), "an identical playerstats push should not report a change");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "switchteam",
+            ["m_Name"] = "alice",
+            ["m_TeamId"] = 2
+        })), "switchteam must update the existing player case-insensitively");
+        alice = roster.Snapshot().Single();
+        Check(alice.TeamId == 2 && alice.Kills == "7", "switchteam changed unrelated player fields");
+
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "playerstats",
+            ["m_Name"] = "Alice",
+            ["m_Kills"] = "8"
+        })), "a changed playerstats field must be reported");
+        alice = roster.Snapshot().Single();
+        Check(alice.TeamId == 2 && alice.Kills == "8" && alice.Deaths == "3",
+            "partial playerstats update lost team or previous fields");
+
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "playerstats",
+            ["m_Name"] = "Bob",
+            ["m_Latency"] = "45"
+        })), "a second player was not added");
+        Check(roster.Snapshot().Count == 2, "the roster should contain two players");
+
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "removeplayer",
+            ["m_Name"] = "ALICE"
+        })), "removeplayer must remove the matching player");
+        Check(roster.Snapshot().Select(player => player.Name).SequenceEqual(new[] { "Bob" }),
+            "removeplayer removed the wrong player");
+
+        Check(!roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_LevelName"] = "Rotterdam"
+        })), "non-roster pushes must be ignored");
+        Check(!roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "playerstats",
+            ["m_Name"] = " "
+        })), "an empty player name must be ignored");
+
+        roster.Clear();
+        Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0,
+            "clearing the roster left state behind");
+        return Task.CompletedTask;
     }
 
     private static Task LanRuntimeSessionFile()

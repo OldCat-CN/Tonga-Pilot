@@ -246,11 +246,16 @@ public sealed partial class MainForm
         var onSettings = ReferenceEquals(selected, _settingsTab);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
+        var onLanSetup = ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
+        var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
-        var showCloseRoom = _featureUiShown && hosting && onRoomConsole;
+        var lanHosting = _lanSession.Current is not null;
+        var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
+                            (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
         var showReturnRoom = _featureUiShown && hosting && onConsole;
         var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
-        var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom;
+        var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom &&
+                              !onLanSetup && !onLanRoom;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
         _closeRoomTopButton.Visible = showCloseRoom;
@@ -262,6 +267,15 @@ public sealed partial class MainForm
 
     private void CloseHostedRoom()
     {
+        var selected = _tabs?.SelectedTab;
+        var onLanPage = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View) ||
+                        ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
+        if (onLanPage)
+        {
+            CloseLanHostedRoom();
+            return;
+        }
+
         if (_roomSession.Current is null)
         {
             ShowFeaturePage(PageIds.MainMenu);
@@ -277,6 +291,28 @@ public sealed partial class MainForm
 
         _roomSession.Clear();
         _log.Info("Hosted room session closed from the room console.");
+        ShowFeaturePage(PageIds.MainMenu);
+    }
+
+    private void CloseLanHostedRoom()
+    {
+        if (_lanSession.Current is null)
+        {
+            ShowFeaturePage(PageIds.MainMenu);
+            return;
+        }
+
+        if (UiMessageBox.Show(this,
+                Loc.T("关闭房间将停止局域网广播并结束启动器侧房主控制。BFV 不会被关闭。继续？"),
+                Loc.T("关闭房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        var stopped = _lanSession.RequestClose();
+        _log.Info(stopped
+            ? "LAN room broadcast stopped and host session closed."
+            : "LAN room host session closed without an active broadcast.");
         ShowFeaturePage(PageIds.MainMenu);
     }
 

@@ -1,8 +1,8 @@
 # Tonga-Pilot Route B 实现说明：独立重写 TONGA BFV 启动器
 
-> 过程性文档：本文记录 0.3–0.10.0 的实现过程、协议核对和版本验证；当前设计以 [整体设计与实现](../整体设计与实现.md)、[UI 设计与实现](../UI设计与实现.md)、[架构与协同开发](../架构与协同开发.md) 和 [局域网运行时模式](../局域网运行时模式.md) 为准。
+> 过程性文档：本文记录 0.3–0.11.0 的实现过程、协议核对和版本验证；当前设计以 [整体设计与实现](../整体设计与实现.md)、[UI 设计与实现](../UI设计与实现.md)、[架构与协同开发](../架构与协同开发.md) 和 [局域网运行时模式](../局域网运行时模式.md) 为准。
 
-- 版本：0.10.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）
+- 版本：0.11.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）
 - 源码根目录：仓库根目录
 - 日期：2026-12-22
 - 相关运行时约束：[TONGA 运行时接口与行为约束](../TONGA运行时接口与行为约束.md)
@@ -30,6 +30,7 @@
 - 未发布（PR 版本 0.9.3，2026-12-22）：优化在线房间列表滚动与刷新响应。所有 ListView 在句柄创建时启用原生 `LVS_EX_DOUBLEBUFFER`，自绘行改用缓存的 GDI 画刷/画笔并由每行 `DrawItem` 统一绘制背景；在线列表目录刷新在房间 ID 顺序不变时原地更新变化单元格，顺序变化时保留顶部可见房间，筛选输入增加 200 ms 防抖。该版本为修复维护（PATCH）；仅为 PR/开发版本，尚未发布为稳定版；验证记录见 8.3。
 - 未发布（PR 版本 0.9.4，2026-12-22）：统一原生输入控件外观与交互。`UiTextBox` 改为外层自绘 HUD 切角边框、内部托管无边框原生 EDIT，文字保持白色，聚焦不默认全选（仍支持 Ctrl+A），多行滚动条与页面/卡片、ListView、下拉列表滚动条使用深色系统主题；新增 `UiNumericUpDown`，以自绘切角字段和上下三角按钮替换原生 NumericUpDown。设置页、主机设置、地图轮换、服务器设置、控制台、房间日志、管理页和弹窗中的所有 TextBox/NumericUpDown 均已替换。该版本为样式修复（PATCH）；仅为 PR/开发版本，尚未发布为稳定版；验证记录见 8.3。
 - 未发布（PR 版本 0.10.0，2026-12-22）：随附 `Tonga.dll` 以 Tonga-Admin-V9 为基线加入 LAN 运行时补丁；启动器新增 `LanRuntimeMode`，房主/成员使用 LL1 房间 ID 和游戏端口派生会话材料并写入 `lan-mode.bin`，随附运行时在 host/client worker 启动时应用并跳过 TONGA Rendezvous，LL1 发现协议不变；在线模式在会话文件缺失/无效/角色或目标不匹配时回退原始 worker。房主/成员页增加运行时支持标记检查、会话文件维护和提示文案更新；新增 1 项离线测试（共 27 项），并增加独立 C 源码、PE 补丁构建脚本与 C 桩测试。真实双机 BFV 进图仍未验证；设计见 [局域网运行时模式](../局域网运行时模式.md)，验证记录见 8.3。
+- 未发布（PR 版本 0.11.0，2026-12-22）：新增局域网房主专属“局域网房间控制”页，创建并广播成功后自动进入；左侧显示房间摘要，右侧根据本地控制连接收到的 `playerstats` / `switchteam` / `removeplayer` 推送显示玩家，支持换边与踢出。玩家缓存下沉到 `RconRoomRoster`，没有同步名单查询，推送字段和初始队伍覆盖范围仍需真实对局验证。修复可编辑地图/模式下拉框残留整段选区（增加焦点/下拉/提交/文本事件清理及原生 EDIT 选区读取），移除兵力值与回合时间滑块的 0% 下限标签，并在活动局域网房间和房间控制页显示“关闭房间”、隐藏“返回启动页”。新增 1 项离线测试（共 28 项）；顶部导航和真实对局验证范围见 8.3。
 
 可明确得出的结论：
 
@@ -374,7 +375,7 @@
 - 测试机同时保留原版 TONGA 文件；原版运行时 `useMaxima=0`、mods=0，默认客户端启动路径是 `ShellExecuteA`（不是 Maxima）。
 - 本轮真实启动测试结束后，测试用 BFV 和启动器均已关闭，EAAC 活动文件已恢复；未修改 `bfv.exe`、`Tonga.dll`、`Tonga.cfg` 或原版 `TongaLauncher.exe`。
 
-### 8.2 自动化测试（27 项通过）
+### 8.2 自动化测试（28 项通过）
 
 `tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe`：
 
@@ -399,6 +400,7 @@
 - EAAC 临时改名/恢复：正常改名、覆盖旧 `.bak`、已禁用、未安装、冲突等分支（使用临时目录，不触碰真实 BFV 文件）
 - LL1 局域网房间协议、查房码、网段/主机校验和房间归属测试
 - LAN 运行时会话文件：派生材料大小与非零 server id、房间 ID 大小写归一、host/client 角色与目标、15 分钟过期、清理、运行时标记检测及非法输入拒绝
+- `RconRoomRoster`：`playerstats` 初始加入与部分字段保留、`switchteam` 大小写不敏感更新队伍、`removeplayer` 删除、非玩家推送与空名称忽略
 - 本机回环 UDP 局域网目录 Q→R→A→C 握手；不访问真实 BFV 或外部网络
 
 ### 8.3 真实环境验证与修复记录
@@ -418,6 +420,7 @@
 - 0.9.3（2026-12-22，PR/开发版本，尚未发布为稳定版；在线房间列表滚动与刷新优化）：`scripts/verify.ps1` 完整验证通过：Debug/Release 构建均 0 警告 0 错误；26 项离线自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的默认/设置页 `--ui-smoke-test` 均退出码 0；产物校验显示版本为 0.9.3；框架依赖版 3,945,568 字节（SHA-256 `58EE30DFDB6CDFF75C3E742BE8ED3E758067B797997BA3F58BCADC178C8C391D`），自包含版 165,400,693 字节（SHA-256 `A43D92CF8F1180653151CA27EA2D524D532F8C8932B75E83135FB3D12465903E`）；两个发布目录的 `Tonga.dll` 均为 9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`，与 `runtime/Tonga.dll` 一致。构建/发布同样使用 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`。另用未纳入仓库的临时 WinForms 探针（加载构建输出、不连接真实 BFV/RCON）验证：`HudListView` 的 `LVS_EX_DOUBLEBUFFER` 为开启状态，ListView 详情视图的 `DrawItem` 边界覆盖整行；在线房间列表以 140 行数据完成首次填充、同序刷新后行对象复用且仅变化的单元格更新、顺序变化重建后顶部房间保持不变、筛选清空后恢复 140 行。临时探针没有执行真实滚轮主观流畅度测量，也未修改 `WS_EX_COMPOSITED`（该样式继续用于避免透明页面切换中间帧）；本轮未运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - 0.9.4（2026-12-22，PR/开发版本，尚未发布为稳定版；原生输入控件风格统一与聚焦/文字修复）：`scripts/verify.ps1` 完整验证通过：Debug/Release 构建均 0 警告 0 错误；26 项离线自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的默认/设置页 `--ui-smoke-test` 均退出码 0；产物校验显示版本为 0.9.4；框架依赖版 3,961,952 字节（SHA-256 `A2575E920EFB694F19BA0A98896C60DBC5B0633ED75FEE2041D769427B78152D`），自包含版 165,417,077 字节（SHA-256 `3084F0D0D9E6AD0E32990FDBAE3FF26F223779A247FBEE1A51D97D3922281473`）；两个发布目录的 `Tonga.dll` 均为 9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`，与 `runtime/Tonga.dll` 一致。构建/发布同样使用 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`。另用未纳入仓库的临时 WinForms 探针（加载构建输出、不连接真实 BFV/RCON）验证：`UiTextBox` 的输入子控件前景色为 White、背景为 `UiTheme.InputSurface`（聚焦为 `InputSurfaceFocus`），聚焦后整段文本的 `SelectionLength` 为 0（不再默认全选）；多行 `UiTextBox` 使用深色滚动条且前景保持 White；`UiNumericUpDown` 的步进、范围钳制、白色文字和焦点后 `SelectionLength` 为 0 均正常；`HudComboBox` 下拉列表与 AutoScroll 面板滚动条应用深色系统主题。150% DPI 的设置页截图核对确认输入框为切角 HUD 边框、文字白色、微调按钮为自绘上下三角。临时探针和截图未纳入仓库；本轮未运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - 0.10.0（2026-12-22，PR/开发版本，尚未发布为稳定版；LAN 运行时模式）：`scripts/verify.ps1` 完整验证通过：Debug/Release 构建均 0 警告 0 错误；27 项离线自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的默认/设置页 `--ui-smoke-test` 均退出码 0；两个发布产物版本为 0.10.0。框架依赖版 3,968,610 字节（SHA-256 `7706B3A071744EDCD9339385164C4BCED3F831741D808F784EF181FBE5D231AC`），自包含版 165,423,735 字节（SHA-256 `6C7B49070E49AEDAF828A3F5E5B21A2F78524A1DA54C763B828A353C8AA6BE6F`）；两个发布目录的 `Tonga.dll` 均为 9,427,968 字节，SHA-256 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`，与 `runtime/Tonga.dll` 一致。`tools/TongaLanPatch` 的离线 C 桩测试输出 `runtime LAN stub tests passed`；PE 补丁构建校验基线 Tonga-Admin-V9 并生成当前运行时。LAN 运行时补丁仅在离线测试与 PE 结构检查中验证，未运行真实 BFV/EAAC/RCON、Host/Join 或双机进图，未修改本机原始 `Tonga.dll`。
+- 0.11.0（2026-12-22，PR/开发版本，尚未发布为稳定版；局域网房间控制、下拉框选区与导航修复）：Debug/Release 构建均 0 警告 0 错误；28 项离线自动化测试在 Debug 与 Release 下均通过（新增房间推送解析测试）；使用 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false` 构建和发布。为不关闭用户正在游玩的 BFV 与旧启动器，未运行标准的 `--ui-smoke-test`（单实例会转发到运行中的 0.10.0 实例）；改用不启动 BFV、不连接 RCON、不触发 EAAC 的临时 WinForms 探针验证：绑定后与离开后下拉框选区长度为 0、显式 Ctrl+A 后选区保留、滑块不再创建 0% 下限标签、局域网房间页能构造并显示 `playerstats`/`switchteam` 推送、选中玩家后换边/踢出按钮启用、活动局域网房间顶部为“关闭房间”且隐藏“返回主菜单/返回启动页”、空闲局域网设置页则保留“返回主菜单”且隐藏“返回启动页”和“关闭房间”。临时探针未纳入仓库，运行中的 BFV 与启动器进程未被关闭；真实 BFV/EAAC/RCON、真实玩家名单和换边/踢出效果未执行。框架依赖版 3,992,162 字节（SHA-256 `14CC0DBF228E5434F4050258C85952C90172DA4C4ED07DA953307BB9FEC5F28E`），自包含版 165,447,287 字节（SHA-256 `51D6F18DA0650AC47593D512B2F0C7E03CD4F821F44A9D2414AC832905EEC1AD`）；两个发布目录的 `Tonga.dll` 均为 9,427,968 字节，SHA-256 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`，与 `runtime/Tonga.dll` 一致。标准 UI 冒烟需在旧启动器关闭后补跑。
 - 0.8.4（2026-12-21，PR/开发版本，尚未发布为稳定版；本地 RCON 认证首响应超时延长）：Debug 与 Release 构建均为 0 警告、0 错误；26 项自动化测试在 Debug 与 Release 下均通过；Debug、Release、框架依赖发布版、自包含发布版的 `--ui-smoke-test`（默认启动页与同时传入 `--ui-smoke-tab=1` 的设置页）均退出码 0；`scripts/verify.ps1` 完整验证通过。产物校验显示版本为 0.8.4；框架依赖版 3,940,960 字节（SHA-256 `8010FF9F95ED8F6DC9F8717CE6532E95786BD8C0125E090E75D95DFA490C1602`），自包含版 165,396,085 字节（SHA-256 `81A1ABA2C003B93DCE5E10B3232BD124B7FE8645E90766CD8E1304D11E494361`）；两个发布目录的 `Tonga.dll` 均为 9,426,944 字节，SHA-256 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`，与 `runtime/Tonga.dll` 一致。`RconClient.ConnectAsync` 的认证首响应等待由 4 秒改为 10 秒，超时文案同步更新；本轮未运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - CI/发布验证接入（2026-12-21，代码版本保持 0.8.3，无产品行为变更）：新增 GitHub Actions 的 `CI` 离线验证和 `vX.Y.Z` 发布构建工作流；`scripts/common.ps1` 固定校验 `runtime/Tonga.dll` 大小与 SHA-256 并在构建、测试入口、发布和 CI 中执行。Windows PowerShell 5.1 下 `scripts/verify.ps1` 完整通过：Debug/Release 构建 0 警告 0 错误，两套配置各 26 项离线测试通过，Debug、Release 和两个发布版的默认/设置页 UI 冒烟均退出码 0，两个发布产物版本为 0.8.3 且 `Tonga.dll` 与固定哈希一致；`scripts/check-environment.ps1` 通过。workflow YAML 本地语法解析通过；GitHub 托管 runner 的实际执行、`main` 分支保护中的必需检查 `verify` 和签名/线性历史规则仍需负责人在合入后配置并观察首次运行。该轮未运行真实 BFV、EAAC、RCON、Host/Join 或局域网双机探针。
 - UI 冒烟测试（`--ui-smoke-test`，设置页冒烟需同时传入 `--ui-smoke-test --ui-smoke-tab=1`）在 Debug、Release、框架依赖发布版、自包含发布版上均退出码 0；初始界面只有“启动 / 设置与诊断”，且不会自动刷新服务器目录。0.4.0 曾核对启动页、主菜单、在线房间设置、局域网房间设置和设置页的布局；0.5.0 通过临时离屏绘制核对启动页、设置页和主要功能页在 150% DPI 下的布局（未把该工具加入仓库）；0.6.0 另核对设置页的 Tonga.dll 来源/哈希、默认版本按钮和打开启动器目录按钮，并确认日志中的 Tonga.dll 路径来自启动器目录；0.6.1 核对设置页已无“注册 tonga:// 处理程序”按钮、处理程序状态行，诊断信息不含 tonga:// handler 行。中英文界面均核对。

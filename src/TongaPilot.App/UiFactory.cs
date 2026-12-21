@@ -23,6 +23,11 @@ internal static class UiFactory
 
         combo.HandleCreated += (_, _) => DeferClearSelection(combo);
         combo.Enter += (_, _) => DeferClearSelection(combo);
+        combo.Leave += (_, _) => DeferClearSelection(combo);
+        combo.DropDownClosed += (_, _) => DeferClearSelection(combo);
+        combo.SelectionChangeCommitted += (_, _) => DeferClearSelection(combo);
+        combo.SelectedIndexChanged += (_, _) => DeferClearSelection(combo);
+        combo.TextChanged += (_, _) => DeferClearSelection(combo);
     }
 
     /// <summary>
@@ -34,6 +39,9 @@ internal static class UiFactory
     {
         if (combo is null || combo.IsDisposed)
             return;
+
+        if (combo is HudComboBox hudCombo)
+            hudCombo.ClearEditSelection();
 
         if (combo.SelectionLength > 0 &&
             combo.SelectionLength == combo.Text.Length)

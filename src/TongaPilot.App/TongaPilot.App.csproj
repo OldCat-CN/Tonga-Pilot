@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.10.0</Version>
+    <Version>0.11.0</Version>
     <Authors>Tonga-Pilot</Authors>
     <Product>Tonga-Pilot</Product>
     <AssemblyTitle>Tonga-Pilot</AssemblyTitle>

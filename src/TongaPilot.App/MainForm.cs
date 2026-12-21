@@ -30,6 +30,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly MapModeOptions _mapOptions = new();
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
+    private readonly LanRoomSession _lanSession = new();
+    private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
 
     private bool _initializing = true;
@@ -728,6 +730,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     MapModeOptions ILauncherHost.MapOptions => _mapOptions;
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
+    LanRoomSession ILauncherHost.LanSession => _lanSession;
+    RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
 

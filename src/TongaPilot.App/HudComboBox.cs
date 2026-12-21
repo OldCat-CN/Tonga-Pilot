@@ -21,6 +21,8 @@ internal sealed class HudComboBox : ComboBox
     private const int EmSetMargins = 0x00D3;
     private const int EcLeftMargin = 0x0001;
     private const int EcRightMargin = 0x0002;
+    private const int EmGetSel = 0x00B0;
+    private const int EmSetSel = 0x00B1;
     private const int RgnOr = 2;
 
     private bool _hovered;
@@ -215,6 +217,34 @@ internal sealed class HudComboBox : ComboBox
     }
 
     private float CutSize => Math.Max(6f, 8f * DeviceDpi / 96f);
+
+    /// <summary>
+    /// Clears an automatic whole-text selection on the native EDIT child.
+    /// WinForms exposes selection through managed properties that do not always
+    /// reflect the child's current range after autocomplete/drop-down focus
+    /// changes, so read and clear it on the native edit as well. A collapsed
+    /// caret at the end preserves normal typing and Ctrl+A.
+    /// </summary>
+    public void ClearEditSelection()
+    {
+        if (IsDisposed || !IsHandleCreated)
+            return;
+        if (DropDownStyle is not (ComboBoxStyle.DropDown or ComboBoxStyle.Simple))
+            return;
+
+        var info = new ComboBoxInfo { Size = Marshal.SizeOf<ComboBoxInfo>() };
+        if (!GetComboBoxInfo(Handle, ref info) || info.EditHandle == IntPtr.Zero)
+            return;
+
+        var selection = SendMessage(info.EditHandle, EmGetSel, IntPtr.Zero, IntPtr.Zero).ToInt64();
+        var start = (int)(selection & 0xFFFF);
+        var end = (int)((selection >> 16) & 0xFFFF);
+        var length = Text?.Length ?? 0;
+        if (length <= 0 || start != 0 || end < length)
+            return;
+
+        SendMessage(info.EditHandle, EmSetSel, (IntPtr)length, (IntPtr)length);
+    }
 
     /// <summary>
     /// Editable ComboBox styles host a native EDIT child. Give its text the

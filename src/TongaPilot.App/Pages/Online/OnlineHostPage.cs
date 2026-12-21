@@ -295,6 +295,7 @@ internal sealed class OnlineHostPage : AppPage
             if (_saveToConfig.Checked)
                 SaveHostSettingsToConfig(showSuccess: false);
 
+            Host.RoomRoster.Clear();
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
             Host.Settings.HostLevel = host.Level;
             Host.Settings.HostMode = host.Mode;

@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.11.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.12.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -31,7 +31,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - Core 命名空间为 `TongaPilot.Core`，UI 命名空间为 `TongaPilot`。启用 nullable 和 implicit usings，使用文件范围命名空间、4 空格缩进。
 - 新的可测试协议、文件或进程逻辑放在 Core；不要为测试而给 App 增加 WinForms 依赖到测试项目。
 - 0.8.0 起 `MainForm` 只保留外壳职责：`MainForm.cs` 负责窗口/服务组装/`ILauncherHost`，`MainForm.Start.cs` 负责启动页与门禁，`MainForm.Runtime.cs` 负责启动/注入/RCON 会话，`MainForm.Settings.cs` 负责设置与诊断，`MainForm.Chrome.cs` 负责 HUD 指令轨/窗口导航。不要把功能页逻辑塞回这些文件。
-- 功能页继承 `AppPage`（页面契约见 `src/TongaPilot.App/AppPage.cs`），拥有自己的控件/字段/状态，通过 `ILauncherHost` 使用共享服务和导航，并通过 `AppPageRegistry` / `PageCatalog` 注册。在线页面在 `Pages/Online/`，局域网页面在 `Pages/Lan/`，工具页在 `Pages/Tools/`。**在线与局域网页面不得直接互相引用或访问对方字段**；需要共享时新增中立的接口/服务（如 `MapModeOptions`、`DirectoryStatus`、`ILauncherHost` 的小方法）。页面之间只通过 `Host.Navigate(PageIds.Xxx)` 跳转。
+- 功能页继承 `AppPage`（页面契约见 `src/TongaPilot.App/AppPage.cs`），拥有自己的控件/字段/状态，通过 `ILauncherHost` 使用共享服务和导航，并通过 `AppPageRegistry` / `PageCatalog` 注册。在线页面在 `Pages/Online/`，局域网页面在 `Pages/Lan/`，工具页在 `Pages/Tools/`。**在线与局域网页面不得直接互相引用或访问对方字段**；需要共享时新增中立的接口/服务（如 `MapModeOptions`、`DirectoryStatus`、`ILauncherHost` 的小方法、`RoomPlayerControl`）。页面之间只通过 `Host.Navigate(PageIds.Xxx)` 跳转。
 - 页面生命周期方法按需实现：`OnActivated` / `OnDeactivated` 处理页面切换（如 LAN 发现启停），`OnFeatureAccessChanged` 处理门禁/RCON 断开清理，`RefreshLanguage` / `CaptureLanguageState` / `RestoreLanguageState` 处理语言切换，`BindFromSettings` / `SaveToSettings` 处理设置读写，`Dispose` 释放定时器/目录浏览器并解除订阅。加载页面时不要依赖其他页面的实例状态。
 - `MainForm` 的 `ApplyLanguage`、`SetFeatureUi`、设置保存和配置重载必须通过 `AppPageRegistry` 遍历页面，不枚举具体页面控件，也不要恢复页面级 switch/硬编码列表。
 - 新增页面时优先只修改：新页面文件、`PageIds.cs`、`PageCatalog.cs`、菜单/导航入口以及对应 `en-US*.json`；如需要修改中心外壳代码，PR 中明确说明原因。

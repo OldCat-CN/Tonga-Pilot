@@ -1,6 +1,6 @@
 # TONGA 运行时接口与行为约束
 
-当前版本：0.11.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前版本：0.12.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
@@ -33,7 +33,7 @@
 - 认证后每 10 秒发送 keepalive；认证失败不自动重试。
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
-- 局域网房间控制页的玩家缓存解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送，连接前已在场的玩家是否补发仍需真实对局验证；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。不得把这些字段当作跨运行时版本的固定契约。
+- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送，连接前已在场的玩家是否补发仍需真实对局验证；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。不得把这些字段当作跨运行时版本的固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 
 ## 4. 公共目录与外部服务

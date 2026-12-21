@@ -290,6 +290,7 @@ public sealed partial class MainForm
         }
 
         _roomSession.Clear();
+        _roomRoster.Clear();
         _log.Info("Hosted room session closed from the room console.");
         ShowFeaturePage(PageIds.MainMenu);
     }

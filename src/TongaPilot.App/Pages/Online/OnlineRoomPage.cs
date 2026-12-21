@@ -10,10 +10,9 @@ using TongaPilot.Core;
 namespace TongaPilot;
 
 /// <summary>
-/// Room control surface shown after a room is created or joined. Hosting
-/// sessions can edit and send host commands; joined sessions stay read-only.
-/// The page owns its controls and reads the neutral room session through
-/// ILauncherHost.
+/// Host-only room control surface shown after an online room is created. It
+/// owns host settings/log controls and shares the player roster/actions panel
+/// with the LAN room control page through a neutral App control.
 /// </summary>
 internal sealed class OnlineRoomPage : AppPage
 {
@@ -32,6 +31,7 @@ internal sealed class OnlineRoomPage : AppPage
     private Button _saveConfigButton = null!;
     private Button _rotationButton = null!;
     private Button _serverSettingsButton = null!;
+    private RoomPlayerControl _playerControl = null!;
     private UiTextBox _logOutput = null!;
     private int _loadedRevision = -1;
     private bool _busy;
@@ -67,6 +67,7 @@ internal sealed class OnlineRoomPage : AppPage
     {
         Volatile.Write(ref _logActive, 1);
         ApplySession();
+        _playerControl.OnActivated();
         _editor.ClearSelection();
         FlushLogLines();
     }
@@ -74,6 +75,7 @@ internal sealed class OnlineRoomPage : AppPage
     public override void OnDeactivated()
     {
         Volatile.Write(ref _logActive, 0);
+        _playerControl.OnDeactivated();
     }
 
     public override void OnFeatureAccessChanged(bool granted)
@@ -82,6 +84,7 @@ internal sealed class OnlineRoomPage : AppPage
             return;
 
         _loadedRevision = -1;
+        _playerControl.OnDeactivated();
         ApplyEmptyState();
     }
 
@@ -125,12 +128,14 @@ internal sealed class OnlineRoomPage : AppPage
     {
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();
+        _playerControl.RefreshLanguage();
         RefreshStatusText();
     }
 
     public override void Dispose()
     {
         Volatile.Write(ref _logActive, 0);
+        _playerControl.Dispose();
         Host.Log.LineWritten -= OnLogLine;
     }
 
@@ -179,12 +184,14 @@ internal sealed class OnlineRoomPage : AppPage
 
     private void BuildUi()
     {
+        View.AutoScroll = true;
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 2,
-            BackColor = Color.Transparent
+            BackColor = Color.Transparent,
+            MinimumSize = new Size(760, 640)
         };
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 58));
         root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 42));
@@ -221,7 +228,7 @@ internal sealed class OnlineRoomPage : AppPage
         root.SetColumnSpan(header, 2);
 
         root.Controls.Add(BuildSettingsCard(), 0, 1);
-        root.Controls.Add(BuildLogCard(), 1, 1);
+        root.Controls.Add(BuildRightColumn(), 1, 1);
         View.Controls.Add(root);
 
         ApplyEmptyState();
@@ -350,6 +357,29 @@ internal sealed class OnlineRoomPage : AppPage
 
         card.Controls.Add(content);
         return card;
+    }
+
+    private Control BuildRightColumn()
+    {
+        var column = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        column.RowStyles.Add(new RowStyle(SizeType.Percent, 56));
+        column.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
+
+        _playerControl = new RoomPlayerControl(Host)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(8, 0, 0, 8)
+        };
+        column.Controls.Add(_playerControl, 0, 0);
+        column.Controls.Add(BuildLogCard(), 0, 1);
+        return column;
     }
 
     private Control BuildLogCard()
@@ -484,6 +514,7 @@ internal sealed class OnlineRoomPage : AppPage
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +
                           $"disablePreRound={host.DisablePreRound}.");
             Host.RoomSession.UpdateHosting(host);
+            Host.RoomRoster.Clear();
             _loadedRevision = Host.RoomSession.Revision;
             SetStatus("已发送开始地图命令。", UiTheme.Success);
         }

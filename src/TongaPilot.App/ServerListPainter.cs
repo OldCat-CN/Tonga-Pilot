@@ -8,17 +8,20 @@ namespace TongaPilot;
 
 /// <summary>
 /// Shared owner-draw painting for the online and LAN server lists. Column 0 is
-/// the thumbnail/title cell, column 1 map and mode, column 2 status badges and
-/// column 3 the player count.
+/// the thumbnail/title cell, column 1 map and mode, column 2 status badges,
+/// column 3 the player count, column 4 approximate latency and, when present,
+/// column 5 the server-reported NAT signal.
 /// </summary>
 internal static class ServerListPainter
 {
     public const int RowHeightLogical = 64;
     public const int ThumbnailHeightLogical = 45;
-    public const int MapColumnLogicalWidth = 270;
-    public const int StatusColumnLogicalWidth = 220;
-    public const int PlayersColumnLogicalWidth = 100;
-    public const int MinRoomColumnLogicalWidth = 320;
+    public const int MapColumnLogicalWidth = 250;
+    public const int StatusColumnLogicalWidth = 205;
+    public const int PlayersColumnLogicalWidth = 94;
+    public const int LatencyColumnLogicalWidth = 88;
+    public const int NatColumnLogicalWidth = 76;
+    public const int MinRoomColumnLogicalWidth = 280;
 
     private static readonly SolidBrush RowBrush = new(UiTheme.InputSurface);
     private static readonly SolidBrush AlternateRowBrush = new(UiTheme.RowAlternate);
@@ -43,12 +46,23 @@ internal static class ServerListPainter
         var mapWidth = (int)Math.Round(MapColumnLogicalWidth * scale);
         var statusWidth = (int)Math.Round(StatusColumnLogicalWidth * scale);
         var playersWidth = (int)Math.Round(PlayersColumnLogicalWidth * scale);
+        var latencyWidth = (int)Math.Round(LatencyColumnLogicalWidth * scale);
+        var natWidth = (int)Math.Round(NatColumnLogicalWidth * scale);
         var minimumRoomWidth = (int)Math.Round(MinRoomColumnLogicalWidth * scale);
-        var roomWidth = Math.Max(
-            minimumRoomWidth,
-            list.ClientSize.Width - mapWidth - statusWidth - playersWidth);
-        var widths = new[] { roomWidth, mapWidth, statusWidth, playersWidth };
-        var count = Math.Min(list.Columns.Count, widths.Length);
+        var fixedWidth = mapWidth + statusWidth + playersWidth;
+        var widths = new List<int> { 0, mapWidth, statusWidth, playersWidth };
+        if (list.Columns.Count >= 5)
+        {
+            fixedWidth += latencyWidth;
+            widths.Add(latencyWidth);
+        }
+        if (list.Columns.Count >= 6)
+        {
+            fixedWidth += natWidth;
+            widths.Add(natWidth);
+        }
+        widths[0] = Math.Max(minimumRoomWidth, list.ClientSize.Width - fixedWidth);
+        var count = Math.Min(list.Columns.Count, widths.Count);
         for (var i = 0; i < count; i++)
             list.Columns[i].Width = widths[i];
         list.ApplyRowHeight(GetRowHeight(list));
@@ -81,7 +95,7 @@ internal static class ServerListPainter
             bounds.Right,
             bounds.Bottom - 1);
 
-        if (row is null || e.ColumnIndex is < 0 or > 3)
+        if (row is null || e.ColumnIndex is < 0 or > 5)
             return;
 
         var scale = Math.Max(1f, (e.Item?.ListView?.DeviceDpi ?? 96) / 96f);
@@ -91,7 +105,8 @@ internal static class ServerListPainter
         graphics.SetClip(bounds);
         try
         {
-            if (e.ColumnIndex < 3)
+            var columns = e.Item?.ListView?.Columns.Count ?? 0;
+            if (e.ColumnIndex < columns - 1)
             {
                 graphics.DrawLine(
                     CellSeparatorPen,
@@ -132,6 +147,18 @@ internal static class ServerListPainter
                         UiTheme.BodyFont,
                         UiTheme.TextMuted,
                         scale);
+                    break;
+                case 4:
+                    DrawSingleLine(
+                        graphics,
+                        bounds,
+                        row.LatencyText,
+                        UiTheme.SectionFont,
+                        GetMetricColor(row.LatencyTone),
+                        padX);
+                    break;
+                case 5:
+                    PaintNat(graphics, bounds, row, scale, padX, padY);
                     break;
             }
         }
@@ -243,6 +270,80 @@ internal static class ServerListPainter
                 flags | TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             x += width + gap;
         }
+    }
+
+    private static void PaintNat(
+        Graphics graphics,
+        Rectangle bounds,
+        ServerRowPresentation row,
+        float scale,
+        int padX,
+        int padY)
+    {
+        var indicator = GetNatIndicator(row.NatType);
+        if (indicator is null)
+        {
+            DrawSingleLine(
+                graphics,
+                bounds,
+                ServerLatencyPresentation.Missing,
+                UiTheme.SectionFont,
+                UiTheme.TextMuted,
+                padX);
+            return;
+        }
+
+        var maxHeight = Math.Min(
+            Scale(20, scale),
+            Math.Max(8, bounds.Height - 2 * padY));
+        var barWidth = Math.Max(2, Scale(4, scale));
+        var gap = Math.Max(2, Scale(3, scale));
+        var x = bounds.Left + padX;
+        var bottom = bounds.Top + (bounds.Height + maxHeight) / 2;
+        var brush = GetBrush(indicator.Value.Color);
+        for (var i = 0; i < indicator.Value.Bars; i++)
+        {
+            var height = Math.Max(2, (int)Math.Round(maxHeight * (i + 1) / 3.0));
+            graphics.FillRectangle(brush, x, bottom - height, barWidth, height);
+            x += barWidth + gap;
+        }
+    }
+
+    private static (int Bars, Color Color)? GetNatIndicator(int? natType)
+        => natType switch
+        {
+            0 or 1 => (3, UiTheme.Success),
+            2 => (2, UiTheme.Warning),
+            3 => (1, UiTheme.Error),
+            _ => null
+        };
+
+    private static Color GetMetricColor(ServerBadgeTone tone)
+        => tone switch
+        {
+            ServerBadgeTone.Success => UiTheme.Success,
+            ServerBadgeTone.Warning => UiTheme.Warning,
+            ServerBadgeTone.Danger => UiTheme.Error,
+            ServerBadgeTone.Accent => UiTheme.Accent,
+            _ => UiTheme.TextMuted
+        };
+
+    private static void DrawSingleLine(
+        Graphics graphics,
+        Rectangle bounds,
+        string text,
+        Font font,
+        Color color,
+        int padX)
+    {
+        var flags = TextFormatFlags.NoPrefix |
+                    TextFormatFlags.SingleLine |
+                    TextFormatFlags.NoPadding |
+                    TextFormatFlags.Left |
+                    TextFormatFlags.VerticalCenter |
+                    TextFormatFlags.EndEllipsis;
+        var rect = Inset(bounds, padX, padX);
+        TextRenderer.DrawText(graphics, text, font, rect, color, flags);
     }
 
     private static void DrawTwoLine(

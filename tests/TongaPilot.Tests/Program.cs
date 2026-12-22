@@ -36,6 +36,7 @@ internal static class Program
         await RunAsync("launcher portable data migration", LauncherDataMigrationImport);
         await RunAsync("runtime DLL resolution order", RuntimeDllResolution);
         await RunAsync("launcher language and English catalog", LanguageSupport);
+        await RunAsync("server list display metadata", ServerListDisplayMetadata);
         await RunAsync("LAN room protocol and lookups", LanProtocolAndLookups);
         await RunAsync("LAN loopback directory handshake", LanLoopbackDirectory);
         await RunAsync("LAN runtime session file", LanRuntimeSessionFile);
@@ -670,6 +671,12 @@ internal static class Program
                 "LAN room control English text was not loaded");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
+            Check(LauncherLocalization.T("延迟") == "Latency" &&
+                  LauncherLocalization.T("NAT") == "NAT",
+                "server list latency/NAT headings were not translated");
+            Check(LauncherLocalization.F("{0} ms", 28) == "28 ms" &&
+                  LauncherLocalization.F("{0} Hz", 60) == "60 Hz",
+                "server list latency/refresh-rate formats were not translated");
             Check(LauncherLocalization.T("在线房间列表") == "Online Matches",
                 "online English overlay was not loaded");
             Check(LauncherLocalization.T("未提供的文本") == "未提供的文本", "missing English text must fall back to Chinese");
@@ -680,6 +687,35 @@ internal static class Program
         {
             LauncherLocalization.SetLanguage(previous);
         }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task ServerListDisplayMetadata()
+    {
+        Check(ServerRefreshRate.GetDisplayHertz(0) == 30,
+            "the legacy 30 Hz refresh-rate index was not mapped");
+        Check(ServerRefreshRate.GetDisplayHertz(1) == 60,
+            "the legacy 60 Hz refresh-rate index was not mapped");
+        Check(ServerRefreshRate.GetDisplayHertz(2) == 144,
+            "the legacy 144 Hz refresh-rate index was not mapped");
+        Check(ServerRefreshRate.GetDisplayHertz(60) == 60 &&
+              ServerRefreshRate.GetDisplayHertz(144) == 144,
+            "direct refresh-rate values above the legacy range were altered");
+        Check(ServerRefreshRate.GetDisplayHertz(-1) is null,
+            "a negative refresh-rate value must not be displayed");
+
+        Check(HostLatencyProbe.TryParseHost("112.0.145.195", out var key, out var address) &&
+              key == "112.0.145.195" &&
+              address is not null &&
+              address.Equals(IPAddress.Parse("112.0.145.195")),
+            "an IPv4 host literal was not accepted for the latency probe");
+        Check(HostLatencyProbe.TryParseHost(" 112.0.145.195 ", out var trimmedKey, out _) &&
+              trimmedKey == "112.0.145.195",
+            "surrounding whitespace in a latency host literal was not trimmed");
+        Check(!HostLatencyProbe.TryParseHost("", out _, out _) &&
+              !HostLatencyProbe.TryParseHost("example.com", out _, out _),
+            "a missing or non-literal latency host was accepted");
 
         return Task.CompletedTask;
     }
@@ -824,6 +860,8 @@ internal static class Program
                 Check(found.Room.IsDirectJoinable, "the discovered room is not marked directly joinable");
                 Check(found.Room.Presence == presence,
                     "the discovered room did not carry the advertised map/mode/player metadata");
+                Check(found.LatencyMs is >= 0,
+                    "the discovered room did not carry the measured LL1 query/offer latency");
             }
         }
         finally

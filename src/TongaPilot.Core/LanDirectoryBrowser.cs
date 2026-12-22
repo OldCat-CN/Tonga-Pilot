@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -33,6 +34,7 @@ public sealed class LanDirectoryBrowser : IDisposable
         public string Challenge { get; }
         public long Time { get; set; }
         public DateTimeOffset LastSeenUtc { get; set; }
+        public int? OfferLatencyMs { get; set; }
 
         public bool Matches(LanPacket packet) =>
             packet.Query == Query && packet.Challenge == Challenge && packet.RoomId == Room.Id;
@@ -54,6 +56,7 @@ public sealed class LanDirectoryBrowser : IDisposable
     private readonly Dictionary<IPEndPoint, Contact> _active = new();
     private string _query = string.Empty;
     private long _nextQueryAt;
+    private long _querySentTimestamp;
     private volatile string _lastError = string.Empty;
     private volatile bool _disposed;
 
@@ -136,7 +139,10 @@ public sealed class LanDirectoryBrowser : IDisposable
         lock (_sync)
         {
             return _active.Values
-                .Select(contact => new LanDiscoveredRoom(contact.Room, contact.LastSeenUtc))
+                .Select(contact => new LanDiscoveredRoom(contact.Room, contact.LastSeenUtc)
+                {
+                    LatencyMs = contact.OfferLatencyMs
+                })
                 .OrderBy(item => item.Room.Label, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(item => item.Room.Host.ToString(), StringComparer.Ordinal)
                 .ToList();
@@ -197,6 +203,7 @@ public sealed class LanDirectoryBrowser : IDisposable
                         _query = LanWire.NewNonce();
                         _pending.Clear();
                         _nextQueryAt = now + RefreshMs;
+                        _querySentTimestamp = Stopwatch.GetTimestamp();
                         Send(_destination, LanWire.Request(_query));
                     }
 
@@ -296,7 +303,10 @@ public sealed class LanDirectoryBrowser : IDisposable
                         return;
                     }
 
-                    var contact = new Contact(peer, room, packet.Query, packet.Challenge, now);
+                    var contact = new Contact(peer, room, packet.Query, packet.Challenge, now)
+                    {
+                        OfferLatencyMs = QueryOfferLatencyMs()
+                    };
                     _pending[peer] = contact;
                     reply = LanWire.Message(LanPacketType.Ack, packet.Query, packet.Challenge, room.Id);
                     _lastError = string.Empty;
@@ -326,6 +336,17 @@ public sealed class LanDirectoryBrowser : IDisposable
 
         if (reply is not null)
             Send(peer, reply);
+    }
+
+    private int? QueryOfferLatencyMs()
+    {
+        if (_querySentTimestamp == 0)
+            return null;
+
+        var milliseconds = Stopwatch.GetElapsedTime(_querySentTimestamp).TotalMilliseconds;
+        if (milliseconds < 0)
+            return null;
+        return milliseconds >= int.MaxValue ? int.MaxValue : (int)Math.Round(milliseconds);
     }
 
     private void Send(IPEndPoint peer, string message)

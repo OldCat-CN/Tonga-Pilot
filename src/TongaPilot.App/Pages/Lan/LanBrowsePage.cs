@@ -16,9 +16,9 @@ internal sealed class LanBrowsePage : AppPage
 {
     private static readonly string[] LanColumnHeaderSources =
     {
-        "房间", "地图 / 模式", "状态", "玩家"
+        "房间", "地图 / 模式", "状态", "玩家", "延迟"
     };
-    private const int LanSubItemCount = 4;
+    private const int LanSubItemCount = 5;
 
     private ComboBox _adapterCombo = null!;
     private Button _refreshButton = null!;
@@ -518,7 +518,7 @@ internal sealed class LanBrowsePage : AppPage
                 var room = item.Room;
                 var key = RoomKey(room);
                 var age = MaxAgeSeconds(now, item.LastSeenUtc);
-                var listItem = CreateLanItem(room, age);
+                var listItem = CreateLanItem(room, age, item.LatencyMs);
                 _list.Items.Add(listItem);
                 _rowsByKey[key] = listItem;
                 if (selectedKey is not null && selectedKey == key)
@@ -531,10 +531,10 @@ internal sealed class LanBrowsePage : AppPage
         }
     }
 
-    private ListViewItem CreateLanItem(LanRoom room, int ageSeconds)
+    private ListViewItem CreateLanItem(LanRoom room, int ageSeconds, int? latencyMs)
     {
-        var signature = BuildLanRowSignature(room, ageSeconds);
-        var presentation = BuildLanPresentation(room, ageSeconds);
+        var signature = BuildLanRowSignature(room, ageSeconds, latencyMs);
+        var presentation = BuildLanPresentation(room, ageSeconds, latencyMs);
         var row = new LanRowItem(room, presentation, signature);
         var item = new ListViewItem(presentation.Title)
         {
@@ -557,14 +557,14 @@ internal sealed class LanBrowsePage : AppPage
                 continue;
 
             var ageSeconds = MaxAgeSeconds(now, item.LastSeenUtc);
-            var signature = BuildLanRowSignature(item.Room, ageSeconds);
+            var signature = BuildLanRowSignature(item.Room, ageSeconds, item.LatencyMs);
             if (listItem.Tag is LanRowItem existing &&
                 string.Equals(existing.Signature, signature, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var presentation = BuildLanPresentation(item.Room, ageSeconds);
+            var presentation = BuildLanPresentation(item.Room, ageSeconds, item.LatencyMs);
             if (listItem.Tag is LanRowItem row)
             {
                 row.Room = item.Room;
@@ -581,16 +581,16 @@ internal sealed class LanBrowsePage : AppPage
         return changed;
     }
 
-    private static string BuildLanRowSignature(LanRoom room, int ageSeconds)
+    private static string BuildLanRowSignature(LanRoom room, int ageSeconds, int? latencyMs)
     {
         var presence = room.Presence;
         return $"{room.Host}\n{room.Id}\n{room.Label}\n{room.GamePort}\n" +
                $"{presence.Level}\n{presence.Mode}\n{presence.CurrentPlayers}\n{presence.MaxPlayers}\n" +
                $"{presence.TickRate}\n{presence.PasswordRequired}\n{presence.PlayersKnown}\n" +
-               $"{presence.SpectatorAllowed}\n{ageSeconds}";
+               $"{presence.SpectatorAllowed}\n{ageSeconds}\n{latencyMs}";
     }
 
-    private static ServerRowPresentation BuildLanPresentation(LanRoom room, int ageSeconds)
+    private static ServerRowPresentation BuildLanPresentation(LanRoom room, int ageSeconds, int? latencyMs)
     {
         var presence = room.Presence;
         var badges = new List<ServerBadge>();
@@ -617,9 +617,13 @@ internal sealed class LanBrowsePage : AppPage
             badges.Add(new ServerBadge(Loc.T("可旁观"), ServerBadgeTone.Muted));
 
         var modeLine = MapCatalog.ModeDisplayName(presence.Mode);
-        if (presence.TickRate > 0)
-            modeLine = $"{modeLine} · {Loc.F("Tick {0}", presence.TickRate)}";
+        if (presence != LanRoomPresence.Unknown &&
+            ServerRefreshRate.GetDisplayHertz(presence.TickRate) is int hertz)
+        {
+            modeLine = $"{modeLine} · {Loc.F("{0} Hz", hertz)}";
+        }
 
+        var latency = ServerLatencyPresentation.Format(latencyMs);
         string playersPrimary;
         string playersSecondary;
         if (presence.PlayersKnown)
@@ -646,7 +650,9 @@ internal sealed class LanBrowsePage : AppPage
             ModeLine = modeLine,
             Badges = badges,
             PlayersPrimary = playersPrimary,
-            PlayersSecondary = playersSecondary
+            PlayersSecondary = playersSecondary,
+            LatencyText = latency.Text,
+            LatencyTone = latency.Tone
         };
     }
 
@@ -674,6 +680,7 @@ internal sealed class LanBrowsePage : AppPage
             string.IsNullOrEmpty(presentation.PlayersSecondary)
                 ? presentation.PlayersPrimary
                 : $"{presentation.PlayersPrimary} · {presentation.PlayersSecondary}");
+        SetLanCell(item, 4, presentation.LatencyText);
     }
 
     private static void SetLanCell(ListViewItem item, int index, string text)

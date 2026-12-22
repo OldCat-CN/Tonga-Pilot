@@ -99,7 +99,11 @@ public sealed class LanRoom
     public override string ToString() => $"{Label} — {Host}:{GamePort}";
 }
 
-public sealed record LanDiscoveredRoom(LanRoom Room, DateTimeOffset LastSeenUtc);
+public sealed record LanDiscoveredRoom(LanRoom Room, DateTimeOffset LastSeenUtc)
+{
+    /// <summary>Round trip from the browser's LL1 query to the host's offer, in milliseconds.</summary>
+    public int? LatencyMs { get; init; }
+}
 
 public sealed record LanLookup(IPAddress Host, string? RoomId, bool Pinned)
 {

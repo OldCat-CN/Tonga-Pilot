@@ -19,7 +19,7 @@
   "在线房间列表": "Online Matches",
   "在线房间设置": "Online Match Setup",
   "复制 tonga:// 链接": "Copy tonga:// Link",
-  "房间 #{0} — {1}\n地图: {2} ({3})  |  模式: {4}  |  人数: {5}/{6}  |  旁观: {7}  |  Bot: {8}  |  Tick: {9}  |  密码: {10}  |  地区: {11}  |  Mod: {12}  |  地址: {13}:{14}": "Room #{0} — {1}\nMap: {2} ({3})  |  Mode: {4}  |  Players: {5}/{6}  |  Spectators: {7}  |  Bot: {8}  |  Tick: {9}  |  Password: {10}  |  Region: {11}  |  Mod: {12}  |  Address: {13}:{14}",
+  "房间 #{0} — {1}\n地图: {2} ({3})  |  模式: {4}  |  人数: {5}/{6}  |  旁观: {7}  |  Bot: {8}  |  刷新率: {9}  |  密码: {10}  |  地区: {11}  |  Mod: {12}  |  地址: {13}:{14}": "Room #{0} — {1}\nMap: {2} ({3})  |  Mode: {4}  |  Players: {5}/{6}  |  Spectators: {7}  |  Bot: {8}  |  Refresh Rate: {9}  |  Password: {10}  |  Region: {11}  |  Mod: {12}  |  Address: {13}:{14}",
   "房间 #{0} 当前不在 TONGA 公共目录中，可能已关闭或未公开。": "Room #{0} is not in the TONGA public directory; it may be closed or private.",
   "房间 #{0} 没有有效的连接地址，可能已离线。": "Room #{0} has no valid connection address; it may be offline.",
   "房间 #{0} 需要密码。请输入服务器密码：": "Room #{0} requires a password. Enter the server password:",

@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.13.3</Version>
+    <Version>0.14.0</Version>
     <Authors>Tonga-Pilot</Authors>
     <Product>Tonga-Pilot</Product>
     <AssemblyTitle>Tonga-Pilot</AssemblyTitle>
@@ -26,6 +26,9 @@
   <ItemGroup>
     <EmbeddedResource Include="Assets\launcher-background.png" LogicalName="TongaPilot.LauncherBackground.png" />
     <EmbeddedResource Include="Assets\launcher-icon.ico" LogicalName="TongaPilot.LauncherIcon.ico" />
+    <EmbeddedResource Include="Assets\maps\*.jpg">
+      <LogicalName>TongaPilot.MapThumbnails.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <!-- Static TONGA runtime shipped beside the launcher; never embedded or modified. -->
     <Content Include="..\..\runtime\Tonga.dll" Link="Tonga.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

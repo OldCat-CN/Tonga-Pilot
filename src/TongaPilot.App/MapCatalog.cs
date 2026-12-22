@@ -25,6 +25,7 @@ internal static class MapCatalog
         @"Live/FactionSwap/MP_Hannut_US/MP_Hannut_US",
         @"Live/Greece/Crete/Levels/MP/MP_Crete/MP_Crete",
         @"Live/Pacific/Levels/MP/MP_IwoJima/MP_IwoJima",
+        @"Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle",
         @"Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
         @"Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
         @"Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea",
@@ -86,12 +87,68 @@ internal static class MapCatalog
         ["MP_Kalamas"] = "玛莉塔",
         ["MP_Marita"] = "玛莉塔",
         ["MP_IwoJima"] = "硫磺岛",
-        ["MP_TropicIslands"] = "所罗门群岛",
+        ["MP_Jungle"] = "所罗门群岛",
+        ["MP_TropicIslands"] = "太平洋风暴",
         ["MP_WakeIsland"] = "威克岛",
         ["MP_SandAndSea"] = "艾尔舒丹",
         ["MP_PacificStorm"] = "太平洋风暴",
+        ["MP_GOps_Chapter2_Arras"] = "阿拉斯",
+        ["MP_WE_Fortress_Devastation"] = "毁灭",
+        ["MP_WE_Fortress_Halfaya"] = "岩漠",
         ["MP_WE_Grind_ArcticFjord"] = "纳尔维克",
+        ["MP_WE_Grind_Devastation"] = "毁灭",
+        ["MP_WE_Grind_Escaut"] = "钢铁熔炉",
         ["MP_WE_Grind_Rotterdam"] = "鹿特丹"
+    };
+
+    // Canonical names of the map images embedded from the MARNE/TONGA site
+    // (see Assets/maps/SOURCE.md). The alias table mirrors the site's
+    // normalization for weekly experiences, regional variants and older
+    // internal names used by the public directory.
+    private static readonly Dictionary<string, string> ThumbnailKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["DK_Norway"] = "DK_Norway",
+        ["MP_ArcticFjell"] = "MP_ArcticFjell",
+        ["MP_ArcticFjord"] = "MP_ArcticFjord",
+        ["MP_Narvik"] = "MP_ArcticFjord",
+        ["MP_Arras"] = "MP_Arras",
+        ["MP_GOps_Chapter2_Arras"] = "MP_Arras",
+        ["MP_Devastation"] = "MP_Devastation",
+        ["MP_WE_Fortress_Devastation"] = "MP_Devastation",
+        ["MP_WE_Grind_Devastation"] = "MP_Devastation",
+        ["MP_Escaut"] = "MP_Escaut",
+        ["MP_Escaut_US"] = "MP_Escaut",
+        ["MP_TwistedSteel"] = "MP_Escaut",
+        ["MP_WE_Grind_Escaut"] = "MP_Escaut",
+        ["MP_Foxhunt"] = "MP_Foxhunt",
+        ["MP_AfricanFox"] = "MP_Foxhunt",
+        ["MP_Aerodrome"] = "MP_Foxhunt",
+        ["MP_Halfaya"] = "MP_Halfaya",
+        ["MP_Hamada"] = "MP_Halfaya",
+        ["MP_WE_Fortress_Halfaya"] = "MP_Halfaya",
+        ["MP_Rotterdam"] = "MP_Rotterdam",
+        ["MP_WE_Grind_Rotterdam"] = "MP_Rotterdam",
+        ["MP_Bunker"] = "MP_Bunker",
+        ["MP_Underground"] = "MP_Bunker",
+        ["MP_Libya"] = "MP_Libya",
+        ["MP_AlMarj"] = "MP_Libya",
+        ["MP_Norway"] = "MP_Norway",
+        ["MP_Lofoten"] = "MP_Norway",
+        ["MP_Provence"] = "MP_Provence",
+        ["MP_Hannut"] = "MP_Hannut",
+        ["MP_Hannut_US"] = "MP_Hannut",
+        ["MP_Panzerstorm"] = "MP_Hannut",
+        ["MP_Crete"] = "MP_Crete",
+        ["MP_Mercury"] = "MP_Crete",
+        ["MP_Kalamas"] = "MP_Kalamas",
+        ["MP_Marita"] = "MP_Kalamas",
+        ["MP_IwoJima"] = "MP_IwoJima",
+        ["MP_Jungle"] = "MP_Jungle",
+        ["MP_TropicIslands"] = "MP_TropicIslands",
+        ["MP_PacificStorm"] = "MP_TropicIslands",
+        ["MP_WakeIsland"] = "MP_WakeIsland",
+        ["MP_SandAndSea"] = "MP_SandAndSea",
+        ["MP_WE_Grind_ArcticFjord"] = "MP_ArcticFjord"
     };
 
     private static readonly Dictionary<string, string> ModeNames = new(StringComparer.OrdinalIgnoreCase)
@@ -286,6 +343,20 @@ internal static class MapCatalog
         var normalized = mapPath.Replace('\\', '/').TrimEnd('/');
         var slash = normalized.LastIndexOf('/');
         return slash >= 0 ? normalized[(slash + 1)..] : normalized;
+    }
+
+    /// <summary>
+    /// Returns the embedded thumbnail key for a map path, or an empty string
+    /// when no image is available. Unknown and custom maps use the fallback
+    /// tile drawn by <see cref="MapThumbnailCache"/>.
+    /// </summary>
+    public static string ThumbnailKey(string mapPath)
+    {
+        var segment = LastSegment(mapPath);
+        return !string.IsNullOrEmpty(segment) &&
+               ThumbnailKeys.TryGetValue(segment, out var key)
+            ? key
+            : string.Empty;
     }
 }
 

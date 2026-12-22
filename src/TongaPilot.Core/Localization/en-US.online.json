@@ -62,5 +62,10 @@
   "启动器日志 / RCON 摘要": "Launcher log / RCON summary",
   "打开完整控制台": "Open Full Console",
   "主机模式：修改后请发送到运行中的房间。": "Hosting: send changes to the running room.",
-  "关闭房间将断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？": "Closing the room disconnects the current match, returns Battlefield V to the lobby, and ends launcher-side host control. Battlefield V will not be closed. Continue?"
+  "关闭房间将断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？": "Closing the room disconnects the current match, returns Battlefield V to the lobby, and ends launcher-side host control. Battlefield V will not be closed. Continue?",
+  "可加入": "Joinable",
+  "Mod": "Mod",
+  "需相同Mod": "Same Mods Required",
+  "代理": "Proxy",
+  "Bot {0}": "Bot {0}"
 }

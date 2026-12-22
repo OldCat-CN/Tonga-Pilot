@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本：0.13.3（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本：0.14.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -143,14 +143,16 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 ### 5.2 在线房间列表
 
 - 工具栏：`刷新目录`、筛选框、`自动刷新（30 秒）`、房间数量、目录状态。
-- 列表列：ID、名称、地图、模式、人数、旁观、Bot、Tick、地区、密码、Mod、地址。表头不可排序，保留 API 返回顺序。
+- 列表列：房间（地图缩略图、名称、地区/房间号）、地图 / 模式（模式与 Tick）、状态（可加入/已满、密码、Mod、需相同Mod、代理等徽标）、玩家（人数及 Bot/旁观）。表头不可排序，保留 API 返回顺序。
+- 地图缩略图使用 `Assets/maps` 中内嵌的 BFV 地图图，`MapCatalog.ThumbnailKey` 统一处理 weekly、美军变体和历史内部名；未知/自定义地图显示字母占位牌。地图图、名称和模式仍由 `MapCatalog` 的当前语言解析。
 - 筛选按空格分词，所有词都必须命中房间 ID、名称、地图内部值/显示名、模式、地区、国家或主机，不区分大小写。筛选框输入在停止输入约 200 ms 后应用，避免逐键重建列表。
 - 支持双击加入、按钮加入、旁观、复制 `tonga://` 链接、打开链接输入框；密码房间先输入密码，再加入确认。
 - 目录分页、去重和部分失败由 `TongaApiClient` 处理；手动刷新部分失败时提示，自动刷新只更新状态和日志。
 - 新目录的地图和模式通过 `MapModeOptions` 发布，不直接访问主机页控件。
 - 目录刷新和自动刷新优先原地更新行：显示顺序和房间 ID 不变时只改写变化的单元格；集合或顺序变化时重建列表，并在非筛选场景尽量保留顶部可见房间，避免 30 秒刷新把列表跳回顶部。
-- 列表绘制使用原生双缓冲、缓存的 GDI 画刷/画笔，并由每行 `DrawItem` 统一绘制背景和横分隔线，减少滚动时的重绘对象分配和闪烁。
-- 列表语言切换优先原位更新行；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
+- 列表使用 `HudRichListView`（继承 `HudListView`）和 `ServerListPainter` 自绘富行：行高 64 逻辑像素并随 DPI 缩放，行首 16:9 地图牌，主/次两行文字，状态徽标与玩家计数；缓存 GDI 画刷/画笔、按 DPI 缓存地图牌，只在可见行绘制。自定义绘制覆盖 `OnDrawItem`/`OnDrawSubItem`，避免与 `UiTheme` 通用 OwnerDraw 重复绘制；保留原生 ListView 的选择、键盘、双击、滚动和表头。
+- 列表列宽按当前客户区重新计算，房间列占用剩余宽度；宽度不足时保持最小房间列宽而不是压缩数字列。
+- 列表语言切换优先原位更新行（重建 `ServerRowPresentation` 并刷新子项文本）；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
 
 ### 5.3 在线房间设置
 
@@ -195,8 +197,9 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 ### 5.5 局域网房间列表
 
 - 网卡选择、`刷新网卡`、`开始发现` / `停止发现`、手动查询输入框和 `查询`。
-- 房间列表显示名称、主机、端口、登记 ID、查房码、最后发现秒数、可加入状态。
-- 列表只在房间集合或显示字段变化时清空重建行；“最后发现”秒数每秒原地更新，不因周期性握手整表重建。0.13.1 起列表列宽按当前 DPI 缩放，并在句柄创建和 DPI 变化时重新计算，避免高 DPI 下标题和内容被裁切。
+- 房间列表显示房间（地图缩略图、名称、主机/端口与最后发现秒数）、地图 / 模式、状态（可直连/不可直连、可加入/已满、密码、可旁观）和玩家（房主端观察到的玩家数/上限；未知时显示 `—/上限` 与“人数未知”）。查房码通过选中房间后的“复制查房码”按钮复制。
+- 地图、模式、玩家数为新版 LL1 Offer 中由房主启动器广播的元数据；地图缩略图复用在线列表的地图牌，玩家数是房主从 RCON 玩家推送中观察到的值，不等同于权威实时人数。
+- 列表只在房间集合或顺序变化时重建行；地图/模式/人数、最后发现秒数等显示字段在原地更新，不因周期性握手整表重建。行高、列宽和地图牌按当前 DPI / 可用宽度适配。
 - 手动查询输入框等空输入框使用 `UiTextBox` 的原生 cue banner（`EM_SETCUEBANNER`）显示提示文案，不使用 WinForms `TextBox.PlaceholderText`。后者在 .NET 的 `WM_PAINT` 处理里会反复使自身失效，即使没有房间、发现已停止，也会让整页透明卡片持续重绘并产生明显闪烁。
 - 进入页面时自动发现，离开页面或门禁锁定时停止发现并清空当前结果。
 - 手动查询支持主机 IPv4 或完整查房码，并校验是否在所选网卡子网内。
@@ -252,6 +255,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 0.13.1 起主窗口不启用 `WS_EX_COMPOSITED`。整窗离屏合成会在拉伸时重绘所有子窗口，实测帧耗时显著高于逐控件双缓冲；改为通过 `UiTheme.EnableDoubleBuffering` 为页面、透明布局容器、标签、按钮和自绘控件启用 WinForms 双缓冲（原生输入框、下拉框和列表保留自身绘制路径），并在 `OnResize` 只安排背景缓存刷新。页面切换仍显式使新页面整棵子树失效，功能页解锁/锁定批量暂停布局并整窗失效；0.8.2 修复的 150% DPI 下解锁/切页后控件补画问题继续通过上述失效逻辑覆盖。
 - 主窗口背景刷新不随每次 `WM_SIZE` 同步重建：进入拖动/缩放循环时暂停刷新定时器，退出后或普通程序化尺寸变化后使用 120 ms 节流；后台渲染期间尺寸再次变化会丢弃旧结果并重新安排，渲染失败只保留预览缓存等待下一次尺寸变化，不会无限重试。主窗口 `OnMove`、`DpiChanged` 和最大化前更新当前屏幕的 `MaximizedBounds`，不再在每次 `OnResize` 中重复查询屏幕。
 - 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。列表统一使用 `HudListView`（通过 WinForms 自身的双缓冲属性启用原生 `LVS_EX_DOUBLEBUFFER`，避免原生 ListView 在 `HandleCreated` 后重建扩展样式时丢失该位）；使用深色自绘行、缓存的 GDI 资源和每行一次背景填充；列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
+- 服务器富行使用 `HudRichListView`（继承 `HudListView`）。它通过透明的 `SmallImageList` 取得固定行高，并由 `ServerListPainter` 自绘单元格、`MapThumbnailCache` 懒加载内嵌地图图并按设备像素缓存地图牌；未知地图绘制占位牌。覆盖 `OnDrawItem`/`OnDrawSubItem` 以避开 `UiTheme.ApplyListView` 的通用 OwnerDraw 处理，表头和填充列仍复用主题绘制。地图图来源和版权说明见 [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md)。
 - 行内混合控件通过 `UiTheme.CenterFlowChildren` / `CenterRowControl` 垂直居中；普通按钮高度 32 并保留上下 margin。
 - 输入框、下拉框、数字框启用状态文字为纯白色。**所有输入框**（单行、密码、多行、只读日志/编辑器及弹窗输入）统一使用 `UiTextBox`：外层绘制 HUD 深色切角板、1px 边框和焦点/悬停状态，内部托管无边框原生 EDIT 以保留输入、输入法、选择、cue banner 和滚动行为；0.13.1 起切角透明区域通过绘制透明父级背景实现，不再为每个输入框创建和随大小变化重建 Win32 窗口区域。聚焦时不会默认全选整段文本（`Ctrl+A` 仍可用），多行滚动条使用深色系统主题，并在主题应用后重新写入 HUD 文字/背景色，避免系统主题把文字重置为黑色。**数字输入**统一使用 `UiNumericUpDown`：自绘切角字段和上下三角微调按钮，保留键入、上下键、PageUp/PageDown、滚轮步进、范围钳制、Enter 提交和 Esc 还原，且不默认全选；同样不再使用窗口区域，而是绘制父级透明背景。**所有下拉选择器**（语言、局域网网卡、地图/模式、地图轮换）统一使用 `HudComboBox`：它同时支持 `DropDownList` 和可编辑 `DropDown`，保留原生下拉列表、自动补全和键盘行为，但用与页面一致的深色切角字段、青色边框/箭头替换原生外观；固定列表字段文本左侧留 12 逻辑像素内边距，可编辑字段通过 `EM_SETMARGINS` 给内部 EDIT 子控件设置左侧 9 逻辑像素、右侧 4 逻辑像素的文本内边距，下拉列表滚动条使用深色系统主题。`HudComboBox` 仍用窗口区域裁出透明切角，但只在尺寸/DPI 切角实际变化时更新，并关闭 `SetWindowRgn` 的同步重绘标志、改由后续失效消息合并绘制；禁用状态字段底色使用 `InputDisabled`，聚焦时使用 `InputSurfaceFocus`。可滚动的页面/卡片、`HudListView` 与文本框滚动条也统一使用深色系统主题（系统支持时）。
 - 带提示的空输入框统一使用 `UiTextBox` + `HintText`（原生 cue banner），不要恢复 WinForms `PlaceholderText`；提示文案仍由 `UiLocalization` 按源文案翻译。
@@ -276,6 +280,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 管理页仍没有玩家列表；在线和局域网房主控制页只展示运行时主动推送的玩家，不等同于可随时查询的完整名单。地图轮换和服务器设置以文本编辑为核心。
 - 在线列表表头不可排序，筛选不持久化；复制链接没有可见成功提示。
 - 在线和局域网房间控制的玩家列表依赖运行时推送，初始队伍只在收到 `switchteam` 推送后才显示；换边和踢出命令的真实游戏内效果尚未验证。队伍标记按 `m_Level` / `m_Mode` 映射，若当前运行时未推送这些字段或地图不在映射表内，只显示中性的同盟国/轴心国，不保证具体阵营。
+- 局域网房间列表的玩家数来自房主启动器从 RCON 推送观察到的名单，可能不完整或延迟；最大人数来自房主设置。v2 LL1 Offer 不与旧启动器兼容，旧版无法发现新版房主。地图缩略图素材的再分发边界见 [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md)。
 - 真实 BFV 游戏内的 Join、Host、`updateserver`、`restartround`、`consolecmd`、管理命令、地图轮换和服务器设置效果未在本版本重新验证。
 - “关闭房间”发送的 `consolecmd` `disconnect` 返回大厅命令尚未在真实 BFV 中验证；如果当前游戏版本不接受该命令，启动器侧房间仍会关闭。
 - 局域网运行时模式未完成真实双机 BFV 进图验证；路由/TUN、绕过 EA/Steam 的完全离线模式、跨子网、IPv6 和私有中继不在当前范围。
@@ -308,7 +313,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [RconRoomRoster.cs](../src/TongaPilot.Core/RconRoomRoster.cs) | 运行时玩家推送的线程安全缓存，含最近 `clientstate` 的地图/模式 |
 | [HostSettingsEditor.cs](../src/TongaPilot.App/HostSettingsEditor.cs) | 房间参数编辑控件组 |
 | [UiSnapSlider.cs](../src/TongaPilot.App/UiSnapSlider.cs) | 0–300% 整十吸附滑块和值标签；下限为 0 时不显示 0% 范围标签 |
-| [MapCatalog.cs](../src/TongaPilot.App/MapCatalog.cs) | 地图/模式内部值与官方显示名映射 |
+| [MapCatalog.cs](../src/TongaPilot.App/MapCatalog.cs) | 地图/模式内部值与官方显示名映射、地图缩略图别名归一化 |
 | [RotationPage.cs](../src/TongaPilot.App/Pages/Tools/RotationPage.cs) | 地图轮换编辑/校验/发送 |
 | [ServerSettingsPage.cs](../src/TongaPilot.App/Pages/Tools/ServerSettingsPage.cs) | 服务器设置编辑/保存/发送 |
 | [ConsolePage.cs](../src/TongaPilot.App/Pages/Tools/ConsolePage.cs) | 日志/RCON 摘要和控制台命令 |
@@ -316,6 +321,8 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
 | [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
+| [HudRichListView.cs](../src/TongaPilot.App/HudRichListView.cs)、[ServerListPainter.cs](../src/TongaPilot.App/ServerListPainter.cs)、[ServerRowPresentation.cs](../src/TongaPilot.App/ServerRowPresentation.cs)、[MapThumbnailCache.cs](../src/TongaPilot.App/MapThumbnailCache.cs) | 服务器富行列表、单元格/徽标/地图牌绘制、行展示模型和内嵌地图缩略图缓存 |
+| [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md) | 内嵌 BFV 地图缩略图的来源、转码和许可说明 |
 | [UiMessageBox.cs](../src/TongaPilot.App/UiMessageBox.cs)、[UiPrompt.cs](../src/TongaPilot.App/UiPrompt.cs)、[HudDialog.cs](../src/TongaPilot.App/HudDialog.cs) | HUD 弹窗和输入框 |
 | [LauncherTabControl.cs](../src/TongaPilot.App/LauncherTabControl.cs) | 页面容器，页签条不绘制 |
 | [LauncherBackdrop.cs](../src/TongaPilot.App/LauncherBackdrop.cs) | 全局背景与 HUD 叠加 |

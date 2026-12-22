@@ -335,7 +335,10 @@ internal sealed class LanHostPage : AppPage
 
             StopLanHostBroadcast(null);
             Host.RoomRoster.Clear();
-            var directory = new LanDirectoryHost(adapterItem.Adapter, label);
+            var directory = new LanDirectoryHost(
+                adapterItem.Adapter,
+                label,
+                presenceProvider: () => BuildLanPresence(host));
             _directoryHost = directory;
             LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);
             directory.Start();
@@ -424,6 +427,31 @@ internal sealed class LanHostPage : AppPage
         {
             Host.Log.Warn("Could not check BFV while broadcasting a LAN room: " + ex.Message);
         }
+    }
+
+    private LanRoomPresence BuildLanPresence(HostSettings initialSettings)
+    {
+        var settings = Host.LanSession.Current?.Settings ?? initialSettings;
+        var level = Host.RoomRoster.CurrentLevel ?? settings.Level;
+        var mode = Host.RoomRoster.CurrentMode ?? settings.Mode;
+        var maxPlayers = Math.Clamp(settings.MaxPlayers, 0, 256);
+        var playersKnown = Host.RoomRoster.LastUpdateUtc is not null;
+        var currentPlayers = 0;
+        if (playersKnown)
+        {
+            currentPlayers = Host.RoomRoster.Count;
+            currentPlayers = Math.Clamp(currentPlayers, 0, maxPlayers > 0 ? maxPlayers : 256);
+        }
+
+        return new LanRoomPresence(
+            level,
+            mode,
+            currentPlayers,
+            maxPlayers,
+            Math.Clamp(settings.TickRate, 0, 120),
+            !string.IsNullOrEmpty(settings.ServerPassword),
+            playersKnown,
+            settings.IsSpectator);
     }
 
     private bool StopLanHostBroadcast(string? statusSource)

@@ -15,7 +15,24 @@ public enum LanPacketType
     Withdraw
 }
 
-/// <summary>A validated LL1 directory packet.</summary>
+/// <summary>Optional room metadata carried by a version 2 LL1 offer.</summary>
+public sealed record LanRoomPresence(
+    string Level,
+    string Mode,
+    int CurrentPlayers,
+    int MaxPlayers,
+    int TickRate,
+    bool PasswordRequired,
+    bool PlayersKnown,
+    bool SpectatorAllowed)
+{
+    public static LanRoomPresence Unknown { get; } =
+        new(string.Empty, string.Empty, 0, 0, 0, false, false, false);
+
+    public bool IsFull => PlayersKnown && MaxPlayers > 0 && CurrentPlayers >= MaxPlayers;
+}
+
+/// <summary>A validated v2 LL1 directory packet.</summary>
 public sealed class LanPacket
 {
     public LanPacketType Type { get; }
@@ -24,7 +41,7 @@ public sealed class LanPacket
     public string RoomId { get; }
     public int GamePort { get; }
     public string Label { get; }
-    public int OfficialRoomId { get; }
+    public LanRoomPresence Presence { get; }
 
     internal LanPacket(
         LanPacketType type,
@@ -33,7 +50,7 @@ public sealed class LanPacket
         string roomId = "",
         int gamePort = 0,
         string label = "",
-        int officialRoomId = 0)
+        LanRoomPresence? presence = null)
     {
         Type = type;
         Query = query;
@@ -41,7 +58,7 @@ public sealed class LanPacket
         RoomId = roomId;
         GamePort = gamePort;
         Label = label;
-        OfficialRoomId = officialRoomId;
+        Presence = presence ?? LanRoomPresence.Unknown;
     }
 }
 
@@ -52,7 +69,7 @@ public sealed class LanRoom
     public string Id { get; }
     public string Label { get; }
     public int GamePort { get; }
-    public int OfficialRoomId { get; }
+    public LanRoomPresence Presence { get; }
     public string ShareCode => $"{LanWire.SharePrefix}/{Host}/{Id}";
     public bool IsDirectJoinable => GamePort == LanWire.GamePort;
 
@@ -61,7 +78,7 @@ public sealed class LanRoom
         string id,
         string label,
         int gamePort,
-        int officialRoomId = 0)
+        LanRoomPresence? presence = null)
     {
         if (host is null || host.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
             throw new ArgumentException("A host IPv4 address is required.", nameof(host));
@@ -71,14 +88,12 @@ public sealed class LanRoom
             throw new ArgumentException("The room label is invalid.", nameof(label));
         if (gamePort is < 1 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(gamePort));
-        if (officialRoomId < 0 || officialRoomId > 0 && gamePort != LanWire.GamePort)
-            throw new ArgumentOutOfRangeException(nameof(officialRoomId));
 
         Host = host;
         Id = id.ToUpperInvariant();
         Label = label.Trim();
         GamePort = gamePort;
-        OfficialRoomId = officialRoomId;
+        Presence = presence ?? LanRoomPresence.Unknown;
     }
 
     public override string ToString() => $"{Label} — {Host}:{GamePort}";
@@ -92,10 +107,9 @@ public sealed record LanLookup(IPAddress Host, string? RoomId, bool Pinned)
 }
 
 /// <summary>
-/// LL1 wire-format helpers shared by the LAN directory host and browser. The
-/// layout follows the reference LAN directory protocol: text fields are
-/// printable ASCII, the room id and nonces are hexadecimal and the label is
-/// strict UTF-8 encoded as Base64.
+/// LL1 wire-format helpers shared by the LAN directory host and browser.
+/// Control messages keep their original nonce/room-id layout; room offers use
+/// an explicitly versioned v2 layout with map, mode and host-observed metadata.
 /// </summary>
 public static class LanWire
 {
@@ -104,7 +118,15 @@ public static class LanWire
     public const int RoomIdLength = 12;
     public const int NonceLength = 16;
     public const string SharePrefix = "LL1";
-    public const int MaxRoomIdDisplay = 10;
+    public const int MaxPacketBytes = 512;
+    public const int MaxLabelBytes = 96;
+    public const int MaxLevelBytes = 128;
+    public const int MaxModeBytes = 64;
+
+    private const string OfferVersion = "2";
+    private const int FlagPassword = 1;
+    private const int FlagPlayersKnown = 2;
+    private const int FlagSpectatorAllowed = 4;
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -124,20 +146,12 @@ public static class LanWire
     {
         if (string.IsNullOrWhiteSpace(label) || label.Length > 32 || label.Trim() != label)
             return false;
-
-        foreach (var c in label)
-        {
-            var category = char.GetUnicodeCategory(c);
-            if (char.IsControl(c) ||
-                category is UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)
-            {
-                return false;
-            }
-        }
+        if (!IsPlainText(label))
+            return false;
 
         try
         {
-            return StrictUtf8.GetByteCount(label) <= 96;
+            return StrictUtf8.GetByteCount(label) <= MaxLabelBytes;
         }
         catch (EncoderFallbackException)
         {
@@ -166,18 +180,38 @@ public static class LanWire
     }
 
     public static string Offer(string query, string challenge, LanRoom room)
+        => Offer(query, challenge, room, room.Presence);
+
+    public static string Offer(
+        string query,
+        string challenge,
+        LanRoom room,
+        LanRoomPresence presence)
     {
         var label = Convert.ToBase64String(StrictUtf8.GetBytes(room.Label));
-        var text = $"{SharePrefix}|R|{query}|{challenge}|{room.Id}|{room.GamePort.ToString(CultureInfo.InvariantCulture)}|{label}";
-        if (room.OfficialRoomId > 0)
-            text += "|" + room.OfficialRoomId.ToString(CultureInfo.InvariantCulture);
-        return text;
+        var level = EncodeOptionalText(presence.Level, MaxLevelBytes);
+        var mode = EncodeOptionalText(presence.Mode, MaxModeBytes);
+        var flags = (presence.PasswordRequired ? FlagPassword : 0) |
+                    (presence.PlayersKnown ? FlagPlayersKnown : 0) |
+                    (presence.SpectatorAllowed ? FlagSpectatorAllowed : 0);
+        var text = $"{SharePrefix}|R|{OfferVersion}|{query}|{challenge}|{room.Id}|" +
+                   $"{room.GamePort.ToString(CultureInfo.InvariantCulture)}|{label}|{level}|{mode}|" +
+                   $"{Clamp(presence.CurrentPlayers, 0, 256).ToString(CultureInfo.InvariantCulture)}|" +
+                   $"{Clamp(presence.MaxPlayers, 0, 256).ToString(CultureInfo.InvariantCulture)}|" +
+                   $"{Clamp(presence.TickRate, 0, 120).ToString(CultureInfo.InvariantCulture)}|" +
+                   flags.ToString(CultureInfo.InvariantCulture);
+        if (text.Length <= MaxPacketBytes)
+            return text;
+
+        // Extremely large/custom metadata (and the room's maximum label) must
+        // not make the room undiscoverable. Fall back to an unknown presence.
+        return Offer(query, challenge, room, LanRoomPresence.Unknown);
     }
 
     public static bool TryParse(byte[] data, int size, out LanPacket? packet)
     {
         packet = null;
-        if (data is null || size < 22 || size > 216 || size > data.Length)
+        if (data is null || size < 22 || size > MaxPacketBytes || size > data.Length)
             return false;
 
         for (var i = 0; i < size; i++)
@@ -187,7 +221,7 @@ public static class LanWire
         }
 
         var parts = Encoding.ASCII.GetString(data, 0, size).Split('|');
-        if (parts.Length < 3 || parts[0] != SharePrefix || !IsHex(parts[2], NonceLength))
+        if (parts.Length < 3 || parts[0] != SharePrefix)
             return false;
 
         var kind = ParseType(parts[1]);
@@ -196,43 +230,73 @@ public static class LanWire
 
         if (kind == LanPacketType.Query)
         {
-            if (parts.Length != 3)
+            if (parts.Length != 3 || !IsHex(parts[2], NonceLength))
                 return false;
             packet = new LanPacket(LanPacketType.Query, parts[2]);
             return true;
         }
 
-        if (parts.Length < 5 || !IsHex(parts[3], NonceLength) || !IsHex(parts[4], RoomIdLength))
-            return false;
-
         if (kind == LanPacketType.Offer)
+            return TryParseOffer(parts, out packet);
+
+        if (parts.Length != 5 ||
+            !IsHex(parts[2], NonceLength) ||
+            !IsHex(parts[3], NonceLength) ||
+            !IsHex(parts[4], RoomIdLength))
         {
-            if (parts.Length is not (7 or 8))
-                return false;
-            if (!int.TryParse(parts[5], NumberStyles.None, CultureInfo.InvariantCulture, out var gamePort) ||
-                gamePort is < 1 or > 65535)
-                return false;
-            if (!TryDecodeLabel(parts[6], out var label))
-                return false;
-
-            var officialRoomId = 0;
-            if (parts.Length == 8 &&
-                (!IsPositiveRoomNumber(parts[7]) ||
-                 !int.TryParse(parts[7], NumberStyles.None, CultureInfo.InvariantCulture, out officialRoomId)))
-            {
-                return false;
-            }
-
-            if (officialRoomId > 0 && gamePort != GamePort)
-                return false;
-
-            packet = new LanPacket(LanPacketType.Offer, parts[2], parts[3], parts[4], gamePort, label, officialRoomId);
-            return true;
+            return false;
         }
 
-        if (parts.Length != 5)
-            return false;
         packet = new LanPacket(kind.Value, parts[2], parts[3], parts[4]);
+        return true;
+    }
+
+    private static bool TryParseOffer(string[] parts, out LanPacket? packet)
+    {
+        packet = null;
+        if (parts.Length != 14 || parts[2] != OfferVersion)
+            return false;
+        if (!IsHex(parts[3], NonceLength) ||
+            !IsHex(parts[4], NonceLength) ||
+            !IsHex(parts[5], RoomIdLength))
+        {
+            return false;
+        }
+
+        if (!TryParseBound(parts[6], 1, 65535, out var gamePort))
+            return false;
+        if (!TryDecodeLabel(parts[7], out var label))
+            return false;
+        if (!TryDecodeOptionalText(parts[8], MaxLevelBytes, out var level) ||
+            !TryDecodeOptionalText(parts[9], MaxModeBytes, out var mode))
+        {
+            return false;
+        }
+        if (!TryParseBound(parts[10], 0, 256, out var currentPlayers) ||
+            !TryParseBound(parts[11], 0, 256, out var maxPlayers) ||
+            !TryParseBound(parts[12], 0, 120, out var tickRate) ||
+            !TryParseBound(parts[13], 0, 7, out var flags))
+        {
+            return false;
+        }
+
+        var presence = new LanRoomPresence(
+            level,
+            mode,
+            currentPlayers,
+            maxPlayers,
+            tickRate,
+            (flags & FlagPassword) != 0,
+            (flags & FlagPlayersKnown) != 0,
+            (flags & FlagSpectatorAllowed) != 0);
+        packet = new LanPacket(
+            LanPacketType.Offer,
+            parts[3],
+            parts[4],
+            parts[5],
+            gamePort,
+            label,
+            presence);
         return true;
     }
 
@@ -243,7 +307,12 @@ public static class LanWire
             return false;
         try
         {
-            room = new LanRoom(from, packet.RoomId, packet.Label, packet.GamePort, packet.OfficialRoomId);
+            room = new LanRoom(
+                from,
+                packet.RoomId,
+                packet.Label,
+                packet.GamePort,
+                packet.Presence);
             return true;
         }
         catch (ArgumentException)
@@ -305,7 +374,10 @@ public static class LanWire
         label = string.Empty;
         try
         {
-            label = StrictUtf8.GetString(Convert.FromBase64String(value));
+            var bytes = Convert.FromBase64String(value);
+            if (bytes.Length == 0 || bytes.Length > MaxLabelBytes)
+                return false;
+            label = StrictUtf8.GetString(bytes);
             return IsValidLabel(label);
         }
         catch (FormatException)
@@ -318,17 +390,73 @@ public static class LanWire
         }
     }
 
-    private static bool IsPositiveRoomNumber(string value)
+    private static string EncodeOptionalText(string? value, int maxBytes)
     {
-        if (value.Length is < 1 or > MaxRoomIdDisplay || value[0] == '0')
+        if (string.IsNullOrEmpty(value) || !IsPlainText(value))
+            return string.Empty;
+        try
+        {
+            var bytes = StrictUtf8.GetBytes(value);
+            return bytes.Length > 0 && bytes.Length <= maxBytes
+                ? Convert.ToBase64String(bytes)
+                : string.Empty;
+        }
+        catch (EncoderFallbackException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static bool TryDecodeOptionalText(string value, int maxBytes, out string text)
+    {
+        text = string.Empty;
+        if (value.Length == 0)
+            return true;
+
+        try
+        {
+            var bytes = Convert.FromBase64String(value);
+            if (bytes.Length == 0 || bytes.Length > maxBytes)
+                return false;
+            text = StrictUtf8.GetString(bytes);
+            return IsPlainText(text);
+        }
+        catch (FormatException)
+        {
             return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsPlainText(string value)
+    {
         foreach (var c in value)
         {
-            if (c is < '0' or > '9')
+            var category = char.GetUnicodeCategory(c);
+            if (char.IsControl(c) ||
+                category is UnicodeCategory.Format or
+                    UnicodeCategory.LineSeparator or
+                    UnicodeCategory.ParagraphSeparator)
+            {
                 return false;
+            }
         }
-        return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) && number > 0;
+        return true;
     }
+
+    private static bool TryParseBound(string value, int minimum, int maximum, out int result)
+    {
+        result = 0;
+        return value.Length is > 0 and <= 10 &&
+               int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out result) &&
+               result >= minimum && result <= maximum;
+    }
+
+    private static int Clamp(int value, int minimum, int maximum)
+        => Math.Max(minimum, Math.Min(maximum, value));
 
     private static LanPacketType? ParseType(string value) => value switch
     {

@@ -665,7 +665,16 @@ internal static class Program
         Check(!LanWire.IsHex("ABCDEF01234G", 12), "a non-hex room id was accepted");
 
         var host = IPAddress.Parse("192.168.10.20");
-        var room = new LanRoom(host, LanWire.NewRoomId(), "中文房间", LanWire.GamePort);
+        var presence = new LanRoomPresence(
+            "Levels/MP/MP_Rotterdam/MP_Rotterdam",
+            "Conquest0",
+            7,
+            64,
+            120,
+            PasswordRequired: true,
+            PlayersKnown: true,
+            SpectatorAllowed: false);
+        var room = new LanRoom(host, LanWire.NewRoomId(), "中文房间", LanWire.GamePort, presence);
         var query = LanWire.NewNonce();
         var challenge = LanWire.NewNonce();
         var offer = LanWire.Offer(query, challenge, room);
@@ -677,16 +686,21 @@ internal static class Program
               packet.Challenge == challenge &&
               packet.RoomId == room.Id &&
               packet.GamePort == LanWire.GamePort &&
-              packet.Label == room.Label,
+              packet.Label == room.Label &&
+              packet.Presence == presence,
             "the LL1 offer fields were decoded incorrectly");
         Check(LanWire.TryDecodeOffer(host, packet!, out var decoded) && decoded is not null &&
-              decoded.Id == room.Id && decoded.Label == room.Label && decoded.Host.Equals(host),
+              decoded.Id == room.Id && decoded.Label == room.Label && decoded.Host.Equals(host) &&
+              decoded.Presence == presence,
             "the LL1 offer did not reconstruct the room");
         Check(decoded!.ShareCode == $"LL1/{host}/{room.Id}", "the LAN share code changed shape");
 
         var invalid = LanWire.Offer(query, challenge, room).Replace(room.Id, "XYZ");
         var invalidBytes = Encoding.ASCII.GetBytes(invalid);
         Check(!LanWire.TryParse(invalidBytes, invalidBytes.Length, out _), "a malformed room id was accepted");
+        var extraField = Encoding.ASCII.GetBytes(LanWire.Offer(query, challenge, room) + "|extra");
+        Check(!LanWire.TryParse(extraField, extraField.Length, out _),
+            "an offer with unexpected extra fields was accepted");
         Check(!LanWire.TryParse(new byte[] { 0xff, 0x00, 0x41 }, 3, out _), "a non-ASCII packet was accepted");
         Check(LanWire.Message(LanPacketType.Ack, query, challenge, room.Id).StartsWith("LL1|A|", StringComparison.Ordinal),
             "the LL1 acknowledgement shape changed");
@@ -738,7 +752,21 @@ internal static class Program
             port = ((IPEndPoint)probe.LocalEndPoint!).Port;
         }
 
-        using var host = new LanDirectoryHost(hostAdapter, "Tonga-Pilot loopback room", LanWire.GamePort, port);
+        var presence = new LanRoomPresence(
+            "Levels/MP/MP_Rotterdam/MP_Rotterdam",
+            "Conquest0",
+            5,
+            64,
+            60,
+            PasswordRequired: false,
+            PlayersKnown: true,
+            SpectatorAllowed: true);
+        using var host = new LanDirectoryHost(
+            hostAdapter,
+            "Tonga-Pilot loopback room",
+            LanWire.GamePort,
+            port,
+            () => presence);
         using var browser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, null, port);
         try
         {
@@ -764,6 +792,8 @@ internal static class Program
             {
                 Check(found.Room.Id.Length == LanWire.RoomIdLength, "the discovered room id has the wrong length");
                 Check(found.Room.IsDirectJoinable, "the discovered room is not marked directly joinable");
+                Check(found.Room.Presence == presence,
+                    "the discovered room did not carry the advertised map/mode/player metadata");
             }
         }
         finally

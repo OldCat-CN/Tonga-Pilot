@@ -41,6 +41,16 @@ public sealed class RconRoomRoster
         }
     }
 
+    /// <summary>Number of players currently observed in the host roster.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+                return _players.Count;
+        }
+    }
+
     /// <summary>The level carried by the latest clientstate push, when present.</summary>
     public string? CurrentLevel
     {

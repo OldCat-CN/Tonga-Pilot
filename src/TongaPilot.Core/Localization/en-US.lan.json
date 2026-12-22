@@ -71,5 +71,9 @@
   "局域网房间控制仅在创建并广播局域网房间后可用。": "The LAN Room Control page is available only after creating and broadcasting a LAN room.",
   "已加载局域网房间。": "LAN room loaded.",
   "关闭房间将停止局域网广播、断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？": "Closing the room stops LAN broadcast, disconnects the current match, returns Battlefield V to the lobby, and ends launcher-side host control. Battlefield V will not be closed. Continue?",
-  "房间由本机启动器主持。关闭房间会停止局域网广播、断开当前对局并让 BFV 返回大厅，但不会关闭 BFV。": "This launcher is hosting the room. Closing the room stops LAN broadcast, disconnects the current match, and returns Battlefield V to the lobby, but does not close Battlefield V."
+  "房间由本机启动器主持。关闭房间会停止局域网广播、断开当前对局并让 BFV 返回大厅，但不会关闭 BFV。": "This launcher is hosting the room. Closing the room stops LAN broadcast, disconnects the current match, and returns Battlefield V to the lobby, but does not close Battlefield V.",
+  "不可直连": "Not Directly Joinable",
+  "可直连": "Directly Joinable",
+  "可旁观": "Spectators Allowed",
+  "人数未知": "Player Count Unknown"
 }

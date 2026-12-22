@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using TongaPilot.Core;
 
 namespace TongaPilot;
@@ -20,8 +21,9 @@ internal sealed record LanRoomSnapshot(
 internal sealed class LanRoomSession
 {
     private Func<bool>? _closeRequest;
+    private LanRoomSnapshot? _current;
 
-    public LanRoomSnapshot? Current { get; private set; }
+    public LanRoomSnapshot? Current => Volatile.Read(ref _current);
 
     public int Revision { get; private set; }
 
@@ -29,7 +31,7 @@ internal sealed class LanRoomSession
     {
         if (snapshot is null)
             throw new ArgumentNullException(nameof(snapshot));
-        Current = Clone(snapshot);
+        Volatile.Write(ref _current, Clone(snapshot));
         _closeRequest = closeRequest ?? throw new ArgumentNullException(nameof(closeRequest));
         Revision++;
     }
@@ -38,20 +40,21 @@ internal sealed class LanRoomSession
     {
         if (settings is null)
             throw new ArgumentNullException(nameof(settings));
-        if (Current is null)
+        var current = Volatile.Read(ref _current);
+        if (current is null)
             return;
 
-        Current = Current with { Settings = Clone(settings) };
+        Volatile.Write(ref _current, current with { Settings = Clone(settings) });
         Revision++;
     }
 
     public void Clear()
     {
         _closeRequest = null;
-        if (Current is null)
+        if (Volatile.Read(ref _current) is null)
             return;
 
-        Current = null;
+        Volatile.Write(ref _current, null);
         Revision++;
     }
 

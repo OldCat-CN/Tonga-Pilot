@@ -8,7 +8,7 @@ namespace TongaPilot;
 /// the control itself because ListView rebuilds its extended styles after the
 /// HandleCreated event, which would otherwise drop externally set bits.
 /// </summary>
-internal sealed class HudListView : ListView
+internal class HudListView : ListView
 {
     public HudListView()
     {

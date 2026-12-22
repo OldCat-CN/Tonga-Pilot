@@ -9,10 +9,9 @@
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在以下情况运行：
 
 - 针对 `main` 的 `pull_request`；
-- 推送到 `main`；
 - 手动 `workflow_dispatch`。
 
-它只有一个名为 `verify` 的 Windows 作业：使用 `windows-latest`、.NET SDK 8.0.x，执行 [`scripts/verify.ps1`](../scripts/verify.ps1)。该脚本是本地完整验证和 CI 的唯一入口，依次完成：
+推送到 `main` 不再再次触发 CI；合入 `main` 的变更由合并前的 PR `verify` 检查验证，需要时可通过 `workflow_dispatch` 手动复核。它只有一个名为 `verify` 的 Windows 作业：使用 `windows-latest`、.NET SDK 8.0.x，执行 [`scripts/verify.ps1`](../scripts/verify.ps1)。该脚本是本地完整验证和 CI 的唯一入口，依次完成：
 
 1. 对照固定大小和 SHA-256 校验 `runtime/Tonga.dll`；
 2. 构建 Debug、Release，要求成功退出；

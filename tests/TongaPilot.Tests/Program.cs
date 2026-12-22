@@ -677,6 +677,9 @@ internal static class Program
             Check(LauncherLocalization.T("最后一战") == "Final Stand", "Final Stand mode name was not translated");
             Check(LauncherLocalization.T("游戏模式示例：Conquest0") == "Game mode example: Conquest0",
                 "mode example hint was not translated");
+            Check(LauncherLocalization.T("服务器设置页仅房主可以进入；请先创建并主持在线或局域网房间。") ==
+                  "The Server Settings page is only available to the room host. Create and host an online or LAN room first.",
+                "server settings page host-only text was not translated");
             Check(LauncherLocalization.T("局域网房间设置") == "LAN Match Setup",
                 "LAN English overlay was not loaded");
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",

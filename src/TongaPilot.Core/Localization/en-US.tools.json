@@ -6,6 +6,7 @@
   "兵种": "Classes",
   "尚未载入服务器规则。": "Server rules have not been loaded yet.",
   "已载入启动器规则配置。": "Launcher rules configuration loaded.",
+  "服务器设置页仅房主可以进入；请先创建并主持在线或局域网房间。": "The Server Settings page is only available to the room host. Create and host an online or LAN room first.",
   "启动器规则配置: {0}": "Launcher rules configuration: {0}",
   "保存规则": "Save Rules",
   "应用到主机": "Apply to Host",

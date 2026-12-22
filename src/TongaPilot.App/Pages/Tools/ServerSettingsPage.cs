@@ -25,6 +25,18 @@ internal sealed class ServerSettingsPage : AppPage
         View.Controls.Add(_panel);
     }
 
+    public override bool CanEnter(out string? blockedReason)
+    {
+        if (Host.RoomSession.Current is not null || Host.LanSession.Current is not null)
+        {
+            blockedReason = null;
+            return true;
+        }
+
+        blockedReason = Loc.T("服务器设置页仅房主可以进入；请先创建并主持在线或局域网房间。");
+        return false;
+    }
+
     public override void OnActivated() => _panel.OnActivated();
 
     public override void OnDeactivated() => _panel.OnDeactivated();

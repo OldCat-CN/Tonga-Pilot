@@ -65,7 +65,7 @@ public sealed class ServerSettingsDocument
         ArgumentNullException.ThrowIfNull(profile);
 
         var document = new ServerSettingsDocument();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
             document.Values[definition.Key] = profile.GetRaw(definition);
         document.ExtraLines.AddRange(profile.ExtraLines);
         return document;
@@ -79,7 +79,7 @@ public sealed class ServerSettingsDocument
     public string Format()
     {
         var builder = new StringBuilder();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
         {
             if (!Values.TryGetValue(definition.Key, out var value) || string.IsNullOrWhiteSpace(value))
                 continue;

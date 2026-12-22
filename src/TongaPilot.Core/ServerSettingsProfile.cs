@@ -23,7 +23,7 @@ public sealed class ServerSettingsProfile
     public static ServerSettingsProfile CreateDefault()
     {
         var profile = new ServerSettingsProfile();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
             profile.Values[definition.Key] = ServerSettingsCatalog.DefaultRaw(definition);
         return profile;
     }
@@ -100,7 +100,7 @@ public sealed class ServerSettingsProfile
         SchemaVersion = CurrentSchemaVersion;
         Values ??= new Dictionary<string, string>(StringComparer.Ordinal);
         ExtraLines ??= new List<string>();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
         {
             if (!Values.TryGetValue(definition.Key, out var raw) || string.IsNullOrWhiteSpace(raw))
                 Values[definition.Key] = ServerSettingsCatalog.DefaultRaw(definition);

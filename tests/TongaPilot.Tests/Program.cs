@@ -671,7 +671,16 @@ internal static class Program
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
             Check(LauncherLocalization.T("迷你地图标记") == "Minimap Spotting" &&
-                  LauncherLocalization.T("医疗兵") == "Medic",
+                  LauncherLocalization.T("医疗兵") == "Medic" &&
+                  LauncherLocalization.T("配备") == "Gadgets" &&
+                  LauncherLocalization.T("其他") == "Other" &&
+                  LauncherLocalization.T("侦察兵") == "Recon" &&
+                  LauncherLocalization.T("反载具发射器") == "Anti-Vehicle Launcher" &&
+                  LauncherLocalization.T("副武器/手枪") == "Sidearms" &&
+                  LauncherLocalization.T("{0}（官方 {1}/{2} 已对接）") ==
+                  "{0} (official {1}/{2} implemented)" &&
+                  LauncherLocalization.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。") ==
+                  "The current Tonga.dll does not expose this setting field yet; the control is disabled for now.",
                 "BFV server setting labels were not translated");
             Check(LauncherLocalization.T("征服（大型）") == "Conquest (Large)", "mode variant name was not translated");
             Check(LauncherLocalization.T("最后一战") == "Final Stand", "Final Stand mode name was not translated");
@@ -1574,17 +1583,52 @@ internal static class Program
     private static Task ServerSettingsCatalogAndProfile()
     {
         var definitions = ServerSettingsCatalog.All;
-        Check(definitions.Count == 31, "the BFV catalog must contain 31 definitions");
-        Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 31,
-            "server settings raw keys must be unique");
-        Check(definitions.Select(definition => definition.RuntimeKey).Distinct(StringComparer.Ordinal).Count() == 31,
-            "server settings runtime fields must be unique");
-        Check(ServerSettingsCatalog.InGroup(ServerSettingGroup.Advanced).Count() == 12 &&
+        Check(definitions.Count == 52, "the catalog must show 47 official and 5 extension definitions");
+        Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52,
+            "all catalog ids must be unique");
+        Check(ServerSettingsCatalog.Supported.Count == 31 &&
+              ServerSettingsCatalog.Official.Count == 47 &&
+              ServerSettingsCatalog.Extensions.Count == 5,
+            "supported/official/extension catalog counts are wrong");
+        Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 31 &&
+              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 31,
+            "supported server settings keys and runtime fields must be unique");
+        Check(definitions.Where(definition => !definition.IsSupported).All(definition => definition.RuntimeKey is null),
+            "unimplemented catalog entries must not have runtime fields");
+        Check(ServerSettingsCatalog.InGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Gadgets).Count() == 9 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Other).Count() == 15 &&
               ServerSettingsCatalog.InGroup(ServerSettingGroup.Rules).Count() == 5 &&
-              ServerSettingsCatalog.InGroup(ServerSettingGroup.Weapons).Count() == 8 &&
-              ServerSettingsCatalog.InGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
-              ServerSettingsCatalog.InGroup(ServerSettingGroup.Classes).Count() == 4,
-            "catalog group counts do not match the BFV catalog");
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Weapons).Count() == 15,
+            "catalog group counts do not match the official/extension catalog");
+        Check(ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Gadgets).Count() == 8 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Other).Count() == 12 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Rules).Count() == 5 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Weapons).Count() == 14,
+            "official group counts do not match the BFV Community Games catalog");
+        Check(ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Gadgets).Count() == 1 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 12 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Rules).Count() == 5 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Weapons).Count() == 7,
+            "supported group counts are wrong");
+        var gadgetPlaceholder = ServerSettingsCatalog.ById["Official.Gadgets.AmmoSupply"];
+        Check(!gadgetPlaceholder.IsSupported &&
+              gadgetPlaceholder.IsOfficial &&
+              gadgetPlaceholder.RuntimeKey is null &&
+              !ServerSettingsCatalog.ByKey.ContainsKey(gadgetPlaceholder.Key),
+            "unimplemented official gadgets must stay disabled and non-persisted");
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"].IsMappingUnverified,
+            "known mapping-uncertain fields must be marked");
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].Source == ServerSettingSource.TongaExtension &&
+              ServerSettingsCatalog.ByKey["Game.DisablePreRound"].Source == ServerSettingSource.BfvHost &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].IsExtension,
+            "extension and host settings must not be counted as official");
 
         var noHud = ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"];
         Check(noHud.IsInverted, "known inverse UI semantics were not marked");
@@ -1655,8 +1699,9 @@ internal static class Program
         var formatted = imported.FormatText();
         Check(formatted.Contains("SyncedBFSettings.RoundTimeLimit 101\n", StringComparison.Ordinal) &&
               formatted.Contains("SyncedBFSettings.TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
-              formatted.Contains("ServerSettings.CustomThing 7\n", StringComparison.Ordinal),
-            "formatted rules text lost known or preserved lines");
+              formatted.Contains("ServerSettings.CustomThing 7\n", StringComparison.Ordinal) &&
+              !formatted.Contains("Official.", StringComparison.Ordinal),
+            "formatted rules text lost known or preserved lines or included a placeholder");
 
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotRulesTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);

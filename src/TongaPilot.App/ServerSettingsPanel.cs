@@ -10,28 +10,18 @@ namespace TongaPilot;
 
 internal sealed class ServerSettingsPanel : UserControl
 {
-    private static readonly string[] CategoryOrder = { "Advanced", "Rules", "Weapons", "Vehicles", "Classes" };
-
-    private static readonly Dictionary<string, string> CategorySources = new()
-    {
-        ["Advanced"] = "高级",
-        ["Rules"] = "规则",
-        ["Weapons"] = "武器",
-        ["Vehicles"] = "载具",
-        ["Classes"] = "兵种"
-    };
-
     private readonly ILauncherHost _host;
     private readonly bool _compact;
-    private readonly ToolTip _toolTip = new();
+    private readonly ToolTip _toolTip = new() { ShowAlways = true };
     private readonly System.Windows.Forms.Timer _runtimeTimer = new() { Interval = 1000 };
     private readonly Dictionary<string, UiCheckBox> _boolChecks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UiSnapSlider> _ruleSliders = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UiNumericUpDown> _ruleNumerics = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Label> _ruleLabels = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Button> _categoryButtons = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Control> _categoryPanels = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, Label> _groupHeadings = new(StringComparer.Ordinal);
+    private readonly Dictionary<ServerSettingGroup, Button> _categoryButtons = new();
+    private readonly Dictionary<ServerSettingGroup, Control> _categoryPanels = new();
+    private readonly Dictionary<ServerSettingGroup, Label> _groupHeadings = new();
+    private readonly Dictionary<ServerSettingGroup, Label> _extensionHeadings = new();
 
     private ServerSettingsProfile _profile;
     private Panel _contentHost = null!;
@@ -45,7 +35,7 @@ internal sealed class ServerSettingsPanel : UserControl
     private Button _applyButton = null!;
     private Button _reloadButton = null!;
     private Button _defaultsButton = null!;
-    private string _activeCategory = string.Empty;
+    private ServerSettingGroup? _activeCategory;
     private string _statusSource = "尚未载入服务器规则。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private Color _statusColor = UiTheme.TextMuted;
@@ -68,7 +58,7 @@ internal sealed class ServerSettingsPanel : UserControl
         BuildUi();
         RefreshLanguage();
         RefreshControlsFromProfile();
-        ShowCategory("Advanced", force: true);
+        ShowCategory(ServerSettingsCatalog.Groups[0].Group, force: true);
         SetDirty(false);
         UpdateApplyAvailability();
         RefreshRuntimeStatus();
@@ -138,10 +128,10 @@ internal sealed class ServerSettingsPanel : UserControl
         _reloadButton.Text = Loc.T("重新载入");
         _defaultsButton.Text = Loc.T("恢复默认");
 
-        foreach (var pair in _categoryButtons)
+        foreach (var group in ServerSettingsCatalog.Groups)
         {
-            if (CategorySources.TryGetValue(pair.Key, out var source))
-                pair.Value.Text = Loc.T(source);
+            if (_categoryButtons.TryGetValue(group.Group, out var button))
+                button.Text = Loc.T(group.Label);
         }
 
         foreach (var definition in ServerSettingsCatalog.All)
@@ -152,14 +142,20 @@ internal sealed class ServerSettingsPanel : UserControl
                 label.Text = Loc.T(definition.Label);
         }
 
-        foreach (var group in new[] { ServerSettingGroup.Advanced, ServerSettingGroup.Rules, ServerSettingGroup.Weapons, ServerSettingGroup.Vehicles, ServerSettingGroup.Classes })
+        foreach (var group in ServerSettingsCatalog.Groups)
         {
-            if (!_groupHeadings.TryGetValue(group.ToString(), out var heading))
-                continue;
-            if (CategorySources.TryGetValue(group.ToString(), out var source))
+            if (_groupHeadings.TryGetValue(group.Group, out var heading))
             {
-                heading.Text = Loc.F("{0}（{1} 项）", Loc.T(source),
-                    ServerSettingsCatalog.InGroup(group).Count());
+                var official = ServerSettingsCatalog.OfficialInGroup(group.Group).ToArray();
+                var implemented = official.Count(definition => definition.IsSupported);
+                heading.Text = Loc.F("{0}（官方 {1}/{2} 已对接）", Loc.T(group.Label),
+                    implemented, official.Length);
+            }
+
+            if (_extensionHeadings.TryGetValue(group.Group, out var extensionHeading))
+            {
+                extensionHeading.Text = Loc.F("Tonga 扩展（{0} 项）",
+                    ServerSettingsCatalog.ExtensionsInGroup(group.Group).Count());
             }
         }
 
@@ -283,9 +279,9 @@ internal sealed class ServerSettingsPanel : UserControl
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        foreach (var key in CategoryOrder)
+        foreach (var group in ServerSettingsCatalog.Groups)
         {
-            var button = CreateCategoryButton(key);
+            var button = CreateCategoryButton(group.Group);
             button.Width = 78;
             button.Height = 32;
             button.Margin = new Padding(0, 0, 4, 4);
@@ -304,11 +300,12 @@ internal sealed class ServerSettingsPanel : UserControl
         return bar;
     }
 
-    private Button CreateCategoryButton(string key)
+    private Button CreateCategoryButton(ServerSettingGroup group)
     {
-        var button = UiFactory.MakeSmallButton(CategorySources[key]);
-        button.Click += (_, _) => ShowCategory(key);
-        _categoryButtons[key] = button;
+        var label = ServerSettingsCatalog.Groups.First(info => info.Group == group).Label;
+        var button = UiFactory.MakeSmallButton(label);
+        button.Click += (_, _) => ShowCategory(group);
+        _categoryButtons[group] = button;
         return button;
     }
 
@@ -422,9 +419,9 @@ internal sealed class ServerSettingsPanel : UserControl
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
-        foreach (var key in CategoryOrder)
+        foreach (var group in ServerSettingsCatalog.Groups)
         {
-            var button = CreateCategoryButton(key);
+            var button = CreateCategoryButton(group.Group);
             button.Width = 160;
             button.Height = 36;
             button.Margin = new Padding(0, 0, 0, 6);
@@ -455,12 +452,13 @@ internal sealed class ServerSettingsPanel : UserControl
             Padding = new Padding(0)
         };
 
-        foreach (var group in new[] { ServerSettingGroup.Advanced, ServerSettingGroup.Rules, ServerSettingGroup.Weapons, ServerSettingGroup.Vehicles, ServerSettingGroup.Classes })
+        foreach (var groupInfo in ServerSettingsCatalog.Groups)
         {
-            _categoryPanels[group.ToString()] = group == ServerSettingGroup.Rules
+            var group = groupInfo.Group;
+            _categoryPanels[group] = group == ServerSettingGroup.Rules
                 ? BuildRulesPanel(group)
                 : BuildBooleanPanel(group);
-            _contentHost.Controls.Add(_categoryPanels[group.ToString()]);
+            _contentHost.Controls.Add(_categoryPanels[group]);
         }
 
         foreach (var panel in _categoryPanels.Values)
@@ -484,20 +482,44 @@ internal sealed class ServerSettingsPanel : UserControl
         for (var column = 0; column < columns; column++)
             layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
 
-        var heading = new Label
-        {
-            AutoSize = true,
-            ForeColor = UiTheme.TextSecondary,
-            BackColor = Color.Transparent,
-            Font = UiTheme.SectionFont,
-            Margin = new Padding(4, 0, 0, 8)
-        };
+        var heading = CreateSectionHeading();
         layout.Controls.Add(heading, 0, 0);
         layout.SetColumnSpan(heading, columns);
-        _groupHeadings[group.ToString()] = heading;
+        _groupHeadings[group] = heading;
 
-        var definitions = ServerSettingsCatalog.InGroup(group).ToArray();
-        for (var index = 0; index < definitions.Length; index++)
+        var row = 1;
+        row = AddBooleanChecks(layout, ServerSettingsCatalog.OfficialInGroup(group).ToArray(), row, columns);
+
+        var extensions = ServerSettingsCatalog.ExtensionsInGroup(group).ToArray();
+        if (extensions.Length > 0)
+        {
+            var extensionHeading = CreateSectionHeading();
+            layout.Controls.Add(extensionHeading, 0, row);
+            layout.SetColumnSpan(extensionHeading, columns);
+            _extensionHeadings[group] = extensionHeading;
+            row++;
+            AddBooleanChecks(layout, extensions, row, columns);
+        }
+
+        return layout;
+    }
+
+    private static Label CreateSectionHeading() => new()
+    {
+        AutoSize = true,
+        ForeColor = UiTheme.TextSecondary,
+        BackColor = Color.Transparent,
+        Font = UiTheme.SectionFont,
+        Margin = new Padding(4, 0, 0, 8)
+    };
+
+    private int AddBooleanChecks(
+        TableLayoutPanel layout,
+        IReadOnlyList<ServerSettingDefinition> definitions,
+        int startRow,
+        int columns)
+    {
+        for (var index = 0; index < definitions.Count; index++)
         {
             var definition = definitions[index];
             var check = new UiCheckBox
@@ -508,12 +530,22 @@ internal sealed class ServerSettingsPanel : UserControl
                 Height = 30,
                 Margin = new Padding(4, 2, 4, 2)
             };
-            check.CheckedChanged += (_, _) => OnStructuredChanged();
+            if (definition.IsSupported)
+            {
+                check.CheckedChanged += (_, _) => OnStructuredChanged();
+            }
+            else
+            {
+                check.Enabled = false;
+                check.TabStop = false;
+                check.Checked = false;
+            }
+
             _boolChecks[definition.Key] = check;
-            layout.Controls.Add(check, index % columns, 1 + index / columns);
+            layout.Controls.Add(check, index % columns, startRow + index / columns);
         }
 
-        return layout;
+        return startRow + (definitions.Count + columns - 1) / columns;
     }
 
     private Control BuildRulesPanel(ServerSettingGroup group)
@@ -542,10 +574,10 @@ internal sealed class ServerSettingsPanel : UserControl
         };
         layout.Controls.Add(heading, 0, 0);
         layout.SetColumnSpan(heading, 3);
-        _groupHeadings[group.ToString()] = heading;
+        _groupHeadings[group] = heading;
 
         var row = 1;
-        foreach (var definition in ServerSettingsCatalog.InGroup(group))
+        foreach (var definition in ServerSettingsCatalog.OfficialInGroup(group))
         {
             var label = new Label
             {
@@ -629,7 +661,7 @@ internal sealed class ServerSettingsPanel : UserControl
         _suppressChanges = true;
         try
         {
-            foreach (var definition in ServerSettingsCatalog.All)
+            foreach (var definition in ServerSettingsCatalog.Supported)
             {
                 if (definition.Kind == ServerSettingValueKind.Boolean)
                 {
@@ -655,7 +687,7 @@ internal sealed class ServerSettingsPanel : UserControl
     private ServerSettingsProfile ReadControlsIntoProfile()
     {
         var profile = _profile.Clone();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
         {
             if (definition.Kind == ServerSettingValueKind.Boolean)
             {
@@ -672,17 +704,17 @@ internal sealed class ServerSettingsPanel : UserControl
         return profile;
     }
 
-    private void ShowCategory(string key, bool force = false)
+    private void ShowCategory(ServerSettingGroup group, bool force = false)
     {
-        if (!force && string.Equals(_activeCategory, key, StringComparison.Ordinal))
+        if (!force && _activeCategory == group)
             return;
 
-        if (!string.IsNullOrEmpty(_activeCategory))
+        if (_activeCategory is not null)
             _profile = ReadControlsIntoProfile();
 
-        _activeCategory = key;
+        _activeCategory = group;
         foreach (var pair in _categoryPanels)
-            pair.Value.Visible = string.Equals(pair.Key, key, StringComparison.Ordinal);
+            pair.Value.Visible = pair.Key == group;
         _contentHost.AutoScroll = true;
         _contentHost.AutoScrollPosition = new Point(0, 0);
 
@@ -690,7 +722,7 @@ internal sealed class ServerSettingsPanel : UserControl
         {
             if (pair.Value is UiButton button)
             {
-                button.Variant = string.Equals(pair.Key, key, StringComparison.Ordinal)
+                button.Variant = pair.Key == group
                     ? UiButtonVariant.Primary
                     : UiButtonVariant.Secondary;
                 button.Invalidate();
@@ -758,7 +790,7 @@ internal sealed class ServerSettingsPanel : UserControl
         {
             var text = _profile.FormatText();
             await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
-            _host.Log.Info($"Server rules sent ({ServerSettingsCatalog.All.Count} known settings, " +
+            _host.Log.Info($"Server rules sent ({ServerSettingsCatalog.Supported.Count} known settings, " +
                           $"{_profile.ExtraLines.Count} extra lines).");
             SetStatus("已发送服务器规则；请在运行时回读中确认，部分设置可能需下一回合生效。", UiTheme.Success);
         }
@@ -794,7 +826,7 @@ internal sealed class ServerSettingsPanel : UserControl
     {
         if (UiMessageBox.Show(this,
                 Loc.F("将把 {0} 项恢复为启动器默认值，并保留未知/自定义行。继续？",
-                    ServerSettingsCatalog.All.Count),
+                    ServerSettingsCatalog.Supported.Count),
                 Loc.T("恢复默认"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
@@ -824,7 +856,7 @@ internal sealed class ServerSettingsPanel : UserControl
         var differences = 0;
         var differenceLabels = new List<string>();
         var saved = _host.ServerSettingsProfile;
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
         {
             if (!snapshot.TryGetRaw(definition, out var runtimeRaw))
                 continue;
@@ -873,13 +905,13 @@ internal sealed class ServerSettingsPanel : UserControl
     {
         foreach (var pair in _boolChecks)
         {
-            if (ServerSettingsCatalog.ByKey.TryGetValue(pair.Key, out var definition))
+            if (ServerSettingsCatalog.ById.TryGetValue(pair.Key, out var definition))
                 _toolTip.SetToolTip(pair.Value, BuildSettingTooltip(definition));
         }
 
         foreach (var pair in _ruleSliders)
         {
-            if (ServerSettingsCatalog.ByKey.TryGetValue(pair.Key, out var definition))
+            if (ServerSettingsCatalog.ById.TryGetValue(pair.Key, out var definition))
             {
                 var tip = BuildSettingTooltip(definition);
                 _toolTip.SetToolTip(pair.Value, tip);
@@ -893,11 +925,22 @@ internal sealed class ServerSettingsPanel : UserControl
 
     private static string BuildSettingTooltip(ServerSettingDefinition definition)
     {
-        var lines = new List<string>
+        var lines = new List<string>();
+        if (definition.IsSupported)
         {
-            definition.Key,
-            Loc.F("运行时字段: {0}", definition.RuntimeKey)
-        };
+            lines.Add(definition.Key);
+            if (definition.RuntimeKey is { } runtimeKey)
+                lines.Add(Loc.F("运行时字段: {0}", runtimeKey));
+        }
+        else
+        {
+            lines.Add(Loc.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。"));
+        }
+
+        if (definition.IsExtension)
+            lines.Add(Loc.T("Tonga 扩展/主机字段，不在官方社区游戏分类中。"));
+        if (definition.IsMappingUnverified)
+            lines.Add(Loc.T("字段映射或极性尚未在真实 BFV 中验证。"));
         if (definition.IsInverted)
             lines.Add(Loc.T("界面值相对于原始键取反。"));
         if (definition.PolarityUnverified)

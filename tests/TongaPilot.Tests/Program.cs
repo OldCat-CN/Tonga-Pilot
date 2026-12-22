@@ -607,13 +607,27 @@ internal static class Program
             Check(LauncherLocalization.T("主菜单") == "Main Menu", "main-menu label was not translated");
             Check(LauncherLocalization.T("语言") == "Language", "language label was not translated");
             Check(LauncherLocalization.T("更多工具") == "More Tools", "tools heading was not translated");
-            Check(LauncherLocalization.T("连接游戏") == "Connect Game", "connect-game label was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
-            Check(LauncherLocalization.F("等待 Steam/EA 拉起 BFV（已等待 {0} 秒）", 12) ==
-                  "Waiting for Steam/EA to start BFV (12 s elapsed)", "Steam launch stage text was not translated");
-            Check(LauncherLocalization.F(
-                      "等待 BFV 初始化（已等待 {0} 秒）；长时间无进展时请检查 Steam/EA 启动链和登录状态", 95) ==
-                  "Waiting for BFV initialization (95 s elapsed); if this takes unusually long, check the Steam/EA launch chain and sign-in state",
+            Check(LauncherLocalization.T(
+                      "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。") ==
+                  "BFV is running with Tonga.dll loaded; click “Start Game” to attempt a connection. If TONGA has stopped accepting new connections, fully exit BFV and start the game again.",
+                "reattempt status text was not translated");
+            Check(LauncherLocalization.T("需要重启 BFV") == "Restart BFV Required",
+                "control-closed dialog title was not translated");
+            Check(LauncherLocalization.T(
+                      "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
+                  "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",
+                "control-closed status text was not translated");
+            Check(LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "BFV 正在运行并加载了 Tonga.dll，但 TONGA 本地控制连接已关闭。\n\n" +
+                      "关闭启动器或断开控制连接会使最后一个控制连接断开；TONGA 随后停止本地控制监听。" +
+                      "请完全退出 BFV 后重新启动游戏。"),
+                "control-closed dialog text was not translated");
+            Check(LauncherLocalization.T("等待 Steam/EA 拉起 BFV") ==
+                  "Waiting for Steam/EA to start BFV", "Steam launch stage text was not translated");
+            Check(LauncherLocalization.T(
+                      "等待 BFV 初始化；长时间无进展时请检查 Steam/EA 启动链和登录状态") ==
+                  "Waiting for BFV initialization; if this takes unusually long, check the Steam/EA launch chain and sign-in state",
                 "long-wait BFV initialization text was not translated");
             Check(LauncherLocalization.T("菲耶尔 652") == "Fjell 652", "official map name was not translated");
             Check(LauncherLocalization.T("征服（大型）") == "Conquest (Large)", "mode variant name was not translated");

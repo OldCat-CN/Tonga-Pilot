@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.13.2，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.13.3，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -122,9 +122,9 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 - 启动 BFV 使用与原版一致的隐藏 `ShellExecuteA(open, bfv.exe, SW_HIDE, 空参数, 空工作目录)` 请求，不直接向用户展示中间 `bfv.exe`。
 - 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试。等待流程没有固定总超时，只能由取消或关闭结束。不要把它改回只看单个初始进程或加短超时。
-- 启动等待进度只显示三个阶段：`等待 Steam/EA 拉起 BFV`、`等待 BFV 初始化`、`等待控制端口/RCON 认证`；可显示已等待秒数并写低频心跳日志，超过 90 秒只做非阻塞提示，不得自动取消或变成固定总超时。
+- 启动等待进度只显示三个阶段：`等待 Steam/EA 拉起 BFV`、`等待 BFV 初始化`、`等待控制端口/RCON 认证`；不显示已等待秒数，仍需写低频心跳日志，超过 90 秒只做非阻塞提示，不得自动取消或变成固定总超时。
 - 取消等待会立即恢复 EAAC，但不会撤销已经发出的 Steam/EA 启动请求。同一进程内 3 分钟复用窗口内再次点击时必须先重新临时处理 EAAC，再继续等待原请求，不重复调用 `ShellExecuteA`；超出窗口后才允许重新发起。复用窗口不是等待超时。
-- BFV 已运行且 `Tonga.dll` 已加载时，启动页按钮显示“连接游戏”，点击直接附加已有运行时并认证 RCON，不关闭或重启 BFV；启动器关闭后重新打开也走此路径。
+- 不再提供“连接游戏”按钮或“关闭启动器后可直接重新连接”的承诺。BFV 已运行、`Tonga.dll` 已加载时，启动页只用“启动游戏”尝试附加并认证 RCON；真实测试确认 TONGA 在最后一个控制连接断开后可能停止接受新的控制连接（即使 11790 仍在监听）。没有 listener 时必须立即提示完全退出 BFV 后重新启动；有 listener 但认证失败时按连接失败处理并建议重启 BFV。除用户明确要求并确认关闭语义外，不要擅自增加后台常驻 RCON 连接/托盘进程来实现复连。
 - 模块状态区分已加载、未加载、无法读取。`Unknown` 不能当作“未加载”；已有本地控制 listener 时应跳过注入直接尝试 RCON，找不到 listener 时提示用户先退出 BFV。
 - 启动器运行时不修改、替换或下载 `Tonga.dll`；随附副本的更新只能由维护者通过 `tools/TongaLanPatch` 从验证基线构建并同步哈希/文档。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。
 

@@ -413,6 +413,8 @@ public sealed partial class MainForm
         var pendingReusable = running is null &&
                               _pendingLaunch.TryBeginReuse(
                                   DateTime.UtcNow, PendingLaunchReuseWindow, out _);
+        var controlListenerAvailable = running?.TongaModuleState == TongaModuleState.Loaded &&
+                                       FindExistingControlPort(running.Pid) is not null;
         string status;
         Color color;
 
@@ -436,8 +438,16 @@ public sealed partial class MainForm
         }
         else if (running.TongaModuleState == TongaModuleState.Loaded)
         {
-            status = "BFV 已运行并加载 Tonga.dll，点击“连接游戏”直接连接（不会重启游戏）。";
-            color = StartOkColor;
+            if (controlListenerAvailable)
+            {
+                status = "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。";
+                color = StartWarningColor;
+            }
+            else
+            {
+                status = "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。";
+                color = StartErrorColor;
+            }
         }
         else if (running.TongaModuleState == TongaModuleState.Unknown)
         {
@@ -454,22 +464,16 @@ public sealed partial class MainForm
             color = BfvLocator.IsEaacActive() ? StartErrorColor : UiTheme.TextPrimary;
         }
 
-        UpdateStartGameButtonText(
-            running?.TongaModuleState == TongaModuleState.Loaded,
-            pendingReusable);
+        UpdateStartGameButtonText(pendingReusable);
         SetStartPageStatusCore(status, color, true);
     }
 
-    private void UpdateStartGameButtonText(bool runningGameLoaded, bool pendingReusable)
+    private void UpdateStartGameButtonText(bool pendingReusable)
     {
         if (_startGameButton is null || _startGameButton.IsDisposed)
             return;
 
-        var source = runningGameLoaded
-            ? "连接游戏"
-            : pendingReusable
-                ? "继续等待"
-                : "启动游戏";
+        var source = pendingReusable ? "继续等待" : "启动游戏";
         _startGameButton.Tag = source;
         var text = Loc.T(source);
         if (!string.Equals(_startGameButton.Text, text, StringComparison.Ordinal))

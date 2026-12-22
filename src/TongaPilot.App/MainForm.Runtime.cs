@@ -152,8 +152,7 @@ public sealed partial class MainForm
 
         SetStartPageStatus(
             GetLaunchProgressSource(_launchProgressStage, slow),
-            slow ? StartWarningColor : UiTheme.TextPrimary,
-            elapsedSeconds);
+            slow ? StartWarningColor : UiTheme.TextPrimary);
     }
 
     private static string GetLaunchProgressSource(LaunchProgressStage stage, bool slow)
@@ -164,12 +163,12 @@ public sealed partial class MainForm
         return stage switch
         {
             LaunchProgressStage.WaitingForSteam =>
-                "等待 Steam/EA 拉起 BFV（已等待 {0} 秒）" + suffix,
+                "等待 Steam/EA 拉起 BFV" + suffix,
             LaunchProgressStage.WaitingForGameInitialization =>
-                "等待 BFV 初始化（已等待 {0} 秒）" + suffix,
+                "等待 BFV 初始化" + suffix,
             LaunchProgressStage.WaitingForControl =>
-                "等待控制端口/RCON 认证（已等待 {0} 秒）" + suffix,
-            _ => "等待 Steam/EA 拉起 BFV（已等待 {0} 秒）" + suffix
+                "等待控制端口/RCON 认证" + suffix,
+            _ => "等待 Steam/EA 拉起 BFV" + suffix
         };
     }
 
@@ -363,7 +362,18 @@ public sealed partial class MainForm
                 var moduleState = BfvLocator.GetTongaModuleState(process);
                 if (moduleState == TongaModuleState.Loaded)
                 {
-                    _log.Info("Tonga.dll is already loaded in BFV; skipping injection.");
+                    _log.Info("Tonga.dll is already loaded in BFV; checking existing TONGA control listener.");
+                    existingPort = FindExistingControlPort(process.Id);
+                    if (existingPort is null)
+                    {
+                        RestoreEaac("Tonga.dll loaded but TONGA control listener is unavailable", showError: true);
+                        _log.Warn("Tonga.dll is loaded in BFV, but no TONGA control listener is running. " +
+                                  "The runtime must be restarted after its last control connection closes.");
+                        ShowControlConnectionClosedMessage();
+                        return false;
+                    }
+
+                    _log.Info($"Existing TONGA control listener found on port {existingPort.Value}; skipping injection.");
                     if (!EnsureRconPasswordForExistingRuntime())
                         return false;
                     RestoreEaac("Tonga.dll was already loaded", showError: true);
@@ -673,6 +683,15 @@ public sealed partial class MainForm
         UiMessageBox.Show(this,
             Loc.T("BFV 正在运行，但还没有准备好。\n\n请完全退出 BFV 后，再回到启动页点击“启动游戏”。"),
             Loc.T("需要先退出 BFV"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private void ShowControlConnectionClosedMessage()
+    {
+        UiMessageBox.Show(this,
+            Loc.T("BFV 正在运行并加载了 Tonga.dll，但 TONGA 本地控制连接已关闭。\n\n" +
+                  "关闭启动器或断开控制连接会使最后一个控制连接断开；TONGA 随后停止本地控制监听。" +
+                  "请完全退出 BFV 后重新启动游戏。"),
+            Loc.T("需要重启 BFV"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void ShowEaacDisableFailure(EaacBypassResult result)

@@ -118,9 +118,15 @@ internal sealed class UiSnapSlider : UserControl
 
         Controls.Add(layout);
 
-        _track.ValueChanged += (_, _) => UpdateValueLabel();
+        _track.ValueChanged += (_, _) =>
+        {
+            UpdateValueLabel();
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        };
         UpdateValueLabel();
     }
+
+    public event EventHandler? ValueChanged;
 
     public int Value
     {

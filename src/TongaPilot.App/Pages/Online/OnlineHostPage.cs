@@ -35,15 +35,17 @@ internal sealed class OnlineHostPage : AppPage
 
     public override void BindFromSettings()
     {
-        var host = HostSettings.FromConfig(Host.Config);
-        _editor.Bind(host, Host.Settings.HostUseProxy, Host.Settings.HostLevel, Host.Settings.HostMode);
+        var host = Host.RoomProfile.ToHostSettings(Host.ServerSettingsProfile);
+        _editor.Bind(host, host.UseProxy, host.Level, host.Mode);
     }
 
     public override void SaveToSettings()
     {
-        Host.Settings.HostLevel = _editor.MapText.Trim();
-        Host.Settings.HostMode = _editor.ModeText.Trim();
-        Host.Settings.HostUseProxy = _editor.UseProxyChecked;
+        var profile = Host.RoomProfile.Clone();
+        profile.Level = _editor.MapText.Trim();
+        profile.Mode = _editor.ModeText.Trim();
+        profile.UseProxy = _editor.UseProxyChecked;
+        Host.SaveRoomProfile(profile);
     }
 
     public override object? CaptureLanguageState() =>
@@ -115,7 +117,7 @@ internal sealed class OnlineHostPage : AppPage
 
         _saveToConfig = new UiCheckBox
         {
-            Text = "创建前将设置写入 Tonga.cfg",
+            Text = "创建前保存为房间默认设置",
             AutoSize = true,
             Checked = true,
             Margin = new Padding(0, 6, 0, 6)
@@ -138,8 +140,8 @@ internal sealed class OnlineHostPage : AppPage
         _updateButton.Click += async (_, _) => await UpdateHostAsync();
         _restartButton = UiFactory.MakeSmallButton("重启当前回合");
         _restartButton.Click += async (_, _) => await RestartRoundAsync();
-        _saveConfigButton = UiFactory.MakeSmallButton("保存主机设置到 Tonga.cfg");
-        _saveConfigButton.Click += (_, _) => SaveHostSettingsToConfig(showSuccess: true);
+        _saveConfigButton = UiFactory.MakeSmallButton("保存为房间默认设置");
+        _saveConfigButton.Click += (_, _) => SaveHostSettingsToRoomProfile(showSuccess: true);
         buttons.Controls.Add(_startButton);
         buttons.Controls.Add(_updateButton);
         buttons.Controls.Add(_restartButton);
@@ -167,7 +169,7 @@ internal sealed class OnlineHostPage : AppPage
         return _editor.Read(out validationError);
     }
 
-    private void SaveHostSettingsToConfig(bool showSuccess)
+    private void SaveHostSettingsToRoomProfile(bool showSuccess)
     {
         var host = ReadSettings(out var error);
         if (host is null || error is not null)
@@ -180,13 +182,12 @@ internal sealed class OnlineHostPage : AppPage
 
         try
         {
-            host.ApplyToConfig(Host.Config);
-            TongaConfigStore.Save(Host.Config, Host.Paths);
-            Host.Settings.HostLevel = host.Level;
-            Host.Settings.HostMode = host.Mode;
-            Host.Settings.HostUseProxy = host.UseProxy;
-            Host.Settings.Save(Host.Paths.LauncherSettingsPath);
-            Host.Log.Info("Host settings saved to Tonga.cfg (password not logged).");
+            var room = LauncherRoomProfile.FromHostSettings(host);
+            var rules = Host.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Host.SaveRoomProfile(room);
+            Host.SaveServerSettingsProfile(rules);
+            Host.Log.Info("Room defaults saved to launcher profiles (password not logged).");
             if (showSuccess)
             {
                 UiMessageBox.Show(View, Loc.T("设置已保存。"),
@@ -195,12 +196,26 @@ internal sealed class OnlineHostPage : AppPage
         }
         catch (Exception ex)
         {
-            Host.Log.Error("Could not save host settings: " + ex.Message);
+            Host.Log.Error("Could not save room defaults: " + ex.Message);
             if (showSuccess)
             {
                 UiMessageBox.Show(View, Loc.T("无法保存配置，请检查文件权限后重试。"),
                     Loc.T("保存失败"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+    }
+
+    private void SaveAppliedRules(HostSettings host)
+    {
+        try
+        {
+            var rules = Host.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Host.SaveServerSettingsProfile(rules);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not save the applied rule values: " + ex.Message);
         }
     }
 
@@ -227,8 +242,9 @@ internal sealed class OnlineHostPage : AppPage
         try
         {
             if (_saveToConfig.Checked)
-                SaveHostSettingsToConfig(showSuccess: false);
+                SaveHostSettingsToRoomProfile(showSuccess: false);
             await Host.SendRconAsync(RconCommands.UpdateServer(host), Host.Lifetime);
+            SaveAppliedRules(host);
             Host.Log.Info($"Server update command sent: name='{host.ServerName}', maxPlayers={host.MaxPlayers}, " +
                           $"ticketCount={host.TicketCountScale}, roundTime={host.RoundTimeLimit}, " +
                           $"disablePreRound={host.DisablePreRound}.");
@@ -293,12 +309,11 @@ internal sealed class OnlineHostPage : AppPage
         try
         {
             if (_saveToConfig.Checked)
-                SaveHostSettingsToConfig(showSuccess: false);
+                SaveHostSettingsToRoomProfile(showSuccess: false);
 
             Host.RoomRoster.Clear();
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            Host.Settings.HostLevel = host.Level;
-            Host.Settings.HostMode = host.Mode;
+            SaveAppliedRules(host);
             Host.Log.Info($"Server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +

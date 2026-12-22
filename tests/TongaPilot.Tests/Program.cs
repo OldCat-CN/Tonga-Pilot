@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -47,12 +48,16 @@ internal static class Program
         await RunAsync("API first-page failure", ApiFailure);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
         await RunAsync("RCON auth, greeting, console and keepalive", RconHappyPath);
+        await RunAsync("RCON auth-phase greeting handler", RconAuthMessageHandler);
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);
         await RunAsync("module state of current process", CurrentProcessModuleState);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
+        await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
+        await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
+        await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
         await RunAsync("map rotation text normalization", RotationTextParsing);
 
         Console.WriteLine();
@@ -379,20 +384,24 @@ internal static class Program
             var config = TongaConfig.Load(paths);
             Check(config.DisablePreRound, "preround=1 must mean the preparation period is disabled");
 
-            var host = HostSettings.FromConfig(config);
-            Check(host.DisablePreRound, "HostSettings lost the preround flag");
+            var rules = ServerSettingsProfile.CreateDefault();
+            var preRound = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey];
+            rules.SetBoolean(preRound, true);
+            var host = LauncherRoomProfile.CreateDefault().ToHostSettings(rules);
+            Check(host.DisablePreRound, "the rules profile lost the preround flag");
             host.ServerName = "test";
             host.Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam";
             host.Mode = "Conquest0";
             Check(RconCommands.Server(host)["m_DisablePreRound"]?.GetValue<string>() == "1",
                 "server command must forward the preround flag as the string 1");
 
-            host.DisablePreRound = false;
-            host.ApplyToConfig(config);
-            TongaConfigStore.Save(config, paths);
-            var reloaded = TongaConfig.Load(paths);
-            Check(!reloaded.DisablePreRound, "preround=0 must mean the preparation period is enabled");
-            Check(reloaded.Root["preround"]?.GetValue<string>() == "0", "preround was not written as 0");
+            rules.SetBoolean(preRound, false);
+            host = LauncherRoomProfile.CreateDefault().ToHostSettings(rules);
+            host.ServerName = "test";
+            host.Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam";
+            host.Mode = "Conquest0";
+            Check(!host.DisablePreRound && RconCommands.Server(host)["m_DisablePreRound"]?.GetValue<string>() == "0",
+                "preround=0 must mean the preparation period is enabled");
         }
         finally
         {
@@ -417,14 +426,13 @@ internal static class Program
                 ControlPort = 11790,
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
-                HostLevel = "Levels/MP/MP_Rotterdam/MP_Rotterdam",
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
             var loaded = LauncherSettings.Load(path);
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
-                  loaded.AutoRefresh && loaded.HostLevel == settings.HostLevel &&
+                  loaded.AutoRefresh &&
                   loaded.Language == LauncherLocalization.English &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
@@ -467,75 +475,97 @@ internal static class Program
             File.WriteAllText(Path.Combine(roaming, "TONGA", "Tonga.cfg"),
                 "{\"rcon_pass\":\"abc\"}", new UTF8Encoding(false));
 
-            var defaultPaths = new AppPaths(roaming, local, launcher);
-            Check(defaultPaths.IsPortableLauncherData, "a writable launcher directory must be used as portable data dir");
-            Check(string.Equals(defaultPaths.LauncherDataDirectory, launcher, StringComparison.OrdinalIgnoreCase),
-                "portable data directory is not the launcher directory");
-            Check(string.Equals(defaultPaths.FallbackLauncherDataDirectory, Path.Combine(local, "TongaPilot"),
-                  StringComparison.OrdinalIgnoreCase),
-                "the fallback data directory must use the TongaPilot name");
-            Check(string.Equals(defaultPaths.LegacyLauncherDataDirectory, legacy, StringComparison.OrdinalIgnoreCase),
-                "the legacy import source must remain the old TongaLan directory");
-
-            var legacySettings = new LauncherSettings
-            {
-                ControlPort = 12345,
-                Language = LauncherLocalization.English
-            };
-            legacySettings.Save(Path.Combine(legacy, "settings.json"));
-            File.WriteAllText(Path.Combine(legacy, "launcher.log"), "legacy log line\n",
+            File.WriteAllText(Path.Combine(legacy, "settings.json"),
+                "{\"controlPort\":11111,\"language\":\"en-US\"}", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(legacy, "launcher.log"), "legacy old log\n",
+                new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(launcher, "settings.json"),
+                "{\"controlPort\":12345,\"language\":\"en-US\",\"hostLevel\":\"Levels/MP/MP_Rotterdam/MP_Rotterdam\"," +
+                "\"hostMode\":\"Conquest0\",\"hostUseProxy\":true}", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(launcher, "launcher.log"), "portable log line\n",
                 new UTF8Encoding(false));
 
-            var paths = new AppPaths(roaming, local, launcher, launcher);
-            Check(File.Exists(Path.Combine(legacy, "settings.json")) && File.Exists(Path.Combine(legacy, "launcher.log")),
-                "legacy launcher files were not prepared");
+            var defaultPaths = new AppPaths(roaming, local, launcher);
+            var expectedData = Path.Combine(local, "TongaPilot");
+            Check(!defaultPaths.IsPortableLauncherData,
+                "launcher data must default to LocalAppData rather than the executable directory");
+            Check(string.Equals(defaultPaths.LauncherDataDirectory, expectedData, StringComparison.OrdinalIgnoreCase),
+                "default launcher data directory must be %LOCALAPPDATA%\\TongaPilot");
+            Check(string.Equals(defaultPaths.LauncherLogPath,
+                    Path.Combine(expectedData, "logs", "launcher.log"), StringComparison.OrdinalIgnoreCase),
+                "launcher logs must live under the logs subdirectory");
+            Check(string.Equals(defaultPaths.RoomProfilePath,
+                    Path.Combine(expectedData, "profiles", "room.json"), StringComparison.OrdinalIgnoreCase),
+                "room profile must live under profiles");
+            Check(string.Equals(defaultPaths.ServerSettingsProfilePath,
+                    Path.Combine(expectedData, "profiles", "server-settings.json"), StringComparison.OrdinalIgnoreCase),
+                "server-settings profile must live under profiles");
+            Check(defaultPaths.CanImportPortableLauncherData,
+                "the old executable-directory data must be an import source");
+            Check(string.Equals(defaultPaths.LegacyLauncherDataDirectory, legacy, StringComparison.OrdinalIgnoreCase),
+                "the old TongaLan directory must remain an import source");
 
-            var imported = LauncherDataMigration.ImportLegacyIfNeeded(paths);
-            Check(imported.Contains("settings.json") && imported.Contains("launcher.log"),
-                "expected legacy launcher files were not imported");
-            Check(File.Exists(paths.LauncherSettingsPath) && File.Exists(paths.LauncherLogPath),
-                "imported files are missing from the launcher directory");
-            var loaded = LauncherSettings.Load(paths.LauncherSettingsPath);
+            var imported = LauncherDataMigration.ImportLegacyIfNeeded(defaultPaths);
+            Check(imported.Contains("settings.json") && imported.Contains("logs/launcher.log") &&
+                  imported.Contains("profiles/room.json"),
+                "expected launcher files and room defaults were not imported");
+            Check(File.Exists(defaultPaths.LauncherSettingsPath) && File.Exists(defaultPaths.LauncherLogPath) &&
+                  File.Exists(defaultPaths.RoomProfilePath),
+                "imported launcher files are missing from the new directory");
+            var loaded = LauncherSettings.Load(defaultPaths.LauncherSettingsPath);
             Check(loaded.ControlPort == 12345 && loaded.Language == LauncherLocalization.English,
-                "migrated launcher settings were not loaded from the new path");
-            Check(File.ReadAllText(paths.LauncherLogPath) == "legacy log line\n",
+                "the old portable settings were not preferred/loaded from the new path");
+            Check(File.ReadAllText(defaultPaths.LauncherLogPath) == "portable log line\n",
                 "migrated launcher log content changed");
-            Check(File.Exists(Path.Combine(legacy, "settings.json")) && File.Exists(Path.Combine(legacy, "launcher.log")),
-                "legacy launcher files must be kept as a backup");
+            var room = LauncherRoomProfileStore.Load(defaultPaths.RoomProfilePath);
+            Check(room is not null &&
+                  room.Level == "Levels/MP/MP_Rotterdam/MP_Rotterdam" &&
+                  room.Mode == "Conquest0" && room.UseProxy,
+                "old host map/mode/UseProxy values were not migrated into the room profile");
+            Check(File.Exists(Path.Combine(launcher, "settings.json")) &&
+                  File.Exists(Path.Combine(launcher, "launcher.log")),
+                "old portable launcher files must be kept as a backup");
             Check(File.Exists(Path.Combine(roaming, "TONGA", "Tonga.cfg")) &&
-                  !File.Exists(Path.Combine(launcher, "Tonga.cfg")),
+                  !File.Exists(Path.Combine(launcher, "Tonga.cfg")) &&
+                  !File.Exists(Path.Combine(expectedData, "Tonga.cfg")),
                 "Tonga.cfg must stay in %APPDATA%\\TONGA");
+            Check(!File.Exists(Path.Combine(expectedData, "launcher.log")),
+                "the migrated launcher log must not be placed at the data root");
 
-            File.WriteAllText(paths.LauncherSettingsPath,
-                "{\"Language\":\"zh-CN\"}", new UTF8Encoding(false));
-            var second = LauncherDataMigration.ImportLegacyIfNeeded(paths);
-            Check(second.Count == 0, "existing portable files must not be overwritten");
-            Check(LauncherSettings.Load(paths.LauncherSettingsPath).Language ==
+            File.WriteAllText(defaultPaths.LauncherSettingsPath,
+                "{\"language\":\"zh-CN\"}", new UTF8Encoding(false));
+            var second = LauncherDataMigration.ImportLegacyIfNeeded(defaultPaths);
+            Check(second.Count == 0, "existing launcher files must not be overwritten");
+            Check(LauncherSettings.Load(defaultPaths.LauncherSettingsPath).Language ==
                   LauncherLocalization.SimplifiedChinese,
-                "the existing portable settings file was replaced by legacy data");
+                "the existing launcher settings file was replaced by legacy data");
 
-            var blockedBase = Path.Combine(root, "blocked-base");
-            File.WriteAllText(blockedBase, "not a directory", new UTF8Encoding(false));
-            var fallbackPaths = new AppPaths(roaming, local, blockedBase);
-            Check(!fallbackPaths.IsPortableLauncherData,
-                "an unwritable launcher directory must use the fallback data directory");
-            Check(string.Equals(fallbackPaths.LauncherDataDirectory, Path.Combine(local, "TongaPilot"),
-                  StringComparison.OrdinalIgnoreCase),
-                "fallback data directory must be %LOCALAPPDATA%\\TongaPilot");
-            Check(fallbackPaths.CanImportLegacyLauncherData, "the new fallback should import old legacy data");
-            var fallbackImported = LauncherDataMigration.ImportLegacyIfNeeded(fallbackPaths);
-            Check(fallbackImported.Contains("settings.json") && fallbackImported.Contains("launcher.log"),
-                "legacy files were not imported into the new fallback directory");
-            Check(File.Exists(fallbackPaths.LauncherSettingsPath) && File.Exists(fallbackPaths.LauncherLogPath),
-                "imported fallback files are missing");
+            var local2 = Path.Combine(root, "local2");
+            var legacy2 = Path.Combine(local2, "TongaLan");
+            var emptyBase = Path.Combine(root, "empty-base");
+            Directory.CreateDirectory(legacy2);
+            Directory.CreateDirectory(emptyBase);
+            File.WriteAllText(Path.Combine(legacy2, "settings.json"),
+                "{\"controlPort\":22222,\"language\":\"zh-CN\"}", new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(legacy2, "launcher.log"), "older legacy log\n",
+                new UTF8Encoding(false));
+            var legacyOnlyPaths = new AppPaths(roaming, local2, emptyBase);
+            var legacyImported = LauncherDataMigration.ImportLegacyIfNeeded(legacyOnlyPaths);
+            Check(legacyImported.Contains("settings.json") && legacyImported.Contains("logs/launcher.log"),
+                "the old TongaLan directory must still be imported when portable data is absent");
+            Check(LauncherSettings.Load(legacyOnlyPaths.LauncherSettingsPath).ControlPort == 22222,
+                "the old TongaLan settings were not imported");
+            Check(File.Exists(legacyOnlyPaths.LauncherLogPath),
+                "the old TongaLan log was not migrated into logs");
+
+            var portablePaths = new AppPaths(roaming, local, launcher, launcher);
+            Check(portablePaths.IsPortableLauncherData, "explicit portable mode must be preserved");
+            Check(!portablePaths.CanImportPortableLauncherData,
+                "an explicit portable data directory must not import onto itself");
 
             var selfLegacyPaths = new AppPaths(roaming, local, launcher, legacy);
-            Check(!selfLegacyPaths.IsPortableLauncherData,
-                "a legacy fallback path must not be treated as the portable data directory");
             Check(!selfLegacyPaths.CanImportLegacyLauncherData,
                 "a legacy data directory must not import onto itself");
-            Check(LauncherDataMigration.ImportLegacyIfNeeded(selfLegacyPaths).Count == 0,
-                "legacy fallback must not import onto itself");
         }
         finally
         {
@@ -1163,6 +1193,113 @@ internal static class Program
         await Task.WhenAny(serverTask, Task.Delay(1000));
     }
 
+    private static async Task RconAuthMessageHandler()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
+        var greetingKeys = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+        var firstGreetingSeen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var greetingSeen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var afterConnectSeen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var afterHandlerFailureSeen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var handlerFailureNoticed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var eventAfterConnectSeen = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var connectReturned = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        var serverTask = Task.Run(async () =>
+        {
+            using var socket = await listener.AcceptTcpClientAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            using var stream = socket.GetStream();
+            var auth = await ReadFrameAsync(stream);
+            if (auth is null || (string?)auth["command"] != "authenticate")
+                throw new InvalidOperationException("server did not receive authenticate");
+            if ((string?)auth["m_Password"] != RconCommands.HashRconPassword("secret"))
+                throw new InvalidOperationException("server received wrong password hash");
+
+            await WriteFrameAsync(stream, new JsonObject { ["server"] = new JsonObject { ["m_ServerName"] = "Test" } });
+            await WriteFrameAsync(stream, new JsonObject { ["rotation"] = new JsonArray() });
+            await WriteFrameAsync(stream, new JsonObject { ["settings"] = new JsonObject { ["phase"] = "greeting" } });
+            await connectReturned.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            await WriteFrameAsync(stream, new JsonObject { ["settings"] = new JsonObject { ["phase"] = "after-connect" } });
+            await WriteFrameAsync(stream, new JsonObject { ["command"] = "explode" });
+            await WriteFrameAsync(stream, new JsonObject { ["command"] = "after-throw" });
+
+            while (true)
+            {
+                var command = await ReadFrameAsync(stream);
+                if (command is null)
+                    break;
+            }
+        });
+
+        await using (var rcon = await RconClient.ConnectAsync(
+            "127.0.0.1", port, "secret", CancellationToken.None,
+            keepAliveInterval: TimeSpan.FromSeconds(1),
+            authTimeout: TimeSpan.FromSeconds(3),
+            messageHandler: message =>
+            {
+                if (message.Payload["server"] is JsonObject server &&
+                    (string?)server["m_ServerName"] == "Test")
+                {
+                    firstGreetingSeen.TrySetResult(true);
+                    greetingKeys.TryAdd("server", 0);
+                }
+                else if (message.Payload["rotation"] is JsonArray)
+                {
+                    greetingKeys.TryAdd("rotation", 0);
+                }
+                else if (message.Payload["settings"] is JsonObject settings)
+                {
+                    var phase = (string?)settings["phase"];
+                    if (phase == "greeting")
+                        greetingKeys.TryAdd("settings", 0);
+                    else if (phase == "after-connect")
+                        afterConnectSeen.TrySetResult(true);
+                }
+
+                if (greetingKeys.Count == 3)
+                    greetingSeen.TrySetResult(true);
+                if (message.Command == "after-throw")
+                    afterHandlerFailureSeen.TrySetResult(true);
+                if (message.Command == "explode")
+                    throw new InvalidOperationException("boom");
+            }))
+        {
+            Check(firstGreetingSeen.Task.IsCompleted,
+                "the first greeting was not handled while ConnectAsync was still running");
+            rcon.Notice += notice =>
+            {
+                if (notice.Contains("Message handler failed", StringComparison.Ordinal))
+                    handlerFailureNoticed.TrySetResult(true);
+            };
+            rcon.MessageReceived += message =>
+            {
+                if (message.Command == "after-throw")
+                    eventAfterConnectSeen.TrySetResult(true);
+            };
+            connectReturned.TrySetResult(true);
+
+            await Task.WhenAll(
+                    greetingSeen.Task,
+                    afterConnectSeen.Task,
+                    afterHandlerFailureSeen.Task,
+                    handlerFailureNoticed.Task,
+                    eventAfterConnectSeen.Task)
+                .WaitAsync(TimeSpan.FromSeconds(5));
+
+            Check(greetingKeys.Count == 3,
+                "greeting frames sent during authentication were not all handled");
+            Check(rcon.IsAuthenticated,
+                "the control connection should remain authenticated after a handler failure");
+        }
+
+        await Task.WhenAny(serverTask, Task.Delay(1000));
+        if (serverTask.IsFaulted)
+            await serverTask;
+    }
+
     private static async Task RconAuthFailure()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
@@ -1378,6 +1515,263 @@ internal static class Program
             "non-positive round count was accepted");
         Check(!RotationText.TryNormalize("Levels/MP/MP_Arras/MP_Arras;Conquest0", out _, out _),
             "two-part map rotation line was accepted");
+        return Task.CompletedTask;
+    }
+
+    private static Task ServerSettingsCatalogAndProfile()
+    {
+        var definitions = ServerSettingsCatalog.All;
+        Check(definitions.Count == 41, "the catalog must contain 41 definitions");
+        Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 41,
+            "server settings raw keys must be unique");
+        Check(definitions.Select(definition => definition.RuntimeKey).Distinct(StringComparer.Ordinal).Count() == 41,
+            "server settings runtime fields must be unique");
+        Check(ServerSettingsCatalog.InGroup(ServerSettingGroup.Advanced).Count() == 19 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Rules).Count() == 5 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Weapons).Count() == 10 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Classes).Count() == 5,
+            "catalog group counts do not match the original TONGA page");
+
+        var noHud = ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"];
+        var spectatorDelay = ServerSettingsCatalog.ByKey["SyncedGame.SpectatorDelay"];
+        var autoBalance = ServerSettingsCatalog.ByKey["BFServer.AutoBalance"];
+        Check(noHud.IsInverted && spectatorDelay.IsInverted && autoBalance.IsInverted,
+            "known inverse UI semantics were not marked");
+        Check(ServerSettingsCatalog.ByKey.ContainsKey("SyncedSoldierSettings.AimAssistSlowdownEnabled"),
+            "the aim-assist setting uses the wrong raw key");
+
+        var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
+        var round = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
+        Check(ServerSettingsCatalog.FormatPercentValue(ticket, 211) == "2.110000" &&
+              ServerSettingsCatalog.TryParsePercent(ticket, "2.110000", out var parsedTicket) &&
+              parsedTicket == 211,
+            "ticket percentage/factor conversion is wrong");
+        Check(ServerSettingsCatalog.FormatPercentValue(round, 101) == "101" &&
+              ServerSettingsCatalog.TryParsePercent(round, "101", out var parsedRound) &&
+              parsedRound == 101,
+            "round-time percentage conversion is wrong");
+        Check(!ServerSettingsCatalog.TryParsePercent(ticket, "not-a-number", out _) &&
+              !ServerSettingsCatalog.TryParsePercent(ticket, "301", out _),
+            "invalid percentages must be rejected");
+
+        Check(ServerSettingsCatalog.SerializeBoolean(noHud, true) == "0" &&
+              ServerSettingsCatalog.SerializeBoolean(noHud, false) == "1" &&
+              ServerSettingsCatalog.TryParseBoolean(noHud, "0", out var noHudValue) && noHudValue,
+            "inverted NoHud semantics did not round-trip");
+        Check(ServerSettingsCatalog.SerializeBoolean(
+                  ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMinimapSpotting"], true) == "1",
+            "direct boolean serialization is wrong");
+
+        var profile = ServerSettingsProfile.CreateDefault();
+        Check(profile.Values.Count == 41 && profile.GetPercent(ticket) == 199,
+            "default profile must contain all 41 settings and preserve the launcher ticket default");
+        profile.SetPercent(ticket, 211);
+        profile.SetBoolean(noHud, false);
+        Check(profile.GetRaw(ticket) == "2.110000" && profile.GetRaw(noHud) == "1",
+            "typed profile setters did not preserve raw policy");
+
+        var document = ServerSettingsDocument.Parse(
+            "\r\n# keep this comment\r\n" +
+            "SyncedBFSettings.RoundTimeLimit 101\r\n" +
+            "SyncedBFSettings.TicketCountScale 2.110000\r\n" +
+            "SyncedBFSettings.TicketCountScale 1.500000\r\n" +
+            "ServerSettings.CustomThing 7\r\n" +
+            "// keep this too\r\n");
+        Check(document.Values[ServerSettingsCatalog.RoundTimeLimitKey] == "101" &&
+              document.Values[ServerSettingsCatalog.TicketCountScaleKey] == "1.500000",
+            "known keys must keep the last duplicate value");
+        Check(document.ExtraLines.Any(line => line.Contains("ServerSettings.CustomThing 7", StringComparison.Ordinal)) &&
+              document.ExtraLines.Any(line => line.Contains("# keep this comment", StringComparison.Ordinal)),
+            "unknown lines and comments were not preserved");
+
+        var imported = ServerSettingsProfile.FromDocument(document);
+        Check(imported.GetPercent(ticket) == 150 && imported.GetPercent(round) == 101,
+            "document import did not convert known percentages");
+        var formatted = imported.FormatText();
+        Check(formatted.Contains("SyncedBFSettings.RoundTimeLimit 101\n", StringComparison.Ordinal) &&
+              formatted.Contains("SyncedBFSettings.TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
+              formatted.Contains("ServerSettings.CustomThing 7\n", StringComparison.Ordinal),
+            "formatted rules text lost known or preserved lines");
+
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotRulesTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "profiles", "server-settings.json");
+            ServerSettingsProfileStore.Save(path, imported);
+            var bytes = File.ReadAllBytes(path);
+            Check(bytes.Length > 0 && bytes[0] != 0xEF, "rules profiles must be UTF-8 without BOM");
+            var reloaded = ServerSettingsProfileStore.Load(path);
+            Check(reloaded is not null &&
+                  reloaded.GetPercent(ticket) == 150 &&
+                  reloaded.ExtraLines.Any(line => line.Contains("ServerSettings.CustomThing 7", StringComparison.Ordinal)),
+                "rules profile did not round-trip");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task RuntimeSettingsSnapshotParsing()
+    {
+        var payload = new JsonObject
+        {
+            ["settings"] = new JsonObject
+            {
+                ["misc"] = new JsonObject
+                {
+                    ["minimap spotting"] = true,
+                    ["nametags"] = true,
+                    ["hud"] = false,
+                    ["3d spotting"] = true,
+                    ["unlimited magazines"] = false,
+                    ["disable spectator delay"] = true,
+                    ["disable team balancer"] = false,
+                    ["unknown setting"] = 3
+                },
+                ["scales"] = new JsonObject
+                {
+                    ["vehicle respawn time"] = 1.25,
+                    ["round time limit"] = 101,
+                    ["bullet damage"] = 0.5,
+                    ["ticket count"] = 2.11,
+                    ["respawn time"] = 0.9
+                },
+                ["weapons"] = new JsonObject
+                {
+                    ["melee"] = true,
+                    ["handgun"] = false
+                },
+                ["vehicles"] = new JsonObject
+                {
+                    ["land vehicles"] = false,
+                    ["air vehicles"] = true
+                },
+                ["kits"] = new JsonObject
+                {
+                    ["elite classes"] = false,
+                    ["scouts"] = true
+                },
+                ["extra"] = new JsonObject { ["x"] = 1 }
+            }
+        };
+
+        Check(RuntimeSettingsSnapshot.TryCreate(new RconMessage(payload), out var snapshot) &&
+              snapshot.HasValues && snapshot.SourceCommand == "greeting",
+            "a settings greeting was not captured");
+        Check(snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], out var hud) && !hud &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedGame.SpectatorDelay"], out var delay) && delay &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["BFServer.AutoBalance"], out var balance) && !balance,
+            "runtime boolean and inverted polarity mapping is wrong");
+        Check(snapshot.TryGetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], out var ticket) &&
+              ticket == 211 &&
+              snapshot.TryGetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], out var round) &&
+              round == 101,
+            "runtime percentage mapping is wrong");
+        Check(snapshot.UnknownFields.Any(field => field.Contains("misc/unknown setting", StringComparison.Ordinal)) &&
+              snapshot.UnknownFields.Any(field => field.Contains("extra/x", StringComparison.Ordinal)),
+            "unknown runtime settings were not retained");
+
+        var mainsettings = new JsonObject
+        {
+            ["command"] = "mainsettings",
+            ["mainsettings"] = new JsonObject
+            {
+                ["settings"] = new JsonObject
+                {
+                    ["misc"] = new JsonObject { ["hud"] = true }
+                }
+            }
+        };
+        Check(RuntimeSettingsSnapshot.TryCreate(new RconMessage(mainsettings), out var mainSnapshot) &&
+              mainSnapshot.SourceCommand == "mainsettings" &&
+              mainSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], out var mainHud) &&
+              mainHud,
+            "the mainsettings shape was not parsed");
+
+        Check(!RuntimeSettingsSnapshot.TryCreate(new RconMessage(new JsonObject()), out _),
+            "an empty payload must not produce a runtime settings snapshot");
+        return Task.CompletedTask;
+    }
+
+    private static Task LauncherRoomProfileIsolation()
+    {
+        var rules = ServerSettingsProfile.CreateDefault();
+        var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
+        var round = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
+        var preRound = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey];
+        rules.SetPercent(ticket, 211);
+        rules.SetPercent(round, 101);
+        rules.SetBoolean(preRound, true);
+
+        var room = new LauncherRoomProfile
+        {
+            ServerName = "Unit Test Room",
+            Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam",
+            Mode = "Conquest0",
+            MaxPlayers = 48,
+            TickRate = 60,
+            IsSpectator = true,
+            UseProxy = true
+        };
+        var host = room.ToHostSettings(rules, "join-secret");
+        Check(host.TicketCountScale == 211 && host.RoundTimeLimit == 101 && host.DisablePreRound &&
+              host.ServerPassword == "join-secret",
+            "room/rules composition did not use the shared rule values");
+
+        host.TicketCountScale = 150;
+        host.RoundTimeLimit = 80;
+        host.DisablePreRound = false;
+        HostSettingsRuleSync.ApplyHostToRules(host, rules);
+        Check(rules.GetPercent(ticket) == 150 && rules.GetPercent(round) == 80 &&
+              !rules.GetBoolean(preRound),
+            "host quick fields did not update the canonical rules profile");
+
+        var roundTrip = LauncherRoomProfile.FromHostSettings(host);
+        Check(roundTrip.ServerName == room.ServerName && roundTrip.Level == room.Level &&
+              roundTrip.MaxPlayers == 48 && roundTrip.TickRate == 60 && roundTrip.IsSpectator &&
+              roundTrip.UseProxy,
+            "room profile did not capture non-secret host fields");
+
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotRoomTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "profiles", "room.json");
+            LauncherRoomProfileStore.Save(path, roundTrip);
+            var json = File.ReadAllText(path, Encoding.UTF8);
+            Check(!json.Contains("join-secret", StringComparison.Ordinal),
+                "room defaults must never persist the join password");
+            var reloaded = LauncherRoomProfileStore.Load(path);
+            Check(reloaded is not null && reloaded.ServerName == "Unit Test Room" &&
+                  reloaded.Level == room.Level && reloaded.MaxPlayers == 48,
+                "room profile did not round-trip");
+
+            var configPaths = new AppPaths(Path.Combine(root, "roaming"), Path.Combine(root, "local"), root);
+            Directory.CreateDirectory(configPaths.RoamingDirectory);
+            File.WriteAllText(configPaths.ConfigPath,
+                "{\"server_name\":\"keep\",\"server_password\":\"old\",\"unknown\":{\"keep\":true}}",
+                new UTF8Encoding(false));
+            var config = TongaConfig.Load(configPaths);
+            config.RconPassword = "rcon-only";
+            TongaConfigStore.Save(config, configPaths);
+            var savedConfig = File.ReadAllText(configPaths.ConfigPath, Encoding.UTF8);
+            Check(savedConfig.Contains("\"server_name\": \"keep\"", StringComparison.Ordinal) &&
+                  savedConfig.Contains("\"unknown\"", StringComparison.Ordinal),
+                "the narrow RCON credential write changed unrelated Tonga.cfg fields");
+            var importedHost = LegacyTongaHostImport.ReadNonSecretHostDefaults(TongaConfig.Load(configPaths));
+            Check(importedHost.ServerName == "keep" && importedHost.ServerPassword.Length == 0,
+                "explicit legacy host import must not copy a join password");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
         return Task.CompletedTask;
     }
 

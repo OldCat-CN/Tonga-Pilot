@@ -51,8 +51,8 @@ internal sealed class LanHostPage : AppPage
 
     public override void BindFromSettings()
     {
-        var host = HostSettings.FromConfig(Host.Config);
-        _editor.Bind(host, false, Host.Settings.HostLevel, Host.Settings.HostMode);
+        var host = Host.RoomProfile.ToHostSettings(Host.ServerSettingsProfile);
+        _editor.Bind(host, false, host.Level, host.Mode);
         if (string.IsNullOrWhiteSpace(_displayNameBox.Text))
             _displayNameBox.Text = host.ServerName;
     }
@@ -92,6 +92,20 @@ internal sealed class LanHostPage : AppPage
         _lifecycleTimer.Stop();
         _lifecycleTimer.Dispose();
         StopLanHostBroadcast(null);
+    }
+
+    private void SaveAppliedRules(HostSettings host)
+    {
+        try
+        {
+            var rules = Host.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Host.SaveServerSettingsProfile(rules);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not save the applied LAN rule values: " + ex.Message);
+        }
     }
 
     private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
@@ -345,6 +359,7 @@ internal sealed class LanHostPage : AppPage
             _lifecycleTimer.Start();
 
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
+            SaveAppliedRules(host);
             Host.LanSession.SetHosting(new LanRoomSnapshot(
                 host,
                 directory.Room.Id,

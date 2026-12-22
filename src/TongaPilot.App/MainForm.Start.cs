@@ -327,6 +327,7 @@ public sealed partial class MainForm
             _featureUiShown = false;
             _roomSession.Clear();
             _roomRoster.Clear();
+            _runtimeSettings = null;
             NotifyFeatureAccessChanged();
             _tabs.SuspendLayout();
             try

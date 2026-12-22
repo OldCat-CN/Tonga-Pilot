@@ -21,6 +21,8 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private TongaConfig _config;
     private readonly LauncherSettings _settings;
+    private LauncherRoomProfile _roomProfile;
+    private ServerSettingsProfile _serverSettingsProfile;
     private readonly List<string> _configLoadErrors = new();
     private readonly LauncherLog _log;
     private readonly HttpClient _http;
@@ -33,6 +35,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly LanRoomSession _lanSession = new();
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
+    private RuntimeSettingsSnapshot? _runtimeSettings;
 
     private bool _initializing = true;
     private bool _closing;
@@ -82,6 +85,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _configPathLabel = null!;
     private Label _launcherSettingsPathLabel = null!;
     private Label _logPathLabel = null!;
+    private Label _roomProfilePathLabel = null!;
+    private Label _rulesProfilePathLabel = null!;
     private Button _saveSettingsButton = null!;
     private Button _reloadConfigButton = null!;
     private Button _copyDiagnosticsButton = null!;
@@ -139,6 +144,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             _settings.TongaDllPath = _runtimeDllPath;
 
         _log = new LauncherLog(_paths.LauncherLogPath);
+        _roomProfile = LoadRoomProfile();
+        _serverSettingsProfile = LoadServerSettingsProfile();
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
@@ -437,6 +444,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         _log.Info($"Tonga.cfg: {_paths.ConfigPath}");
         _log.Info($"Launcher settings: {_paths.LauncherSettingsPath}");
         _log.Info($"Launcher log: {_paths.LauncherLogPath}");
+        _log.Info($"Launcher data: {_paths.LauncherDataDirectory} (portable={_paths.IsPortableLauncherData})");
+        _log.Info($"Room profile: {_paths.RoomProfilePath}");
+        _log.Info($"Server rules profile: {_paths.ServerSettingsProfilePath}");
+        if (_paths.CanImportPortableLauncherData)
+            _log.Info($"Legacy portable launcher data directory: {_paths.LegacyPortableLauncherDataDirectory}");
         if (_paths.CanImportLegacyLauncherData)
             _log.Info($"Legacy launcher data directory: {_paths.LegacyLauncherDataDirectory}");
         _log.Info($"Tonga.dll: {_runtimeDllPath ?? "(not found)"}");
@@ -692,6 +704,12 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
+        if (!_closing && !_pages.ConfirmClose())
+        {
+            e.Cancel = true;
+            return;
+        }
+
         _closing = true;
         ShutdownBackdropRefresh();
         SaveLauncherSettingsFromUi();
@@ -716,6 +734,8 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     AppPaths ILauncherHost.Paths => _paths;
     LauncherSettings ILauncherHost.Settings => _settings;
+    LauncherRoomProfile ILauncherHost.RoomProfile => _roomProfile;
+    ServerSettingsProfile ILauncherHost.ServerSettingsProfile => _serverSettingsProfile;
     TongaConfig ILauncherHost.Config => _config;
     LauncherLog ILauncherHost.Log => _log;
     TongaApiClient ILauncherHost.Api => _api;
@@ -729,6 +749,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
+    RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
 
@@ -741,4 +762,45 @@ public sealed partial class MainForm : Form, ILauncherHost
     }
 
     void ILauncherHost.Navigate(string pageId) => ShowFeaturePage(pageId);
+
+    void ILauncherHost.SaveRoomProfile(LauncherRoomProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _roomProfile = profile;
+        LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
+    }
+
+    void ILauncherHost.SaveServerSettingsProfile(ServerSettingsProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _serverSettingsProfile = profile;
+        ServerSettingsProfileStore.Save(_paths.ServerSettingsProfilePath, profile);
+    }
+
+    private LauncherRoomProfile LoadRoomProfile()
+    {
+        try
+        {
+            return LauncherRoomProfileStore.Load(_paths.RoomProfilePath) ?? LauncherRoomProfile.CreateDefault();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not load the launcher room profile; defaults are in use. " + ex.Message);
+            return LauncherRoomProfile.CreateDefault();
+        }
+    }
+
+    private ServerSettingsProfile LoadServerSettingsProfile()
+    {
+        try
+        {
+            return ServerSettingsProfileStore.Load(_paths.ServerSettingsProfilePath)
+                   ?? ServerSettingsProfile.CreateDefault();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not load the server settings profile; defaults are in use. " + ex.Message);
+            return ServerSettingsProfile.CreateDefault();
+        }
+    }
 }

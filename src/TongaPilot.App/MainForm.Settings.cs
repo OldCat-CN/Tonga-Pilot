@@ -155,6 +155,8 @@ public sealed partial class MainForm
         _configPathLabel = new Label { AutoSize = true, ForeColor = UiTheme.TextMuted };
         _launcherSettingsPathLabel = new Label { AutoSize = true, ForeColor = UiTheme.TextMuted };
         _logPathLabel = new Label { AutoSize = true, ForeColor = UiTheme.TextMuted };
+        _roomProfilePathLabel = new Label { AutoSize = true, ForeColor = UiTheme.TextMuted };
+        _rulesProfilePathLabel = new Label { AutoSize = true, ForeColor = UiTheme.TextMuted };
         root.Controls.Add(new Label { Text = "TONGA 配置", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) }, 0, row);
         root.Controls.Add(_configPathLabel, 1, row);
         root.SetColumnSpan(_configPathLabel, 2);
@@ -166,6 +168,14 @@ public sealed partial class MainForm
         root.Controls.Add(new Label { Text = "启动器日志", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) }, 0, row);
         root.Controls.Add(_logPathLabel, 1, row);
         root.SetColumnSpan(_logPathLabel, 2);
+        row++;
+        root.Controls.Add(new Label { Text = "房间默认值", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) }, 0, row);
+        root.Controls.Add(_roomProfilePathLabel, 1, row);
+        root.SetColumnSpan(_roomProfilePathLabel, 2);
+        row++;
+        root.Controls.Add(new Label { Text = "服务器规则", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) }, 0, row);
+        root.Controls.Add(_rulesProfilePathLabel, 1, row);
+        root.SetColumnSpan(_rulesProfilePathLabel, 2);
         row++;
 
         _languageCombo = new HudComboBox
@@ -217,6 +227,8 @@ public sealed partial class MainForm
             SetFeatureUi(false);
             _log.Info("RCON connection closed by user.");
         };
+        var importLegacyHostButton = UiFactory.MakeSmallButton("导入 Tonga.cfg 主机默认值");
+        importLegacyHostButton.Click += (_, _) => ImportLegacyHostDefaults();
         _saveSettingsButton = UiFactory.MakeSmallButton("保存启动器设置");
         _saveSettingsButton.Click += (_, _) =>
         {
@@ -238,6 +250,7 @@ public sealed partial class MainForm
 
         operations.Controls.Add(_attachFromSettingsButton);
         operations.Controls.Add(_disconnectButton);
+        operations.Controls.Add(importLegacyHostButton);
         operations.Controls.Add(_saveSettingsButton);
         operations.Controls.Add(_reloadConfigButton);
         operations.Controls.Add(_copyDiagnosticsButton);
@@ -305,6 +318,8 @@ public sealed partial class MainForm
         _configPathLabel.Text = _paths.ConfigPath;
         _launcherSettingsPathLabel.Text = _paths.LauncherSettingsPath;
         _logPathLabel.Text = _paths.LauncherLogPath;
+        _roomProfilePathLabel.Text = _paths.RoomProfilePath;
+        _rulesProfilePathLabel.Text = _paths.ServerSettingsProfilePath;
         SyncLanguageSelectors();
         UpdateDllHashLabel();
     }
@@ -620,6 +635,63 @@ public sealed partial class MainForm
         }
     }
 
+    private void ImportLegacyHostDefaults()
+    {
+        if (!File.Exists(_paths.ConfigPath))
+        {
+            UiMessageBox.Show(this, Loc.T("未找到 Tonga.cfg。"), Loc.T("导入旧版主机默认值"),
+                MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        if (UiMessageBox.Show(this,
+                Loc.T("将从 Tonga.cfg 导入服务器名称、人数、刷新率、兵力值、回合时间和准备阶段等非密码字段到启动器配置；不会修改 Tonga.cfg，也不会导入加入密码或 RCON 密码。继续？"),
+                Loc.T("导入旧版主机默认值"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            var legacy = TongaConfig.Load(_paths);
+            var imported = LegacyTongaHostImport.ReadNonSecretHostDefaults(legacy);
+            var room = _roomProfile.Clone();
+            room.ServerName = imported.ServerName;
+            room.MaxPlayers = imported.MaxPlayers;
+            room.TickRate = imported.TickRate;
+            room.IsSpectator = imported.IsSpectator;
+
+            var rules = _serverSettingsProfile.Clone();
+            rules.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey],
+                imported.TicketCountScale);
+            rules.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey],
+                imported.RoundTimeLimit);
+            rules.SetBoolean(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey],
+                imported.DisablePreRound);
+
+            if (File.Exists(_paths.RoomProfilePath))
+                File.Copy(_paths.RoomProfilePath, _paths.RoomProfilePath + ".bak", overwrite: true);
+            if (File.Exists(_paths.ServerSettingsProfilePath))
+                File.Copy(_paths.ServerSettingsProfilePath, _paths.ServerSettingsProfilePath + ".bak", overwrite: true);
+
+            LauncherRoomProfileStore.Save(_paths.RoomProfilePath, room);
+            ServerSettingsProfileStore.Save(_paths.ServerSettingsProfilePath, rules);
+            _roomProfile = room;
+            _serverSettingsProfile = rules;
+            _pages.BindFromSettings();
+            _log.Info("Imported non-secret host defaults from Tonga.cfg (passwords not imported).");
+            UiMessageBox.Show(this,
+                Loc.T("已导入 Tonga.cfg 的非密码主机默认值；不会导入密码。"),
+                Loc.T("导入旧版主机默认值"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Could not import Tonga.cfg host defaults: " + ex.Message);
+            UiMessageBox.Show(this, Loc.T("无法读取 Tonga.cfg，请检查文件后重试。"),
+                Loc.T("导入旧版主机默认值"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
     private void CopyDiagnostics()
     {
         try
@@ -632,6 +704,10 @@ public sealed partial class MainForm
             sb.AppendLine("Tonga.cfg: " + _paths.ConfigPath);
             sb.AppendLine("Launcher settings: " + _paths.LauncherSettingsPath);
             sb.AppendLine("Launcher log: " + _paths.LauncherLogPath);
+            sb.AppendLine("Launcher data: " + _paths.LauncherDataDirectory);
+            sb.AppendLine("Room profile: " + _paths.RoomProfilePath);
+            sb.AppendLine("Server rules profile: " + _paths.ServerSettingsProfilePath);
+            sb.AppendLine("Portable launcher mode: " + (_paths.IsPortableLauncherData ? "yes" : "no"));
             sb.AppendLine("BFV path: " + (_bfvPathBox.Text.Trim().Length == 0 ? "(not set)" : _bfvPathBox.Text.Trim()));
             var running = BfvLocator.FindRunning();
             sb.AppendLine("Running BFV: " + (running is null

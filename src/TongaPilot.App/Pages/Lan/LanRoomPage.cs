@@ -71,8 +71,8 @@ internal sealed class LanRoomPage : AppPage
         if (Host.LanSession.Current is not null)
             return;
 
-        var host = HostSettings.FromConfig(Host.Config);
-        _editor.Bind(host, false, Host.Settings.HostLevel, Host.Settings.HostMode);
+        var host = Host.RoomProfile.ToHostSettings(Host.ServerSettingsProfile);
+        _editor.Bind(host, false, host.Level, host.Mode);
         _editor.SetUseProxyVisible(false);
         _loadedRevision = -1;
     }
@@ -84,9 +84,11 @@ internal sealed class LanRoomPage : AppPage
         if (snapshot is null)
             return;
 
-        Host.Settings.HostLevel = snapshot.Settings.Level;
-        Host.Settings.HostMode = snapshot.Settings.Mode;
-        Host.Settings.HostUseProxy = false;
+        var room = Host.RoomProfile.Clone();
+        room.Level = snapshot.Settings.Level;
+        room.Mode = snapshot.Settings.Mode;
+        room.UseProxy = false;
+        Host.SaveRoomProfile(room);
     }
 
     public override object? CaptureLanguageState() =>
@@ -304,8 +306,8 @@ internal sealed class LanRoomPage : AppPage
             BackColor = Color.Transparent,
             Margin = new Padding(0, 2, 0, 0)
         };
-        _saveConfigButton = UiFactory.MakeSmallButton("保存主机设置到 Tonga.cfg");
-        _saveConfigButton.Click += (_, _) => SaveHostSettingsToConfig(showSuccess: true);
+        _saveConfigButton = UiFactory.MakeSmallButton("保存为房间默认设置");
+        _saveConfigButton.Click += (_, _) => SaveHostSettingsToRoomProfile(showSuccess: true);
         _rotationButton = UiFactory.MakeSmallButton("地图轮换");
         _rotationButton.Click += (_, _) => Host.Navigate(PageIds.Rotation);
         _serverSettingsButton = UiFactory.MakeSmallButton("服务器设置");
@@ -441,9 +443,7 @@ internal sealed class LanRoomPage : AppPage
             // session before asking the runtime to restart the map.
             LanRuntimeMode.ArmHost(Host.Paths, room.RoomId, room.GamePort, host.ServerName);
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            Host.Settings.HostLevel = host.Level;
-            Host.Settings.HostMode = host.Mode;
-            Host.Settings.HostUseProxy = host.UseProxy;
+            SaveAppliedRules(host);
             Host.LanSession.UpdateHosting(host);
             _loadedRevision = Host.LanSession.Revision;
             Host.RoomRoster.Clear();
@@ -489,9 +489,7 @@ internal sealed class LanRoomPage : AppPage
         try
         {
             await Host.SendRconAsync(RconCommands.UpdateServer(host), Host.Lifetime);
-            Host.Settings.HostLevel = host.Level;
-            Host.Settings.HostMode = host.Mode;
-            Host.Settings.HostUseProxy = host.UseProxy;
+            SaveAppliedRules(host);
             Host.Log.Info($"LAN server update command sent: name='{host.ServerName}', maxPlayers={host.MaxPlayers}, " +
                           $"ticketCount={host.TicketCountScale}, roundTime={host.RoundTimeLimit}, " +
                           $"disablePreRound={host.DisablePreRound}.");
@@ -571,6 +569,7 @@ internal sealed class LanRoomPage : AppPage
             var host = _editor.Read(out _);
             if (host is not null)
             {
+                SaveAppliedRules(host);
                 Host.LanSession.UpdateHosting(host);
                 _loadedRevision = Host.LanSession.Revision;
             }
@@ -602,7 +601,7 @@ internal sealed class LanRoomPage : AppPage
         return host;
     }
 
-    private void SaveHostSettingsToConfig(bool showSuccess)
+    private void SaveHostSettingsToRoomProfile(bool showSuccess)
     {
         var host = ReadSettings();
         if (host is null)
@@ -610,13 +609,12 @@ internal sealed class LanRoomPage : AppPage
 
         try
         {
-            host.ApplyToConfig(Host.Config);
-            TongaConfigStore.Save(Host.Config, Host.Paths);
-            Host.Settings.HostLevel = host.Level;
-            Host.Settings.HostMode = host.Mode;
-            Host.Settings.HostUseProxy = host.UseProxy;
-            Host.Settings.Save(Host.Paths.LauncherSettingsPath);
-            Host.Log.Info("LAN host settings saved to Tonga.cfg (password not logged).");
+            var room = LauncherRoomProfile.FromHostSettings(host);
+            var rules = Host.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Host.SaveRoomProfile(room);
+            Host.SaveServerSettingsProfile(rules);
+            Host.Log.Info("LAN room defaults saved to launcher profiles (password not logged).");
             if (showSuccess)
             {
                 UiMessageBox.Show(View, Loc.T("设置已保存。"),
@@ -625,12 +623,26 @@ internal sealed class LanRoomPage : AppPage
         }
         catch (Exception ex)
         {
-            Host.Log.Error("Could not save LAN host settings: " + ex.Message);
+            Host.Log.Error("Could not save LAN room defaults: " + ex.Message);
             if (showSuccess)
             {
                 UiMessageBox.Show(View, Loc.T("无法保存配置，请检查文件权限后重试。"),
                     Loc.T("保存失败"), MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+    }
+
+    private void SaveAppliedRules(HostSettings host)
+    {
+        try
+        {
+            var rules = Host.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Host.SaveServerSettingsProfile(rules);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not save the applied LAN rule values: " + ex.Message);
         }
     }
 

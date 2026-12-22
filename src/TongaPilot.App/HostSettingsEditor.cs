@@ -91,14 +91,14 @@ internal sealed class HostSettingsEditor
         _maxPlayers = MakeNumeric(1, 256);
         AddRow("最大玩家数", _maxPlayers);
 
-        _ticketCount = new UiSnapSlider(0, 300, 10, " %", unlimitedAtZero: true);
+        _ticketCount = new UiSnapSlider(0, 300, 1, " %", unlimitedAtZero: true);
         AddRow("兵力值 (TicketCountScale)", _ticketCount);
 
-        _roundTime = new UiSnapSlider(0, 300, 10, " %");
+        _roundTime = new UiSnapSlider(0, 300, 1, " %");
         AddRow("回合时间", _roundTime);
 
         _tickRate = MakeNumeric(0, 120);
-        AddRow("Tickrate", _tickRate);
+        AddRow("刷新率", _tickRate);
 
         var flags = new FlowLayoutPanel
         {

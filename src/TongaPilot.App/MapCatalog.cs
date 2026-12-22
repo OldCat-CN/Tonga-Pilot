@@ -236,6 +236,15 @@ internal static class MapCatalog
 
     public static string ReadMapValue(ComboBox combo)
     {
+        // Fixed-list map selectors keep the internal value on the selected
+        // item. The displayed text is localized and may still be the previous
+        // language during a language switch, so never parse it back.
+        if (combo.DropDownStyle == ComboBoxStyle.DropDownList &&
+            combo.SelectedItem is MapChoiceItem fixedChoice)
+        {
+            return fixedChoice.Value;
+        }
+
         var text = combo.Text.Trim();
         if (text.Length == 0)
             return string.Empty;
@@ -258,6 +267,12 @@ internal static class MapCatalog
 
     public static string ReadModeValue(ComboBox combo)
     {
+        if (combo.DropDownStyle == ComboBoxStyle.DropDownList &&
+            combo.SelectedItem is ModeChoiceItem fixedChoice)
+        {
+            return fixedChoice.Value;
+        }
+
         var text = combo.Text.Trim();
         if (text.Length == 0)
             return string.Empty;

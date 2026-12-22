@@ -45,11 +45,8 @@ internal sealed class HostSettingsEditor
         _mapCombo = new HudComboBox
         {
             Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDown,
-            AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems
+            DropDownStyle = ComboBoxStyle.DropDownList
         };
-        UiFactory.PreventAutoSelectAll(_mapCombo);
         foreach (var map in MapCatalog.KnownMaps)
             AddMapChoice(map);
         _mapCombo.TextChanged += (_, _) => UpdateMapHint();
@@ -68,11 +65,8 @@ internal sealed class HostSettingsEditor
         _modeCombo = new HudComboBox
         {
             Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDown,
-            AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems
+            DropDownStyle = ComboBoxStyle.DropDownList
         };
-        UiFactory.PreventAutoSelectAll(_modeCombo);
         foreach (var mode in MapCatalog.KnownModes)
             AddModeChoice(mode);
         _modeCombo.TextChanged += (_, _) => UpdateModeHint();
@@ -91,10 +85,10 @@ internal sealed class HostSettingsEditor
         _maxPlayers = MakeNumeric(1, 256);
         AddRow("最大玩家数", _maxPlayers);
 
-        _ticketCount = new UiSnapSlider(0, 300, 1, " %", unlimitedAtZero: true);
+        _ticketCount = new UiSnapSlider(0, 300, 10, " %", unlimitedAtZero: true);
         AddRow("兵力值 (TicketCountScale)", _ticketCount);
 
-        _roundTime = new UiSnapSlider(0, 300, 1, " %");
+        _roundTime = new UiSnapSlider(0, 300, 10, " %");
         AddRow("回合时间", _roundTime);
 
         _tickRate = MakeNumeric(0, 120);
@@ -108,7 +102,7 @@ internal sealed class HostSettingsEditor
             BackColor = Color.Transparent
         };
         _disablePreRound = new UiCheckBox { Text = "禁用准备阶段", AutoSize = true };
-        _spectator = new UiCheckBox { Text = "旁观者模式 (IsSpectator)", AutoSize = true };
+        _spectator = new UiCheckBox { Text = "主持者观战", AutoSize = true };
         _useProxy = new UiCheckBox { Text = "使用代理 (UseProxy)", AutoSize = true };
         flags.Controls.Add(_disablePreRound);
         flags.Controls.Add(_spectator);
@@ -191,6 +185,19 @@ internal sealed class HostSettingsEditor
         UiFactory.DeferClearSelection(_modeCombo);
     }
 
+    /// <summary>
+    /// Re-applies the selected internal values so a fixed-list ComboBox
+    /// redraws the localized display text after a language switch that
+    /// happened while the owning page was hidden.
+    /// </summary>
+    public void RefreshSelectedValues()
+    {
+        var map = MapText;
+        var mode = ModeText;
+        SelectMapValue(map);
+        SelectModeValue(mode);
+    }
+
     public void SetDisablePreRound(bool value) => _disablePreRound.Checked = value;
 
     public void SetUseProxyVisible(bool visible)
@@ -239,9 +246,9 @@ internal sealed class HostSettingsEditor
         if (string.IsNullOrWhiteSpace(settings.ServerName))
             validationError = Loc.T("请输入服务器名称。");
         else if (string.IsNullOrWhiteSpace(settings.Level))
-            validationError = Loc.T("请输入地图路径。");
+            validationError = Loc.T("请选择地图。");
         else if (string.IsNullOrWhiteSpace(settings.Mode))
-            validationError = Loc.T("请输入游戏模式。");
+            validationError = Loc.T("请选择游戏模式。");
 
         return settings;
     }

@@ -438,12 +438,49 @@ public sealed partial class MainForm
 
         try
         {
-            await rcon.SendAsync(RconCommands.ReturnToLobby(), _lifetime.Token);
-            _log.Info("Requested BFV lobby return with the disconnect console command.");
+            // TONGA answers rejected console commands with an "error" frame.
+            // Try the documented BFV command first and fall back to the
+            // Key Value form accepted by runtimes that parse consolecmd as a
+            // setting assignment. A successful command has no error frame.
+            if (await TrySendConsoleCommandAsync(rcon, RconCommands.ReturnToLobby()))
+            {
+                _log.Info("Requested BFV lobby return with the disconnect console command.");
+                return;
+            }
+
+            _log.Warn("The runtime rejected the bare disconnect command; retrying with the Key Value form.");
+            if (await TrySendConsoleCommandAsync(rcon, RconCommands.ReturnToLobbyKeyValue()))
+                _log.Info("Requested BFV lobby return with the disconnect Key Value command.");
+            else
+                _log.Warn("The runtime rejected both lobby-return command forms; the launcher room will still close.");
         }
         catch (Exception ex)
         {
             _log.Warn("Could not request BFV lobby return: " + ex.Message);
+        }
+    }
+
+    private async Task<bool> TrySendConsoleCommandAsync(RconClient rcon, System.Text.Json.Nodes.JsonObject command)
+    {
+        var rejected = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnMessage(RconMessage message)
+        {
+            if (string.Equals(message.Command, "error", StringComparison.OrdinalIgnoreCase))
+                rejected.TrySetResult(true);
+        }
+
+        rcon.MessageReceived += OnMessage;
+        try
+        {
+            await rcon.SendAsync(command, _lifetime.Token);
+            var completed = await Task.WhenAny(
+                rejected.Task,
+                Task.Delay(TimeSpan.FromMilliseconds(700), _lifetime.Token));
+            return completed != rejected.Task;
+        }
+        finally
+        {
+            rcon.MessageReceived -= OnMessage;
         }
     }
 

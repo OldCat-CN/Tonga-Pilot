@@ -6,19 +6,12 @@ namespace TongaPilot;
 
 internal sealed class MainMenuPage : AppPage
 {
-    private Button? _roomConsoleButton;
     private FlowLayoutPanel? _toolPanel;
 
     public MainMenuPage(ILauncherHost host)
         : base(PageIds.MainMenu, "主菜单", host)
     {
         BuildUi();
-        UpdateRoomConsoleButton();
-    }
-
-    public override void OnActivated()
-    {
-        UpdateRoomConsoleButton();
     }
 
     public override void OnDpiChanged()
@@ -187,11 +180,7 @@ internal sealed class MainMenuPage : AppPage
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
-        _roomConsoleButton = AddToolButton(tools, "房间控制台", () => Host.Navigate(PageIds.RoomConsole));
-        AddToolButton(tools, "地图轮换", () => Host.Navigate(PageIds.Rotation));
-        AddToolButton(tools, "服务器设置", () => Host.Navigate(PageIds.ServerSettings));
         AddToolButton(tools, "控制台", () => Host.Navigate(PageIds.Console));
-        AddToolButton(tools, "管理", () => Host.Navigate(PageIds.Admin));
         AddToolButton(tools, "设置与诊断", () => Host.Navigate(PageIds.Settings));
         _toolPanel = tools;
         tools.Resize += (_, _) => ResizeToolButtons(tools);
@@ -234,14 +223,6 @@ internal sealed class MainMenuPage : AppPage
             if (button.Height != height)
                 button.Height = height;
         }
-    }
-
-    private void UpdateRoomConsoleButton()
-    {
-        if (_roomConsoleButton is null || _roomConsoleButton.IsDisposed)
-            return;
-
-        _roomConsoleButton.Visible = Host.RoomSession.Current is not null;
     }
 
     private static LauncherCardPanel BuildMainMenuAction(string title, string description, Action click)

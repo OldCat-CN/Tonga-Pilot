@@ -1,6 +1,6 @@
 # TONGA 运行时接口与行为约束
 
-当前版本：0.16.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前版本：0.18.2（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
@@ -57,9 +57,10 @@
 - `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`%APPDATA%\TONGA\Profiles`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。启动器的规则、房间默认值和日志不依赖迁移这些运行时文件。
 - `%APPDATA%\TONGA\lan-mode.bin` 是 0.10.0 启动器与 LAN 补丁运行时共享的 312 字节短期会话文件：启动器写入（15 分钟过期），运行时在工作线程启动时读取；在线 Rendezvous 路径不会读取或写入该文件。
 - `Tonga.cfg` 的 `preround` 兼容视图仍按原版 `NO_PREROUND` 语义解析（`1` 表示禁用准备阶段），但不再是启动器主机默认值的来源。启动器使用 `ServerSettingsProfile` 中的 `Game.DisablePreRound`，通过 `HostSettingsRuleSync` 映射到 `HostSettings.DisablePreRound`；原版切换运行中的准备阶段时会发送 `consolecmd` 的 `Game.DisablePreRound 1/0`。运行中切换的立即生效范围仍需在真实 BFV 中验证。
-- 启动器不再自动读写 `ServerSettings.txt`；服务器规则保存在 `%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`，原版规则文件和 `Tonga.cfg` 主机字段只通过界面显式导入，且不导入加入密码或 RCON 密码。`Tonga.cfg` 仅保留 RCON 凭据窄写入（保留未知字段）。`Tonga.dll` 的文件位置与运行时数据根无关；运行时数据仍使用 `APPDATA`，日志的 `TONGA_LOG_DIR` 覆盖不属于配置隔离方案。
-- 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd`，其 `m_Value` 为 `disconnect`，尝试离开当前主机对局并返回 BFV 大厅；当前实现的命令形状有离线测试，真实 BFV 中的实际返回大厅效果尚未验证。发送失败不会阻止启动器关闭房间。
-- 原版 TONGA 启动器的 `ticketcount` 与 `roundtime` 都使用 0–300% 的滑块；`ticketcount` 为 0 时界面显示 `UNLIMITED`，`roundtime` 为 0 时显示 `0 %`。本版按该范围提供滑块，精度为 1%；三个重叠值通过 `HostSettingsRuleSync` 在主机表单与规则 profile 间共用。
+- 启动器不再自动读写 `ServerSettings.txt`；服务器规则保存在 `%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`。0.18.0 起界面按 BFV 官方社区游戏 6 类展示 47 个官方项（其中 26 项已对接、21 项保留灰显占位）；目录和 profile 仍保留 5 个 Tonga 扩展项，但 0.18.2 起右侧面板不再显示扩展区，其中 `Game.DisablePreRound` 由房间设置左侧复选框维护。灰显项没有 raw key/runtime field，不发送。0.17.0 起移除原始文本分类、原始文本编辑和旧 `ServerSettings.txt` 导入入口；`ServerSettingsStore`/`ServerSettingsDocument` 仅保留为 Core 兼容 API。`Tonga.cfg` 主机字段仍可在设置页显式导入，且不导入加入密码或 RCON 密码。`Tonga.cfg` 仅保留 RCON 凭据窄写入（保留未知字段）。`Tonga.dll` 的文件位置与运行时数据根无关；运行时数据仍使用 `APPDATA`，日志的 `TONGA_LOG_DIR` 覆盖不属于配置隔离方案。
+- 0.17.0 从服务器设置目录移除机械巨兽、精英兵种、制式步枪、单动式步枪、无上限弹匣、永久迷雾、地图投票、延迟锁定、观战延迟和队伍平衡等战地一遗留项；旧 profile 在加载时会清理这些键，运行时若仍上报这些字段只作为未知字段保留。0.18.0 的官方分类和灰显占位只是启动器展示模型，底层仍只使用 `misc`/`scales`/`weapons`/`vehicles`/`kits` 五组字段；`RuntimeSettingsSnapshot` 仍按 `ByRuntimeKey` 中已对接的 31 项解析。`recon/scouts`、`self-loading rifles`、`class gadgets`、`explosives`、`minimap spotting` 等映射按设计标注为待实测，未验证前不改变运行时字段或极性。`Game.DisablePreRound` 默认启用，房间名称缺省为 `TongaPilot` + 四位随机数字。
+- 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd` `disconnect`，并等待运行时返回 `error`；若被拒绝则重试 TONGA 的 `Key Value` 形式 `disconnect 1`。两种命令形状都有离线测试，真实 BFV 中的返回大厅效果尚未验证；发送失败不会阻止启动器关闭房间。
+- 原版 TONGA 启动器的 `ticketcount` 与 `roundtime` 都使用 0–300% 的滑块；`ticketcount` 为 0 时界面显示 `UNLIMITED`，`roundtime` 为 0 时显示 `0 %`。本版按该范围提供滑块：房间设置页拖动按 10% 吸附；服务器规则页拖动按 10% 吸附并保留 1% 数值输入。三个重叠值通过 `HostSettingsRuleSync` 在主机表单与规则 profile 间共用。
 - 只有 RCON 凭据窄写入等明确操作会更新 `Tonga.cfg`，必须保留未知字段及其原 JSON 类型；只更新明确修改的键。
 - 启动器自有数据默认位于 `%LOCALAPPDATA%\TongaPilot`：`settings.json`、`profiles\room.json`、`profiles\server-settings.json` 和 `logs\launcher.log`；不再探测程序目录写权限，显式便携数据目录仅作为 API/调用方选项保留。
 - 首次启动可从旧程序目录和 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器文件，并保留旧文件；旧 `settings.json` 的 map/mode/UseProxy 迁移到房间 profile。不复制 `Tonga.cfg`、`ServerSettings.txt` 或运行时身份/状态文件。

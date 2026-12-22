@@ -325,6 +325,10 @@ internal static class Program
         var lobby = RconCommands.ReturnToLobby();
         Check((string?)lobby["command"] == "consolecmd" && (string?)lobby["m_Value"] == "disconnect",
             "return-to-lobby command must use BFV's disconnect console command");
+        var lobbyKeyValue = RconCommands.ReturnToLobbyKeyValue();
+        Check((string?)lobbyKeyValue["command"] == "consolecmd" &&
+              (string?)lobbyKeyValue["m_Value"] == "disconnect 1",
+            "return-to-lobby Key Value fallback is wrong");
         return Task.CompletedTask;
     }
 
@@ -661,10 +665,29 @@ internal static class Program
                   "Waiting for BFV initialization; if this takes unusually long, check the Steam/EA launch chain and sign-in state",
                 "long-wait BFV initialization text was not translated");
             Check(LauncherLocalization.T("菲耶尔 652") == "Fjell 652", "official map name was not translated");
+            Check(LauncherLocalization.T("下一张地图") == "Next Map" &&
+                  LauncherLocalization.F("{0} 项轮转", 3) == "3 rotation item(s)" &&
+                  LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
+                  LauncherLocalization.T("轮转队列") == "Rotation Queue",
+                "map rotation preview text was not translated");
+            Check(LauncherLocalization.T("迷你地图标记") == "Minimap Spotting" &&
+                  LauncherLocalization.T("医疗兵") == "Medic" &&
+                  LauncherLocalization.T("配备") == "Gadgets" &&
+                  LauncherLocalization.T("其他") == "Other" &&
+                  LauncherLocalization.T("侦察兵") == "Recon" &&
+                  LauncherLocalization.T("反载具发射器") == "Anti-Vehicle Launcher" &&
+                  LauncherLocalization.T("副武器/手枪") == "Sidearms" &&
+                  LauncherLocalization.T("主持者观战") == "Host as Spectator" &&
+                  LauncherLocalization.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。") ==
+                  "The current Tonga.dll does not expose this setting field yet; the control is disabled for now.",
+                "BFV server setting labels were not translated");
             Check(LauncherLocalization.T("征服（大型）") == "Conquest (Large)", "mode variant name was not translated");
             Check(LauncherLocalization.T("最后一战") == "Final Stand", "Final Stand mode name was not translated");
             Check(LauncherLocalization.T("游戏模式示例：Conquest0") == "Game mode example: Conquest0",
                 "mode example hint was not translated");
+            Check(LauncherLocalization.T("服务器设置页仅房主可以进入；请先创建并主持在线或局域网房间。") ==
+                  "The Server Settings page is only available to the room host. Create and host an online or LAN room first.",
+                "server settings page host-only text was not translated");
             Check(LauncherLocalization.T("局域网房间设置") == "LAN Match Setup",
                 "LAN English overlay was not loaded");
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
@@ -1559,25 +1582,64 @@ internal static class Program
     private static Task ServerSettingsCatalogAndProfile()
     {
         var definitions = ServerSettingsCatalog.All;
-        Check(definitions.Count == 41, "the catalog must contain 41 definitions");
-        Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 41,
-            "server settings raw keys must be unique");
-        Check(definitions.Select(definition => definition.RuntimeKey).Distinct(StringComparer.Ordinal).Count() == 41,
-            "server settings runtime fields must be unique");
-        Check(ServerSettingsCatalog.InGroup(ServerSettingGroup.Advanced).Count() == 19 &&
+        Check(definitions.Count == 52, "the catalog must show 47 official and 5 extension definitions");
+        Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52,
+            "all catalog ids must be unique");
+        Check(ServerSettingsCatalog.Supported.Count == 31 &&
+              ServerSettingsCatalog.Official.Count == 47 &&
+              ServerSettingsCatalog.Extensions.Count == 5,
+            "supported/official/extension catalog counts are wrong");
+        Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 31 &&
+              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 31,
+            "supported server settings keys and runtime fields must be unique");
+        Check(definitions.Where(definition => !definition.IsSupported).All(definition => definition.RuntimeKey is null),
+            "unimplemented catalog entries must not have runtime fields");
+        Check(ServerSettingsCatalog.InGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Gadgets).Count() == 9 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Other).Count() == 15 &&
               ServerSettingsCatalog.InGroup(ServerSettingGroup.Rules).Count() == 5 &&
-              ServerSettingsCatalog.InGroup(ServerSettingGroup.Weapons).Count() == 10 &&
-              ServerSettingsCatalog.InGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
-              ServerSettingsCatalog.InGroup(ServerSettingGroup.Classes).Count() == 5,
-            "catalog group counts do not match the original TONGA page");
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
+              ServerSettingsCatalog.InGroup(ServerSettingGroup.Weapons).Count() == 15,
+            "catalog group counts do not match the official/extension catalog");
+        Check(ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Gadgets).Count() == 8 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Other).Count() == 12 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Rules).Count() == 5 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
+              ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Weapons).Count() == 14,
+            "official group counts do not match the BFV Community Games catalog");
+        Check(ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Gadgets).Count() == 1 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 12 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Rules).Count() == 5 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Weapons).Count() == 7,
+            "supported group counts are wrong");
+        var gadgetPlaceholder = ServerSettingsCatalog.ById["Official.Gadgets.AmmoSupply"];
+        Check(!gadgetPlaceholder.IsSupported &&
+              gadgetPlaceholder.IsOfficial &&
+              gadgetPlaceholder.RuntimeKey is null &&
+              !ServerSettingsCatalog.ByKey.ContainsKey(gadgetPlaceholder.Key),
+            "unimplemented official gadgets must stay disabled and non-persisted");
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"].IsMappingUnverified,
+            "known mapping-uncertain fields must be marked");
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].Source == ServerSettingSource.TongaExtension &&
+              ServerSettingsCatalog.ByKey["Game.DisablePreRound"].Source == ServerSettingSource.BfvHost &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].IsExtension,
+            "extension and host settings must not be counted as official");
 
         var noHud = ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"];
-        var spectatorDelay = ServerSettingsCatalog.ByKey["SyncedGame.SpectatorDelay"];
-        var autoBalance = ServerSettingsCatalog.ByKey["BFServer.AutoBalance"];
-        Check(noHud.IsInverted && spectatorDelay.IsInverted && autoBalance.IsInverted,
-            "known inverse UI semantics were not marked");
+        Check(noHud.IsInverted, "known inverse UI semantics were not marked");
         Check(ServerSettingsCatalog.ByKey.ContainsKey("SyncedSoldierSettings.AimAssistSlowdownEnabled"),
             "the aim-assist setting uses the wrong raw key");
+        Check(!ServerSettingsCatalog.ByKey.ContainsKey("BFServer.BehemothsEnabled") &&
+              !ServerSettingsCatalog.ByKey.ContainsKey("BFServer.EliteKitEnabled") &&
+              !ServerSettingsCatalog.ByKey.ContainsKey("SyncedBFSettings.EnableWeaponsForAll") &&
+              !ServerSettingsCatalog.ByKey.ContainsKey("SyncedBFSettings.EnableSingleActionRifle") &&
+              !ServerSettingsCatalog.ByKey.ContainsKey("SyncedBFSettings.EnableMapVoting") &&
+              !ServerSettingsCatalog.ByKey.ContainsKey("SyncedGame.LockLatency"),
+            "BF1-only server settings were not removed from the BFV catalog");
 
         var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
         var round = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
@@ -1602,12 +1664,19 @@ internal static class Program
             "direct boolean serialization is wrong");
 
         var profile = ServerSettingsProfile.CreateDefault();
-        Check(profile.Values.Count == 41 && profile.GetPercent(ticket) == 199,
-            "default profile must contain all 41 settings and preserve the launcher ticket default");
+        Check(profile.Values.Count == 31 && profile.GetPercent(ticket) == 199,
+            "default profile must contain all 31 settings and preserve the launcher ticket default");
+        var preRound = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey];
+        Check(profile.GetBoolean(preRound) && ServerSettingsCatalog.SerializeBoolean(preRound, true) == "1",
+            "the default profile must enable DisablePreRound");
         profile.SetPercent(ticket, 211);
         profile.SetBoolean(noHud, false);
         Check(profile.GetRaw(ticket) == "2.110000" && profile.GetRaw(noHud) == "1",
             "typed profile setters did not preserve raw policy");
+        profile.Values["SyncedGame.LockLatency"] = "1";
+        profile.Normalize();
+        Check(!profile.Values.ContainsKey("SyncedGame.LockLatency"),
+            "removed BF1 settings must be pruned from loaded profiles");
 
         var document = ServerSettingsDocument.Parse(
             "\r\n# keep this comment\r\n" +
@@ -1629,8 +1698,9 @@ internal static class Program
         var formatted = imported.FormatText();
         Check(formatted.Contains("SyncedBFSettings.RoundTimeLimit 101\n", StringComparison.Ordinal) &&
               formatted.Contains("SyncedBFSettings.TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
-              formatted.Contains("ServerSettings.CustomThing 7\n", StringComparison.Ordinal),
-            "formatted rules text lost known or preserved lines");
+              formatted.Contains("ServerSettings.CustomThing 7\n", StringComparison.Ordinal) &&
+              !formatted.Contains("Official.", StringComparison.Ordinal),
+            "formatted rules text lost known or preserved lines or included a placeholder");
 
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotRulesTests-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
@@ -1666,9 +1736,8 @@ internal static class Program
                     ["nametags"] = true,
                     ["hud"] = false,
                     ["3d spotting"] = true,
-                    ["unlimited magazines"] = false,
-                    ["disable spectator delay"] = true,
-                    ["disable team balancer"] = false,
+                    ["disable pre-round"] = true,
+                    ["behemoths"] = true,
                     ["unknown setting"] = 3
                 },
                 ["scales"] = new JsonObject
@@ -1691,7 +1760,6 @@ internal static class Program
                 },
                 ["kits"] = new JsonObject
                 {
-                    ["elite classes"] = false,
                     ["scouts"] = true
                 },
                 ["extra"] = new JsonObject { ["x"] = 1 }
@@ -1702,8 +1770,8 @@ internal static class Program
               snapshot.HasValues && snapshot.SourceCommand == "greeting",
             "a settings greeting was not captured");
         Check(snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], out var hud) && !hud &&
-              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedGame.SpectatorDelay"], out var delay) && delay &&
-              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["BFServer.AutoBalance"], out var balance) && !balance,
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey], out var preRound) &&
+              preRound,
             "runtime boolean and inverted polarity mapping is wrong");
         Check(snapshot.TryGetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], out var ticket) &&
               ticket == 211 &&
@@ -1713,6 +1781,8 @@ internal static class Program
         Check(snapshot.UnknownFields.Any(field => field.Contains("misc/unknown setting", StringComparison.Ordinal)) &&
               snapshot.UnknownFields.Any(field => field.Contains("extra/x", StringComparison.Ordinal)),
             "unknown runtime settings were not retained");
+        Check(snapshot.UnknownFields.Any(field => field.Contains("misc/behemoths", StringComparison.Ordinal)),
+            "removed BF1 runtime fields must stay unknown instead of being mapped");
 
         var mainsettings = new JsonObject
         {
@@ -1738,6 +1808,14 @@ internal static class Program
 
     private static Task LauncherRoomProfileIsolation()
     {
+        var defaults = LauncherRoomProfile.CreateDefault();
+        Check(defaults.ServerName.Length == 14 &&
+              defaults.ServerName.StartsWith("TongaPilot", StringComparison.Ordinal) &&
+              defaults.ServerName[10..].All(char.IsAsciiDigit),
+            "the default room name must be TongaPilot plus four digits");
+        Check(new HostSettings().DisablePreRound,
+            "the default host settings must enable DisablePreRound");
+
         var rules = ServerSettingsProfile.CreateDefault();
         var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
         var round = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];

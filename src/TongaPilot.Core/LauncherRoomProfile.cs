@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -23,7 +24,21 @@ public sealed class LauncherRoomProfile
     public bool IsSpectator { get; set; }
     public bool UseProxy { get; set; }
 
-    public static LauncherRoomProfile CreateDefault() => new();
+    public static LauncherRoomProfile CreateDefault() => new()
+    {
+        ServerName = CreateDefaultServerName()
+    };
+
+    /// <summary>
+    /// Generated default for a new/blank room profile: TongaPilot plus four
+    /// random decimal digits. The value is persisted with the profile so it
+    /// stays stable across launches.
+    /// </summary>
+    public static string CreateDefaultServerName()
+    {
+        var suffix = Random.Shared.Next(0, 10000).ToString("D4", CultureInfo.InvariantCulture);
+        return "TongaPilot" + suffix;
+    }
 
     public HostSettings ToHostSettings(ServerSettingsProfile rules, string password = "")
     {

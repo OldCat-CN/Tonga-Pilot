@@ -13,6 +13,7 @@ namespace TongaPilot;
 internal sealed class OnlineHostPage : AppPage
 {
     private HostSettingsEditor _editor = null!;
+    private ServerSettingsPanel _serverSettings = null!;
     private UiCheckBox _saveToConfig = null!;
     private Button _startButton = null!;
     private Button _updateButton = null!;
@@ -22,7 +23,7 @@ internal sealed class OnlineHostPage : AppPage
     public OnlineHostPage(ILauncherHost host)
         : base(PageIds.OnlineSetup, "在线房间设置", host)
     {
-        View.AutoScroll = true;
+        View.AutoScroll = false;
         BuildUi();
         Host.MapOptions.MapSuggested += OnMapSuggested;
         Host.MapOptions.ModeSuggested += OnModeSuggested;
@@ -31,13 +32,28 @@ internal sealed class OnlineHostPage : AppPage
     public override void OnActivated()
     {
         _editor.ClearSelection();
+        _editor.RefreshSelectedValues();
+        _serverSettings.OnActivated();
+    }
+
+    public override void OnDeactivated()
+    {
+        _serverSettings.OnDeactivated();
+    }
+
+    public override void OnFeatureAccessChanged(bool granted)
+    {
+        _serverSettings.OnFeatureAccessChanged(granted);
     }
 
     public override void BindFromSettings()
     {
         var host = Host.RoomProfile.ToHostSettings(Host.ServerSettingsProfile);
         _editor.Bind(host, host.UseProxy, host.Level, host.Mode);
+        _serverSettings.BindFromSettings();
     }
+
+    public override bool ConfirmClose() => _serverSettings.ConfirmClose();
 
     public override void SaveToSettings()
     {
@@ -63,12 +79,14 @@ internal sealed class OnlineHostPage : AppPage
     {
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();
+        _serverSettings.RefreshLanguage();
     }
 
     public override void Dispose()
     {
         Host.MapOptions.MapSuggested -= OnMapSuggested;
         Host.MapOptions.ModeSuggested -= OnModeSuggested;
+        _serverSettings.Dispose();
     }
 
     private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
@@ -77,6 +95,67 @@ internal sealed class OnlineHostPage : AppPage
 
     private void BuildUi()
     {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            MinimumSize = new Size(820, 560)
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var header = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        header.Controls.Add(new Label
+        {
+            Text = "在线房间设置",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextPrimary,
+            Font = UiTheme.PageTitleFont,
+            Margin = new Padding(0, 2, 12, 0)
+        });
+        header.Controls.Add(new Label
+        {
+            Text = "// ONLINE ROOM SETUP",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.Accent,
+            Font = UiTheme.TechBoldFont,
+            Margin = new Padding(0, 8, 0, 0)
+        });
+        root.Controls.Add(header, 0, 0);
+        root.SetColumnSpan(header, 2);
+
+        root.Controls.Add(BuildRoomCard(), 0, 1);
+        root.Controls.Add(BuildServerSettingsCard(), 1, 1);
+        View.Controls.Add(root);
+    }
+
+    private Control BuildRoomCard()
+    {
+        var card = new LauncherCardPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Padding = new Padding(14, 12, 14, 12),
+            Margin = new Padding(0, 0, 8, 0),
+            CardColor = UiTheme.CardFillSoft,
+            BorderColor = UiTheme.CardBorder
+        };
+
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -84,29 +163,19 @@ internal sealed class OnlineHostPage : AppPage
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
             BackColor = Color.Transparent,
-            Padding = new Padding(4)
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var row = 0;
-        var title = new Label
-        {
-            Text = "在线房间设置",
-            AutoSize = true,
-            Font = UiTheme.PageTitleFont,
-            Margin = new Padding(0, 4, 0, 4)
-        };
-        layout.Controls.Add(title, 0, row);
-        layout.SetColumnSpan(title, 2);
-        row++;
-
         var explanation = new Label
         {
             Text = "设置房间参数后创建在线对战。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
-            Margin = new Padding(0, 0, 0, 10)
+            Margin = new Padding(0, 0, 0, 8)
         };
         layout.Controls.Add(explanation, 0, row);
         layout.SetColumnSpan(explanation, 2);
@@ -155,13 +224,31 @@ internal sealed class OnlineHostPage : AppPage
             Text = "创建或更新会切换当前 BFV 会话。地图路径和模式须与当前 TONGA 运行时兼容。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
-            Margin = new Padding(0, 12, 0, 8),
-            MaximumSize = new Size(900, 0)
+            Margin = new Padding(0, 12, 0, 8)
         };
         layout.Controls.Add(warning, 0, row);
         layout.SetColumnSpan(warning, 2);
 
-        View.Controls.Add(layout);
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private Control BuildServerSettingsCard()
+    {
+        var card = new LauncherCardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(10, 8, 10, 8),
+            Margin = new Padding(0),
+            CardColor = UiTheme.CardFillSoft,
+            BorderColor = UiTheme.CardBorder
+        };
+        _serverSettings = new ServerSettingsPanel(Host, compact: true)
+        {
+            Dock = DockStyle.Fill
+        };
+        card.Controls.Add(_serverSettings);
+        return card;
     }
 
     private HostSettings? ReadSettings(out string? validationError)

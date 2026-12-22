@@ -57,6 +57,7 @@ internal sealed class LanRoomPage : AppPage
     {
         ApplySession(rebindWhenRevisionMatches: false);
         _editor.ClearSelection();
+        _editor.RefreshSelectedValues();
         RefreshStatusText();
         _playerControl.OnActivated();
     }

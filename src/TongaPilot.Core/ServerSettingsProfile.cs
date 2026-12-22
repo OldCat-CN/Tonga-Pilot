@@ -23,7 +23,7 @@ public sealed class ServerSettingsProfile
     public static ServerSettingsProfile CreateDefault()
     {
         var profile = new ServerSettingsProfile();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
             profile.Values[definition.Key] = ServerSettingsCatalog.DefaultRaw(definition);
         return profile;
     }
@@ -100,11 +100,16 @@ public sealed class ServerSettingsProfile
         SchemaVersion = CurrentSchemaVersion;
         Values ??= new Dictionary<string, string>(StringComparer.Ordinal);
         ExtraLines ??= new List<string>();
-        foreach (var definition in ServerSettingsCatalog.All)
+        foreach (var definition in ServerSettingsCatalog.Supported)
         {
             if (!Values.TryGetValue(definition.Key, out var raw) || string.IsNullOrWhiteSpace(raw))
                 Values[definition.Key] = ServerSettingsCatalog.DefaultRaw(definition);
         }
+
+        // Drop keys that belonged to the removed Battlefield 1 catalog so an
+        // old profile cannot keep transmitting BF1-only settings.
+        foreach (var key in Values.Keys.Where(key => !ServerSettingsCatalog.ByKey.ContainsKey(key)).ToArray())
+            Values.Remove(key);
     }
 
     public ServerSettingsProfile Clone()

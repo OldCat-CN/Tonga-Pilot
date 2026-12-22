@@ -17,7 +17,7 @@ public sealed class HostSettings
     public int TicketCountScale { get; set; } = 199;
     public int RoundTimeLimit { get; set; } = 100;
     public int TickRate { get; set; } = 1;
-    public bool DisablePreRound { get; set; }
+    public bool DisablePreRound { get; set; } = true;
     public bool IsSpectator { get; set; }
     public bool UseProxy { get; set; }
 }

@@ -433,5 +433,19 @@
   "等待 BFV 初始化": "Waiting for BFV initialization",
   "等待 BFV 初始化；长时间无进展时请检查 Steam/EA 启动链和登录状态": "Waiting for BFV initialization; if this takes unusually long, check the Steam/EA launch chain and sign-in state",
   "等待控制端口/RCON 认证": "Waiting for control port / RCON authentication",
-  "等待控制端口/RCON 认证；长时间无进展时请检查 Steam/EA 启动链和登录状态": "Waiting for control port / RCON authentication; if this takes unusually long, check the Steam/EA launch chain and sign-in state"
+  "等待控制端口/RCON 认证；长时间无进展时请检查 Steam/EA 启动链和登录状态": "Waiting for control port / RCON authentication; if this takes unusually long, check the Steam/EA launch chain and sign-in state",
+  "请选择地图。": "Select a map.",
+  "请选择游戏模式。": "Select a game mode.",
+  "请先选择地图和游戏模式。": "Select a map and game mode first.",
+  "地图名称和游戏模式不支持输入，请从下拉列表选择。": "Map names and game modes cannot be typed; choose them from the drop-down lists.",
+  "下一张地图": "Next Map",
+  "轮转可视化": "Rotation Preview",
+  "轮转队列": "Rotation Queue",
+  "{0} 项轮转": "{0} rotation item(s)",
+  "{0} 项后续": "{0} upcoming",
+  "{0} 回合": "{0} round(s)",
+  "{0}  ·  {1} 回合": "{0}  ·  {1} round(s)",
+  "轮换格式无效：第 {0} 行。修正后这里会显示即将开始的地图和轮转队列。": "Invalid rotation format on line {0}. Fix it to preview the next map and the queue.",
+  "添加轮换条目后，这里会显示下一张地图的缩略图和完整轮转队列。": "Add rotation entries to see the next map thumbnail and the full queue here.",
+  "每行：地图路径;模式;回合数。地图和模式只允许从下拉列表选择；发送会更新运行中的服务器。": "Each line: map path;mode;rounds. Map and mode can only be selected from the drop-down lists; sending updates the running server."
 }

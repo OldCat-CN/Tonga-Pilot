@@ -1,0 +1,928 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using TongaPilot.Core;
+
+namespace TongaPilot;
+
+internal sealed class ServerSettingsPanel : UserControl
+{
+    private static readonly string[] CategoryOrder = { "Advanced", "Rules", "Weapons", "Vehicles", "Classes" };
+
+    private static readonly Dictionary<string, string> CategorySources = new()
+    {
+        ["Advanced"] = "高级",
+        ["Rules"] = "规则",
+        ["Weapons"] = "武器",
+        ["Vehicles"] = "载具",
+        ["Classes"] = "兵种"
+    };
+
+    private readonly ILauncherHost _host;
+    private readonly bool _compact;
+    private readonly ToolTip _toolTip = new();
+    private readonly System.Windows.Forms.Timer _runtimeTimer = new() { Interval = 1000 };
+    private readonly Dictionary<string, UiCheckBox> _boolChecks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UiSnapSlider> _ruleSliders = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, UiNumericUpDown> _ruleNumerics = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Label> _ruleLabels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Button> _categoryButtons = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Control> _categoryPanels = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Label> _groupHeadings = new(StringComparer.Ordinal);
+
+    private ServerSettingsProfile _profile;
+    private Panel _contentHost = null!;
+    private Label _titleLabel = null!;
+    private Label _pathLabel = null!;
+    private Label _runtimeLabel = null!;
+    private Label _applyHintLabel = null!;
+    private Label _statusLabel = null!;
+    private Label _dirtyLabel = null!;
+    private Button _saveButton = null!;
+    private Button _applyButton = null!;
+    private Button _reloadButton = null!;
+    private Button _defaultsButton = null!;
+    private string _activeCategory = string.Empty;
+    private string _statusSource = "尚未载入服务器规则。";
+    private object?[] _statusArgs = Array.Empty<object?>();
+    private Color _statusColor = UiTheme.TextMuted;
+    private bool _dirty;
+    private bool _suppressChanges;
+    private string _baseProfileSignature = string.Empty;
+
+    public ServerSettingsPanel(ILauncherHost host, bool compact)
+    {
+        _host = host ?? throw new ArgumentNullException(nameof(host));
+        _compact = compact;
+        _profile = _host.ServerSettingsProfile.Clone();
+        _baseProfileSignature = _host.ServerSettingsProfile.FormatText();
+
+        Dock = DockStyle.Fill;
+        BackColor = Color.Transparent;
+        Margin = new Padding(0);
+        AutoScaleMode = AutoScaleMode.Inherit;
+
+        BuildUi();
+        RefreshLanguage();
+        RefreshControlsFromProfile();
+        ShowCategory("Advanced", force: true);
+        SetDirty(false);
+        UpdateApplyAvailability();
+        RefreshRuntimeStatus();
+        SetStatus("已载入启动器规则配置。", UiTheme.TextMuted);
+
+        _runtimeTimer.Tick += (_, _) => RefreshRuntimeStatus();
+    }
+
+    public void OnActivated()
+    {
+        var sharedSignature = _host.ServerSettingsProfile.FormatText();
+        if (!_dirty)
+        {
+            _profile = _host.ServerSettingsProfile.Clone();
+            _baseProfileSignature = sharedSignature;
+            RefreshControlsFromProfile();
+            SetDirty(false);
+            SetStatus("已载入启动器规则配置。", UiTheme.TextMuted);
+        }
+        else if (!string.Equals(sharedSignature, _baseProfileSignature, StringComparison.Ordinal) &&
+                 UiMessageBox.Show(this,
+                     Loc.T("规则配置已在其他页面更新。当前有未保存修改，是否重新载入并丢弃这些修改？"),
+                     Loc.T("服务器设置"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
+        {
+            _profile = _host.ServerSettingsProfile.Clone();
+            _baseProfileSignature = sharedSignature;
+            RefreshControlsFromProfile();
+            SetDirty(false);
+            SetStatus("已重新载入启动器规则配置。", UiTheme.TextMuted);
+        }
+
+        UpdateApplyAvailability();
+        RefreshRuntimeStatus();
+        _runtimeTimer.Start();
+    }
+
+    public void OnDeactivated()
+    {
+        _runtimeTimer.Stop();
+    }
+
+    public void OnFeatureAccessChanged(bool granted)
+    {
+        if (!granted)
+            _runtimeTimer.Stop();
+        UpdateApplyAvailability();
+    }
+
+    public void BindFromSettings()
+    {
+        if (_dirty)
+            return;
+        _profile = _host.ServerSettingsProfile.Clone();
+        RefreshControlsFromProfile();
+        SetDirty(false);
+        UpdateApplyAvailability();
+        RefreshRuntimeStatus();
+    }
+
+    public void RefreshLanguage()
+    {
+        _titleLabel.Text = Loc.T("服务器设置");
+        _pathLabel.Text = Loc.F("启动器规则配置: {0}", _host.Paths.ServerSettingsProfilePath);
+        _pathLabel.Visible = !_compact;
+        _saveButton.Text = Loc.T("保存规则");
+        _applyButton.Text = Loc.T("应用到主机");
+        _reloadButton.Text = Loc.T("重新载入");
+        _defaultsButton.Text = Loc.T("恢复默认");
+
+        foreach (var pair in _categoryButtons)
+        {
+            if (CategorySources.TryGetValue(pair.Key, out var source))
+                pair.Value.Text = Loc.T(source);
+        }
+
+        foreach (var definition in ServerSettingsCatalog.All)
+        {
+            if (_boolChecks.TryGetValue(definition.Key, out var check))
+                check.Text = Loc.T(definition.Label);
+            if (_ruleLabels.TryGetValue(definition.Key, out var label))
+                label.Text = Loc.T(definition.Label);
+        }
+
+        foreach (var group in new[] { ServerSettingGroup.Advanced, ServerSettingGroup.Rules, ServerSettingGroup.Weapons, ServerSettingGroup.Vehicles, ServerSettingGroup.Classes })
+        {
+            if (!_groupHeadings.TryGetValue(group.ToString(), out var heading))
+                continue;
+            if (CategorySources.TryGetValue(group.ToString(), out var source))
+            {
+                heading.Text = Loc.F("{0}（{1} 项）", Loc.T(source),
+                    ServerSettingsCatalog.InGroup(group).Count());
+            }
+        }
+
+        RefreshDirtyLabel();
+        RefreshStatus();
+        RefreshRuntimeStatus();
+        UpdateApplyAvailability();
+        ApplyTooltips();
+    }
+
+    public bool ConfirmClose()
+    {
+        if (!_dirty)
+            return true;
+
+        var result = UiMessageBox.Show(_host.UiRoot,
+            Loc.T("服务器规则有未保存的修改。是否保存后退出？选择“否”将丢弃修改。"),
+            Loc.T("服务器设置"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Warning);
+        if (result == DialogResult.Cancel)
+            return false;
+        if (result == DialogResult.No)
+            return true;
+        return SaveCurrentProfile(showStatus: true);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _runtimeTimer.Stop();
+            _runtimeTimer.Dispose();
+            _toolTip.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void BuildUi()
+    {
+        _statusLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 6, 0, 0),
+            MaximumSize = new Size(1100, 0)
+        };
+
+        if (_compact)
+        {
+            var compactRoot = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4,
+                BackColor = Color.Transparent,
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+            compactRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            compactRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            compactRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+            compactRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            compactRoot.Controls.Add(BuildHeader(), 0, 0);
+            compactRoot.Controls.Add(BuildCompactCategoryBar(), 0, 1);
+            compactRoot.Controls.Add(BuildContentHost(), 0, 2);
+            compactRoot.Controls.Add(_statusLabel, 0, 3);
+            Controls.Add(compactRoot);
+            return;
+        }
+
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 178));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var header = BuildHeader();
+        root.Controls.Add(header, 0, 0);
+        root.SetColumnSpan(header, 2);
+        root.Controls.Add(BuildCategoryRail(), 0, 1);
+        root.Controls.Add(BuildContentHost(), 1, 1);
+        root.Controls.Add(_statusLabel, 0, 2);
+        root.SetColumnSpan(_statusLabel, 2);
+
+        Controls.Add(root);
+    }
+
+    private Control BuildCompactCategoryBar()
+    {
+        var bar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 4),
+            Padding = new Padding(0)
+        };
+        bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        bar.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var buttons = new FlowLayoutPanel
+        {
+            Name = "CategoryButtons",
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        foreach (var key in CategoryOrder)
+        {
+            var button = CreateCategoryButton(key);
+            button.Width = 88;
+            button.Height = 32;
+            button.Margin = new Padding(0, 0, 6, 4);
+            buttons.Controls.Add(button);
+        }
+
+        _dirtyLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 2, 0, 0)
+        };
+        bar.Controls.Add(buttons, 0, 0);
+        bar.Controls.Add(_dirtyLabel, 0, 1);
+        return bar;
+    }
+
+    private Button CreateCategoryButton(string key)
+    {
+        var button = UiFactory.MakeSmallButton(CategorySources[key]);
+        button.Click += (_, _) => ShowCategory(key);
+        _categoryButtons[key] = button;
+        return button;
+    }
+
+    private Control BuildHeader()
+    {
+        var header = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 4,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 8),
+            Padding = new Padding(0)
+        };
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        _titleLabel = new Label
+        {
+            Text = "服务器设置",
+            AutoSize = true,
+            ForeColor = UiTheme.TextPrimary,
+            BackColor = Color.Transparent,
+            Font = UiTheme.PageTitleFont,
+            Margin = new Padding(0, 0, 12, 2)
+        };
+        header.Controls.Add(_titleLabel, 0, 0);
+
+        _pathLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            MaximumSize = new Size(1100, 0),
+            Margin = new Padding(0, 0, 0, 2)
+        };
+        header.Controls.Add(_pathLabel, 0, 1);
+
+        _runtimeLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            MaximumSize = new Size(1100, 0),
+            Margin = new Padding(0, 0, 0, 2)
+        };
+        header.Controls.Add(_runtimeLabel, 0, 2);
+
+        var actions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 2, 0, 0)
+        };
+        _saveButton = UiFactory.MakeActionButton("保存规则");
+        _saveButton.Click += (_, _) => SaveCurrentProfile();
+        _applyButton = UiFactory.MakeActionButton("应用到主机");
+        _applyButton.Click += async (_, _) => await ApplyAsync();
+        _reloadButton = UiFactory.MakeSmallButton("重新载入");
+        _reloadButton.Click += (_, _) => ReloadFromHost(confirmUnsaved: true);
+        _defaultsButton = UiFactory.MakeSmallButton("恢复默认");
+        _defaultsButton.Click += (_, _) => RestoreDefaults();
+        actions.Controls.Add(_saveButton);
+        actions.Controls.Add(_applyButton);
+        actions.Controls.Add(_reloadButton);
+        actions.Controls.Add(_defaultsButton);
+        header.Controls.Add(actions, 0, 3);
+
+        _applyHintLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            MaximumSize = new Size(1100, 0),
+            Margin = new Padding(0, 4, 0, 0)
+        };
+        header.Controls.Add(_applyHintLabel, 0, 4);
+        header.RowCount = 5;
+        header.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        return header;
+    }
+
+    private Control BuildCategoryRail()
+    {
+        var rail = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 10, 0),
+            Padding = new Padding(0)
+        };
+        rail.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        rail.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var buttons = new FlowLayoutPanel
+        {
+            Name = "CategoryButtons",
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        foreach (var key in CategoryOrder)
+        {
+            var button = CreateCategoryButton(key);
+            button.Width = 160;
+            button.Height = 36;
+            button.Margin = new Padding(0, 0, 0, 6);
+            buttons.Controls.Add(button);
+        }
+
+        rail.Controls.Add(buttons, 0, 0);
+
+        _dirtyLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 8, 0, 0)
+        };
+        rail.Controls.Add(_dirtyLabel, 0, 1);
+        return rail;
+    }
+
+    private Control BuildContentHost()
+    {
+        _contentHost = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+
+        foreach (var group in new[] { ServerSettingGroup.Advanced, ServerSettingGroup.Rules, ServerSettingGroup.Weapons, ServerSettingGroup.Vehicles, ServerSettingGroup.Classes })
+        {
+            _categoryPanels[group.ToString()] = group == ServerSettingGroup.Rules
+                ? BuildRulesPanel(group)
+                : BuildBooleanPanel(group);
+            _contentHost.Controls.Add(_categoryPanels[group.ToString()]);
+        }
+
+        foreach (var panel in _categoryPanels.Values)
+            panel.Visible = false;
+        return _contentHost;
+    }
+
+    private Control BuildBooleanPanel(ServerSettingGroup group)
+    {
+        const int columns = 2;
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = columns,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        for (var column = 0; column < columns; column++)
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f / columns));
+
+        var heading = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Font = UiTheme.SectionFont,
+            Margin = new Padding(4, 0, 0, 8)
+        };
+        layout.Controls.Add(heading, 0, 0);
+        layout.SetColumnSpan(heading, columns);
+        _groupHeadings[group.ToString()] = heading;
+
+        var definitions = ServerSettingsCatalog.InGroup(group).ToArray();
+        for (var index = 0; index < definitions.Length; index++)
+        {
+            var definition = definitions[index];
+            var check = new UiCheckBox
+            {
+                Text = definition.Label,
+                AutoSize = false,
+                Dock = DockStyle.Fill,
+                Height = 30,
+                Margin = new Padding(4, 2, 4, 2)
+            };
+            check.CheckedChanged += (_, _) => OnStructuredChanged();
+            _boolChecks[definition.Key] = check;
+            layout.Controls.Add(check, index % columns, 1 + index / columns);
+        }
+
+        return layout;
+    }
+
+    private Control BuildRulesPanel(ServerSettingGroup group)
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 3,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 32));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 68));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        var heading = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Font = UiTheme.SectionFont,
+            Margin = new Padding(4, 0, 0, 8)
+        };
+        layout.Controls.Add(heading, 0, 0);
+        layout.SetColumnSpan(heading, 3);
+        _groupHeadings[group.ToString()] = heading;
+
+        var row = 1;
+        foreach (var definition in ServerSettingsCatalog.InGroup(group))
+        {
+            var label = new Label
+            {
+                AutoSize = true,
+                Anchor = AnchorStyles.Left,
+                ForeColor = UiTheme.TextPrimary,
+                BackColor = Color.Transparent,
+                Margin = new Padding(4, 0, 10, 0)
+            };
+            _ruleLabels[definition.Key] = label;
+
+            var slider = new UiSnapSlider(
+                0,
+                300,
+                10,
+                " %",
+                unlimitedAtZero: definition.Key == ServerSettingsCatalog.TicketCountScaleKey);
+            _ruleSliders[definition.Key] = slider;
+
+            var numeric = UiFactory.MakeNumeric(0, 300);
+            numeric.Width = 86;
+            numeric.MinimumSize = new Size(72, UiTheme.InputHeight);
+            numeric.Margin = new Padding(8, 0, 0, 0);
+            _ruleNumerics[definition.Key] = numeric;
+
+            slider.ValueChanged += (_, _) =>
+            {
+                if (_suppressChanges)
+                    return;
+                var value = slider.Value;
+                _suppressChanges = true;
+                numeric.Value = value;
+                _suppressChanges = false;
+                OnStructuredChanged();
+            };
+            numeric.ValueChanged += (_, _) =>
+            {
+                if (_suppressChanges)
+                    return;
+                _suppressChanges = true;
+                slider.Value = (int)Math.Round(numeric.Value);
+                _suppressChanges = false;
+                OnStructuredChanged();
+            };
+
+            layout.Controls.Add(label, 0, row);
+            layout.Controls.Add(slider, 1, row);
+            layout.Controls.Add(numeric, 2, row);
+            row++;
+        }
+
+        return layout;
+    }
+
+    private void OnStructuredChanged()
+    {
+        if (_suppressChanges)
+            return;
+        SetDirty(true);
+    }
+
+    private void SetDirty(bool dirty)
+    {
+        _dirty = dirty;
+        RefreshDirtyLabel();
+    }
+
+    private void RefreshDirtyLabel()
+    {
+        if (_dirtyLabel is null || _dirtyLabel.IsDisposed)
+            return;
+        _dirtyLabel.ForeColor = _dirty ? UiTheme.Warning : UiTheme.TextMuted;
+        _dirtyLabel.Text = Loc.T(_dirty ? "有未保存的修改" : "没有未保存的修改");
+    }
+
+    private void RefreshControlsFromProfile()
+    {
+        if (_boolChecks.Count == 0)
+            return;
+
+        _suppressChanges = true;
+        try
+        {
+            foreach (var definition in ServerSettingsCatalog.All)
+            {
+                if (definition.Kind == ServerSettingValueKind.Boolean)
+                {
+                    if (_boolChecks.TryGetValue(definition.Key, out var check))
+                        check.Checked = _profile.GetBoolean(definition);
+                }
+                else
+                {
+                    var percent = _profile.GetPercent(definition);
+                    if (_ruleSliders.TryGetValue(definition.Key, out var slider))
+                        slider.Value = percent;
+                    if (_ruleNumerics.TryGetValue(definition.Key, out var numeric))
+                        numeric.Value = percent;
+                }
+            }
+        }
+        finally
+        {
+            _suppressChanges = false;
+        }
+    }
+
+    private ServerSettingsProfile ReadControlsIntoProfile()
+    {
+        var profile = _profile.Clone();
+        foreach (var definition in ServerSettingsCatalog.All)
+        {
+            if (definition.Kind == ServerSettingValueKind.Boolean)
+            {
+                if (_boolChecks.TryGetValue(definition.Key, out var check))
+                    profile.SetBoolean(definition, check.Checked);
+            }
+            else
+            {
+                if (_ruleNumerics.TryGetValue(definition.Key, out var numeric))
+                    profile.SetPercent(definition, (int)Math.Round(numeric.Value));
+            }
+        }
+
+        return profile;
+    }
+
+    private void ShowCategory(string key, bool force = false)
+    {
+        if (!force && string.Equals(_activeCategory, key, StringComparison.Ordinal))
+            return;
+
+        if (!string.IsNullOrEmpty(_activeCategory))
+            _profile = ReadControlsIntoProfile();
+
+        _activeCategory = key;
+        foreach (var pair in _categoryPanels)
+            pair.Value.Visible = string.Equals(pair.Key, key, StringComparison.Ordinal);
+        _contentHost.AutoScroll = true;
+        _contentHost.AutoScrollPosition = new Point(0, 0);
+
+        foreach (var pair in _categoryButtons)
+        {
+            if (pair.Value is UiButton button)
+            {
+                button.Variant = string.Equals(pair.Key, key, StringComparison.Ordinal)
+                    ? UiButtonVariant.Primary
+                    : UiButtonVariant.Secondary;
+                button.Invalidate();
+            }
+        }
+    }
+
+    private void SaveCurrentProfile()
+    {
+        SaveCurrentProfile(showStatus: true);
+    }
+
+    private bool SaveCurrentProfile(bool showStatus)
+    {
+        _profile = ReadControlsIntoProfile();
+
+        try
+        {
+            var saved = _profile.Clone();
+            _host.SaveServerSettingsProfile(saved);
+            _profile = _host.ServerSettingsProfile.Clone();
+            _baseProfileSignature = _host.ServerSettingsProfile.FormatText();
+            SetDirty(false);
+            RefreshRuntimeStatus();
+            if (showStatus)
+                SetStatus("{0:HH:mm:ss} 已保存规则到启动器配置。", UiTheme.Success, DateTime.Now);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _host.Log.Error("Could not save server rules profile: " + ex.Message);
+            SetStatus("保存服务器规则失败。", UiTheme.Error);
+            if (showStatus)
+            {
+                UiMessageBox.Show(this, Loc.T("无法保存规则，请检查文件权限后重试。"),
+                    Loc.T("保存失败"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            return false;
+        }
+    }
+
+    private async Task ApplyAsync()
+    {
+        UpdateApplyAvailability();
+        if (!_applyButton.Enabled)
+        {
+            SetStatus("当前没有活动主机；请先创建或进入主机，再应用规则。", UiTheme.Warning);
+            return;
+        }
+
+        if (UiMessageBox.Show(this,
+                Loc.T("将保存规则并发送到当前主机。部分设置可能需要下一回合生效。继续？"),
+                Loc.T("应用服务器规则"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        if (!SaveCurrentProfile(showStatus: false))
+            return;
+
+        if (!await _host.EnsureRuntimeAsync())
+            return;
+
+        try
+        {
+            var text = _profile.FormatText();
+            await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
+            _host.Log.Info($"Server rules sent ({ServerSettingsCatalog.All.Count} known settings, " +
+                          $"{_profile.ExtraLines.Count} extra lines).");
+            SetStatus("已发送服务器规则；请在运行时回读中确认，部分设置可能需下一回合生效。", UiTheme.Success);
+        }
+        catch (Exception ex)
+        {
+            _host.Log.Error("Server rules send failed: " + ex.Message);
+            SetStatus("发送服务器规则失败。", UiTheme.Error);
+            UiMessageBox.Show(this, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
+                Loc.T("服务器设置"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    private void ReloadFromHost(bool confirmUnsaved)
+    {
+        if (confirmUnsaved && _dirty &&
+            UiMessageBox.Show(this,
+                Loc.T("当前修改尚未保存，继续重新载入将丢弃修改。是否继续？"),
+                Loc.T("服务器设置"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        _profile = _host.ServerSettingsProfile.Clone();
+        _baseProfileSignature = _host.ServerSettingsProfile.FormatText();
+        RefreshControlsFromProfile();
+        SetDirty(false);
+        UpdateApplyAvailability();
+        RefreshRuntimeStatus();
+        SetStatus("已重新载入启动器规则配置。", UiTheme.TextMuted);
+    }
+
+    private void RestoreDefaults()
+    {
+        if (UiMessageBox.Show(this,
+                Loc.F("将把 {0} 项恢复为启动器默认值，并保留未知/自定义行。继续？",
+                    ServerSettingsCatalog.All.Count),
+                Loc.T("恢复默认"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        var defaults = ServerSettingsProfile.CreateDefault();
+        defaults.ExtraLines = new List<string>(_profile.ExtraLines);
+        _profile = defaults;
+        RefreshControlsFromProfile();
+        SetDirty(true);
+        SetStatus("已恢复默认值；尚未保存。", UiTheme.Warning);
+    }
+
+    private void RefreshRuntimeStatus()
+    {
+        if (_runtimeLabel is null || _runtimeLabel.IsDisposed)
+            return;
+
+        var snapshot = _host.RuntimeSettings;
+        if (snapshot is null || !snapshot.HasValues)
+        {
+            _runtimeLabel.Text = Loc.T("运行时当前设置: 尚未读取");
+            return;
+        }
+
+        var available = 0;
+        var differences = 0;
+        var differenceLabels = new List<string>();
+        var saved = _host.ServerSettingsProfile;
+        foreach (var definition in ServerSettingsCatalog.All)
+        {
+            if (!snapshot.TryGetRaw(definition, out var runtimeRaw))
+                continue;
+            available++;
+            if (string.Equals(runtimeRaw, saved.GetRaw(definition), StringComparison.Ordinal))
+                continue;
+            differences++;
+            differenceLabels.Add(Loc.T(definition.Label));
+        }
+
+        if (differences == 0)
+        {
+            _runtimeLabel.Text = Loc.F(
+                "运行时当前设置: {0} 项可用，与本地已保存值一致（{1:HH:mm:ss}）",
+                available,
+                snapshot.CapturedAt.LocalDateTime);
+            return;
+        }
+
+        var preview = string.Join(Loc.T("、"), differenceLabels.Take(4));
+        if (differenceLabels.Count > 4)
+            preview += " " + Loc.F("等 {0} 项", differenceLabels.Count - 4);
+        _runtimeLabel.Text = Loc.F(
+            "运行时当前设置: {0} 项可用，{1} 项与本地已保存值不同: {2}（{3:HH:mm:ss}）",
+            available,
+            differences,
+            preview,
+            snapshot.CapturedAt.LocalDateTime);
+    }
+
+    private void UpdateApplyAvailability()
+    {
+        if (_applyButton is null || _applyButton.IsDisposed)
+            return;
+
+        var hasHost = _host.RoomSession.Current is not null || _host.LanSession.Current is not null;
+        _applyButton.Enabled = hasHost && _host.IsRconAuthenticated;
+        _applyHintLabel.ForeColor = hasHost ? UiTheme.TextMuted : UiTheme.Warning;
+        _applyHintLabel.Text = hasHost
+            ? Loc.T("已检测到活动主机：应用会保存规则并发送到运行时。")
+            : Loc.T("当前没有活动主机：可以保存规则，创建或进入主机后再应用。");
+        _toolTip.SetToolTip(_applyButton, _applyHintLabel.Text);
+    }
+
+    private void ApplyTooltips()
+    {
+        foreach (var pair in _boolChecks)
+        {
+            if (ServerSettingsCatalog.ByKey.TryGetValue(pair.Key, out var definition))
+                _toolTip.SetToolTip(pair.Value, BuildSettingTooltip(definition));
+        }
+
+        foreach (var pair in _ruleSliders)
+        {
+            if (ServerSettingsCatalog.ByKey.TryGetValue(pair.Key, out var definition))
+            {
+                var tip = BuildSettingTooltip(definition);
+                _toolTip.SetToolTip(pair.Value, tip);
+                if (_ruleNumerics.TryGetValue(pair.Key, out var numeric))
+                    _toolTip.SetToolTip(numeric, tip);
+                if (_ruleLabels.TryGetValue(pair.Key, out var label))
+                    _toolTip.SetToolTip(label, tip);
+            }
+        }
+    }
+
+    private static string BuildSettingTooltip(ServerSettingDefinition definition)
+    {
+        var lines = new List<string>
+        {
+            definition.Key,
+            Loc.F("运行时字段: {0}", definition.RuntimeKey)
+        };
+        if (definition.IsInverted)
+            lines.Add(Loc.T("界面值相对于原始键取反。"));
+        if (definition.PolarityUnverified)
+            lines.Add(Loc.T("极性尚未在真实 BFV 中验证。"));
+        if (definition.IsExperimental)
+            lines.Add(Loc.T("实验性设置，BFV 中效果待验证。"));
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    private void SetStatus(string source, Color color, params object?[] args)
+    {
+        _statusSource = source;
+        _statusArgs = args;
+        _statusColor = color;
+        RefreshStatus();
+    }
+
+    private void RefreshStatus()
+    {
+        if (_statusLabel is null || _statusLabel.IsDisposed)
+            return;
+        _statusLabel.Tag = null;
+        _statusLabel.Text = _statusArgs.Length == 0
+            ? Loc.T(_statusSource)
+            : Loc.F(_statusSource, _statusArgs);
+        _statusLabel.ForeColor = _statusColor;
+    }
+}

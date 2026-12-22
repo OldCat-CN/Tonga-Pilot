@@ -179,9 +179,13 @@ internal sealed class HudComboBox : ComboBox
                 0,
                 Math.Max(0, bounds.Width - padding - chevronSpace),
                 bounds.Height);
+            // Draw from the selected item instead of the native window text
+            // so a fixed-list field immediately reflects a new display name
+            // after a language switch.
+            var displayText = SelectedItem?.ToString() ?? Text ?? string.Empty;
             TextRenderer.DrawText(
                 graphics,
-                Text ?? string.Empty,
+                displayText,
                 Font,
                 textRect,
                 Enabled ? UiTheme.TextPrimary : UiTheme.DisabledText,

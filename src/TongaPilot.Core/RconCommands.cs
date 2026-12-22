@@ -154,6 +154,12 @@ public static class RconCommands
     /// </summary>
     public static JsonObject ReturnToLobby() => ConsoleCommand("disconnect");
 
+    /// <summary>
+    /// Fallback for TONGA runtimes that parse <c>consolecmd</c> values as
+    /// <c>Key Value</c> pairs. BFV ignores the extra disconnect argument.
+    /// </summary>
+    public static JsonObject ReturnToLobbyKeyValue() => ConsoleCommand("disconnect 1");
+
     public static JsonObject MapRotation(string value)
     {
         return new JsonObject

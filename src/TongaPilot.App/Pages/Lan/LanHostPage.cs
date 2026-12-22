@@ -14,9 +14,9 @@ namespace TongaPilot;
 internal sealed class LanHostPage : AppPage
 {
     private HostSettingsEditor _editor = null!;
+    private ServerSettingsPanel _serverSettings = null!;
     private ComboBox _adapterCombo = null!;
     private Button _refreshAdaptersButton = null!;
-    private UiTextBox _displayNameBox = null!;
     private Button _createButton = null!;
     private Button _stopButton = null!;
     private Button _copyCodeButton = null!;
@@ -31,7 +31,7 @@ internal sealed class LanHostPage : AppPage
     public LanHostPage(ILauncherHost host)
         : base(PageIds.LanSetup, "局域网房间设置", host)
     {
-        View.AutoScroll = true;
+        View.AutoScroll = false;
         BuildUi();
         _lifecycleTimer.Tick += (_, _) => OnLanLifecycleTick();
         Host.MapOptions.MapSuggested += OnMapSuggested;
@@ -47,14 +47,20 @@ internal sealed class LanHostPage : AppPage
         }
 
         _editor.ClearSelection();
+        _editor.RefreshSelectedValues();
+        _serverSettings.OnActivated();
+    }
+
+    public override void OnDeactivated()
+    {
+        _serverSettings.OnDeactivated();
     }
 
     public override void BindFromSettings()
     {
         var host = Host.RoomProfile.ToHostSettings(Host.ServerSettingsProfile);
         _editor.Bind(host, false, host.Level, host.Mode);
-        if (string.IsNullOrWhiteSpace(_displayNameBox.Text))
-            _displayNameBox.Text = host.ServerName;
+        _serverSettings.BindFromSettings();
     }
 
     public override object? CaptureLanguageState() =>
@@ -73,17 +79,21 @@ internal sealed class LanHostPage : AppPage
         RefreshStatusText();
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();
+        _serverSettings.RefreshLanguage();
         _adapterCombo?.Invalidate();
     }
 
     public override void OnFeatureAccessChanged(bool granted)
     {
+        _serverSettings.OnFeatureAccessChanged(granted);
         if (!granted)
         {
             StopLanHostBroadcast(null);
             Host.RoomRoster.Clear();
         }
     }
+
+    public override bool ConfirmClose() => _serverSettings.ConfirmClose();
 
     public override void Dispose()
     {
@@ -92,6 +102,7 @@ internal sealed class LanHostPage : AppPage
         _lifecycleTimer.Stop();
         _lifecycleTimer.Dispose();
         StopLanHostBroadcast(null);
+        _serverSettings.Dispose();
     }
 
     private void SaveAppliedRules(HostSettings host)
@@ -114,6 +125,70 @@ internal sealed class LanHostPage : AppPage
 
     private void BuildUi()
     {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            MinimumSize = new Size(820, 560)
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var header = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        header.Controls.Add(new Label
+        {
+            Text = "局域网房间设置",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextPrimary,
+            Font = UiTheme.PageTitleFont,
+            Margin = new Padding(0, 2, 12, 0)
+        });
+        header.Controls.Add(new Label
+        {
+            Text = "// LAN ROOM SETUP",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.Accent,
+            Font = UiTheme.TechBoldFont,
+            Margin = new Padding(0, 8, 0, 0)
+        });
+        root.Controls.Add(header, 0, 0);
+        root.SetColumnSpan(header, 2);
+
+        root.Controls.Add(BuildRoomCard(), 0, 1);
+        root.Controls.Add(BuildServerSettingsCard(), 1, 1);
+        View.Controls.Add(root);
+        ReloadAdapters();
+        SetStatus("尚未创建局域网房间。");
+        UpdateButtons();
+    }
+
+    private Control BuildRoomCard()
+    {
+        var card = new LauncherCardPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Padding = new Padding(14, 12, 14, 12),
+            Margin = new Padding(0, 0, 8, 0),
+            CardColor = UiTheme.CardFillSoft,
+            BorderColor = UiTheme.CardBorder
+        };
+
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -121,29 +196,19 @@ internal sealed class LanHostPage : AppPage
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
             BackColor = Color.Transparent,
-            Padding = new Padding(4)
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var row = 0;
-        var title = new Label
-        {
-            Text = "局域网房间设置",
-            AutoSize = true,
-            Font = UiTheme.PageTitleFont,
-            Margin = new Padding(0, 4, 0, 4)
-        };
-        layout.Controls.Add(title, 0, row);
-        layout.SetColumnSpan(title, 2);
-        row++;
-
         var explanation = new Label
         {
             Text = "设置房间参数和局域网网卡后创建局域网对战。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
-            Margin = new Padding(0, 0, 0, 10)
+            Margin = new Padding(0, 0, 0, 8)
         };
         layout.Controls.Add(explanation, 0, row);
         layout.SetColumnSpan(explanation, 2);
@@ -156,7 +221,7 @@ internal sealed class LanHostPage : AppPage
         _adapterCombo = new HudComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 340,
+            Width = 300,
             Margin = new Padding(0, 2, 6, 2)
         };
         _adapterCombo.SelectedIndexChanged += (_, _) => UpdateButtons();
@@ -175,19 +240,11 @@ internal sealed class LanHostPage : AppPage
         UiTheme.CenterFlowChildren(adapterRow);
         UiFactory.AddHostRow(layout, row++, "局域网网卡", adapterRow);
 
-        _displayNameBox = new UiTextBox
-        {
-            Dock = DockStyle.Fill,
-            HintText = "局域网中显示的房间名称"
-        };
-        UiFactory.AddHostRow(layout, row++, "局域网显示名称", _displayNameBox);
-
         var note = new Label
         {
             Text = "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
-            MaximumSize = new Size(1000, 0),
             Margin = new Padding(0, 8, 0, 8)
         };
         layout.Controls.Add(note, 0, row);
@@ -222,17 +279,32 @@ internal sealed class LanHostPage : AppPage
         {
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
-            MaximumSize = new Size(1000, 0),
             Margin = new Padding(0, 8, 0, 0),
             Text = "尚未创建局域网房间。"
         };
         layout.Controls.Add(_statusLabel, 0, row);
         layout.SetColumnSpan(_statusLabel, 2);
 
-        View.Controls.Add(layout);
-        ReloadAdapters();
-        SetStatus("尚未创建局域网房间。");
-        UpdateButtons();
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private Control BuildServerSettingsCard()
+    {
+        var card = new LauncherCardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(10, 8, 10, 8),
+            Margin = new Padding(0),
+            CardColor = UiTheme.CardFillSoft,
+            BorderColor = UiTheme.CardBorder
+        };
+        _serverSettings = new ServerSettingsPanel(Host, compact: true)
+        {
+            Dock = DockStyle.Fill
+        };
+        card.Controls.Add(_serverSettings);
+        return card;
     }
 
     private void ReloadAdapters()
@@ -287,7 +359,6 @@ internal sealed class LanHostPage : AppPage
         _copyCodeButton.Enabled = !_hostBusy && running;
         _adapterCombo.Enabled = !_hostBusy && !running;
         _refreshAdaptersButton.Enabled = !_hostBusy && !running;
-        _displayNameBox.Enabled = !_hostBusy && !running;
     }
 
     private async Task CreateLanHostAsync()
@@ -309,11 +380,12 @@ internal sealed class LanHostPage : AppPage
             return;
         }
 
-        var label = _displayNameBox.Text.Trim();
-        if (!LanWire.IsValidLabel(label))
+        // The room name shown in the LAN directory is the same server name
+        // sent to TONGA; there is no separate LAN-only display name.
+        if (!LanWire.IsValidLabel(host.ServerName))
         {
-            UiMessageBox.Show(View, Loc.T("请输入 1–32 个字符的局域网显示名称。"), Loc.T("创建局域网对战"),
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            UiMessageBox.Show(View, Loc.T("局域网服务器名称需为 1–32 个字符，且不能包含控制字符或首尾空格。"),
+                Loc.T("创建局域网对战"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -351,7 +423,7 @@ internal sealed class LanHostPage : AppPage
             Host.RoomRoster.Clear();
             var directory = new LanDirectoryHost(
                 adapterItem.Adapter,
-                label,
+                host.ServerName,
                 presenceProvider: () => BuildLanPresence(host));
             _directoryHost = directory;
             LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);

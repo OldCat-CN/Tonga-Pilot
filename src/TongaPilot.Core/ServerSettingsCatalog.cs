@@ -22,9 +22,11 @@ public enum ServerSettingValueKind
 }
 
 /// <summary>
-/// One entry in the original TONGA 41-item server-settings surface. Runtime
-/// fields use the UI-facing names exposed by TONGA's structured settings
-/// object; raw keys use the ServerSettings.txt spelling.
+/// One entry in the launcher's BFV server-settings surface. The original
+/// TONGA catalog copied the Battlefield 1 rental-server list; BF1-only
+/// entries were removed so the UI only exposes settings relevant to BFV.
+/// Runtime fields use the UI-facing names exposed by TONGA's structured
+/// settings object; raw keys use the ServerSettings.txt spelling.
 /// </summary>
 public sealed class ServerSettingDefinition
 {
@@ -85,52 +87,43 @@ public static class ServerSettingsCatalog
 
     private static readonly ServerSettingDefinition[] Definitions =
     {
-        // Original TONGA "Advanced" page: 19 toggles.
+        // BFV-validated advanced toggles (BF1-only settings were removed).
         Bool("SyncedBFSettings.EnableMinimapSpotting", Advanced, "迷你地图标记", "misc", "minimap spotting", true),
         Bool("SyncedBFSettings.EnableNameTag", Advanced, "名牌", "misc", "nametags", true),
         Bool("SyncedBFSettings.NoHud", Advanced, "抬头显示", "misc", "hud", true, inverted: true),
         Bool("SyncedBFSettings.Enable3dSpotting", Advanced, "3D 索敌", "misc", "3d spotting"),
-        Bool("Game.HasUnlimitedMags", Advanced, "无上限弹匣", "misc", "unlimited magazines", experimental: true),
         Bool("SyncedSoldierSettings.AimAssistSlowdownEnabled", Advanced, "瞄准辅助减速", "misc", "aim assist slowdown", true),
-        Bool("BFServer.EnableAlwaysFog", Advanced, "永久迷雾", "misc", "always fog", experimental: true),
         Bool("SyncedGame.EnableFriendlyFire", Advanced, "友军伤害", "misc", "friendly fire"),
-        Bool("SyncedGame.SpectatorDelay", Advanced, "停用观战延迟", "misc", "disable spectator delay", inverted: true, polarityUnverified: true),
         Bool("BFServer.EnableKillCam", Advanced, "击杀镜头", "misc", "kill cam", true),
         Bool("SyncedBFSettings.OnlySquadLeaderSpawn", Advanced, "只能在小队长附近重生", "misc", "only squad leader spawn"),
-        Bool("Game.DisablePreRound", Advanced, "停用回合前就绪阶段", "misc", "disable pre-round"),
-        Bool("SyncedBFSettings.EnableMapVoting", Advanced, "地图投票", "misc", "map voting", experimental: true),
-        Bool("BFServer.AutoBalance", Advanced, "停用队伍平衡", "misc", "disable team balancer", inverted: true, polarityUnverified: true),
+        Bool("Game.DisablePreRound", Advanced, "禁用准备阶段", "misc", "disable pre-round", defaultBoolean: true),
         Bool("SyncedGame.EnableRegenerateHealth", Advanced, "自动回复生命值", "misc", "regenerate health", true),
         Bool("SyncedGame.Enable3PVehicleCamera", Advanced, "载具第三人称视角", "misc", "vehicle 3p camera", true),
-        Bool("SyncedGame.LockLatency", Advanced, "延迟锁定", "misc", "latency lock", experimental: true),
-        Bool("BFServer.BehemothsEnabled", Advanced, "机械巨兽", "misc", "behemoths", experimental: true),
         Bool("SyncedGame.ForceReloadWholeMags", Advanced, "载入填满弹匣", "misc", "reload full mags"),
 
-        // Original TONGA "Rules" page: 5 percentages.
+        // BFV scale settings: 5 percentages.
         Factor("Server.VehicleRespawnTimeScale", Rules, "载具重置时间", "scales", "vehicle respawn time"),
         Percent("SyncedBFSettings.RoundTimeLimit", Rules, "回合时限", "scales", "round time limit"),
         Factor("SyncedGame.BulletDamageModifier", Rules, "子弹伤害", "scales", "bullet damage"),
         Factor("SyncedBFSettings.TicketCountScale", Rules, "兵力值", "scales", "ticket count", defaultPercent: 199),
         Factor("Server.SoldierRespawnTimeScale", Rules, "重生时间", "scales", "respawn time"),
 
-        // Original TONGA "Weapons" page: 10 restrictions.
+        // BFV weapon restrictions (the BF1-only standard-issue and
+        // single-action rifle restrictions were removed).
         Bool("SyncedBFSettings.EnableMeleeWeapons", Weapons, "近战武器", "weapons", "melee", true),
         Bool("SyncedBFSettings.EnableHandguns", Weapons, "手枪", "weapons", "handgun", true),
         Bool("SyncedBFSettings.EnableGadgets", Weapons, "兵种配备", "weapons", "class gadgets", true),
-        Bool("SyncedBFSettings.EnableWeaponsForAll", Weapons, "制式步枪", "weapons", "standard issue rifles", true),
         Bool("SyncedBFSettings.EnableLightMachineGun", Weapons, "轻机枪", "weapons", "lmg", true),
         Bool("SyncedBFSettings.EnableSemiAutoRifle", Weapons, "半自动步枪", "weapons", "self-loading rifles", true),
         Bool("SyncedBFSettings.EnableShotguns", Weapons, "霰弹枪", "weapons", "shotgun", true),
         Bool("SyncedBFSettings.EnableSubMachineGun", Weapons, "冲锋枪", "weapons", "smg", true),
         Bool("SyncedBFSettings.EnableExplosives", Weapons, "爆炸物", "weapons", "explosives", true),
-        Bool("SyncedBFSettings.EnableSingleActionRifle", Weapons, "单动式步枪", "weapons", "single-action rifles", true),
 
-        // Original TONGA "Vehicles" page: 2 restrictions.
+        // BFV vehicle restrictions: land and air.
         Bool("SyncedBFSettings.EnableLandVehicles", Vehicles, "地面载具", "vehicles", "land vehicles", true),
         Bool("SyncedBFSettings.EnableAirVehicles", Vehicles, "空中载具", "vehicles", "air vehicles", true),
 
-        // Original TONGA "Classes" page: 5 restrictions.
-        Bool("BFServer.EliteKitEnabled", Classes, "精英兵种", "kits", "elite classes", experimental: true),
+        // BFV classes: Assault / Medic / Support / Recon.
         Bool("SyncedBFSettings.Kit1Enabled", Classes, "侦查兵", "kits", "scouts", true),
         Bool("SyncedBFSettings.Kit2Enabled", Classes, "支援兵", "kits", "support", true),
         Bool("SyncedBFSettings.Kit3Enabled", Classes, "突击兵", "kits", "assault", true),

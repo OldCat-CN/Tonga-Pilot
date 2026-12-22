@@ -781,7 +781,20 @@ public sealed partial class MainForm : Form, ILauncherHost
     {
         try
         {
-            return LauncherRoomProfileStore.Load(_paths.RoomProfilePath) ?? LauncherRoomProfile.CreateDefault();
+            var profile = LauncherRoomProfileStore.Load(_paths.RoomProfilePath);
+            if (profile is not null)
+            {
+                if (!string.IsNullOrWhiteSpace(profile.ServerName))
+                    return profile;
+
+                profile.ServerName = LauncherRoomProfile.CreateDefaultServerName();
+                LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
+                return profile;
+            }
+
+            var defaults = LauncherRoomProfile.CreateDefault();
+            LauncherRoomProfileStore.Save(_paths.RoomProfilePath, defaults);
+            return defaults;
         }
         catch (Exception ex)
         {

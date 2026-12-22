@@ -69,6 +69,7 @@ internal sealed class OnlineRoomPage : AppPage
         ApplySession();
         _playerControl.OnActivated();
         _editor.ClearSelection();
+        _editor.RefreshSelectedValues();
         FlushLogLines();
     }
 

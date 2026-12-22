@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -14,6 +16,9 @@ internal sealed class RotationPage : AppPage
     private UiTextBox _textBox = null!;
     private Button _sendButton = null!;
     private Label _statusLabel = null!;
+    private RotationPreviewControl _preview = null!;
+    private Panel _previewScroll = null!;
+    private readonly System.Windows.Forms.Timer _previewTimer = new() { Interval = 180 };
     private string _statusSource = "尚未发送地图轮换。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private Color _statusColor = UiTheme.TextMuted;
@@ -21,8 +26,16 @@ internal sealed class RotationPage : AppPage
     public RotationPage(ILauncherHost host)
         : base(PageIds.Rotation, "地图轮换", host)
     {
-        View.AutoScroll = true;
+        View.AutoScroll = false;
         BuildUi();
+        _previewTimer.Tick += (_, _) =>
+        {
+            _previewTimer.Stop();
+            RefreshPreview();
+        };
+        Host.MapOptions.MapSuggested += OnMapSuggested;
+        Host.MapOptions.ModeSuggested += OnModeSuggested;
+        RefreshPreview();
     }
 
     public override void OnActivated()
@@ -31,6 +44,14 @@ internal sealed class RotationPage : AppPage
         UiFactory.ClearComboBoxSelection(_modeBox);
         UiFactory.DeferClearSelection(_mapBox);
         UiFactory.DeferClearSelection(_modeBox);
+        MapCatalog.SelectMapValue(_mapBox, MapCatalog.ReadMapValue(_mapBox));
+        MapCatalog.SelectModeValue(_modeBox, MapCatalog.ReadModeValue(_modeBox));
+        RefreshPreview();
+    }
+
+    public override void OnDeactivated()
+    {
+        _previewTimer.Stop();
     }
 
     public override object? CaptureLanguageState() =>
@@ -47,14 +68,98 @@ internal sealed class RotationPage : AppPage
     public override void RefreshLanguage()
     {
         RefreshStatus();
+        _preview.RefreshLanguage();
     }
 
     public override void Dispose()
     {
+        Host.MapOptions.MapSuggested -= OnMapSuggested;
+        Host.MapOptions.ModeSuggested -= OnModeSuggested;
+        _previewTimer.Stop();
+        _previewTimer.Dispose();
+    }
+
+    private void OnMapSuggested(string map) => RunOnUi(() => AddMapChoice(map));
+
+    private void OnModeSuggested(string mode) => RunOnUi(() => AddModeChoice(mode));
+
+    private void AddMapChoice(string map)
+    {
+        if (string.IsNullOrWhiteSpace(map))
+            return;
+        MapCatalog.GetOrAddMapItem(_mapBox, map);
+    }
+
+    private void AddModeChoice(string mode)
+    {
+        if (string.IsNullOrWhiteSpace(mode))
+            return;
+        MapCatalog.GetOrAddModeItem(_modeBox, mode);
     }
 
     private void BuildUi()
     {
+        var root = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0),
+            MinimumSize = new Size(820, 560)
+        };
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var header = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 0, 8)
+        };
+        header.Controls.Add(new Label
+        {
+            Text = "地图轮换",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextPrimary,
+            Font = UiTheme.PageTitleFont,
+            Margin = new Padding(0, 2, 12, 0)
+        });
+        header.Controls.Add(new Label
+        {
+            Text = "// MAP ROTATION",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.Accent,
+            Font = UiTheme.TechBoldFont,
+            Margin = new Padding(0, 8, 0, 0)
+        });
+        root.Controls.Add(header, 0, 0);
+        root.SetColumnSpan(header, 2);
+
+        root.Controls.Add(BuildEditorCard(), 0, 1);
+        root.Controls.Add(BuildPreviewCard(), 1, 1);
+        View.Controls.Add(root);
+    }
+
+    private Control BuildEditorCard()
+    {
+        var card = new LauncherCardPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            Padding = new Padding(14, 12, 14, 12),
+            Margin = new Padding(0, 0, 8, 0),
+            CardColor = UiTheme.CardFillSoft,
+            BorderColor = UiTheme.CardBorder
+        };
+
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -62,29 +167,18 @@ internal sealed class RotationPage : AppPage
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
             BackColor = Color.Transparent,
-            Padding = new Padding(4)
+            Margin = new Padding(0),
+            Padding = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
         var row = 0;
-        var title = new Label
-        {
-            Text = "地图轮换（maprotation）",
-            AutoSize = true,
-            Font = UiTheme.PageTitleFont,
-            Margin = new Padding(0, 4, 0, 4)
-        };
-        layout.Controls.Add(title, 0, row);
-        layout.SetColumnSpan(title, 2);
-        row++;
-
         var explanation = new Label
         {
-            Text = "每行：地图路径;模式;回合数。地图和模式使用内部值，发送会更新运行中的服务器。",
+            Text = "每行：地图路径;模式;回合数。地图和模式只允许从下拉列表选择；发送会更新运行中的服务器。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
-            MaximumSize = new Size(1100, 5000),
             Margin = new Padding(0, 0, 0, 8)
         };
         layout.Controls.Add(explanation, 0, row);
@@ -94,11 +188,8 @@ internal sealed class RotationPage : AppPage
         _mapBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDown,
-            AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems
+            DropDownStyle = ComboBoxStyle.DropDownList
         };
-        UiFactory.PreventAutoSelectAll(_mapBox);
         foreach (var map in MapCatalog.KnownMaps)
             _mapBox.Items.Add(new MapChoiceItem(map));
         var initialMap = Host.RoomSession.Current?.HostSettings.Level
@@ -112,11 +203,8 @@ internal sealed class RotationPage : AppPage
         _modeBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDown,
-            AutoCompleteMode = AutoCompleteMode.SuggestAppend,
-            AutoCompleteSource = AutoCompleteSource.ListItems
+            DropDownStyle = ComboBoxStyle.DropDownList
         };
-        UiFactory.PreventAutoSelectAll(_modeBox);
         foreach (var mode in MapCatalog.KnownModes)
             _modeBox.Items.Add(new ModeChoiceItem(mode));
         var initialMode = Host.RoomSession.Current?.HostSettings.Mode
@@ -147,7 +235,7 @@ internal sealed class RotationPage : AppPage
         var editorPanel = new Panel
         {
             Dock = DockStyle.Fill,
-            Height = 280,
+            Height = 230,
             Margin = new Padding(0, 8, 0, 0)
         };
         _textBox = new UiTextBox
@@ -159,6 +247,7 @@ internal sealed class RotationPage : AppPage
             WordWrap = false,
             Font = UiTheme.MonoFont
         };
+        _textBox.TextChanged += (_, _) => SchedulePreview();
         editorPanel.Controls.Add(_textBox);
         layout.Controls.Add(editorPanel, 0, row);
         layout.SetColumnSpan(editorPanel, 2);
@@ -191,7 +280,97 @@ internal sealed class RotationPage : AppPage
         layout.Controls.Add(_statusLabel, 0, row);
         layout.SetColumnSpan(_statusLabel, 2);
 
-        View.Controls.Add(layout);
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private Control BuildPreviewCard()
+    {
+        var card = new LauncherCardPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(12, 10, 12, 10),
+            Margin = new Padding(0),
+            CardColor = UiTheme.CardFillSoft,
+            BorderColor = UiTheme.CardBorder
+        };
+
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var caption = new Label
+        {
+            Text = "轮转可视化",
+            AutoSize = true,
+            ForeColor = UiTheme.TextPrimary,
+            BackColor = Color.Transparent,
+            Font = UiTheme.SectionFont,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        layout.Controls.Add(caption, 0, 0);
+
+        _previewScroll = new Panel
+        {
+            Dock = DockStyle.Fill,
+            AutoScroll = true,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+        _preview = new RotationPreviewControl();
+        _previewScroll.Controls.Add(_preview);
+        layout.Controls.Add(_previewScroll, 0, 1);
+
+        card.Controls.Add(layout);
+        return card;
+    }
+
+    private void SchedulePreview()
+    {
+        _previewTimer.Stop();
+        _previewTimer.Start();
+    }
+
+    private void RefreshPreview()
+    {
+        if (_preview is null || _preview.IsDisposed)
+            return;
+
+        if (!RotationText.TryNormalize(_textBox.Text, out var normalized, out var error))
+        {
+            if (error is { Kind: RotationTextErrorKind.InvalidLine } invalid)
+                _preview.ShowInvalid(invalid.LineNumber);
+            else
+                _preview.ShowEmpty();
+            return;
+        }
+
+        var entries = new List<RotationPreviewEntry>();
+        foreach (var line in normalized.Split('\n', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var parts = line.Split(';');
+            if (parts.Length != 3 ||
+                !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var rounds))
+            {
+                continue;
+            }
+
+            entries.Add(new RotationPreviewEntry(parts[0], parts[1], rounds));
+        }
+
+        if (entries.Count == 0)
+            _preview.ShowEmpty();
+        else
+            _preview.ShowEntries(entries);
     }
 
     private void AddRotationLine()
@@ -200,7 +379,7 @@ internal sealed class RotationPage : AppPage
         var mode = MapCatalog.ReadModeValue(_modeBox);
         if (map.Length == 0 || mode.Length == 0)
         {
-            UiMessageBox.Show(View, Loc.T("请先填写地图路径和游戏模式。"), Loc.T("地图轮换"),
+            UiMessageBox.Show(View, Loc.T("请先选择地图和游戏模式。"), Loc.T("地图轮换"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }

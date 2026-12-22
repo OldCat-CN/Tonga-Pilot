@@ -353,6 +353,9 @@ internal sealed class OnlineRoomPage : AppPage
         secondaryActions.Controls.Add(_saveConfigButton);
         secondaryActions.Controls.Add(_rotationButton);
         secondaryActions.Controls.Add(_serverSettingsButton);
+        var botBehaviorButton = UiFactory.MakeSmallButton("Bot 行为");
+        botBehaviorButton.Click += (_, _) => Host.Navigate(PageIds.BotBehavior);
+        secondaryActions.Controls.Add(botBehaviorButton);
         UiTheme.CenterFlowChildren(secondaryActions);
         _hostContent.Controls.Add(secondaryActions, 0, 3);
 

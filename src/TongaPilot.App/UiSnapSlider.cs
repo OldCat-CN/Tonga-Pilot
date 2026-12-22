@@ -21,8 +21,13 @@ internal sealed class UiSnapSlider : UserControl
     private readonly int _maximum;
     private readonly string _suffix;
     private readonly bool _unlimitedAtZero;
+    private readonly Func<int, string>? _formatter;
+    private Label _minLabel = null!;
+    private Label _maxLabel = null!;
+    public string? ValueTextOverride { get; set; }
 
-    public UiSnapSlider(int minimum, int maximum, int step, string suffix, bool unlimitedAtZero = false)
+    public UiSnapSlider(int minimum, int maximum, int step, string suffix, bool unlimitedAtZero = false,
+        Func<int, string>? formatter = null)
     {
         if (minimum > maximum)
             throw new ArgumentOutOfRangeException(nameof(minimum));
@@ -33,6 +38,7 @@ internal sealed class UiSnapSlider : UserControl
         _maximum = maximum;
         _suffix = suffix;
         _unlimitedAtZero = unlimitedAtZero;
+        _formatter = formatter;
 
         BackColor = Color.Transparent;
         Dock = DockStyle.Fill;
@@ -88,7 +94,7 @@ internal sealed class UiSnapSlider : UserControl
         range.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         range.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
 
-        var minLabel = new Label
+        var minLabel = _minLabel = new Label
         {
             Text = Format(minimum),
             AutoSize = false,
@@ -99,7 +105,7 @@ internal sealed class UiSnapSlider : UserControl
             Font = UiTheme.TechFont,
             Margin = new Padding(0)
         };
-        var maxLabel = new Label
+        var maxLabel = _maxLabel = new Label
         {
             Text = Format(maximum),
             AutoSize = false,
@@ -110,7 +116,7 @@ internal sealed class UiSnapSlider : UserControl
             Font = UiTheme.TechFont,
             Margin = new Padding(0)
         };
-        if (minimum != 0)
+        if (minimum != 0 || formatter is not null)
             range.Controls.Add(minLabel, 0, 0);
         range.Controls.Add(maxLabel, 1, 0);
         layout.Controls.Add(range, 0, 1);
@@ -145,11 +151,18 @@ internal sealed class UiSnapSlider : UserControl
         else
         {
             _valueLabel.Tag = null;
-            _valueLabel.Text = Format(value);
+            _valueLabel.Text = ValueTextOverride ?? Format(value);
         }
     }
 
-    private string Format(int value) => value.ToString(CultureInfo.InvariantCulture) + _suffix;
+    public void RefreshValueText()
+    {
+        UpdateValueLabel();
+        _minLabel.Text = Format(_minimum);
+        _maxLabel.Text = Format(_maximum);
+    }
+
+    private string Format(int value) => _formatter?.Invoke(value) ?? value.ToString(CultureInfo.InvariantCulture) + _suffix;
 }
 
 /// <summary>

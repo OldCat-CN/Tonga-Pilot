@@ -1,0 +1,273 @@
+using System.Text;
+using System.Text.Json;
+
+namespace TongaPilot.Core;
+
+public sealed record BotPluginInstallResult(string PluginDirectory, string? BackupDirectory);
+
+public sealed record BotPluginTargetInspection(
+    string InstanceDirectory,
+    bool PluginsDirectoryExists,
+    bool ModListExists,
+    bool BotEnabled,
+    bool PluginDirectoryExists,
+    bool PluginStructureValid,
+    bool LauncherBridgePresent,
+    bool SupportsCountRemoval);
+
+public static class BotPluginInstaller
+{
+    // Older builds ship the same plugin.json version and a working add command,
+    // but only accept "remove <id>". Check both ends of the counted operation.
+    internal static bool SupportsCountRemoval(string plugin)
+    {
+        bool HasCode(string name, string fragment)
+        {
+            var path = Path.Combine(plugin, "Server", name);
+            if (!File.Exists(path)) return false;
+            RejectReparsePoints(path);
+            return File.ReadLines(path).Any(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)
+                && line.Contains(fragment, StringComparison.Ordinal));
+        }
+
+        return HasCode("LauncherBridge.lua", "BotManager.RemoveCount(")
+            && HasCode("BotManager.lua", "function BotManager.RemoveCount(");
+    }
+
+    public static BotPluginTargetInspection InspectTarget(string instanceDirectory)
+    {
+        var instance = Path.GetFullPath(instanceDirectory);
+        if (!Directory.Exists(instance))
+            throw new DirectoryNotFoundException("The selected game or server instance directory does not exist.");
+
+        var plugins = Path.Combine(instance, "plugins");
+        if (File.Exists(plugins))
+            throw new InvalidDataException("The plugins path exists as a file instead of a directory.");
+        if (Directory.Exists(plugins))
+            RejectReparsePoints(plugins);
+
+        var modlist = Path.Combine(plugins, "modlist.txt");
+        if (Directory.Exists(modlist))
+            throw new InvalidDataException("The plugin modlist path exists as a directory instead of a file.");
+        var modListExists = File.Exists(modlist);
+        var botEnabled = false;
+        if (modListExists)
+        {
+            RejectReparsePoints(modlist);
+            var bytes = File.ReadAllBytes(modlist);
+            if (bytes.Length > 1024 * 1024)
+                throw new InvalidDataException("The plugin modlist file is larger than expected.");
+            var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
+            if (text.Contains('\0'))
+                throw new InvalidDataException("The plugin modlist file contains invalid null characters.");
+            botEnabled = text.Replace("\r", "").Split('\n')
+                .Any(line => string.Equals(line.Trim(), "Tonga-Bots", StringComparison.OrdinalIgnoreCase));
+        }
+
+        var plugin = Path.Combine(plugins, "Tonga-Bots");
+        if (File.Exists(plugin))
+            throw new InvalidDataException("The Tonga-Bots plugin path exists as a file instead of a directory.");
+        var pluginExists = Directory.Exists(plugin);
+        var manifest = Path.Combine(plugin, "plugin.json");
+        var init = Path.Combine(plugin, "Server", "init.lua");
+        var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
+        var structureValid = false;
+        if (pluginExists)
+        {
+            RejectReparsePoints(plugin);
+            if (File.Exists(manifest) && File.Exists(init))
+            {
+                try
+                {
+                    using var document = JsonDocument.Parse(File.ReadAllBytes(manifest));
+                    structureValid = document.RootElement.ValueKind == JsonValueKind.Object &&
+                        document.RootElement.TryGetProperty("Name", out var name) &&
+                        string.Equals(name.GetString(), "Tonga-Bots", StringComparison.OrdinalIgnoreCase);
+                }
+                catch (JsonException) { }
+            }
+        }
+
+        return new(instance, Directory.Exists(plugins), modListExists, botEnabled,
+            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin));
+    }
+
+    public static BotPluginInstallResult Install(string bundledPlugin, string instanceDirectory)
+    {
+        var source = Path.GetFullPath(bundledPlugin);
+        var instance = Path.GetFullPath(instanceDirectory);
+        if (!Directory.Exists(instance) || !File.Exists(Path.Combine(source, "Server", "LauncherBridge.lua")) ||
+            !File.Exists(Path.Combine(source, "plugin.json")))
+            throw new DirectoryNotFoundException("Bot plugin source or server instance directory is missing.");
+        _ = InspectTarget(instance);
+        var plugins = Path.Combine(instance, "plugins");
+        var target = Path.Combine(plugins, "Tonga-Bots");
+        if (source.StartsWith(target + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+            target.StartsWith(source + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+            source.Equals(target, StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Plugin source and target must be separate directories.");
+        Directory.CreateDirectory(plugins);
+        RejectReparsePoints(plugins);
+        var files = GetPluginPayloadFiles(source);
+        var operationId = Guid.NewGuid().ToString("N");
+        var staging = Path.Combine(plugins, "Tonga-Bots.staging-" + operationId);
+        var backupRoot = Path.Combine(instance, ".Tonga-Bots-backups");
+        RejectReparsePoints(backupRoot);
+        var backup = Path.Combine(backupRoot, "Tonga-Bots.backup-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") +
+            "-" + operationId[..8]);
+        var backupPlugin = Path.Combine(backup, "Plugin");
+        var modlist = Path.Combine(plugins, "modlist.txt");
+        RejectReparsePoints(modlist);
+        var originalModlist = File.Exists(modlist) ? File.ReadAllBytes(modlist) : null;
+        var targetExists = Directory.Exists(target);
+        if (targetExists)
+            ValidateTreeHasNoReparsePoints(target);
+        var newPluginInstalled = false;
+        var oldPluginMoved = false;
+        try
+        {
+            Directory.CreateDirectory(staging);
+            foreach (var file in files)
+            {
+                var destination = Path.Combine(staging, file.RelativePath);
+                Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+                File.Copy(file.FullPath, destination, overwrite: true);
+            }
+            Directory.CreateDirectory(Path.Combine(staging, "data"));
+            // Also validate direct installs from the bundle, before moving the old plugin.
+            BotPluginUpdater.ValidateIntegratedPlugin(staging);
+
+            // Keep the administrator's plugin settings and runtime state across source updates.
+            var oldConfig = Path.Combine(target, "Shared", "Config.lua");
+            if (targetExists && File.Exists(oldConfig))
+            {
+                var stagedConfig = Path.Combine(staging, "Shared", "Config.lua");
+                Directory.CreateDirectory(Path.GetDirectoryName(stagedConfig)!);
+                File.Copy(oldConfig, stagedConfig, overwrite: true);
+            }
+            var oldData = Path.Combine(target, "data");
+            if (targetExists && File.Exists(oldData))
+                throw new InvalidDataException("The existing Tonga-Bots data path is a file instead of a directory.");
+            if (targetExists && Directory.Exists(oldData))
+                CopyDirectoryTree(oldData, Path.Combine(staging, "data"));
+
+            var text = originalModlist is { } bytes ? Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF') : "";
+            if (!text.Replace("\r", "").Split('\n').Any(x =>
+                    string.Equals(x.Trim(), "Tonga-Bots", StringComparison.OrdinalIgnoreCase)))
+                text += (text.Length > 0 && !text.EndsWith('\n') ? "\n" : "") + "Tonga-Bots\n";
+
+            if (targetExists || originalModlist is not null)
+            {
+                Directory.CreateDirectory(backup);
+                if (targetExists)
+                {
+                    Directory.Move(target, backupPlugin);
+                    oldPluginMoved = true;
+                }
+                if (originalModlist is not null)
+                    File.WriteAllBytes(Path.Combine(backup, "modlist.txt"), originalModlist);
+            }
+
+            Directory.Move(staging, target);
+            newPluginInstalled = true;
+            BotBehaviorBridge.AtomicWrite(modlist, text);
+            var verification = InspectTarget(instance);
+            if (!verification.BotEnabled || !verification.PluginStructureValid || !verification.SupportsCountRemoval)
+                throw new InvalidDataException("The installed Tonga-Bots plugin did not pass its post-install integrity check.");
+            return new(target, Directory.Exists(backup) ? backup : null);
+        }
+        catch (Exception installError)
+        {
+            try
+            {
+                if (newPluginInstalled && Directory.Exists(target))
+                    Directory.Delete(target, recursive: true);
+                if (oldPluginMoved && Directory.Exists(backupPlugin) && !Directory.Exists(target))
+                    Directory.Move(backupPlugin, target);
+                if (originalModlist is null)
+                    File.Delete(modlist);
+                else
+                    File.WriteAllBytes(modlist, originalModlist);
+            }
+            catch (Exception rollbackError)
+            {
+                throw new AggregateException("Bot plugin installation failed and rollback also failed.", installError, rollbackError);
+            }
+            throw;
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private static (string RelativePath, string FullPath)[] GetPluginPayloadFiles(string source)
+    {
+        RejectReparsePoints(source);
+        var files = new List<(string RelativePath, string FullPath)>();
+        foreach (var name in new[] { "plugin.json", "README.md" })
+        {
+            var path = Path.Combine(source, name);
+            if (File.Exists(path))
+                files.Add((name, path));
+        }
+        foreach (var directoryName in new[] { "Server", "Shared", "Client" })
+        {
+            var directory = Path.Combine(source, directoryName);
+            if (!Directory.Exists(directory)) continue;
+            AddTreeFiles(source, directory, files);
+        }
+        return files.ToArray();
+    }
+
+    private static void AddTreeFiles(string source, string directory,
+        List<(string RelativePath, string FullPath)> files)
+    {
+        RejectReparsePoints(directory);
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory))
+        {
+            RejectReparsePoints(path);
+            if (Directory.Exists(path))
+                AddTreeFiles(source, path, files);
+            else if (File.Exists(path))
+                files.Add((Path.GetRelativePath(source, path), path));
+        }
+    }
+
+    private static void ValidateTreeHasNoReparsePoints(string directory)
+    {
+        RejectReparsePoints(directory);
+        foreach (var path in Directory.EnumerateFileSystemEntries(directory))
+        {
+            RejectReparsePoints(path);
+            if (Directory.Exists(path))
+                ValidateTreeHasNoReparsePoints(path);
+        }
+    }
+
+    private static void CopyDirectoryTree(string source, string destination)
+    {
+        ValidateTreeHasNoReparsePoints(source);
+        Directory.CreateDirectory(destination);
+        foreach (var path in Directory.EnumerateFileSystemEntries(source))
+        {
+            var targetPath = Path.Combine(destination, Path.GetFileName(path));
+            if (Directory.Exists(path))
+                CopyDirectoryTree(path, targetPath);
+            else
+            {
+                Directory.CreateDirectory(destination);
+                File.Copy(path, targetPath, overwrite: true);
+            }
+        }
+    }
+
+    private static void RejectReparsePoints(string path)
+    {
+        for (var current = Path.GetFullPath(path); current is not null; current = Path.GetDirectoryName(current))
+            if ((File.Exists(current) || Directory.Exists(current)) &&
+                (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Linked plugin paths are not supported.");
+    }
+}

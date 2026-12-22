@@ -1,0 +1,115 @@
+using System.Drawing;
+
+namespace TongaPilot;
+
+internal sealed record BotCountChoice(int Count, int TeamId);
+
+internal static class BotManagementDialogs
+{
+    public static DialogResult ShowUpgrade(IWin32Window owner, string instance) =>
+        UiMessageBox.Show(owner, Loc.F(
+            "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n游戏目录：{0}\n\n联网更新会下载并合并最新上游源码。安装随附版会直接使用本启动器附带的集成插件，无需联网。\n\n两种方式都会备份原插件，保留配置、数据和其他插件登记项。安装后请重新开局。",
+            instance), Loc.T("安装或更新人机插件"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
+            (Loc.T("联网更新"), Loc.T("安装随附版")));
+
+    public static BotCountChoice? ShowAdd(IWin32Window owner) =>
+        Show(owner, "新增 Bot", "每队上限 32 人，含真人。均衡时优先补充人少的一方。");
+
+    public static BotCountChoice? ShowRemove(IWin32Window owner) =>
+        Show(owner, "移除 Bot", "只移除 Bot。均衡分配优先从人数较多的一方移除。");
+
+    private static BotCountChoice? Show(IWin32Window owner, string action, string hint)
+    {
+        using var dialog = new HudDialog(owner, Loc.T(action), new Size(450, 260));
+        var layout = MakeLayout();
+        layout.Controls.Add(MakeLabel(hint, UiTheme.TextMuted), 0, 0);
+
+        var fields = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 118));
+        fields.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        fields.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        var count = UiFactory.MakeNumeric(1, 32);
+        var team = new HudComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 230,
+            Anchor = AnchorStyles.Left,
+            Margin = count.Margin
+        };
+        // The indexes are the bridge's team IDs in both languages.
+        team.Items.AddRange(new object[]
+        {
+            Loc.T("均衡分配"), Loc.T("同盟国"), Loc.T("轴心国")
+        });
+        team.SelectedIndex = 0;
+        fields.Controls.Add(MakeLabel("数量", UiTheme.TextSecondary), 0, 0);
+        fields.Controls.Add(count, 1, 0);
+        fields.Controls.Add(MakeLabel("目标队伍", UiTheme.TextSecondary), 0, 1);
+        fields.Controls.Add(team, 1, 1);
+        layout.Controls.Add(fields, 0, 1);
+
+        layout.Controls.Add(BuildFooter(dialog, action), 0, 2);
+        dialog.Content.Controls.Add(layout);
+        return dialog.ShowDialog(owner) == DialogResult.OK
+            ? new BotCountChoice((int)count.Value, team.SelectedIndex)
+            : null;
+    }
+
+    private static TableLayoutPanel MakeLayout()
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 3,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0),
+            Padding = new Padding(8, 8, 8, 0)
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        return layout;
+    }
+
+    private static Label MakeLabel(string text, Color color) => new()
+    {
+        Text = Loc.T(text),
+        AutoSize = true,
+        Anchor = AnchorStyles.Left,
+        ForeColor = color,
+        BackColor = Color.Transparent,
+        Margin = new Padding(0, 3, 0, 6)
+    };
+
+    private static FlowLayoutPanel BuildFooter(HudDialog dialog, string confirmText)
+    {
+        var footer = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 4, 0, 0)
+        };
+        var confirm = UiFactory.MakeActionButton(Loc.T(confirmText));
+        confirm.DialogResult = DialogResult.OK;
+        var cancel = UiFactory.MakeSmallButton(Loc.T("取消"));
+        cancel.DialogResult = DialogResult.Cancel;
+        footer.Controls.Add(confirm);
+        footer.Controls.Add(cancel);
+        dialog.AcceptButton = confirm;
+        dialog.CancelButton = cancel;
+        return footer;
+    }
+}

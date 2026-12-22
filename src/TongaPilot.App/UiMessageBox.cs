@@ -16,7 +16,8 @@ internal static class UiMessageBox
         string text,
         string caption,
         MessageBoxButtons buttons = MessageBoxButtons.OK,
-        MessageBoxIcon icon = MessageBoxIcon.None)
+        MessageBoxIcon icon = MessageBoxIcon.None,
+        (string Primary, string Alternative)? choices = null)
     {
         var accent = icon switch
         {
@@ -34,7 +35,8 @@ internal static class UiMessageBox
             new Size(textWidth, 0),
             TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
         var textHeight = Math.Max(48, measured.Height + 6);
-        var height = Math.Clamp(textHeight + 106, 228, 760);
+        // Include the HUD header, frame, label margins and full button row.
+        var height = Math.Clamp(textHeight + 130, 228, 760);
 
         using var dialog = new HudDialog(owner, caption, new Size(width, height), accent);
         var layout = new TableLayoutPanel
@@ -110,6 +112,13 @@ internal static class UiMessageBox
                 break;
         }
 
+        if (choices is { } labels)
+        {
+            // Both actions change files. Closing or pressing Escape must select neither.
+            primary.Text = labels.Primary;
+            secondary.Text = labels.Alternative;
+            dialog.DefaultCloseResult = DialogResult.Cancel;
+        }
         UiTheme.StyleStandardButton(primary, primary: true);
         primary.Margin = new Padding(8, 2, 0, 2);
         buttonRow.Controls.Add(primary);
@@ -119,6 +128,14 @@ internal static class UiMessageBox
             UiTheme.StyleStandardButton(secondary);
             secondary.Margin = new Padding(0, 2, 0, 2);
             buttonRow.Controls.Add(secondary);
+        }
+        if (choices is not null)
+        {
+            var cancel = UiFactory.MakeSmallButton(Loc.T("取消"));
+            cancel.DialogResult = DialogResult.Cancel;
+            cancel.Margin = new Padding(0, 2, 8, 2);
+            buttonRow.Controls.Add(cancel);
+            dialog.CancelButton = cancel;
         }
 
         layout.Controls.Add(buttonRow, 0, 1);

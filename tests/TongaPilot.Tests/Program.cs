@@ -12,7 +12,7 @@ using TongaPilot.Core;
 
 namespace TongaPilot.Tests;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _passed;
     private static readonly List<string> Failures = new();
@@ -60,6 +60,13 @@ internal static class Program
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
         await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
         await RunAsync("map rotation text normalization", RotationTextParsing);
+        await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
+        await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
+        await RunAsync("Bot room control bridge", BotControlBridgeTests);
+        await RunAsync("Legacy bot count removal detection and upgrade", LegacyBotUpgradeTests);
+        await RunAsync("Bot upstream three-way merge", ThreeWayBotMergeTests);
+        await RunAsync("Bot upstream download and update", BotPluginUpdaterTests);
+        await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -1495,7 +1502,7 @@ internal static class Program
 
             File.WriteAllText(backup, "stale-backup");
             var disabledAgain = EaacBypass.Disable(gamePath);
-            Check(disabledAgain.Outcome == EaacBypassOutcome.Disabled, "second disable did not succeed");
+            Check(disabledAgain.Outcome == EaacBypassOutcome.Disabled, "second disable did not succeed: " + disabledAgain.Message);
             Check(File.ReadAllText(backup) == "active-original", "disable did not overwrite the stale backup");
             Check(!File.Exists(active), "second disable left the active file");
 

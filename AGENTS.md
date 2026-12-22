@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.18.2，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.20.8，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -87,7 +87,7 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验 `runtime/Tonga.dll`。不要用普通改动手工替换该文件；确需升级时，必须从验证过的 Tonga-Admin-V9 基线通过 `tools/TongaLanPatch` 可复现构建，并在同一个明确说明来源和验证结果的改动中同步更新脚本、文档和所有哈希记录。
 
-测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 34 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 37 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
 1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
@@ -193,3 +193,11 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 每个 PR 按“版本号与发布协同”更新 `TongaPilot.App.csproj` 的 `<Version>` 和相关版本说明；界面版本、`User-Agent` 和启动日志从程序集版本派生，不得各自写死。稳定版 tag 和对外发布由项目负责人手动完成。
 - 发布命令见 README；每次修改源码后都必须重新构建并生成 `dist/` 产物（见“构建与测试”）。发布后应说明实际构建配置、验证范围和未验证项。
 - 完成前运行与改动相关的 Debug 构建、Release 构建和默认离线测试；改动 UI 启动路径时再运行 `--ui-smoke-test`，并报告确切的通过/失败结果。完成修改后按“修改提交与远端同步”提交并推送远端。
+
+## Bot 行为模块
+
+0.20.0 在房间玩家操作旁提供 Bot 新增和单体移除，通过当前插件局内文件桥接按队伍管理，复用已认证本地房主门禁。启动页的“更新 Tonga-Bots”从 MarneBF/Tonga-Bots main 获取源码，三方合并后保留行为命令和启动器桥接，并在同一操作中部署到用户选择的游戏目录。无法安全合并时拒绝替换，安装时保留配置、data 和其他 modlist 条目。首次安装或更新插件代码需重新创建对局。上游快照和许可边界见 bots/SOURCE.md，操作说明见 doc/Bot行为控制.md。
+
+0.20.1 修复 Bot 行为页把上游源码下载错误地绑定到房主会话状态，避免更新操作被定时检查立即取消。网络超时和中断会显示独立提示。
+
+0.20.2 将 Tonga-Bots 更新移至启动页。0.20.3 将按钮命名为“安装或更新人机插件”，自动定位目标实例并检测 plugins、modlist.txt 与 Tonga-Bots 结构，首次安装时补建目录和注册条目。0.20.4 直接下载 main 分支源码 ZIP，依次尝试 GitHub 和 CNB 镜像，以源码 SHA-256 快照追踪上游基线，不请求 GitHub REST API。一次操作完成上游合并与游戏实例部署，并保留配置、data 和其他 modlist 条目。Bot 行为页不再提供单独安装按钮。0.20.5 修复 Bot 数量管理对话框的自绘下拉列表空白问题。0.20.6 修复移除 Bot 后自动人数目标重新平分造成的跨队变化，并限制新增后每队总人数不超过 32。0.20.7 将 Bot 移除改为数量与目标队伍，并将新增和移除的队伍名称统一为同盟国、轴心国。

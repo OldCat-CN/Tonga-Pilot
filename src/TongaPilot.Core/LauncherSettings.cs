@@ -16,6 +16,7 @@ public sealed class LauncherSettings
     public const int MaxRconAuthTimeoutSeconds = 60;
 
     public string BfvPath { get; set; } = string.Empty;
+    public string BotServerInstancePath { get; set; } = string.Empty;
     public string TongaDllPath { get; set; } = string.Empty;
     public bool TongaDllPathExplicit { get; set; }
     public string ControlHost { get; set; } = "127.0.0.1";

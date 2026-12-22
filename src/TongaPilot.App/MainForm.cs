@@ -54,6 +54,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
     private Button _startGameButton = null!;
+    private Button _updateBotsButton = null!;
+    private bool _botSourceUpdateRunning;
     private Button _returnToStartButton = null!;
     private Button _returnToMainButton = null!;
     private Button _closeRoomTopButton = null!;

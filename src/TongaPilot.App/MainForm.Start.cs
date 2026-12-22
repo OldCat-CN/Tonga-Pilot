@@ -1,6 +1,8 @@
 using System;
+using System.IO;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -183,6 +185,11 @@ public sealed partial class MainForm
         _startSettingsButton.Click += (_, _) => ShowSettingsPage();
         launchActions.Controls.Add(_startSettingsButton);
 
+        _updateBotsButton = UiFactory.MakeSmallButton("安装或更新人机插件");
+        _updateBotsButton.Margin = new Padding(0, 0, 8, 0);
+        _updateBotsButton.Click += async (_, _) => await UpdateBundledBotsAsync();
+        launchActions.Controls.Add(_updateBotsButton);
+
         _cancelWaitButton = UiFactory.MakeSmallButton("取消等待");
         _cancelWaitButton.Visible = false;
         _cancelWaitButton.Margin = new Padding(0, 0, 8, 0);
@@ -255,8 +262,161 @@ public sealed partial class MainForm
         return page;
     }
 
+    private async Task UpdateBundledBotsAsync()
+    {
+        if (_updateBotsButton is null || _botSourceUpdateRunning ||
+            _startGameButton is { Enabled: false })
+            return;
+
+        if (BfvLocator.FindAllRunning().Count > 0)
+        {
+            UiMessageBox.Show(this,
+                Loc.T("请先完全退出 Battlefield V，再更新 Bot 插件。更新会写入游戏目录，当前运行的游戏不会重新加载插件。"),
+                Loc.T("安装或更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var instance = ResolveBotInstanceDirectory();
+        if (instance is null)
+        {
+            using var folder = new FolderBrowserDialog
+            {
+                Description = Loc.T("未能自动定位 BFV 游戏目录。请选择游戏根目录或服务器实例目录。"),
+                UseDescriptionForTitle = true
+            };
+            if (folder.ShowDialog(this) != DialogResult.OK)
+                return;
+            instance = folder.SelectedPath.Trim();
+        }
+
+        BotPluginTargetInspection inspection;
+        try
+        {
+            inspection = BotPluginInstaller.InspectTarget(instance);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Bot target preflight failed: " + ex.Message);
+            UiMessageBox.Show(this,
+                Loc.F("无法使用所选游戏目录进行安全检测。{0}\n\n请确认目录正确、plugins/modlist.txt 未损坏且没有被其他程序占用。", ex.Message),
+                Loc.T("安装或更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var pluginsState = inspection.PluginsDirectoryExists
+            ? Loc.T("已检测到") : Loc.T("不存在，将自动创建");
+        var modlistState = !inspection.ModListExists
+            ? Loc.T("不存在，将自动创建并登记")
+            : inspection.BotEnabled
+                ? Loc.T("文件有效，已登记 Tonga-Bots")
+                : Loc.T("文件有效，安装时将追加 Tonga-Bots 条目");
+        var pluginState = !inspection.PluginDirectoryExists
+            ? Loc.T("尚未安装，将部署集成版本")
+            : !inspection.PluginStructureValid
+                ? Loc.T("目录不完整，将修复并部署集成版本")
+                : inspection.LauncherBridgePresent
+                    ? Loc.T("已检测到有效插件和启动器桥接，将更新")
+                    : Loc.T("已检测到旧版插件，将更新并加入启动器桥接");
+        var prompt = Loc.F(
+            "目标游戏目录：{0}\nplugins：{1}\nmodlist.txt：{2}\nTonga-Bots：{3}\n\n继续从 MarneBF/Tonga-Bots main 获取最新源码，合入 !bots behavior 指令与启动器滑块桥接并部署吗？现有 Shared/Config.lua、插件 data 数据和 modlist 中的其他条目会保留，被替换的插件文件会备份。安装后需要重新创建房主对局以加载更新。",
+            inspection.InstanceDirectory, pluginsState, modlistState, pluginState);
+        var legacyBridge = inspection.LauncherBridgePresent && !inspection.SupportsCountRemoval;
+        var choice = legacyBridge
+            ? BotManagementDialogs.ShowUpgrade(this, inspection.InstanceDirectory)
+            : UiMessageBox.Show(this, prompt, Loc.T("安装或更新人机插件"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+        var useBundled = legacyBridge && choice == DialogResult.No;
+        if (!useBundled && choice != DialogResult.Yes)
+            return;
+
+        _botSourceUpdateRunning = true;
+        _updateBotsButton.Enabled = false;
+        if (_startGameButton is { IsDisposed: false })
+            _startGameButton.Enabled = false;
+        SetStartPageStatus(useBundled ? "正在校验并安装随附人机插件…" : "正在从 MarneBF/Tonga-Bots 获取并安装最新人机插件…", UiTheme.TextMuted);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var upstreamReady = false;
+        try
+        {
+            var bundled = Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots");
+            var source = "local bundle";
+            if (!useBundled)
+            {
+                var result = await new BotPluginUpdater().UpdateBundledAsync(bundled, cancellation.Token);
+                upstreamReady = true;
+                source = $"snapshot {result.Snapshot} from {result.Source}";
+                if (result.Changed)
+                {
+                    _log.Info($"Bundled Tonga-Bots updated from {result.Source} main archive snapshot {result.Snapshot}. Files changed: {result.UpdatedFiles}.");
+                    SetStartPageStatus("已合并上游源码快照 {0}（{1}），正在安装启动器桥接版本…", UiTheme.TextMuted,
+                        result.Snapshot[..12], result.Source);
+                }
+                else SetStartPageStatus("上游源码已是最新（{0}），正在安装启动器桥接版本…", UiTheme.TextMuted, result.Source);
+            }
+            if (BfvLocator.FindAllRunning().Count > 0)
+            {
+                SetStartPageStatus("请先完全退出 Battlefield V，再更新 Bot 插件。更新会写入游戏目录，当前运行的游戏不会重新加载插件。", StartWarningColor);
+                return;
+            }
+
+            var installed = await Task.Run(() => BotPluginInstaller.Install(bundled, instance), cancellation.Token);
+            _settings.BotServerInstancePath = instance;
+            _settings.Save(_paths.LauncherSettingsPath);
+            _log.Info($"Tonga-Bots {source} installed to {installed.PluginDirectory}. Counted removal verified. Backup created: {installed.BackupDirectory ?? "none"}. Existing Config.lua and plugin data were preserved.");
+            SetStartPageStatus("人机插件已安装或更新。检测和完整性校验通过，配置与数据已保留，请重新创建房主对局", StartOkColor);
+        }
+        catch (OperationCanceledException ex) when (!cancellation.IsCancellationRequested)
+        {
+            _log.Error("Bot upstream update request timed out or was interrupted: " + ex.Message);
+            SetStartPageStatus("连接上游超时或被网络中断，当前随附版本保持不变。请重试", StartErrorColor);
+        }
+        catch (OperationCanceledException)
+        {
+            SetStartPageStatus("Tonga-Bots 更新已取消，当前随附版本保持不变", StartWarningColor);
+        }
+        catch (BotPluginMergeConflictException ex)
+        {
+            _log.Error("Bot upstream merge conflict: " + ex.RelativePath);
+            SetStartPageStatus("上游修改与启动器集成在 {0} 中冲突，当前版本未替换", StartWarningColor, ex.RelativePath);
+        }
+        catch (Exception ex) when (useBundled)
+        {
+            _log.Error("Bundled Bot plugin installation failed: " + ex.Message);
+            SetStartPageStatus("随附版安装失败，请检查启动器文件是否完整及游戏目录写入权限，详情见日志", StartErrorColor);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Bot upstream update failed: " + ex.Message);
+            SetStartPageStatus(upstreamReady
+                ? "上游源码已就绪，但人机插件安装失败。现有配置和数据保持不变，请检查目录权限"
+                : "无法获取/校验上游源码或写入启动器随附文件，现有版本保持不变。请检查网络和启动器目录权限后重试", StartErrorColor);
+        }
+        finally
+        {
+            _botSourceUpdateRunning = false;
+            if (!IsDisposed && _updateBotsButton is { IsDisposed: false })
+                _updateBotsButton.Enabled = true;
+            if (!IsDisposed && _startGameButton is { IsDisposed: false })
+                _startGameButton.Enabled = true;
+        }
+    }
+
+    private string? ResolveBotInstanceDirectory()
+    {
+        var configured = _settings.BotServerInstancePath?.Trim();
+        if (!string.IsNullOrWhiteSpace(configured) && Directory.Exists(configured))
+            return Path.GetFullPath(configured);
+
+        var gamePath = BfvLocator.NormalizeGamePath(_gamePath) ??
+                       BfvLocator.NormalizeGamePath(_settings.BfvPath) ?? BfvLocator.FindInstalled();
+        return gamePath is null ? null : Path.GetDirectoryName(gamePath);
+    }
+
     private async Task StartGameAsync()
     {
+        if (_botSourceUpdateRunning)
+            return;
+
         _startGameButton.Enabled = false;
         try
         {

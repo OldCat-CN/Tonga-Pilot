@@ -15,6 +15,7 @@ internal static class PageIds
     public const string LanList = "lan-list";
     public const string Rotation = "rotation";
     public const string ServerSettings = "server-settings";
+    public const string BotBehavior = "bot-behavior";
     public const string Console = "console";
     public const string Admin = "admin";
 

@@ -75,6 +75,10 @@ internal sealed class HudComboBox : ComboBox
         FlatStyle = FlatStyle.Flat;
         DrawMode = DrawMode.OwnerDrawFixed;
         ItemHeight = 22;
+        // Dialog controls are created after the main page theme pass. Register
+        // the same owner-drawn dark list here so their drop-down items are
+        // painted instead of appearing as empty system-color rows.
+        UiTheme.ApplyComboBox(this);
         DpiChangedAfterParent += (_, _) =>
         {
             UpdateWindowRegion();

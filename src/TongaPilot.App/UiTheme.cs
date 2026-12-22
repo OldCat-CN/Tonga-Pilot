@@ -412,7 +412,7 @@ internal static class UiTheme
         }
     }
 
-    private static void ApplyComboBox(ComboBox combo)
+    internal static void ApplyComboBox(ComboBox combo)
     {
         combo.FlatStyle = FlatStyle.Flat;
         combo.BackColor = InputSurface;

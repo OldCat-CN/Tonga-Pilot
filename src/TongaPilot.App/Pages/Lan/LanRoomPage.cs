@@ -316,6 +316,9 @@ internal sealed class LanRoomPage : AppPage
         secondaryActions.Controls.Add(_saveConfigButton);
         secondaryActions.Controls.Add(_rotationButton);
         secondaryActions.Controls.Add(_serverSettingsButton);
+        var botBehaviorButton = UiFactory.MakeSmallButton("Bot 行为");
+        botBehaviorButton.Click += (_, _) => Host.Navigate(PageIds.BotBehavior);
+        secondaryActions.Controls.Add(botBehaviorButton);
         UiTheme.CenterFlowChildren(secondaryActions);
         settings.Controls.Add(secondaryActions, 0, settingsRow);
         settings.SetColumnSpan(secondaryActions, 2);

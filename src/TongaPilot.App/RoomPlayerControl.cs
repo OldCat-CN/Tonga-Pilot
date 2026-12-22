@@ -40,6 +40,8 @@ internal sealed class RoomPlayerControl : UserControl
     private UiTextBox _reasonBox = null!;
     private Button _switchButton = null!;
     private Button _kickButton = null!;
+    private Button _removeBotButton = null!;
+    private Button _addBotButton = null!;
     private bool _busy;
     private bool _syncingSelection;
     private string _lastRosterSignature = string.Empty;
@@ -198,8 +200,14 @@ internal sealed class RoomPlayerControl : UserControl
         _switchButton.Click += async (_, _) => await SendPlayerActionAsync(PlayerAction.SwitchTeam);
         _kickButton = UiFactory.MakeSmallButton("踢出玩家");
         _kickButton.Click += async (_, _) => await SendPlayerActionAsync(PlayerAction.Kick);
+        _removeBotButton = UiFactory.MakeSmallButton("移除 Bot");
+        _removeBotButton.Click += async (_, _) => await RemoveBotAsync();
+        _addBotButton = UiFactory.MakeSmallButton("新增 Bot");
+        _addBotButton.Click += async (_, _) => await AddBotsAsync();
         actions.Controls.Add(_switchButton);
         actions.Controls.Add(_kickButton);
+        actions.Controls.Add(_removeBotButton);
+        actions.Controls.Add(_addBotButton);
         UiTheme.CenterFlowChildren(actions);
         layout.Controls.Add(actions, 0, 4);
 
@@ -479,6 +487,111 @@ internal sealed class RoomPlayerControl : UserControl
         _switchButton.Enabled = hasPlayer;
         _kickButton.Enabled = hasPlayer;
         _reasonBox.Enabled = hasPlayer;
+        var canManageBots = !_busy && _host.IsFeatureUiShown && _host.IsRconAuthenticated &&
+            (_host.RoomSession.Current is not null || _host.LanSession.Current is not null) &&
+            !string.IsNullOrWhiteSpace(BotInstanceDirectory());
+        _removeBotButton.Enabled = canManageBots;
+        _addBotButton.Enabled = canManageBots;
+    }
+
+    private string BotInstanceDirectory()
+    {
+        var configured = _host.Settings.BotServerInstancePath?.Trim();
+        if (!string.IsNullOrWhiteSpace(configured))
+            return configured;
+        return File.Exists(_host.Settings.BfvPath)
+            ? Path.GetDirectoryName(_host.Settings.BfvPath) ?? string.Empty
+            : string.Empty;
+    }
+
+    private async Task AddBotsAsync()
+    {
+        if (_busy)
+            return;
+        var choice = BotManagementDialogs.ShowAdd(this);
+        if (choice is null)
+            return;
+        await RunBotControlAsync("新增 Bot", async bridge =>
+        {
+            var added = await bridge.AddBotsAsync(choice.Count, choice.TeamId, _host.Lifetime);
+            SetStatus("{0:HH:mm:ss} 已请求新增 {1}/{2} 个 Bot", DateTime.Now, added, choice.Count);
+            if (added < choice.Count)
+                UiMessageBox.Show(this, added == 0
+                        ? Loc.T("目标队伍或服务器已达到人数上限，未新增 Bot。")
+                        : Loc.F("受每队 32 人和服务器 Bot 上限影响，本次仅请求新增 {0}/{1} 个 Bot。", added, choice.Count),
+                    Loc.T("房间控制"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        });
+    }
+
+    private async Task RemoveBotAsync()
+    {
+        if (_busy)
+            return;
+        var choice = BotManagementDialogs.ShowRemove(this);
+        if (choice is null)
+            return;
+        await RunBotControlAsync("移除 Bot", async bridge =>
+        {
+            var result = await bridge.RemoveBotsAsync(choice.Count, choice.TeamId, _host.Lifetime);
+            SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（同盟国 {3}，轴心国 {4}）",
+                DateTime.Now, result.Removed, choice.Count, result.Team1Removed, result.Team2Removed);
+            if (result.Removed < choice.Count)
+                UiMessageBox.Show(this, result.Removed == 0
+                        ? Loc.T("所选队伍没有可移除的 Bot，或游戏未能移除 Bot。")
+                        : Loc.F("请求移除 {0} 个 Bot，实际移除 {1} 个（同盟国 {2}，轴心国 {3}）。",
+                            choice.Count, result.Removed, result.Team1Removed, result.Team2Removed),
+                    Loc.T("房间控制"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+        });
+    }
+
+    private async Task RunBotControlAsync(string action, Func<BotBehaviorBridge, Task> operation)
+    {
+        if (_busy || !_host.IsFeatureUiShown || !_host.IsRconAuthenticated ||
+            (_host.RoomSession.Current is null && _host.LanSession.Current is null))
+            return;
+        var instance = BotInstanceDirectory();
+        if (string.IsNullOrWhiteSpace(instance))
+            return;
+        _busy = true;
+        UpdateActionButtons();
+        try
+        {
+            if (!await _host.EnsureRuntimeAsync())
+                return;
+            if (!_host.IsFeatureUiShown || !_host.IsRconAuthenticated ||
+                (_host.RoomSession.Current is null && _host.LanSession.Current is null))
+                return;
+            await operation(new BotBehaviorBridge(instance));
+        }
+        catch (BotCountRemovalUnsupportedException ex)
+        {
+            _host.Log.Warn(ex.Message);
+            SetStatus("{0:HH:mm:ss} 人机插件需要更新，未发送移除请求", DateTime.Now);
+            UiMessageBox.Show(this, Loc.T("当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“安装或更新人机插件”，选择“安装随附版”或“联网更新”，再重新开局。"),
+                Loc.T("移除 Bot"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("{0:HH:mm:ss} {1}操作已取消，结果尚未确认", DateTime.Now, action);
+        }
+        catch (TimeoutException)
+        {
+            SetStatus("{0:HH:mm:ss} 未收到 Bot 插件确认，请确认插件已在当前局内加载", DateTime.Now);
+            UiMessageBox.Show(this, Loc.T("没有收到 Bot 插件确认。请确认运行实例目录正确，并在当前房间中加载了带启动器桥接的 Tonga-Bots 插件。"),
+                Loc.T("房间控制"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            _host.Log.Error($"Room Bot {action} failed: {ex.Message}");
+            SetStatus("{0:HH:mm:ss} {1}失败，请检查插件和目录设置", DateTime.Now, action);
+            UiMessageBox.Show(this, Loc.T("Bot 操作失败，请查看启动器日志并确认插件版本。"),
+                Loc.T("房间控制"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateActionButtons();
+        }
     }
 
     private async Task SendPlayerActionAsync(PlayerAction action)

@@ -110,16 +110,23 @@ internal sealed class UiSnapSlider : UserControl
             Font = UiTheme.TechFont,
             Margin = new Padding(0)
         };
-        range.Controls.Add(minLabel, 0, 0);
+        if (minimum != 0)
+            range.Controls.Add(minLabel, 0, 0);
         range.Controls.Add(maxLabel, 1, 0);
         layout.Controls.Add(range, 0, 1);
         layout.SetColumnSpan(range, 2);
 
         Controls.Add(layout);
 
-        _track.ValueChanged += (_, _) => UpdateValueLabel();
+        _track.ValueChanged += (_, _) =>
+        {
+            UpdateValueLabel();
+            ValueChanged?.Invoke(this, EventArgs.Empty);
+        };
         UpdateValueLabel();
     }
+
+    public event EventHandler? ValueChanged;
 
     public int Value
     {

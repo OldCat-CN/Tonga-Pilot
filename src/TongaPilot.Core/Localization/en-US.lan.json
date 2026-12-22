@@ -62,5 +62,18 @@
   "加入局域网房间？\n\n{0}\n此功能仍为实验性。": "Join the LAN room?\n\n{0}\nThis feature is still experimental.",
   "将使用当前设置创建房间并开始局域网广播。": "This creates a room with the current settings and starts LAN broadcast.",
   "加入房间": "Join Room",
-  "该房间当前不可直接加入。": "This room cannot be joined directly."
+  "该房间当前不可直接加入。": "This room cannot be joined directly.",
+  "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。": "Only private IPv4 peers on the same subnet are supported. Creating a room switches the current BFV session; LAN runtime mode requires the same Tonga-Pilot version and a Tonga.dll with that support on both sides. EA/Steam sign-in is still required.",
+  "选择与房主同一子网的网卡来发现房间。加入房间需要双方使用相同版本的 Tonga-Pilot 和支持 LAN 运行时模式的 Tonga.dll。": "Select an adapter on the host subnet to discover rooms. Joining a room requires the same Tonga-Pilot version and a Tonga.dll with LAN runtime mode on both sides.",
+  "当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。": "The current Tonga.dll does not support LAN runtime mode. Use the Tonga.dll shipped with the launcher, or restart the game and try again.",
+  "无法准备 LAN 运行时模式，请重试。": "Could not prepare LAN runtime mode. Try again.",
+  "局域网房间控制": "LAN Room Control",
+  "局域网房间控制仅在创建并广播局域网房间后可用。": "The LAN Room Control page is available only after creating and broadcasting a LAN room.",
+  "已加载局域网房间。": "LAN room loaded.",
+  "关闭房间将停止局域网广播、断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？": "Closing the room stops LAN broadcast, disconnects the current match, returns Battlefield V to the lobby, and ends launcher-side host control. Battlefield V will not be closed. Continue?",
+  "房间由本机启动器主持。关闭房间会停止局域网广播、断开当前对局并让 BFV 返回大厅，但不会关闭 BFV。": "This launcher is hosting the room. Closing the room stops LAN broadcast, disconnects the current match, and returns Battlefield V to the lobby, but does not close Battlefield V.",
+  "不可直连": "Not Directly Joinable",
+  "可直连": "Directly Joinable",
+  "可旁观": "Spectators Allowed",
+  "人数未知": "Player Count Unknown"
 }

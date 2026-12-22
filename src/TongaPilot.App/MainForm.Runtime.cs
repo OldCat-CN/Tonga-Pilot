@@ -12,8 +12,20 @@ namespace TongaPilot;
 
 public sealed partial class MainForm
 {
-    private const string InjectionReadyModuleName = "Extension.Twinkle.Codec.dll";
+    private enum LaunchProgressStage
+    {
+        None,
+        WaitingForSteam,
+        WaitingForGameInitialization,
+        WaitingForControl
+    }
+
+    private const string InjectionReadyModuleName = BfvLocator.InjectionReadyModuleName;
     private const int RoutineRconPushLogIntervalSeconds = 60;
+    private const int LaunchHeartbeatIntervalSeconds = 10;
+    private const int LaunchSlowWarningSeconds = 90;
+    private const int StableBfvObservationMilliseconds = 1000;
+    private static readonly TimeSpan PendingLaunchReuseWindow = TimeSpan.FromMinutes(3);
     private static readonly HashSet<string> RoutineRconPushCommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "clientstate",
@@ -24,7 +36,14 @@ public sealed partial class MainForm
     private readonly object _rconLogGate = new();
     private readonly Dictionary<string, (DateTimeOffset At, int Suppressed)> _rconRoutineLogs =
         new(StringComparer.Ordinal);
+    private readonly PendingLaunchRequest _pendingLaunch = new();
     private CancellationTokenSource? _launchWaitCts;
+    private DateTime _launchProgressStartedAtUtc;
+    private DateTime _nextLaunchHeartbeatUtc;
+    private DateTime _launchProgressHoldUntilUtc;
+    private LaunchProgressStage _launchProgressStage;
+    private int _lastLaunchProgressSecond = -1;
+    private bool _launchSlowWarningLogged;
 
     private void SetLaunchWaiting(bool waiting)
     {
@@ -46,7 +65,8 @@ public sealed partial class MainForm
         if (cts is null || cts.IsCancellationRequested)
             return;
 
-        _log.Info("Cancel requested while waiting for BFV and Tonga.dll injection.");
+        _log.Info("Cancel requested while waiting for BFV and Tonga.dll injection; " +
+                  "a still-pending Steam/EA launch request remains reusable on the next start attempt.");
         if (_cancelWaitButton is not null && !_cancelWaitButton.IsDisposed)
             _cancelWaitButton.Enabled = false;
         SetStartPageStatus("正在取消等待并恢复 EAAC...");
@@ -58,6 +78,115 @@ public sealed partial class MainForm
         {
             // The wait already finished.
         }
+    }
+
+    private void BeginLaunchProgress(LaunchProgressStage stage, DateTime startedAtUtc)
+    {
+        _launchProgressStartedAtUtc = startedAtUtc;
+        _launchProgressStage = LaunchProgressStage.None;
+        _lastLaunchProgressSecond = -1;
+        _launchProgressHoldUntilUtc = DateTime.MinValue;
+        _launchSlowWarningLogged = false;
+        _nextLaunchHeartbeatUtc = DateTime.UtcNow.AddSeconds(LaunchHeartbeatIntervalSeconds);
+        SetLaunchProgressStage(stage);
+    }
+
+    private void EndLaunchProgress()
+    {
+        _launchProgressStage = LaunchProgressStage.None;
+        _lastLaunchProgressSecond = -1;
+        _launchProgressHoldUntilUtc = DateTime.MinValue;
+    }
+
+    private void SetLaunchProgressStage(LaunchProgressStage stage)
+    {
+        if (stage == LaunchProgressStage.None)
+        {
+            EndLaunchProgress();
+            return;
+        }
+
+        var changed = stage != _launchProgressStage;
+        if (changed)
+        {
+            _launchProgressStage = stage;
+            _lastLaunchProgressSecond = -1;
+            _launchProgressHoldUntilUtc = DateTime.MinValue;
+            _log.Info("Launch stage: " + DescribeLaunchStage(stage) + ".");
+        }
+
+        UpdateLaunchProgress(force: changed);
+    }
+
+    private void UpdateLaunchProgress(bool force = false)
+    {
+        if (_launchProgressStage == LaunchProgressStage.None)
+            return;
+
+        var now = DateTime.UtcNow;
+        var elapsed = now - _launchProgressStartedAtUtc;
+        if (elapsed < TimeSpan.Zero)
+            elapsed = TimeSpan.Zero;
+        var elapsedSeconds = (int)elapsed.TotalSeconds;
+
+        if (now >= _nextLaunchHeartbeatUtc)
+        {
+            _nextLaunchHeartbeatUtc = now.AddSeconds(LaunchHeartbeatIntervalSeconds);
+            _log.Info($"Launch progress: {DescribeLaunchStage(_launchProgressStage)}; elapsed {elapsedSeconds}s.");
+        }
+
+        if (!force && elapsedSeconds == _lastLaunchProgressSecond)
+            return;
+
+        _lastLaunchProgressSecond = elapsedSeconds;
+        if (!force && now < _launchProgressHoldUntilUtc)
+            return;
+
+        var slow = elapsedSeconds >= LaunchSlowWarningSeconds;
+        if (slow && !_launchSlowWarningLogged)
+        {
+            _launchSlowWarningLogged = true;
+            _log.Warn($"Launch is still in stage '{DescribeLaunchStage(_launchProgressStage)}' after {elapsedSeconds}s; " +
+                      "check the Steam/EA launch chain and sign-in state if it persists.");
+        }
+
+        SetStartPageStatus(
+            GetLaunchProgressSource(_launchProgressStage, slow),
+            slow ? StartWarningColor : UiTheme.TextPrimary);
+    }
+
+    private static string GetLaunchProgressSource(LaunchProgressStage stage, bool slow)
+    {
+        var suffix = slow
+            ? "；长时间无进展时请检查 Steam/EA 启动链和登录状态"
+            : string.Empty;
+        return stage switch
+        {
+            LaunchProgressStage.WaitingForSteam =>
+                "等待 Steam/EA 拉起 BFV" + suffix,
+            LaunchProgressStage.WaitingForGameInitialization =>
+                "等待 BFV 初始化" + suffix,
+            LaunchProgressStage.WaitingForControl =>
+                "等待控制端口/RCON 认证" + suffix,
+            _ => "等待 Steam/EA 拉起 BFV" + suffix
+        };
+    }
+
+    private static string DescribeLaunchStage(LaunchProgressStage stage) => stage switch
+    {
+        LaunchProgressStage.WaitingForSteam => "waiting for Steam/EA to start BFV",
+        LaunchProgressStage.WaitingForGameInitialization => "waiting for BFV initialization",
+        LaunchProgressStage.WaitingForControl => "waiting for control port/RCON authentication",
+        _ => "idle"
+    };
+
+    private void ResolvePendingLaunch(string reason)
+    {
+        if (!_pendingLaunch.HasPending)
+            return;
+
+        _pendingLaunch.Clear();
+        _log.Info("Pending Steam/EA launch request resolved: " + reason + ".");
     }
 
     private async Task<bool> EnsureRuntimeAsync()
@@ -100,7 +229,7 @@ public sealed partial class MainForm
             var eaacActive = BfvLocator.IsEaacActive();
             var running = BfvLocator.FindRunning();
             Process? process = null;
-            var launched = false;
+            var waitForLaunchedGame = false;
             int? existingPort = null;
 
             if (running is not null)
@@ -115,6 +244,7 @@ public sealed partial class MainForm
 
                 _log.Info($"BFV is already running (PID {running.Pid}, Tonga.dll=" +
                           $"{DescribeTongaState(running.TongaModuleState)}, EAAC={eaacActive}).");
+                ResolvePendingLaunch("BFV is already running");
             }
 
             if (process is null)
@@ -126,6 +256,19 @@ public sealed partial class MainForm
                 if (!EnsureRconPasswordForLaunch())
                     return false;
 
+                var reusePending = _pendingLaunch.TryBeginReuse(
+                    DateTime.UtcNow, PendingLaunchReuseWindow, out var pendingAge);
+                if (reusePending)
+                {
+                    _log.Info($"Reusing the pending Steam/EA launch request from {pendingAge.TotalSeconds:0}s ago; " +
+                              "not invoking ShellExecuteA again.");
+                }
+                else if (_pendingLaunch.HasPending)
+                {
+                    _log.Info("The pending Steam/EA launch request exceeded the reuse window; issuing a new request.");
+                    _pendingLaunch.Clear();
+                }
+
                 var disable = EaacBypass.Disable(_gamePath!);
                 _log.Info(disable.Message);
                 if (!disable.UsableForLaunch)
@@ -134,19 +277,25 @@ public sealed partial class MainForm
                     return false;
                 }
 
-                SetStartPageStatus("EAAC 已临时处理，正在启动 BFV...");
                 try
                 {
-                    // TONGA - Start Game:
-                    //   ShellExecuteA(0, "open", bfv.exe, "", "", SW_HIDE)
-                    // The direct hidden process hands off to the Steam/EA launch
-                    // chain; the real game window is created later by that chain.
-                    await Task.Run(() => BfvProcessLauncher.StartLikeTonga(_gamePath!));
-                    launched = true;
+                    if (!reusePending)
+                    {
+                        // TONGA - Start Game:
+                        //   ShellExecuteA(0, "open", bfv.exe, "", "", SW_HIDE)
+                        // The direct hidden process hands off to the Steam/EA launch
+                        // chain; the real game window is created later by that chain.
+                        await Task.Run(() => BfvProcessLauncher.StartLikeTonga(_gamePath!));
+                        _pendingLaunch.RecordRequested(DateTime.UtcNow);
+                        _log.Info("Requested BFV via TONGA-style ShellExecuteA(open, bfv.exe, SW_HIDE, empty working directory).");
+                    }
+
+                    waitForLaunchedGame = true;
                     process = null;
                     _game = null;
-                    _log.Info("Requested BFV via TONGA-style ShellExecuteA(open, bfv.exe, SW_HIDE, empty working directory).");
-                    SetStartPageStatus("已请求启动 BFV，正在等待游戏并注入 Tonga.dll...");
+                    BeginLaunchProgress(
+                        LaunchProgressStage.WaitingForSteam,
+                        _pendingLaunch.RequestedAtUtc ?? DateTime.UtcNow);
                 }
                 catch (Exception ex)
                 {
@@ -163,7 +312,7 @@ public sealed partial class MainForm
                 _game = process;
             }
 
-            if (launched)
+            if (waitForLaunchedGame)
             {
                 using var waitCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
                 _launchWaitCts = waitCts;
@@ -213,7 +362,18 @@ public sealed partial class MainForm
                 var moduleState = BfvLocator.GetTongaModuleState(process);
                 if (moduleState == TongaModuleState.Loaded)
                 {
-                    _log.Info("Tonga.dll is already loaded in BFV; skipping injection.");
+                    _log.Info("Tonga.dll is already loaded in BFV; checking existing TONGA control listener.");
+                    existingPort = FindExistingControlPort(process.Id);
+                    if (existingPort is null)
+                    {
+                        RestoreEaac("Tonga.dll loaded but TONGA control listener is unavailable", showError: true);
+                        _log.Warn("Tonga.dll is loaded in BFV, but no TONGA control listener is running. " +
+                                  "The runtime must be restarted after its last control connection closes.");
+                        ShowControlConnectionClosedMessage();
+                        return false;
+                    }
+
+                    _log.Info($"Existing TONGA control listener found on port {existingPort.Value}; skipping injection.");
                     if (!EnsureRconPasswordForExistingRuntime())
                         return false;
                     RestoreEaac("Tonga.dll was already loaded", showError: true);
@@ -264,7 +424,10 @@ public sealed partial class MainForm
             if (process is null)
                 return false;
 
-            SetStartPageStatus("Tonga.dll 已就绪，正在连接本地 RCON...");
+            if (_launchProgressStage == LaunchProgressStage.None)
+                BeginLaunchProgress(LaunchProgressStage.WaitingForControl, DateTime.UtcNow);
+            else
+                SetLaunchProgressStage(LaunchProgressStage.WaitingForControl);
 
             if (HasProcessExited(process))
             {
@@ -311,6 +474,7 @@ public sealed partial class MainForm
         }
         finally
         {
+            EndLaunchProgress();
             if (!_closing && !IsDisposed)
             {
                 _startGameButton.Enabled = previousButtonState;
@@ -333,6 +497,7 @@ public sealed partial class MainForm
         var lastWaitingKey = string.Empty;
         var loggedUnknownPids = new HashSet<int>();
         var loggedReadyPid = -1;
+        var candidateFirstSeenUtc = new Dictionary<int, DateTime>();
 
         while (true)
         {
@@ -341,9 +506,12 @@ public sealed partial class MainForm
             if (cancellationToken.IsCancellationRequested)
                 return (null, false, true);
 
+            var now = DateTime.UtcNow;
             var runningGames = BfvLocator.FindAllRunning();
             Process? readyGame = null;
             var waitingKeyParts = new List<string>();
+            var observedCandidates = new HashSet<int>();
+            var stableBfvSeen = false;
 
             foreach (var running in runningGames)
             {
@@ -353,6 +521,7 @@ public sealed partial class MainForm
                     {
                         var loadedGame = Process.GetProcessById(running.Pid);
                         _log.Info($"Tonga.dll is already loaded in BFV (PID {running.Pid}).");
+                        ResolvePendingLaunch("Tonga.dll is already loaded");
                         return (loadedGame, true, false);
                     }
                     catch
@@ -362,18 +531,32 @@ public sealed partial class MainForm
                     }
                 }
 
-                Process? process = null;
-                try
+                if (running.InjectionReady)
                 {
-                    process = Process.GetProcessById(running.Pid);
-                }
-                catch
-                {
-                    // The process disappeared; keep scanning.
+                    try
+                    {
+                        readyGame = Process.GetProcessById(running.Pid);
+                    }
+                    catch
+                    {
+                        // The process disappeared; keep scanning.
+                    }
+
+                    if (readyGame is not null)
+                        break;
+
+                    continue;
                 }
 
-                if (process is null)
-                    continue;
+                observedCandidates.Add(running.Pid);
+                if (!candidateFirstSeenUtc.TryGetValue(running.Pid, out var firstSeenUtc))
+                {
+                    firstSeenUtc = now;
+                    candidateFirstSeenUtc[running.Pid] = now;
+                }
+
+                if ((now - firstSeenUtc).TotalMilliseconds >= StableBfvObservationMilliseconds)
+                    stableBfvSeen = true;
 
                 if (running.TongaModuleState == TongaModuleState.Unknown)
                 {
@@ -383,22 +566,26 @@ public sealed partial class MainForm
                     }
 
                     waitingKeyParts.Add(running.Pid + ":unknown");
-                    process.Dispose();
                     continue;
                 }
 
-                if (BfvLocator.HasLoadedModule(process, InjectionReadyModuleName))
-                {
-                    readyGame = process;
-                    break;
-                }
-
                 waitingKeyParts.Add(running.Pid + ":" + running.TongaModuleState);
-                process.Dispose();
+            }
+
+            if (readyGame is null)
+            {
+                foreach (var pid in candidateFirstSeenUtc.Keys
+                             .Where(pid => !observedCandidates.Contains(pid))
+                             .ToList())
+                {
+                    candidateFirstSeenUtc.Remove(pid);
+                }
             }
 
             if (readyGame is not null)
             {
+                SetLaunchProgressStage(LaunchProgressStage.WaitingForGameInitialization);
+                ResolvePendingLaunch("BFV process with " + InjectionReadyModuleName + " is present");
                 if (loggedReadyPid != readyGame.Id)
                 {
                     loggedReadyPid = readyGame.Id;
@@ -407,7 +594,6 @@ public sealed partial class MainForm
 
                 if (DateTime.UtcNow >= nextInjectionAttempt)
                 {
-                    SetStartPageStatus("BFV 已初始化，正在注入 Tonga.dll...");
                     try
                     {
                         var injection = DllInjector.EnsureInjected(readyGame, _runtimeDllPath!);
@@ -421,6 +607,7 @@ public sealed partial class MainForm
                         {
                             _log.Warn($"Tonga.dll injection attempt failed (PID {readyGame.Id}, {injection.Outcome}): {injection.Message}");
                             nextFailureLog = DateTime.UtcNow.AddSeconds(5);
+                            _launchProgressHoldUntilUtc = nextFailureLog;
                             SetStartPageStatus("Tonga.dll 注入暂未成功，正在重试...", StartWarningColor);
                         }
                     }
@@ -430,6 +617,8 @@ public sealed partial class MainForm
                         {
                             _log.Warn($"Tonga.dll injection attempt failed (PID {readyGame.Id}): {ex.Message}");
                             nextFailureLog = DateTime.UtcNow.AddSeconds(5);
+                            _launchProgressHoldUntilUtc = nextFailureLog;
+                            SetStartPageStatus("Tonga.dll 注入暂未成功，正在重试...", StartWarningColor);
                         }
                     }
 
@@ -438,9 +627,20 @@ public sealed partial class MainForm
 
                 readyGame.Dispose();
                 readyGame = null;
+                UpdateLaunchProgress();
             }
             else
             {
+                if (stableBfvSeen)
+                {
+                    SetLaunchProgressStage(LaunchProgressStage.WaitingForGameInitialization);
+                    ResolvePendingLaunch("BFV process is initializing");
+                }
+                else
+                {
+                    SetLaunchProgressStage(LaunchProgressStage.WaitingForSteam);
+                }
+
                 var waitingKey = waitingKeyParts.Count == 0 ? "none" : string.Join(";", waitingKeyParts);
                 if (!string.Equals(waitingKey, lastWaitingKey, StringComparison.Ordinal))
                 {
@@ -448,15 +648,14 @@ public sealed partial class MainForm
                     if (waitingKey == "none")
                     {
                         _log.Info("Waiting for a BFV process to appear after the TONGA-style launch...");
-                        SetStartPageStatus("正在等待 Steam/EA 启动 BFV...");
                     }
                     else
                     {
                         _log.Info($"Detected BFV process(es) [{waitingKey}] while waiting for {InjectionReadyModuleName}...");
-                        SetStartPageStatus("已检测到 BFV（{0}），正在等待游戏初始化（{1}）...",
-                            waitingKey, InjectionReadyModuleName);
                     }
                 }
+
+                UpdateLaunchProgress();
             }
 
             try
@@ -484,6 +683,15 @@ public sealed partial class MainForm
         UiMessageBox.Show(this,
             Loc.T("BFV 正在运行，但还没有准备好。\n\n请完全退出 BFV 后，再回到启动页点击“启动游戏”。"),
             Loc.T("需要先退出 BFV"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+    }
+
+    private void ShowControlConnectionClosedMessage()
+    {
+        UiMessageBox.Show(this,
+            Loc.T("BFV 正在运行并加载了 Tonga.dll，但 TONGA 本地控制连接已关闭。\n\n" +
+                  "关闭启动器或断开控制连接会使最后一个控制连接断开；TONGA 随后停止本地控制监听。" +
+                  "请完全退出 BFV 后重新启动游戏。"),
+            Loc.T("需要重启 BFV"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
     }
 
     private void ShowEaacDisableFailure(EaacBypassResult result)
@@ -663,13 +871,53 @@ public sealed partial class MainForm
         }
 
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(30);
+        string? latestLogPath = null;
+        DateTime latestLogWriteUtc = DateTime.MinValue;
+        long latestLogLength = -1;
+        int? latestLogPort = null;
+        var nextLogRefreshUtc = DateTime.MinValue;
+
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            UpdateLaunchProgress();
+
             var listeners = TcpListenerTable.GetListeningPorts(pid);
             var configPort = _config.TryGetLanEndpointPort();
-            var logPort = TongaLogReader.ReadRemoteControlPort(TongaLogReader.FindLatestLog(_paths));
 
+            if (DateTime.UtcNow >= nextLogRefreshUtc)
+            {
+                nextLogRefreshUtc = DateTime.UtcNow.AddSeconds(2);
+                var latest = TongaLogReader.FindLatestLog(_paths);
+                if (!string.Equals(latest, latestLogPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    latestLogPath = latest;
+                    latestLogWriteUtc = DateTime.MinValue;
+                    latestLogLength = -1;
+                    latestLogPort = null;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(latestLogPath))
+            {
+                try
+                {
+                    var info = new FileInfo(latestLogPath);
+                    if (info.Exists &&
+                        (info.LastWriteTimeUtc != latestLogWriteUtc || info.Length != latestLogLength))
+                    {
+                        latestLogWriteUtc = info.LastWriteTimeUtc;
+                        latestLogLength = info.Length;
+                        latestLogPort = TongaLogReader.ReadRemoteControlPort(latestLogPath);
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // The runtime may still be creating or rotating its log.
+                }
+            }
+
+            var logPort = latestLogPort;
             if (logPort is not null && listeners.Contains(logPort.Value))
                 return logPort;
             if (configPort is not null && listeners.Contains(configPort.Value))
@@ -677,7 +925,7 @@ public sealed partial class MainForm
             if (listeners.Count == 1)
                 return listeners[0];
 
-            await Task.Delay(700, cancellationToken);
+            await Task.Delay(300, cancellationToken);
         }
 
         return null;
@@ -689,6 +937,7 @@ public sealed partial class MainForm
         {
             var old = _rcon;
             _rcon = null;
+            Volatile.Write(ref _runtimeSettings, null);
             try { await old.DisposeAsync(); } catch { }
         }
 
@@ -696,15 +945,22 @@ public sealed partial class MainForm
         var authTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
         try
         {
+            _roomRoster.Clear();
+            Volatile.Write(ref _runtimeSettings, null);
             var rcon = await RconClient.ConnectAsync(
                 host, port, _config.RconPassword, _lifetime.Token,
-                authTimeout: TimeSpan.FromSeconds(authTimeoutSeconds));
-            _rcon = rcon;
-            rcon.MessageReceived += message =>
-            {
-                if (!_closing)
+                authTimeout: TimeSpan.FromSeconds(authTimeoutSeconds),
+                messageHandler: message =>
+                {
+                    if (_closing)
+                        return;
+
+                    if (RuntimeSettingsSnapshot.TryCreate(message, out var snapshot))
+                        Volatile.Write(ref _runtimeSettings, snapshot);
+                    _roomRoster.Apply(message);
                     LogRconReceivedMessage(message);
-            };
+                });
+            _rcon = rcon;
             rcon.Notice += notice =>
             {
                 if (!_closing)
@@ -719,6 +975,7 @@ public sealed partial class MainForm
                     if (!ReferenceEquals(_rcon, rcon))
                         return;
                     _rcon = null;
+                    Volatile.Write(ref _runtimeSettings, null);
                     _log.Warn("RCON connection closed: " + reason);
                     RestoreEaac("RCON disconnected", showError: false);
                     SetFeatureUi(false);

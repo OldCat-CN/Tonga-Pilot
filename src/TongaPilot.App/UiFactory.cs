@@ -23,6 +23,11 @@ internal static class UiFactory
 
         combo.HandleCreated += (_, _) => DeferClearSelection(combo);
         combo.Enter += (_, _) => DeferClearSelection(combo);
+        combo.Leave += (_, _) => DeferClearSelection(combo);
+        combo.DropDownClosed += (_, _) => DeferClearSelection(combo);
+        combo.SelectionChangeCommitted += (_, _) => DeferClearSelection(combo);
+        combo.SelectedIndexChanged += (_, _) => DeferClearSelection(combo);
+        combo.TextChanged += (_, _) => DeferClearSelection(combo);
     }
 
     /// <summary>
@@ -34,6 +39,9 @@ internal static class UiFactory
     {
         if (combo is null || combo.IsDisposed)
             return;
+
+        if (combo is HudComboBox hudCombo)
+            hudCombo.ClearEditSelection();
 
         if (combo.SelectionLength > 0 &&
             combo.SelectionLength == combo.Text.Length)
@@ -71,13 +79,12 @@ internal static class UiFactory
         return button;
     }
 
-    public static NumericUpDown MakeNumeric(decimal minimum, decimal maximum)
+    public static UiNumericUpDown MakeNumeric(decimal minimum, decimal maximum)
     {
-        return new NumericUpDown
+        return new UiNumericUpDown
         {
             Minimum = minimum,
             Maximum = maximum,
-            AutoSize = false,
             Size = new Size(120, UiTheme.InputHeight),
             MinimumSize = new Size(120, UiTheme.InputHeight),
             Value = minimum,
@@ -95,7 +102,7 @@ internal static class UiFactory
             Anchor = AnchorStyles.Left,
             Margin = new Padding(0, 0, 10, 0)
         }, 0, row);
-        if (control is TextBoxBase or ComboBox)
+        if (control is TextBoxBase or ComboBox or UiTextBox)
             UiTheme.CenterRowControl(control, stretchWidth: true);
         layout.Controls.Add(control, 1, row);
     }

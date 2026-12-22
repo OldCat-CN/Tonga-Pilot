@@ -20,9 +20,9 @@
 4. 在 Debug、Release 下运行默认启动页和设置页两组 UI 冒烟；
 5. 清理并发布框架依赖版、自包含版；
 6. 校验两个发布目录的启动器版本、随附 `Tonga.dll` 大小与固定哈希；
-7. 对两个发布版再次运行两组 UI 冒烟，并移除运行生成的 `settings.json`、`launcher.log`。
+7. 对两个发布版再次运行两组 UI 冒烟；启动器 0.15.0 起的数据默认写入 `%LOCALAPPDATA%\TongaPilot`，同时清理发布目录中可能由旧版遗留的 `settings.json`、`launcher.log`。
 
-成功后上传本次 `dist/`（保留 7 天，供审查和排错）；失败时上传运行日志。上传的日志不包含 `settings.json`。workflow 只有 `contents: read` 权限，不注入密钥，也不使用 `pull_request_target` 执行 PR 代码。
+成功后上传本次 `dist/`（保留 7 天，供审查和排错）；失败时上传运行日志。发布目录不包含启动器用户数据；上传的日志不包含 `settings.json` 或 RCON 密码。workflow 只有 `contents: read` 权限，不注入密钥，也不使用 `pull_request_target` 执行 PR 代码。
 
 Actions 固定到完整 commit SHA（旁边注明版本），避免上游标签移动直接改变门禁行为；升级 Actions 时应作为显式改动审查。
 
@@ -70,10 +70,10 @@ GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目�
 
 [`scripts/common.ps1`](../scripts/common.ps1) 固定记录随附 `runtime/Tonga.dll` 的大小和 SHA-256：
 
-- 大小：9,426,944 字节
-- SHA-256：`B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`
+- 大小：9,427,968 字节
+- SHA-256：`F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`
 
-构建、测试入口、发布和 CI 都会对照该记录校验；发布产物还会再次核对随附副本。普通改动不得替换这个文件。确需升级 `Tonga.dll` 时，必须在同一个明确说明来源和验证结果的改动中同步更新 `scripts/common.ps1`、[runtime/README.md](../runtime/README.md) 以及所有记录哈希的文档。
+构建、测试入口、发布和 CI 都会对照该记录校验；发布产物还会再次核对随附副本。当前文件是 Tonga-Admin-V9 加 LAN 补丁的构建，普通改动不得手工替换。确需更新 `Tonga.dll` 时，必须从验证过的基线通过 [TongaLanPatch](../tools/TongaLanPatch/README.md) 可复现地生成，并在同一个明确说明来源和验证结果的改动中同步更新 `scripts/common.ps1`、[runtime/README.md](../runtime/README.md) 以及所有记录哈希的文档。
 
 ## 5. 本地复现
 

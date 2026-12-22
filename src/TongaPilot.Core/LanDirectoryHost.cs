@@ -39,6 +39,7 @@ public sealed class LanDirectoryHost : IDisposable
 
     private readonly LanNetworkAdapter _adapter;
     private readonly LanRoom _room;
+    private readonly Func<LanRoomPresence>? _presenceProvider;
     private readonly Socket _socket;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _stop = new(false);
@@ -67,9 +68,11 @@ public sealed class LanDirectoryHost : IDisposable
         LanNetworkAdapter adapter,
         string label,
         int gamePort = LanWire.GamePort,
-        int directoryPort = LanWire.DirectoryPort)
+        int directoryPort = LanWire.DirectoryPort,
+        Func<LanRoomPresence>? presenceProvider = null)
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
+        _presenceProvider = presenceProvider;
         if (!adapter.IsPrivate)
             throw new ArgumentException("A private IPv4 adapter is required.", nameof(adapter));
         if (!LanWire.IsValidLabel(label))
@@ -199,6 +202,7 @@ public sealed class LanDirectoryHost : IDisposable
     {
         var now = Environment.TickCount64;
         string? reply = null;
+        var presence = packet.Type == LanPacketType.Query ? GetPresence() : LanRoomPresence.Unknown;
         lock (_sync)
         {
             if (_disposed)
@@ -226,7 +230,7 @@ public sealed class LanDirectoryHost : IDisposable
                     _requestBudget--;
                     var contact = new Contact(peer, packet.Query, LanWire.NewNonce(), now);
                     _pending[peer] = contact;
-                    reply = LanWire.Offer(packet.Query, contact.Challenge, _room);
+                    reply = LanWire.Offer(packet.Query, contact.Challenge, _room, presence);
                     break;
                 }
                 case LanPacketType.Ack:
@@ -254,6 +258,18 @@ public sealed class LanDirectoryHost : IDisposable
 
         if (reply is not null)
             Send(peer, reply);
+    }
+
+    private LanRoomPresence GetPresence()
+    {
+        try
+        {
+            return _presenceProvider?.Invoke() ?? LanRoomPresence.Unknown;
+        }
+        catch
+        {
+            return LanRoomPresence.Unknown;
+        }
     }
 
     private void Send(IPEndPoint peer, string message)

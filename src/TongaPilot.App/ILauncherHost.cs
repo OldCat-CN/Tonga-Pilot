@@ -15,18 +15,26 @@ internal interface ILauncherHost
 {
     AppPaths Paths { get; }
     LauncherSettings Settings { get; }
+    LauncherRoomProfile RoomProfile { get; }
+    ServerSettingsProfile ServerSettingsProfile { get; }
     TongaConfig Config { get; }
     LauncherLog Log { get; }
     TongaApiClient Api { get; }
     CancellationToken Lifetime { get; }
     bool IsFeatureUiShown { get; }
     bool IsRconAuthenticated { get; }
+    bool RuntimeSupportsLanMode { get; }
     Control UiRoot { get; }
     MapModeOptions MapOptions { get; }
     DirectoryStatus DirectoryStatus { get; }
     HostRoomSession RoomSession { get; }
+    LanRoomSession LanSession { get; }
+    RconRoomRoster RoomRoster { get; }
+    RuntimeSettingsSnapshot? RuntimeSettings { get; }
 
     Task<bool> EnsureRuntimeAsync();
     Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);
     void Navigate(string pageId);
+    void SaveRoomProfile(LauncherRoomProfile profile);
+    void SaveServerSettingsProfile(ServerSettingsProfile profile);
 }

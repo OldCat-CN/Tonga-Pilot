@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
@@ -69,6 +70,9 @@ internal static class UiTheme
     public const int StandardButtonMinHeight = 32;
     public const int LargeButtonMinWidth = 232;
     public const int LargeButtonMinHeight = 54;
+    public const int CommandRailButtonMinWidth = 250;
+    public const int CommandRailButtonMaxWidth = 320;
+    public const int CommandRailButtonHeight = 40;
     public const int InputHeight = 30;
 
     public static readonly Font BodyFont = new(FontFamilyName, 9.5F, FontStyle.Regular, GraphicsUnit.Point);
@@ -85,6 +89,20 @@ internal static class UiTheme
     private static readonly ConditionalWeakTable<Control, object> StyledControls = new();
     private static readonly ConditionalWeakTable<ListView, ColumnHeader> HeaderFillers = new();
     private static readonly object Marker = new();
+    private static readonly PropertyInfo? DoubleBufferedProperty =
+        typeof(Control).GetProperty(
+            "DoubleBuffered",
+            BindingFlags.Instance | BindingFlags.NonPublic);
+
+    // ListView owner-draw runs for every visible row on every scroll frame.
+    // Reuse these GDI+ objects instead of allocating per cell (2+ objects per
+    // cell) and let the native list control double-buffer row scrolling.
+    private static readonly SolidBrush InputSurfaceBrush = new(InputSurface);
+    private static readonly SolidBrush RowAlternateBrush = new(RowAlternate);
+    private static readonly SolidBrush SelectionBackBrush = new(SelectionBack);
+    private static readonly SolidBrush HeaderSurfaceBrush = new(HeaderSurface);
+    private static readonly Pen HeaderBorderPen = new(CardBorder, 1f);
+    private static readonly Pen RowSeparatorPen = new(Color.FromArgb(42, Accent), 1f);
 
     /// <summary>
     /// FlowLayoutPanel aligns children to the top of their row. Mixed rows
@@ -130,7 +148,21 @@ internal static class UiTheme
     {
         if (page is not Form)
             page.BackColor = Color.Transparent;
+        EnableDoubleBuffering(page);
         ApplyTree(page);
+    }
+
+    /// <summary>
+    /// 为透明容器和自绘控件启用 WinForms 自身双缓冲。这里不使用
+    /// WS_EX_COMPOSITED：整窗离屏合成在拉伸时会重绘所有子窗口，帧开销远高于
+    /// 每个窗口各自双缓冲。原生输入/下拉/列表控件保留其自身绘制路径。
+    /// </summary>
+    internal static void EnableDoubleBuffering(Control control)
+    {
+        if (control is not (TextBoxBase or ComboBox or ListControl or Form))
+            DoubleBufferedProperty?.SetValue(control, true);
+        foreach (Control child in control.Controls)
+            EnableDoubleBuffering(child);
     }
 
     /// <summary>
@@ -168,8 +200,11 @@ internal static class UiTheme
 
             void UpdateCardScrollRange()
             {
-                card.AutoScrollMinSize = new Size(0, content.Height + card.Padding.Vertical);
-                card.Invalidate();
+                // 只在滚动范围真正变化时写入；否则每次拉伸都会无意义地触发
+                // 自动滚动布局和整张卡片的额外失效。
+                var wanted = new Size(0, content.Height + card.Padding.Vertical);
+                if (card.AutoScrollMinSize != wanted)
+                    card.AutoScrollMinSize = wanted;
             }
 
             content.SizeChanged += (_, _) => UpdateCardScrollRange();
@@ -283,6 +318,12 @@ internal static class UiTheme
             {
                 case UiWindowButton:
                     continue;
+                case UiTextBox:
+                case UiNumericUpDown:
+                    // These controls paint their own HUD frame and manage the
+                    // native edit child themselves. Styling the nested child as
+                    // a generic TextBox would restore its bright Windows border.
+                    continue;
                 case Button button:
                     EnsureFallbackButtonTheme(button);
                     continue;
@@ -311,6 +352,8 @@ internal static class UiTheme
                 case Panel:
                     if (child.BackColor != Color.Transparent)
                         child.BackColor = Color.Transparent;
+                    if (child is ScrollableControl { AutoScroll: true })
+                        EnableDarkScrollBarTheme(child);
                     break;
             }
 
@@ -389,11 +432,17 @@ internal static class UiTheme
                 using var brush = new SolidBrush(selected ? SelectionBack : InputSurface);
                 e.Graphics.FillRectangle(brush, e.Bounds);
                 var text = combo.GetItemText(combo.Items[e.Index]);
+                var padding = (int)Math.Round(8f * Math.Max(1f, combo.DeviceDpi / 96f));
+                var textBounds = new Rectangle(
+                    e.Bounds.X + padding,
+                    e.Bounds.Y,
+                    Math.Max(0, e.Bounds.Width - padding),
+                    e.Bounds.Height);
                 TextRenderer.DrawText(
                     e.Graphics,
                     text,
                     combo.Font,
-                    e.Bounds,
+                    textBounds,
                     Color.White,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter |
                     TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
@@ -483,10 +532,8 @@ internal static class UiTheme
         list.OwnerDraw = true;
         list.DrawColumnHeader += (_, e) =>
         {
-            using var background = new SolidBrush(HeaderSurface);
-            e.Graphics.FillRectangle(background, e.Bounds);
-            using var border = new Pen(CardBorder, 1f);
-            e.Graphics.DrawLine(border, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
+            e.Graphics.FillRectangle(HeaderSurfaceBrush, e.Bounds);
+            e.Graphics.DrawLine(HeaderBorderPen, e.Bounds.Left, e.Bounds.Bottom - 1, e.Bounds.Right, e.Bounds.Bottom - 1);
             TextRenderer.DrawText(
                 e.Graphics,
                 e.Header?.Text ?? string.Empty,
@@ -496,20 +543,20 @@ internal static class UiTheme
                 TextFormatFlags.VerticalCenter | TextFormatFlags.Left |
                 TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
-        list.DrawItem += (_, e) => e.DrawDefault = false;
+        list.DrawItem += (_, e) =>
+        {
+            e.DrawDefault = false;
+            var background = e.Item?.Selected == true
+                ? SelectionBackBrush
+                : (e.ItemIndex & 1) == 1 ? RowAlternateBrush : InputSurfaceBrush;
+            e.Graphics.FillRectangle(background, e.Bounds);
+            e.Graphics.DrawLine(RowSeparatorPen, e.Bounds.Left, e.Bounds.Bottom - 1,
+                e.Bounds.Right, e.Bounds.Bottom - 1);
+        };
         list.DrawSubItem += (_, e) =>
         {
             var bounds = e.Bounds;
-            var selected = e.Item?.Selected == true;
-            var background = selected ? SelectionBack : ((e.ItemIndex & 1) == 1 ? RowAlternate : InputSurface);
-            using var brush = new SolidBrush(background);
-            e.Graphics.FillRectangle(brush, bounds);
-
-            using (var separator = new Pen(Color.FromArgb(42, Accent), 1f))
-            {
-                e.Graphics.DrawLine(separator, bounds.Left, bounds.Bottom - 1, bounds.Right, bounds.Bottom - 1);
-                e.Graphics.DrawLine(separator, bounds.Right - 1, bounds.Top, bounds.Right - 1, bounds.Bottom);
-            }
+            e.Graphics.DrawLine(RowSeparatorPen, bounds.Right - 1, bounds.Top, bounds.Right - 1, bounds.Bottom);
 
             var text = e.SubItem?.Text ?? string.Empty;
             var align = ColumnAlignment(list, e.ColumnIndex);
@@ -586,20 +633,35 @@ internal static class UiTheme
         return HorizontalAlignment.Left;
     }
 
+    internal static void ApplyDarkControlTheme(Control control, string theme)
+    {
+        if (control is null || control.IsDisposed || !control.IsHandleCreated)
+            return;
+        try { SetWindowTheme(control.Handle, theme, null); } catch { }
+    }
+
+    internal static void ApplyDarkScrollBarTheme(Control control)
+    {
+        if (control is null || control.IsDisposed || !control.IsHandleCreated)
+            return;
+        ApplyDarkScrollBarTheme(control.Handle);
+    }
+
+    internal static void ApplyDarkScrollBarTheme(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+            return;
+        try { SetWindowTheme(hWnd, "DarkMode_Explorer", "ScrollBar"); } catch { }
+    }
+
     private static void EnableDarkControlTheme(Control control, string theme)
     {
-        control.HandleCreated += (_, _) =>
-        {
-            try { SetWindowTheme(control.Handle, theme, null); } catch { }
-        };
+        control.HandleCreated += (_, _) => ApplyDarkControlTheme(control, theme);
     }
 
     private static void EnableDarkScrollBarTheme(Control control)
     {
-        control.HandleCreated += (_, _) =>
-        {
-            try { SetWindowTheme(control.Handle, "DarkMode_Explorer", "ScrollBar"); } catch { }
-        };
+        control.HandleCreated += (_, _) => ApplyDarkScrollBarTheme(control);
     }
 
     private static Color ToThemeForeColor(Color color)

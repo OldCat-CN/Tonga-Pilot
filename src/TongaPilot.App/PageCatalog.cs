@@ -15,6 +15,7 @@ internal static class PageCatalog
         yield return new OnlineRoomPage(host);
         yield return new OnlineServersPage(host);
         yield return new LanHostPage(host);
+        yield return new LanRoomPage(host);
         yield return new LanBrowsePage(host);
         yield return new RotationPage(host);
         yield return new ServerSettingsPage(host);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -16,18 +17,26 @@ namespace TongaPilot;
 /// </summary>
 internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDirectoryController
 {
-    private static readonly int[] ServerColumnBaseWidths = { 90, 280, 180, 125, 80, 60, 45, 45, 85, 55, 55, 150 };
+    private const int ServerSubItemCount = 6;
+    private const int LatencyTimeoutMs = HostLatencyProbe.DefaultTimeoutMs;
+    private const int LatencyCacheSeconds = 30;
     private static readonly string[] ServerColumnHeaderSources =
     {
-        "ID", "名称", "地图", "模式", "人数", "旁观", "Bot", "Tick", "地区", "密码", "Mod", "地址"
+        "房间", "地图 / 模式", "状态", "玩家", "延迟", "NAT"
     };
 
     private readonly List<ServerInfo> _servers = new();
     private readonly System.Windows.Forms.Timer _autoRefreshTimer = new() { Interval = 30000 };
-    private TextBox _filterBox = null!;
+    private readonly System.Windows.Forms.Timer _filterTimer = new() { Interval = 200 };
+    private readonly System.Windows.Forms.Timer _latencyTimer = new() { Interval = 1000 };
+    private readonly HostLatencyProbe _latencyProbe = new();
+    private readonly Dictionary<string, OnlineLatencyResult> _latencyResults = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _latencyInFlight = new(StringComparer.OrdinalIgnoreCase);
+    private readonly CancellationTokenSource _latencyLifetime = new();
+    private UiTextBox _filterBox = null!;
     private CheckBox _autoRefreshCheck = null!;
     private Button _refreshButton = null!;
-    private ListView _serverList = null!;
+    private HudRichListView _serverList = null!;
     private Label _detailLabel = null!;
     private Label _countLabel = null!;
     private Label _directoryStatusLabel = null!;
@@ -37,14 +46,21 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private Button _openLinkButton = null!;
     private int _refreshInFlight;
     private bool _languageDirty;
+    private bool _updatingServerList;
+    private bool _disposed;
 
     public OnlineServersPage(ILauncherHost host)
         : base(PageIds.OnlineList, "在线房间列表", host)
     {
         BuildUi();
         _autoRefreshTimer.Tick += AutoRefreshTimer_Tick;
-        View.HandleCreated += (_, _) => ScaleServerColumns();
-        ScaleServerColumns();
+        _filterTimer.Tick += FilterTimer_Tick;
+        _latencyTimer.Tick += LatencyTimer_Tick;
+        View.HandleCreated += (_, _) => ApplyServerListLayout();
+        _serverList.HandleCreated += (_, _) => ApplyServerListLayout();
+        _serverList.ClientSizeChanged += (_, _) => ApplyServerListLayout();
+        ApplyServerListLayout();
+        _latencyTimer.Start();
     }
 
     public bool IsBusy => Volatile.Read(ref _refreshInFlight) != 0;
@@ -66,6 +82,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     {
         if (_languageDirty)
             RefreshServerListLanguage();
+        QueueVisibleLatencyProbes();
     }
 
     public override void RefreshLanguage()
@@ -78,12 +95,19 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _languageDirty = true;
     }
 
-    public override void OnDpiChanged() => ScaleServerColumns();
+    public override void OnDpiChanged() => ApplyServerListLayout();
 
     public override void Dispose()
     {
+        _disposed = true;
         _autoRefreshTimer.Stop();
         _autoRefreshTimer.Dispose();
+        _filterTimer.Stop();
+        _filterTimer.Dispose();
+        _latencyTimer.Stop();
+        _latencyTimer.Dispose();
+        _latencyLifetime.Cancel();
+        _latencyLifetime.Dispose();
     }
 
     public override void OnFeatureAccessChanged(bool granted)
@@ -97,6 +121,19 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (!Host.IsFeatureUiShown || !_autoRefreshCheck.Checked)
             return;
         _ = RefreshAsync(userInitiated: false);
+    }
+
+    private void FilterTimer_Tick(object? sender, EventArgs e)
+    {
+        _filterTimer.Stop();
+        ApplyServerFilter(revealSelection: true);
+    }
+
+    private void LatencyTimer_Tick(object? sender, EventArgs e)
+    {
+        if (_disposed || !Host.IsFeatureUiShown || !View.Visible)
+            return;
+        QueueVisibleLatencyProbes();
     }
 
     public async Task RefreshAsync(bool userInitiated)
@@ -117,7 +154,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _servers.Clear();
             _servers.AddRange(result.Servers);
             PublishServerOptions(result.Servers);
-            ApplyServerFilter();
+            ApplyServerFilter(revealSelection: false);
 
             Host.DirectoryStatus.RoomCount = _servers.Count;
             SetDirectoryStatus("目录: {0} 个房间 / {1} 页{2}", _servers.Count, result.PagesLoaded,
@@ -216,13 +253,17 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         _refreshButton = UiFactory.MakeSmallButton("刷新目录");
         _refreshButton.Click += async (_, _) => await RefreshAsync(userInitiated: true);
 
-        _filterBox = new TextBox
+        _filterBox = new UiTextBox
         {
             Width = 310,
-            PlaceholderText = "筛选：名称 / 房间号 / 地图 / 模式 / 地区",
+            HintText = "筛选：名称 / 房间号 / 地图 / 模式 / 地区",
             Margin = new Padding(8, 4, 4, 4)
         };
-        _filterBox.TextChanged += (_, _) => ApplyServerFilter();
+        _filterBox.TextChanged += (_, _) =>
+        {
+            _filterTimer.Stop();
+            _filterTimer.Start();
+        };
 
         _autoRefreshCheck = new UiCheckBox
         {
@@ -259,26 +300,32 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         toolbar.Controls.Add(_directoryStatusLabel);
         UiTheme.CenterFlowChildren(toolbar);
 
-        _serverList = new ListView
+        _serverList = new HudRichListView
         {
             Dock = DockStyle.Fill,
             View = System.Windows.Forms.View.Details,
             FullRowSelect = true,
             MultiSelect = false,
             HideSelection = false,
-            GridLines = true,
+            GridLines = false,
             HeaderStyle = ColumnHeaderStyle.Nonclickable,
             UseCompatibleStateImageBehavior = false,
             BorderStyle = BorderStyle.FixedSingle
         };
-        for (var i = 0; i < ServerColumnBaseWidths.Length; i++)
+        for (var i = 0; i < ServerColumnHeaderSources.Length; i++)
         {
-            var baseWidth = ServerColumnBaseWidths[i];
-            var header = i < ServerColumnHeaderSources.Length ? ServerColumnHeaderSources[i] : string.Empty;
-            _serverList.Columns.Add(Loc.T(header), baseWidth,
-                i is 0 or 4 or 5 or 6 or 7 ? HorizontalAlignment.Right : HorizontalAlignment.Left);
+            _serverList.Columns.Add(
+                Loc.T(ServerColumnHeaderSources[i]),
+                120,
+                HorizontalAlignment.Left);
         }
-        _serverList.SelectedIndexChanged += (_, _) => UpdateSelectedServerUi();
+        _serverList.PaintItem = e => ServerListPainter.PaintItem(e, PresentationOf(e.Item));
+        _serverList.PaintSubItem = e => ServerListPainter.PaintSubItem(e, PresentationOf(e.Item));
+        _serverList.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_updatingServerList)
+                UpdateSelectedServerUi();
+        };
         _serverList.DoubleClick += async (_, _) => await JoinSelectedServerAsync(false);
 
         var bottom = new TableLayoutPanel
@@ -354,72 +401,404 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _serverList.Columns[i].Text = Loc.T(ServerColumnHeaderSources[i]);
     }
 
-    private void ScaleServerColumns()
+    private void ApplyServerListLayout()
     {
         if (_serverList is null || _serverList.IsDisposed)
             return;
-
-        var scale = Math.Max(1.0, View.DeviceDpi / 96.0);
-        var count = Math.Min(_serverList.Columns.Count, ServerColumnBaseWidths.Length);
-        for (var i = 0; i < count; i++)
-            _serverList.Columns[i].Width = (int)Math.Round(ServerColumnBaseWidths[i] * scale);
-        UiTheme.RefreshListViewHeaderFiller(_serverList);
+        ServerListPainter.ApplyListLayout(_serverList);
     }
 
-    private void ApplyServerFilter()
+    private static ServerRowPresentation? PresentationOf(ListViewItem? item)
+        => (item?.Tag as ServerRowItem)?.Presentation;
+
+    private sealed class ServerRowItem
+    {
+        public ServerRowItem(ServerInfo server, ServerRowPresentation presentation)
+        {
+            Server = server;
+            Presentation = presentation;
+        }
+
+        public ServerInfo Server { get; set; }
+        public ServerRowPresentation Presentation { get; set; }
+    }
+
+    private readonly record struct OnlineLatencyResult(int? RoundTripMilliseconds, DateTimeOffset MeasuredAt);
+
+    private void ApplyServerFilter(bool revealSelection)
     {
         if (View.IsDisposed || _serverList is null)
             return;
 
+        _filterTimer.Stop();
+
         var selectedId = SelectedServer?.Id;
+        var topId = TopVisibleServerId();
         var query = _filterBox.Text.Trim();
         var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var visible = new List<ServerInfo>();
+        foreach (var server in _servers)
+        {
+            if (Matches(server, tokens))
+                visible.Add(server);
+        }
 
+        var sameOrder = _serverList.Items.Count == visible.Count;
+        if (sameOrder)
+        {
+            for (var i = 0; i < visible.Count; i++)
+            {
+                if (_serverList.Items[i].Tag is not ServerRowItem row || row.Server.Id != visible[i].Id)
+                {
+                    sameOrder = false;
+                    break;
+                }
+            }
+        }
+
+        _updatingServerList = true;
+        try
+        {
+            _serverList.BeginUpdate();
+            try
+            {
+                if (sameOrder)
+                {
+                    for (var i = 0; i < visible.Count; i++)
+                        UpdateServerRow(_serverList.Items[i], visible[i]);
+                }
+                else
+                {
+                    _serverList.Items.Clear();
+                    foreach (var server in visible)
+                    {
+                        var item = CreateServerItem(server);
+                        _serverList.Items.Add(item);
+                        if (selectedId is not null && server.Id == selectedId)
+                            item.Selected = true;
+                    }
+                }
+
+                _countLabel.Text = Loc.F("显示 {0} / {1} 个房间", visible.Count, _servers.Count);
+            }
+            finally
+            {
+                _serverList.EndUpdate();
+            }
+
+            _serverList.Invalidate();
+
+            if (!sameOrder)
+            {
+                if (revealSelection && _serverList.SelectedItems.Count > 0)
+                    _serverList.SelectedItems[0].EnsureVisible();
+                else if (!revealSelection && topId is not null)
+                    RestoreTopItem(topId.Value);
+            }
+        }
+        finally
+        {
+            _updatingServerList = false;
+        }
+
+        _languageDirty = false;
+        UpdateSelectedServerUi();
+        QueueVisibleLatencyProbes();
+    }
+
+    private (string Text, ServerBadgeTone Tone) GetLatencyDisplay(ServerInfo server)
+    {
+        if (HostLatencyProbe.TryParseHost(server.EndpointIp, out var key, out _) &&
+            _latencyResults.TryGetValue(key, out var result))
+        {
+            return ServerLatencyPresentation.Format(result.RoundTripMilliseconds);
+        }
+
+        return ServerLatencyPresentation.Format(null);
+    }
+
+    private void QueueVisibleLatencyProbes()
+    {
+        if (_disposed || !Host.IsFeatureUiShown || !View.Visible ||
+            _serverList is null || _serverList.IsDisposed || _serverList.Items.Count == 0 ||
+            _serverList.ClientSize.Height <= 0)
+        {
+            return;
+        }
+
+        ListViewItem? top;
+        try
+        {
+            top = _serverList.TopItem;
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+        if (top is null)
+            return;
+
+        var start = Math.Max(0, top.Index);
+        var count = _serverList.Items.Count;
+        var lastVisible = _serverList.GetItemAt(0, _serverList.ClientSize.Height - 1);
+        var end = Math.Min(count - 1, lastVisible?.Index ?? count - 1);
+        if (end < start)
+            end = start;
+
+        var now = DateTimeOffset.UtcNow;
+        for (var i = start; i <= end; i++)
+        {
+            if (_serverList.Items[i].Tag is ServerRowItem row)
+                QueueLatencyProbe(row.Server, now);
+        }
+    }
+
+    private void QueueLatencyProbe(ServerInfo server, DateTimeOffset now)
+    {
+        if (!HostLatencyProbe.TryParseHost(server.EndpointIp, out var key, out var address) ||
+            address is null ||
+            _latencyInFlight.Contains(key))
+        {
+            return;
+        }
+
+        if (_latencyResults.TryGetValue(key, out var cached) &&
+            now - cached.MeasuredAt < TimeSpan.FromSeconds(LatencyCacheSeconds))
+        {
+            return;
+        }
+
+        _latencyInFlight.Add(key);
+        _ = MeasureLatencyAsync(key, address);
+    }
+
+    private async Task MeasureLatencyAsync(string key, IPAddress address)
+    {
+        var token = _latencyLifetime.Token;
+        int? milliseconds = null;
+        try
+        {
+            milliseconds = await _latencyProbe.MeasureAsync(address, LatencyTimeoutMs, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception ex)
+        {
+            if (!_disposed)
+                Host.Log.Warn("Online latency probe failed: " + ex.Message);
+        }
+        finally
+        {
+            _latencyInFlight.Remove(key);
+        }
+
+        if (_disposed || token.IsCancellationRequested || View.IsDisposed)
+            return;
+
+        _latencyResults[key] = new OnlineLatencyResult(milliseconds, DateTimeOffset.UtcNow);
+        RefreshLatencyRows(key);
+    }
+
+    private void RefreshLatencyRows(string key)
+    {
+        if (_disposed || _serverList is null || _serverList.IsDisposed)
+            return;
+
+        var changed = false;
         _serverList.BeginUpdate();
         try
         {
-            _serverList.Items.Clear();
-            var shown = 0;
-            foreach (var server in _servers)
+            foreach (ListViewItem item in _serverList.Items)
             {
-                if (!Matches(server, tokens))
+                if (item.Tag is not ServerRowItem row)
                     continue;
-
-                var item = new ListViewItem(server.Id.ToString())
+                if (!HostLatencyProbe.TryParseHost(row.Server.EndpointIp, out var rowKey, out _) ||
+                    !string.Equals(rowKey, key, StringComparison.OrdinalIgnoreCase))
                 {
-                    Tag = server
-                };
-                item.SubItems.Add(server.Name);
-                item.SubItems.Add(MapCatalog.DisplayName(server.MapName));
-                item.SubItems.Add(MapCatalog.ModeDisplayName(server.GameMode));
-                item.SubItems.Add($"{server.CurrentPlayers}/{server.MaxPlayers}");
-                item.SubItems.Add(server.CurrentSpectators.ToString());
-                item.SubItems.Add(server.BotCount.ToString());
-                item.SubItems.Add(server.TickRate.ToString());
-                item.SubItems.Add(string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region);
-                item.SubItems.Add(Loc.T(server.Password ? "是" : "否"));
-                item.SubItems.Add(Loc.T(server.IsModded ? "是" : "否"));
-                item.SubItems.Add(string.IsNullOrWhiteSpace(server.EndpointIp)
-                    ? string.Empty
-                    : $"{server.EndpointIp}:{EndpointPort(server)}");
-                _serverList.Items.Add(item);
-                shown++;
+                    continue;
+                }
 
-                if (selectedId is not null && server.Id == selectedId)
-                    item.Selected = true;
+                var presentation = BuildServerPresentation(row.Server);
+                row.Presentation = presentation;
+                ApplyServerPresentation(item, presentation);
+                changed = true;
             }
-
-            _countLabel.Text = Loc.F("显示 {0} / {1} 个房间", shown, _servers.Count);
         }
         finally
         {
             _serverList.EndUpdate();
         }
 
-        if (_serverList.SelectedItems.Count > 0)
-            _serverList.SelectedItems[0].EnsureVisible();
-        _languageDirty = false;
-        UpdateSelectedServerUi();
+        if (changed)
+            _serverList.Invalidate();
+    }
+
+    private ListViewItem CreateServerItem(ServerInfo server)
+    {
+        var row = new ServerRowItem(server, BuildServerPresentation(server));
+        var item = new ListViewItem(row.Presentation.Title)
+        {
+            Tag = row,
+            ImageIndex = 0
+        };
+        for (var i = 1; i < ServerSubItemCount; i++)
+            item.SubItems.Add(string.Empty);
+        ApplyServerPresentation(item, row.Presentation);
+        return item;
+    }
+
+    private void UpdateServerRow(ListViewItem item, ServerInfo server)
+    {
+        var presentation = BuildServerPresentation(server);
+        var row = item.Tag as ServerRowItem;
+        if (row is null)
+        {
+            row = new ServerRowItem(server, presentation);
+            item.Tag = row;
+            item.ImageIndex = 0;
+        }
+        else
+        {
+            row.Server = server;
+            row.Presentation = presentation;
+            item.Tag = row;
+        }
+
+        ApplyServerPresentation(item, presentation);
+    }
+
+    private ServerRowPresentation BuildServerPresentation(ServerInfo server)
+    {
+        var location = string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region;
+        var subtitle = string.IsNullOrWhiteSpace(location)
+            ? $"#{server.Id}"
+            : $"{Loc.T("地区")}: {location} · #{server.Id}";
+        var title = string.IsNullOrWhiteSpace(server.Name) ? $"#{server.Id}" : server.Name;
+        var full = server.MaxPlayers > 0 && server.CurrentPlayers >= server.MaxPlayers;
+        var badges = new List<ServerBadge>
+        {
+            new(
+                Loc.T(full ? "已满" : "可加入"),
+                full ? ServerBadgeTone.Warning : ServerBadgeTone.Success)
+        };
+        if (server.Password)
+            badges.Add(new ServerBadge(Loc.T("密码"), ServerBadgeTone.Warning));
+        if (server.IsModded)
+            badges.Add(new ServerBadge(Loc.T("Mod"), ServerBadgeTone.Accent));
+        if (server.NeedSameMods)
+            badges.Add(new ServerBadge(Loc.T("需相同Mod"), ServerBadgeTone.Warning));
+        if (server.IsProxied)
+            badges.Add(new ServerBadge(Loc.T("代理"), ServerBadgeTone.Muted));
+
+        var modeLine = MapCatalog.ModeDisplayName(server.GameMode);
+        if (ServerRefreshRate.GetDisplayHertz(server.TickRate) is int hertz)
+            modeLine = $"{modeLine} · {Loc.F("{0} Hz", hertz)}";
+
+        var latency = GetLatencyDisplay(server);
+        var playersPrimary = server.MaxPlayers > 0
+            ? $"{server.CurrentPlayers}/{server.MaxPlayers}"
+            : server.CurrentPlayers.ToString();
+        var playerDetails = new List<string>();
+        if (server.BotCount > 0)
+            playerDetails.Add(Loc.F("Bot {0}", server.BotCount));
+        if (server.CurrentSpectators > 0)
+            playerDetails.Add($"{Loc.T("旁观")} {server.CurrentSpectators}");
+
+        return new ServerRowPresentation
+        {
+            MapPath = server.MapName,
+            Title = title,
+            Subtitle = subtitle,
+            MapName = MapCatalog.DisplayName(server.MapName),
+            ModeLine = modeLine,
+            Badges = badges,
+            PlayersPrimary = playersPrimary,
+            PlayersSecondary = string.Join(" · ", playerDetails),
+            LatencyText = latency.Text,
+            LatencyTone = latency.Tone,
+            NatType = server.NatType
+        };
+    }
+
+    private static void ApplyServerPresentation(ListViewItem item, ServerRowPresentation presentation)
+    {
+        while (item.SubItems.Count < ServerSubItemCount)
+            item.SubItems.Add(string.Empty);
+
+        SetServerCell(
+            item,
+            0,
+            string.IsNullOrEmpty(presentation.Subtitle)
+                ? presentation.Title
+                : $"{presentation.Title} — {presentation.Subtitle}");
+        SetServerCell(
+            item,
+            1,
+            string.IsNullOrEmpty(presentation.ModeLine)
+                ? presentation.MapName
+                : $"{presentation.MapName} · {presentation.ModeLine}");
+        SetServerCell(item, 2, string.Join(", ", presentation.Badges.Select(b => b.Text)));
+        SetServerCell(
+            item,
+            3,
+            string.IsNullOrEmpty(presentation.PlayersSecondary)
+                ? presentation.PlayersPrimary
+                : $"{presentation.PlayersPrimary} · {presentation.PlayersSecondary}");
+        SetServerCell(item, 4, presentation.LatencyText);
+        SetServerCell(
+            item,
+            5,
+            presentation.NatType is int natType and >= 0 and <= 3
+                ? natType.ToString()
+                : ServerLatencyPresentation.Missing);
+    }
+
+    private static void SetServerCell(ListViewItem item, int index, string text)
+    {
+        if (index >= item.SubItems.Count ||
+            string.Equals(item.SubItems[index].Text, text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        item.SubItems[index].Text = text;
+    }
+
+    private int? TopVisibleServerId()
+    {
+        if (_serverList is null || _serverList.Items.Count == 0)
+            return null;
+        try
+        {
+            return (_serverList.TopItem?.Tag as ServerRowItem)?.Server.Id;
+        }
+        catch (InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
+    private void RestoreTopItem(int serverId)
+    {
+        if (!_serverList.IsHandleCreated)
+            return;
+
+        foreach (ListViewItem item in _serverList.Items)
+        {
+            if (item.Tag is not ServerRowItem row || row.Server.Id != serverId)
+                continue;
+
+            try
+            {
+                _serverList.TopItem = item;
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            return;
+        }
     }
 
     private void RefreshServerListLanguage()
@@ -435,24 +814,17 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             return;
         }
 
-        if (!string.IsNullOrWhiteSpace(_filterBox.Text))
-        {
-            ApplyServerFilter();
-            return;
-        }
-
         _serverList.BeginUpdate();
         try
         {
             foreach (ListViewItem item in _serverList.Items)
             {
-                if (item.Tag is not ServerInfo server || item.SubItems.Count < 11)
+                if (item.Tag is not ServerRowItem row)
                     continue;
 
-                item.SubItems[2].Text = MapCatalog.DisplayName(server.MapName);
-                item.SubItems[3].Text = MapCatalog.ModeDisplayName(server.GameMode);
-                item.SubItems[9].Text = Loc.T(server.Password ? "是" : "否");
-                item.SubItems[10].Text = Loc.T(server.IsModded ? "是" : "否");
+                var presentation = BuildServerPresentation(row.Server);
+                row.Presentation = presentation;
+                ApplyServerPresentation(item, presentation);
             }
 
             _countLabel.Text = Loc.F(
@@ -465,6 +837,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _serverList.EndUpdate();
         }
 
+        _serverList.Invalidate();
         _languageDirty = false;
         UpdateSelectedServerUi();
     }
@@ -501,7 +874,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         {
             if (_serverList.SelectedItems.Count == 0)
                 return null;
-            return _serverList.SelectedItems[0].Tag as ServerInfo;
+            return (_serverList.SelectedItems[0].Tag as ServerRowItem)?.Server;
         }
     }
 
@@ -524,12 +897,15 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         _spectateButton.Enabled = true;
         _copyLinkButton.Enabled = true;
         var location = string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region;
+        var refreshRateText = ServerRefreshRate.GetDisplayHertz(server.TickRate) is int hertz
+            ? Loc.F("{0} Hz", hertz)
+            : ServerLatencyPresentation.Missing;
         _detailLabel.Text = Loc.F(
-            "房间 #{0} — {1}\n地图: {2} ({3})  |  模式: {4}  |  人数: {5}/{6}  |  旁观: {7}  |  Bot: {8}  |  Tick: {9}  |  密码: {10}  |  地区: {11}  |  Mod: {12}  |  地址: {13}:{14}",
+            "房间 #{0} — {1}\n地图: {2} ({3})  |  模式: {4}  |  人数: {5}/{6}  |  旁观: {7}  |  Bot: {8}  |  刷新率: {9}  |  密码: {10}  |  地区: {11}  |  Mod: {12}  |  地址: {13}:{14}",
             server.Id, server.Name,
             MapCatalog.DisplayName(server.MapName), server.MapName, MapCatalog.ModeDisplayName(server.GameMode),
             server.CurrentPlayers, server.MaxPlayers, server.CurrentSpectators,
-            server.BotCount, server.TickRate, Loc.T(server.Password ? "是" : "否"),
+            server.BotCount, refreshRateText, Loc.T(server.Password ? "是" : "否"),
             location, Loc.T(server.IsModded ? "是" : "否"),
             server.EndpointIp, server.EndpointPort);
     }

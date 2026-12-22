@@ -72,6 +72,12 @@ internal abstract class AppPage : IDisposable
     {
     }
 
+    /// <summary>
+    /// Gives a page with unsaved work a chance to confirm or save before the
+    /// host window closes. The default keeps the existing unconditional close.
+    /// </summary>
+    public virtual bool ConfirmClose() => true;
+
     public virtual void Dispose()
     {
     }

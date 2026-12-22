@@ -6,7 +6,9 @@ using System.Text.Json;
 namespace TongaPilot.Core;
 
 /// <summary>
-/// Launcher-local preferences. Game/runtime settings stay in Tonga.cfg.
+/// Launcher-local preferences. Game/runtime settings and room defaults stay
+/// in their separate launcher profiles; this file never contains host
+/// passwords or RCON credentials.
 /// </summary>
 public sealed class LauncherSettings
 {
@@ -20,9 +22,6 @@ public sealed class LauncherSettings
     public int ControlPort { get; set; }
     public int RconAuthTimeoutSeconds { get; set; } = RconClient.DefaultAuthenticationTimeoutSeconds;
     public int MaxPages { get; set; } = TongaApiClient.DefaultMaxPages;
-    public string HostLevel { get; set; } = string.Empty;
-    public string HostMode { get; set; } = "Conquest0";
-    public bool HostUseProxy { get; set; }
     public bool AutoRefresh { get; set; }
     public string Language { get; set; } = LauncherLocalization.DefaultLanguage;
 

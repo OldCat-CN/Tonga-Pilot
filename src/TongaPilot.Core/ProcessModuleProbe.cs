@@ -94,6 +94,62 @@ public static class ProcessModuleProbe
         return true;
     }
 
+    /// <summary>
+    /// Checks several module names from one readable module list. This keeps
+    /// the launch wait from enumerating the same target modules twice, once
+    /// for Tonga.dll and once for Extension.Twinkle.Codec.dll.
+    /// </summary>
+    public static bool TryHasModules(Process process, IReadOnlyList<string> moduleNames, out bool[] loaded)
+    {
+        if (process is null)
+            throw new ArgumentNullException(nameof(process));
+        if (moduleNames is null)
+            throw new ArgumentNullException(nameof(moduleNames));
+
+        loaded = new bool[moduleNames.Count];
+        if (moduleNames.Count == 0)
+            return true;
+
+        try
+        {
+            foreach (ProcessModule module in process.Modules)
+            {
+                for (var i = 0; i < moduleNames.Count; i++)
+                {
+                    if (!loaded[i] &&
+                        string.Equals(module.ModuleName, moduleNames[i], StringComparison.OrdinalIgnoreCase))
+                    {
+                        loaded[i] = true;
+                    }
+                }
+            }
+
+            return true;
+        }
+        catch
+        {
+            // Fall back to Toolhelp; both paths failing means unknown.
+        }
+
+        var names = TryGetModuleNames(process.Id);
+        if (names is null)
+            return false;
+
+        foreach (var name in names)
+        {
+            for (var i = 0; i < moduleNames.Count; i++)
+            {
+                if (!loaded[i] &&
+                    string.Equals(name, moduleNames[i], StringComparison.OrdinalIgnoreCase))
+                {
+                    loaded[i] = true;
+                }
+            }
+        }
+
+        return true;
+    }
+
     public static IReadOnlyList<string>? TryGetModuleNames(int processId)
     {
         if (processId <= 0)

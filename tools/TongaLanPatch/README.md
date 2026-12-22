@@ -1,0 +1,90 @@
+# TongaLanPatch
+
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并只改写网络启动路径中的两个 host/client 工作线程函数指针加载点。
+
+## 基线
+
+- 基线文件必须是 Tonga-Admin-V9，大小 **9,426,944** 字节，SHA-256：
+  `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。
+- 上游来源：[BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 发布包；本仓库历史提交 `6b88f1a`（0.9.4）的 `runtime/Tonga.dll` 也是该文件。
+- 当前输出应为 **9,427,968** 字节，SHA-256：
+  `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`。
+
+## 补丁行为
+
+- 在 PE 末尾新增可执行节 `.tglan`（RVA `0x90E000`）。
+- 把网络启动函数中的两个函数指针加载改写为注入桩：
+  - RVA `0x12B03B`（client worker）→ `.tglan` 中的 `lan_client_worker`；
+  - RVA `0x12B104`（host worker）→ `.tglan` 中的 `lan_host_worker`。
+- 两个桩都先读取 `%APPDATA%\TONGA\lan-mode.bin`。只有文件存在、魔数/版本/有效期匹配、角色位匹配、目标字符串匹配时才：
+  - 把 16 字节 key 写入 session `+0x150`、16 字节 IV 写入 session `+0x161`；
+  - 把派生的 32 位 server id 写入 session `+0x174`；
+  - 直接返回，不发起 TONGA Rendezvous 握手或公共 API 登记。
+- 文件不存在、过期、角色不符或目标不匹配时，桩调用原始 worker（`0x124DD0` / `0x11D0F0`），保持在线 Rendezvous 路径。
+- 注入代码只引用基线中的现有 RVA 和导入表 IAT 槽位，全部使用 RIP 相对重定位，不需要新增 IAT、基址重定位或异常目录项。它不修改 V9 已有的 `.tgfix`、`.tgstate`、`.tgrules`、`.tgroom`、`.tgadmin` 内容。
+
+`lan-mode.bin` 布局（312 字节，小端）：
+
+| 偏移 | 类型 | 含义 |
+| --- | --- | --- |
+| `0x00` | u32 | 魔数 `0x314E414C`（ASCII `LAN1`） |
+| `0x04` | u32 | 版本 `1` |
+| `0x08` | u64 | UTC FILETIME 过期时间 |
+| `0x10` | u8[16] | 会话 key |
+| `0x20` | u8[16] | 会话 IV |
+| `0x30` | u32 | 角色：`1` host，`2` client |
+| `0x34` | u32 | 合成 server id |
+| `0x38` | char[256] | UTF-8 NUL 结尾目标；host 为服务器名，client 为 `IP:端口` |
+
+启动器端使用 `src/TongaPilot.Core/LanRuntimeMode.cs` 构造该文件；设计说明见 [局域网运行时模式](../../doc/局域网运行时模式.md)。
+
+## 逆向依据
+
+- 对本地 BFV V9 的静态分析：客户端 worker `0x124DD0` 从 Rendezvous 邀请路径取得 key/IV/server id，主机 worker `0x11D0F0` 负责 host Rendezvous 认证和公共登记；私有 IPv4 加入在 Rendezvous 阶段以 `malformed invite response` 失败。
+- 客户端邀请成功后的可见续接路径设置了 session `+0x174`（server id）并记录日志；本次静态搜索未发现必须由 worker 成功路径设置的其他 session 字段。因此 LAN 桩直接写 key/IV/server id 并返回，替代密钥获取工作线程的必要状态；该结论来自有限静态路径检查，仍需真实 BFV 验证。
+- 这两个 worker 的地址由网络启动函数 `0x12A990` 中两处 `lea` 加载；补丁只改这两个加载。原始 worker 保留在镜像中，用于在线 Rendezvous 回退。
+- BF1/MARNE 的 `lanclient`（`m_Key` / `m_IV`）只作为设计参考；BFV V9 没有该命令。BFV 的 host 侧没有单独的 `LanMode` 字段可直接复用，故本补丁采用短期的 `lan-mode.bin` 会话文件。
+- host 服务器名位于主对象 `+0xB0`，client 目标字符串位于主对象 `+0x250`（两者都是 MSVC `std::string`；长度/容量分别在其后 `+0x10` / `+0x18`），C 桩对 SSO 与指针两种形式均有离线测试。
+
+## 构建
+
+需要 Python 3 和 MinGW GCC。本次记录的构建使用 **w64devkit GCC 14.2.0**（`x86_64-w64-mingw32` 目标），不需要 clang 或 lld。
+
+```powershell
+python tools\TongaLanPatch\build_lan_runtime.py `
+  --base <verified-Tonga-Admin-V9.dll> `
+  --source tools\TongaLanPatch\lan_runtime.c `
+  --output runtime\Tonga.dll `
+  --gcc <path-to-x86_64-w64-mingw32-gcc.exe>
+```
+
+脚本会校验基线大小与 SHA-256；在临时目录中编译，解析 AMD64 COFF 节和仅有的 REL32 重定位，追加 `.tglan`，改写两个 worker 函数指针加载，最后打印输出大小与 SHA-256。它不设置 PE header checksum，也不新增 Base Relocation；这是有意的，因为注入代码没有绝对地址重定位。
+
+## 离线桩测试
+
+`test_lan_runtime.c` 直接链接 `lan_runtime.c`，用伪造的运行时 root/session 验证：
+
+- host/client 角色与 key/IV/server id 写入；
+- host 服务器名和 client `IP:端口` 的 std::string 目标匹配（含 SSO 与指针模式）；
+- 过期、缺失、目标不匹配时回退到原始 worker；
+- `.NET` 启动器侧生成的文件与运行时桩的 312 字节布局一致。
+
+```powershell
+D:\path\to\w64devkit\bin\gcc.exe -O2 -mno-red-zone -fno-stack-protector -fno-ident `
+  -o tools\TongaLanPatch\test_lan_runtime.exe `
+  tools\TongaLanPatch\lan_runtime.c tools\TongaLanPatch\test_lan_runtime.c
+$env:APPDATA = 'C:\temp\LanRuntimeTestAppData'
+tools\TongaLanPatch\test_lan_runtime.exe
+```
+
+预期最后一行：`runtime LAN stub tests passed`。测试只在临时目录读写自己生成的 `TONGA\lan-mode.bin`，不访问网络、BFV、EAAC 或真实 TONGA 服务。
+
+## 验证边界
+
+- 已验证：基线哈希校验、输出 PE 结构、`.tglan` 节、两个 `lea` 目标、无新增绝对重定位、C 桩的 host/client/回退/过期/目标匹配逻辑。
+- 未验证：真实 BFV 进程内加载、真实 host/client 对局与双机进图。`.tglan` 代码未生成 `.pdata`/`.xdata`；它只调用不抛 C++ 异常的短小逻辑与 Win32/CRT 文件 API，若在真实环境中发生跨帧异常展开，可能缺少栈展开信息。
+- 该补丁依赖 V9 的具体 RVA；升级基线时必须重新逆向确认 `root`、session、worker 和导入槽位地址，并同步更新 `build_lan_runtime.py` 中的常量。
+
+## 许可与来源
+
+`Tonga.dll` 是第三方运行时文件。本目录只包含针对该基线的补丁源码与构建脚本；再分发或修改 `Tonga.dll` 前请确认已获得项目方的许可。

@@ -2,7 +2,6 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Drawing.Text;
 using System.IO;
 
 namespace TongaPilot;
@@ -11,6 +10,8 @@ namespace TongaPilot;
 /// 启动器全局背景：背景图以内嵌资源随程序发布，按“铺满并居中裁剪”绘制到整个窗口，
 /// 再叠加 HUD 网格、扫描线、角标、刻度与蓝黑暗角遮罩。所有 HUD 叠加层与背景图
 /// 一起按窗口尺寸缓存，既保持整窗背景可见，也避免透明控件重绘时重复缩放图片。
+/// 实时拉伸窗口时先复用上一张缓存做快速预览，停止后由主窗口在后台按最终尺寸重建，
+/// 避免每个 WM_SIZE 都同步执行高开销的整窗渲染。
 /// </summary>
 internal static class LauncherBackdrop
 {
@@ -21,8 +22,24 @@ internal static class LauncherBackdrop
     private static Image? _sourceImage;
     private static Bitmap? _cache;
     private static Size _cacheSize;
+    private static Bitmap? _preview;
+    private static Size _previewSize;
 
     internal static Color FallbackColor => UiTheme.WindowFallback;
+
+    /// <summary>
+    /// 判断当前缓存是否已经匹配指定客户区尺寸。
+    /// </summary>
+    internal static bool IsCurrent(Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0)
+            return false;
+
+        lock (Sync)
+        {
+            return _cache is not null && _cacheSize == size;
+        }
+    }
 
     /// <summary>
     /// 预热：在窗口显示前解码图片并生成当前窗口大小的缓存，避免首次绘制时卡顿、闪烁。
@@ -32,16 +49,56 @@ internal static class LauncherBackdrop
         if (size.Width <= 0 || size.Height <= 0)
             return;
 
+        var rendered = Render(size);
         lock (Sync)
         {
-            EnsureCacheLocked(size);
+            if (_cache is not null && _cacheSize == size)
+            {
+                rendered.Dispose();
+                return;
+            }
+
+            ReplaceCacheLocked(rendered, size);
         }
     }
 
     /// <summary>
-    /// 把窗口背景的可见脏区绘制到目标 Graphics（原点为窗口客户区左上角）。
+    /// 按指定尺寸生成背景缓存。该方法只读取不可变的源图并在独立位图上绘制，
+    /// 不接触当前缓存，可安全地交给后台线程执行。
+    /// </summary>
+    internal static Bitmap Render(Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0)
+            throw new ArgumentOutOfRangeException(nameof(size));
+
+        Image? image;
+        lock (Sync)
+        {
+            image = EnsureImageLocked();
+        }
+
+        return RenderCore(size, image);
+    }
+
+    /// <summary>
+    /// 发布后台生成的新背景缓存，并在下一次重绘时替换旧缓存。
+    /// </summary>
+    internal static void Publish(Bitmap bitmap, Size size)
+    {
+        if (bitmap is null)
+            throw new ArgumentNullException(nameof(bitmap));
+
+        lock (Sync)
+        {
+            ReplaceCacheLocked(bitmap, size);
+        }
+    }
+
+    /// <summary>
+    /// 把窗口背景的可见脏区绘制到目标 Graphics（原点为客户区左上角）。
     /// 透明子控件会通过父级背景绘制回到这里；只复制当前可见区域，避免
-    /// 每次小范围重绘都提交整张高 DPI 位图。
+    /// 每次小范围重绘都提交整张高 DPI 位图。若拉伸期间缓存尺寸尚未更新，
+    /// 则从旧缓存做低开销的居中裁剪缩放，保证拖动过程持续有画面。
     /// </summary>
     internal static void Paint(Graphics graphics, Size clientSize, Rectangle visibleClip)
     {
@@ -55,40 +112,109 @@ internal static class LauncherBackdrop
 
         lock (Sync)
         {
-            var cache = EnsureCacheLocked(clientSize);
+            var cache = _cache;
             if (cache is null)
             {
                 graphics.Clear(FallbackColor);
                 return;
             }
 
-            var state = graphics.Save();
-            try
+            var source = _cacheSize == clientSize
+                ? cache
+                : EnsurePreviewLocked(cache, clientSize);
+            if (source is null)
             {
-                // 缓存已按目标窗口尺寸排版；这里只做 1:1 的脏区复制。
-                graphics.CompositingMode = CompositingMode.SourceCopy;
-                graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
-                graphics.PixelOffsetMode = PixelOffsetMode.None;
-                graphics.DrawImage(cache, visibleClip, visibleClip, GraphicsUnit.Pixel);
+                graphics.Clear(FallbackColor);
+                return;
             }
-            finally
-            {
-                graphics.Restore(state);
-            }
+
+            PaintCachedRegion(graphics, source, visibleClip);
         }
     }
 
-    private static Bitmap? EnsureCacheLocked(Size size)
+    private static void ReplaceCacheLocked(Bitmap bitmap, Size size)
     {
-        if (_cache is not null && _cacheSize == size)
-            return _cache;
-
-        var image = EnsureImageLocked();
-        _cache?.Dispose();
-        _cache = Render(size, image);
+        var previous = _cache;
+        _cache = bitmap;
         _cacheSize = size;
-        return _cache;
+        previous?.Dispose();
+        // 保留预览缓冲区，避免连续拉伸时反复分配大块位图；只标记内容失效，
+        // 下一次尺寸变化时按新缓存重新绘制。
+        _previewSize = Size.Empty;
     }
+
+    private static void PaintCachedRegion(Graphics graphics, Bitmap cache, Rectangle visibleClip)
+    {
+        var state = graphics.Save();
+        try
+        {
+            // 缓存已按目标窗口尺寸排版；这里只做 1:1 的脏区复制。
+            graphics.CompositingMode = CompositingMode.SourceCopy;
+            graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
+            graphics.PixelOffsetMode = PixelOffsetMode.None;
+            graphics.DrawImage(cache, visibleClip, visibleClip, GraphicsUnit.Pixel);
+        }
+        finally
+        {
+            graphics.Restore(state);
+        }
+    }
+
+    private static Bitmap EnsurePreviewLocked(Bitmap cache, Size clientSize)
+    {
+        if (_preview is not null && _previewSize == clientSize)
+            return _preview;
+
+        // 旧缓存是按旧窗口比例裁剪过的。预览时先按新窗口比例从旧缓存中央
+        // 裁出对应区域，再缩放到新窗口，尽量贴近停止拖动后生成的最终画面。
+        // 只在首次绘制某个新尺寸时生成一次，后续透明控件只做 1:1 复制。
+        var cacheAspect = (double)cache.Width / cache.Height;
+        var targetAspect = (double)clientSize.Width / clientSize.Height;
+        RectangleF crop;
+        if (cacheAspect > targetAspect)
+        {
+            var width = (float)(cache.Height * targetAspect);
+            crop = new RectangleF((cache.Width - width) / 2f, 0f, width, cache.Height);
+        }
+        else
+        {
+            var height = (float)(cache.Width / targetAspect);
+            crop = new RectangleF(0f, (cache.Height - height) / 2f, cache.Width, height);
+        }
+
+        if (_preview is null ||
+            _preview.Width < clientSize.Width ||
+            _preview.Height < clientSize.Height)
+        {
+            var capacityWidth = Math.Max(
+                _preview?.Width ?? 0,
+                RoundUp(clientSize.Width, 256));
+            var capacityHeight = Math.Max(
+                _preview?.Height ?? 0,
+                RoundUp(clientSize.Height, 256));
+            _preview?.Dispose();
+            _preview = new Bitmap(
+                capacityWidth,
+                capacityHeight,
+                PixelFormat.Format32bppPArgb);
+        }
+
+        var bounds = new Rectangle(0, 0, clientSize.Width, clientSize.Height);
+        using (var g = Graphics.FromImage(_preview))
+        {
+            g.SetClip(bounds);
+            g.CompositingMode = CompositingMode.SourceCopy;
+            g.InterpolationMode = InterpolationMode.NearestNeighbor;
+            g.PixelOffsetMode = PixelOffsetMode.None;
+            g.DrawImage(cache, bounds, crop, GraphicsUnit.Pixel);
+        }
+
+        _previewSize = clientSize;
+        return _preview;
+    }
+
+    private static int RoundUp(int value, int multiple) =>
+        ((value + multiple - 1) / multiple) * multiple;
 
     private static Image? EnsureImageLocked()
     {
@@ -118,7 +244,7 @@ internal static class LauncherBackdrop
         return _sourceImage;
     }
 
-    private static Bitmap Render(Size size, Image? image)
+    private static Bitmap RenderCore(Size size, Image? image)
     {
         var bitmap = new Bitmap(size.Width, size.Height, PixelFormat.Format32bppPArgb);
         using var g = Graphics.FromImage(bitmap);
@@ -129,8 +255,9 @@ internal static class LauncherBackdrop
         {
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-            g.CompositingQuality = CompositingQuality.HighQuality;
-            g.TextRenderingHint = TextRenderingHint.AntiAlias;
+            // 默认合成已足够呈现半透明渐变；HighQuality 会让三层整窗渐变
+            // 在每次重建时耗时数百毫秒，是拉伸卡顿的主要来源之一。
+            g.CompositingQuality = CompositingQuality.Default;
 
             // 按比例铺满整个窗口并居中裁剪，保持画面比例。
             var imageScale = Math.Max((float)bounds.Width / image.Width, (float)bounds.Height / image.Height);

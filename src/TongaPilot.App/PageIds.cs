@@ -11,6 +11,7 @@ internal static class PageIds
     public const string RoomConsole = "room-console";
     public const string OnlineList = "online-list";
     public const string LanSetup = "lan-setup";
+    public const string LanRoom = "lan-room";
     public const string LanList = "lan-list";
     public const string Rotation = "rotation";
     public const string ServerSettings = "server-settings";

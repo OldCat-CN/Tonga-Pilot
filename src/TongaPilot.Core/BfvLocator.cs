@@ -18,13 +18,25 @@ public enum TongaModuleState
     Unknown
 }
 
-public sealed record RunningGame(int Pid, string Path, TongaModuleState TongaModuleState)
+public sealed record RunningGame(
+    int Pid,
+    string Path,
+    TongaModuleState TongaModuleState,
+    bool InjectionReady = false)
 {
     public bool HasTongaModule => TongaModuleState == TongaModuleState.Loaded;
 }
 
 public static class BfvLocator
 {
+    public const string InjectionReadyModuleName = "Extension.Twinkle.Codec.dll";
+
+    private static readonly string[] ProbedModuleNames =
+    {
+        "Tonga.dll",
+        InjectionReadyModuleName
+    };
+
     private static readonly string[] CommonDirectories =
     {
         @"C:\Program Files (x86)\Origin Games\Battlefield V",
@@ -77,8 +89,8 @@ public static class BfvLocator
                     try { path = process.MainModule?.FileName; } catch { }
                 }
 
-                var state = GetTongaModuleState(process);
-                result.Add(new RunningGame(process.Id, path ?? string.Empty, state));
+                var (state, injectionReady) = ProbeModules(process);
+                result.Add(new RunningGame(process.Id, path ?? string.Empty, state, injectionReady));
             }
             finally
             {
@@ -111,6 +123,14 @@ public static class BfvLocator
 
     public static bool HasTongaModule(Process process) =>
         GetTongaModuleState(process) == TongaModuleState.Loaded;
+
+    private static (TongaModuleState Tonga, bool InjectionReady) ProbeModules(Process process)
+    {
+        if (!ProcessModuleProbe.TryHasModules(process, ProbedModuleNames, out var loaded))
+            return (TongaModuleState.Unknown, false);
+
+        return (loaded[0] ? TongaModuleState.Loaded : TongaModuleState.NotLoaded, loaded[1]);
+    }
 
     /// <summary>
     /// Checks whether a specific module is present in the process. Unlike

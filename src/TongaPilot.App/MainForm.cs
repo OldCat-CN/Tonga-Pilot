@@ -21,6 +21,8 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private TongaConfig _config;
     private readonly LauncherSettings _settings;
+    private LauncherRoomProfile _roomProfile;
+    private ServerSettingsProfile _serverSettingsProfile;
     private readonly List<string> _configLoadErrors = new();
     private readonly LauncherLog _log;
     private readonly HttpClient _http;
@@ -30,7 +32,10 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly MapModeOptions _mapOptions = new();
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
+    private readonly LanRoomSession _lanSession = new();
+    private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
+    private RuntimeSettingsSnapshot? _runtimeSettings;
 
     private bool _initializing = true;
     private bool _closing;
@@ -53,8 +58,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _returnToMainButton = null!;
     private Button _closeRoomTopButton = null!;
     private Button _returnRoomTopButton = null!;
-    private Button _openLinkTopButton = null!;
-    private Button _refreshTopButton = null!;
     private LauncherTabControl _tabs = null!;
     private LauncherTabPage _startTab = null!;
     private LauncherTabPage _mainMenuTab = null!;
@@ -62,7 +65,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _startStatusLabel = null!;
     private Button _startSettingsButton = null!;
     private Button _cancelWaitButton = null!;
-    private ComboBox _statusLanguageCombo = null!;
+    private HudComboBox _statusLanguageCombo = null!;
     private bool _featureUiShown;
     private Control _statusStrip = null!;
     private Label _gameStatusLabel = null!;
@@ -70,18 +73,20 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _launcherVersionLabel = null!;
 
     private Button _attachFromSettingsButton = null!;
-    private TextBox _bfvPathBox = null!;
-    private TextBox _dllPathBox = null!;
-    private TextBox _controlHostBox = null!;
-    private NumericUpDown _controlPortNumeric = null!;
-    private NumericUpDown _rconAuthTimeoutNumeric = null!;
-    private TextBox _rconPasswordBox = null!;
+    private UiTextBox _bfvPathBox = null!;
+    private UiTextBox _dllPathBox = null!;
+    private UiTextBox _controlHostBox = null!;
+    private UiNumericUpDown _controlPortNumeric = null!;
+    private UiNumericUpDown _rconAuthTimeoutNumeric = null!;
+    private UiTextBox _rconPasswordBox = null!;
     private CheckBox _showRconPassword = null!;
     private Button _applyRconButton = null!;
     private Button _disconnectButton = null!;
     private Label _configPathLabel = null!;
     private Label _launcherSettingsPathLabel = null!;
     private Label _logPathLabel = null!;
+    private Label _roomProfilePathLabel = null!;
+    private Label _rulesProfilePathLabel = null!;
     private Button _saveSettingsButton = null!;
     private Button _reloadConfigButton = null!;
     private Button _copyDiagnosticsButton = null!;
@@ -93,20 +98,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _browseDllButton = null!;
 
     private Label _dllHashLabel = null!;
-    private ComboBox _languageCombo = null!;
-
-    protected override CreateParams CreateParams
-    {
-        get
-        {
-            var cp = base.CreateParams;
-            // 保留整窗离屏合成，避免透明页面切换时出现逐控件中间帧。
-            // 背景已按脏区复制，页面切换也会显式使整棵子树失效，因此这里不会
-            // 再把每次透明重绘放大成整窗位图绘制。
-            cp.ExStyle |= 0x02000000; // WS_EX_COMPOSITED
-            return cp;
-        }
-    }
+    private HudComboBox _languageCombo = null!;
 
     public MainForm(SingleInstanceGuard instance, string[] arguments)
     {
@@ -152,6 +144,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             _settings.TongaDllPath = _runtimeDllPath;
 
         _log = new LauncherLog(_paths.LauncherLogPath);
+        _roomProfile = LoadRoomProfile();
+        _serverSettingsProfile = LoadServerSettingsProfile();
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
@@ -161,11 +155,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         BindUiFromSources();
         _initializing = false;
 
+        InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
-        DpiChanged += (_, _) => _pages.NotifyDpiChanged();
+        DpiChanged += (_, _) =>
+        {
+            _pages.NotifyDpiChanged();
+            UpdateMaximizedBounds();
+        };
     }
 
     private void BuildUi()
@@ -211,9 +210,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
         _mainMenuTab = _pages.Find(PageIds.MainMenu)?.View
             ?? throw new InvalidOperationException("The main menu page is missing.");
-        var directoryController = _pages.Find<IOnlineDirectoryController>();
-        if (directoryController is not null)
-            directoryController.BusyChanged += (_, _) => UpdateNavigationChrome();
         UiTheme.ApplyToPage(_settingsTab);
         UiTheme.WrapContentInCard(_settingsTab);
         UiTheme.ApplyToPage(_startTab);
@@ -241,6 +237,10 @@ public sealed partial class MainForm : Form, ILauncherHost
         RefreshWindowChromeState();
         UpdateNavigationChrome();
 
+        // 逐个控件的双缓冲替代 WS_EX_COMPOSITED 整窗离屏合成：后者的
+        // 整窗重合成在拉伸和透明控件较多时开销明显，关闭后配合每个控件的
+        // 双缓冲可以同时降低帧耗时并避免逐控件中间帧。
+        UiTheme.EnableDoubleBuffering(root);
         ResumeLayout(true);
     }
 
@@ -366,7 +366,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             ForeColor = UiTheme.TextSecondary,
             Margin = new Padding(0, 4, 8, 0)
         });
-        _statusLanguageCombo = new ComboBox
+        _statusLanguageCombo = new HudComboBox
         {
             Width = 170,
             DropDownStyle = ComboBoxStyle.DropDownList,
@@ -444,6 +444,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         _log.Info($"Tonga.cfg: {_paths.ConfigPath}");
         _log.Info($"Launcher settings: {_paths.LauncherSettingsPath}");
         _log.Info($"Launcher log: {_paths.LauncherLogPath}");
+        _log.Info($"Launcher data: {_paths.LauncherDataDirectory} (portable={_paths.IsPortableLauncherData})");
+        _log.Info($"Room profile: {_paths.RoomProfilePath}");
+        _log.Info($"Server rules profile: {_paths.ServerSettingsProfilePath}");
+        if (_paths.CanImportPortableLauncherData)
+            _log.Info($"Legacy portable launcher data directory: {_paths.LegacyPortableLauncherDataDirectory}");
         if (_paths.CanImportLegacyLauncherData)
             _log.Info($"Legacy launcher data directory: {_paths.LegacyLauncherDataDirectory}");
         _log.Info($"Tonga.dll: {_runtimeDllPath ?? "(not found)"}");
@@ -699,7 +704,14 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
+        if (!_closing && !_pages.ConfirmClose())
+        {
+            e.Cancel = true;
+            return;
+        }
+
         _closing = true;
+        ShutdownBackdropRefresh();
         SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
@@ -722,16 +734,22 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     AppPaths ILauncherHost.Paths => _paths;
     LauncherSettings ILauncherHost.Settings => _settings;
+    LauncherRoomProfile ILauncherHost.RoomProfile => _roomProfile;
+    ServerSettingsProfile ILauncherHost.ServerSettingsProfile => _serverSettingsProfile;
     TongaConfig ILauncherHost.Config => _config;
     LauncherLog ILauncherHost.Log => _log;
     TongaApiClient ILauncherHost.Api => _api;
     CancellationToken ILauncherHost.Lifetime => _lifetime.Token;
     bool ILauncherHost.IsFeatureUiShown => _featureUiShown;
     bool ILauncherHost.IsRconAuthenticated => _rcon?.IsAuthenticated == true;
+    bool ILauncherHost.RuntimeSupportsLanMode => LanRuntimeMode.RuntimeSupportsLan(_runtimeDllPath);
     Control ILauncherHost.UiRoot => this;
     MapModeOptions ILauncherHost.MapOptions => _mapOptions;
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
+    LanRoomSession ILauncherHost.LanSession => _lanSession;
+    RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
+    RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
 
@@ -744,4 +762,45 @@ public sealed partial class MainForm : Form, ILauncherHost
     }
 
     void ILauncherHost.Navigate(string pageId) => ShowFeaturePage(pageId);
+
+    void ILauncherHost.SaveRoomProfile(LauncherRoomProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _roomProfile = profile;
+        LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
+    }
+
+    void ILauncherHost.SaveServerSettingsProfile(ServerSettingsProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        _serverSettingsProfile = profile;
+        ServerSettingsProfileStore.Save(_paths.ServerSettingsProfilePath, profile);
+    }
+
+    private LauncherRoomProfile LoadRoomProfile()
+    {
+        try
+        {
+            return LauncherRoomProfileStore.Load(_paths.RoomProfilePath) ?? LauncherRoomProfile.CreateDefault();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not load the launcher room profile; defaults are in use. " + ex.Message);
+            return LauncherRoomProfile.CreateDefault();
+        }
+    }
+
+    private ServerSettingsProfile LoadServerSettingsProfile()
+    {
+        try
+        {
+            return ServerSettingsProfileStore.Load(_paths.ServerSettingsProfilePath)
+                   ?? ServerSettingsProfile.CreateDefault();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not load the server settings profile; defaults are in use. " + ex.Message);
+            return ServerSettingsProfile.CreateDefault();
+        }
+    }
 }

@@ -32,7 +32,7 @@ internal static class UiPrompt
             ForeColor = UiTheme.TextSecondary,
             Margin = new Padding(0, 0, 0, 8)
         };
-        var input = new TextBox
+        var input = new UiTextBox
         {
             Dock = DockStyle.Fill,
             Text = initial,
@@ -99,7 +99,7 @@ internal static class UiPrompt
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var content = new TextBox
+        var content = new UiTextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,

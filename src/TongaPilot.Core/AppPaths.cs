@@ -5,15 +5,17 @@ namespace TongaPilot.Core;
 
 /// <summary>
 /// Locations used by the original TONGA installation and by this launcher.
-/// The launcher never writes game files; only its own local log directory is
-/// created when it is needed.
+/// Launcher-owned data defaults to <c>%LOCALAPPDATA%\TongaPilot</c>; runtime
+/// files stay under <c>%APPDATA%\TONGA</c>. A caller may still request an
+/// explicit portable data directory (for example an existing portable
+/// installation or a test).
 /// </summary>
 public sealed class AppPaths
 {
     public const string TongaFolderName = "TONGA";
     public const string LauncherFolderName = "TongaPilot";
 
-    // Previous launcher data location; only used as a one-time import source.
+    // Previous launcher data locations; only used as one-time import sources.
     private const string LegacyLauncherFolderName = "TongaLan";
 
     public AppPaths(
@@ -34,16 +36,19 @@ public sealed class AppPaths
         LogDirectory = Path.Combine(RoamingDirectory, "logs");
         InstalledRuntimeDllPath = Path.Combine(RoamingDirectory, "Tonga.dll");
 
-        // Launcher-owned settings/log default to a portable location next to the
-        // launcher executable. If that directory is not writable (for example an
-        // installation under Program Files), fall back to %LOCALAPPDATA%\TongaPilot.
-        FallbackLauncherDataDirectory = Path.Combine(local, LauncherFolderName);
+        // Launcher-owned data is machine-local user data. The executable's
+        // directory is no longer probed for writability: portable storage is
+        // an explicit choice, not an accidental fallback.
+        LegacyPortableLauncherDataDirectory = BaseDirectory;
         LegacyLauncherDataDirectory = Path.Combine(local, LegacyLauncherFolderName);
         LauncherDataDirectory = launcherDataDirectory is null
-            ? ResolveLauncherDataDirectory(BaseDirectory, FallbackLauncherDataDirectory)
+            ? Path.Combine(local, LauncherFolderName)
             : Path.GetFullPath(launcherDataDirectory);
-        LauncherLogPath = Path.Combine(LauncherDataDirectory, "launcher.log");
+        LauncherLogDirectory = Path.Combine(LauncherDataDirectory, "logs");
+        LauncherLogPath = Path.Combine(LauncherLogDirectory, "launcher.log");
         LauncherSettingsPath = Path.Combine(LauncherDataDirectory, "settings.json");
+        RoomProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "room.json");
+        ServerSettingsProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "server-settings.json");
     }
 
     public string RoamingDirectory { get; }
@@ -54,14 +59,19 @@ public sealed class AppPaths
 
     public string LauncherRuntimeDllPath { get; }
     public string LauncherDataDirectory { get; }
+    public string LauncherLogDirectory { get; }
     public string LauncherLogPath { get; }
     public string LauncherSettingsPath { get; }
+    public string RoomProfilePath { get; }
+    public string ServerSettingsProfilePath { get; }
+    public string LegacyPortableLauncherDataDirectory { get; }
     public string LegacyLauncherDataDirectory { get; }
-    public string FallbackLauncherDataDirectory { get; }
 
     public string BaseDirectory { get; }
 
     public bool IsPortableLauncherData => PathsEqual(LauncherDataDirectory, BaseDirectory);
+
+    public bool CanImportPortableLauncherData => !PathsEqual(LauncherDataDirectory, LegacyPortableLauncherDataDirectory);
 
     public bool CanImportLegacyLauncherData => !PathsEqual(LauncherDataDirectory, LegacyLauncherDataDirectory);
 
@@ -89,24 +99,6 @@ public sealed class AppPaths
         }
 
         return AppContext.BaseDirectory;
-    }
-
-    private static string ResolveLauncherDataDirectory(string baseDirectory, string fallbackDirectory)
-    {
-        try
-        {
-            Directory.CreateDirectory(baseDirectory);
-            var probe = Path.Combine(baseDirectory, ".tonga-pilot-write-test-" + Guid.NewGuid().ToString("N"));
-            using (new FileStream(probe, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.DeleteOnClose))
-            {
-            }
-
-            return baseDirectory;
-        }
-        catch
-        {
-            return fallbackDirectory;
-        }
     }
 
     public static AppPaths Default => new();

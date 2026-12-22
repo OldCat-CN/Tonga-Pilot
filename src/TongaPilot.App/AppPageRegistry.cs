@@ -76,6 +76,17 @@ internal sealed class AppPageRegistry : IDisposable
             page.SaveToSettings();
     }
 
+    public bool ConfirmClose()
+    {
+        foreach (var page in _pages)
+        {
+            if (!page.ConfirmClose())
+                return false;
+        }
+
+        return true;
+    }
+
     public void Dispose()
     {
         if (_disposed)

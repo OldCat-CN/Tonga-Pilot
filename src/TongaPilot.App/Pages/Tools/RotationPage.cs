@@ -10,8 +10,8 @@ internal sealed class RotationPage : AppPage
 {
     private ComboBox _mapBox = null!;
     private ComboBox _modeBox = null!;
-    private NumericUpDown _roundsBox = null!;
-    private TextBox _textBox = null!;
+    private UiNumericUpDown _roundsBox = null!;
+    private UiTextBox _textBox = null!;
     private Button _sendButton = null!;
     private Label _statusLabel = null!;
     private string _statusSource = "尚未发送地图轮换。";
@@ -91,7 +91,7 @@ internal sealed class RotationPage : AppPage
         layout.SetColumnSpan(explanation, 2);
         row++;
 
-        _mapBox = new ComboBox
+        _mapBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDown,
@@ -101,13 +101,15 @@ internal sealed class RotationPage : AppPage
         UiFactory.PreventAutoSelectAll(_mapBox);
         foreach (var map in MapCatalog.KnownMaps)
             _mapBox.Items.Add(new MapChoiceItem(map));
-        var initialMap = Host.Settings.HostLevel;
+        var initialMap = Host.RoomSession.Current?.HostSettings.Level
+                         ?? Host.LanSession.Current?.Settings.Level
+                         ?? Host.RoomProfile.Level;
         if (string.IsNullOrWhiteSpace(initialMap))
             initialMap = MapCatalog.KnownMaps[0];
         MapCatalog.SelectMapValue(_mapBox, initialMap);
         UiFactory.AddHostRow(layout, row++, "地图", _mapBox);
 
-        _modeBox = new ComboBox
+        _modeBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
             DropDownStyle = ComboBoxStyle.DropDown,
@@ -117,7 +119,9 @@ internal sealed class RotationPage : AppPage
         UiFactory.PreventAutoSelectAll(_modeBox);
         foreach (var mode in MapCatalog.KnownModes)
             _modeBox.Items.Add(new ModeChoiceItem(mode));
-        var initialMode = Host.Settings.HostMode;
+        var initialMode = Host.RoomSession.Current?.HostSettings.Mode
+                          ?? Host.LanSession.Current?.Settings.Mode
+                          ?? Host.RoomProfile.Mode;
         if (string.IsNullOrWhiteSpace(initialMode))
             initialMode = MapCatalog.KnownModes[0];
         MapCatalog.SelectModeValue(_modeBox, initialMode);
@@ -146,7 +150,7 @@ internal sealed class RotationPage : AppPage
             Height = 280,
             Margin = new Padding(0, 8, 0, 0)
         };
-        _textBox = new TextBox
+        _textBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
             Multiline = true,

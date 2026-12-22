@@ -1,7 +1,9 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using TongaPilot.Core;
 
 namespace TongaPilot;
 
@@ -19,12 +21,17 @@ public sealed partial class MainForm
     private const int HtBottomLeft = 16;
     private const int HtBottomRight = 17;
     private const int WmNcLButtonDown = 0x00A1;
+    private const int WmEnterSizeMove = 0x0231;
+    private const int WmExitSizeMove = 0x0232;
 
     private TableLayoutPanel _header = null!;
     private FlowLayoutPanel _actionBar = null!;
     private UiWindowButton _minimizeWindowButton = null!;
     private UiWindowButton _maximizeWindowButton = null!;
     private UiWindowButton _closeWindowButton = null!;
+    private readonly System.Windows.Forms.Timer _backdropRefreshTimer = new() { Interval = 120 };
+    private bool _interactiveSizeMove;
+    private bool _backdropRenderInFlight;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
@@ -120,31 +127,15 @@ public sealed partial class MainForm
         _returnToStartButton.Click += async (_, _) => await ReturnToStartAsync();
         _closeRoomTopButton = MakeTopButton("关闭房间");
         _closeRoomTopButton.Visible = false;
-        _closeRoomTopButton.Click += (_, _) => CloseHostedRoom();
+        _closeRoomTopButton.Click += async (_, _) => await CloseHostedRoomAsync();
         _returnRoomTopButton = MakeTopButton("返回房间控制台");
         _returnRoomTopButton.Visible = false;
-        _returnRoomTopButton.Click += (_, _) => ShowFeaturePage(PageIds.RoomConsole);
-        _openLinkTopButton = MakeTopButton("打开 TONGA 链接...");
-        _openLinkTopButton.Visible = false;
-        _openLinkTopButton.Click += async (_, _) =>
-        {
-            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
-                await linkHandler.OpenLinkPromptAsync();
-        };
-        _refreshTopButton = MakeTopButton("刷新目录");
-        _refreshTopButton.Visible = false;
-        _refreshTopButton.Click += async (_, _) =>
-        {
-            if (_pages.Find<IOnlineDirectoryController>() is { } directoryController)
-                await directoryController.RefreshAsync(userInitiated: true);
-        };
+        _returnRoomTopButton.Click += (_, _) => ReturnToHostedRoom();
 
         bar.Controls.Add(_closeRoomTopButton);
         bar.Controls.Add(_returnRoomTopButton);
         bar.Controls.Add(_returnToMainButton);
         bar.Controls.Add(_returnToStartButton);
-        bar.Controls.Add(_openLinkTopButton);
-        bar.Controls.Add(_refreshTopButton);
         _actionBar = bar;
         return bar;
     }
@@ -236,9 +227,99 @@ public sealed partial class MainForm
             _maximizeWindowButton.Invalidate();
             RefreshWindowButtonAccessibility();
         }
+    }
 
-        if (!maximized && IsHandleCreated)
-            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+    private void UpdateMaximizedBounds()
+    {
+        if (IsHandleCreated && WindowState == FormWindowState.Normal)
+            MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
+    }
+
+    private void InitializeBackdropRefresh()
+    {
+        _backdropRefreshTimer.Tick += (_, _) =>
+        {
+            _backdropRefreshTimer.Stop();
+            RequestBackdropRefresh();
+        };
+    }
+
+    private void ShutdownBackdropRefresh()
+    {
+        _backdropRefreshTimer.Stop();
+        _backdropRefreshTimer.Dispose();
+    }
+
+    private void ScheduleBackdropRefresh()
+    {
+        if (_closing || IsDisposed)
+            return;
+
+        var size = ClientSize;
+        if (size.Width <= 0 || size.Height <= 0 || LauncherBackdrop.IsCurrent(size))
+        {
+            _backdropRefreshTimer.Stop();
+            return;
+        }
+
+        _backdropRefreshTimer.Stop();
+        _backdropRefreshTimer.Start();
+    }
+
+    private void RequestBackdropRefresh()
+    {
+        if (_closing || IsDisposed || _backdropRenderInFlight)
+            return;
+
+        var size = ClientSize;
+        if (size.Width <= 0 || size.Height <= 0 || LauncherBackdrop.IsCurrent(size))
+            return;
+
+        _backdropRenderInFlight = true;
+        _ = RefreshBackdropAsync(size);
+    }
+
+    private async Task RefreshBackdropAsync(Size size)
+    {
+        Bitmap? rendered = null;
+        var renderedOk = false;
+        try
+        {
+            // GDI+ rendering is the expensive part; keep it off the UI thread
+            // so repeated or large-window resizes never freeze the message loop.
+            rendered = await Task.Run(() => LauncherBackdrop.Render(size));
+            renderedOk = true;
+            if (_closing || IsDisposed)
+                return;
+            if (ClientSize != size)
+                return;
+
+            LauncherBackdrop.Publish(rendered, size);
+            rendered = null;
+            Invalidate(true);
+        }
+        catch (Exception ex)
+        {
+            if (!_closing)
+                _log.Warn("Could not refresh the backdrop cache: " + ex.Message);
+        }
+        finally
+        {
+            rendered?.Dispose();
+            _backdropRenderInFlight = false;
+
+            // 只有成功拿到渲染结果且尺寸已在过程中再次变化时才重试；
+            // 渲染失败时保留预览缓存，等待下一次真实尺寸变化，避免无限重试。
+            if (renderedOk && !_closing && !IsDisposed && !_interactiveSizeMove)
+            {
+                var current = ClientSize;
+                if (current.Width > 0 && current.Height > 0 &&
+                    !LauncherBackdrop.IsCurrent(current))
+                {
+                    ScheduleBackdropRefresh();
+                }
+            }
+        }
     }
 
     private void RefreshWindowButtonAccessibility()
@@ -262,25 +343,47 @@ public sealed partial class MainForm
         var onSettings = ReferenceEquals(selected, _settingsTab);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
+        var onRotation = ReferenceEquals(selected, _pages.Find(PageIds.Rotation)?.View);
+        var onServerSettings = ReferenceEquals(selected, _pages.Find(PageIds.ServerSettings)?.View);
+        var onLanSetup = ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
+        var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
-        var showCloseRoom = _featureUiShown && hosting && onRoomConsole;
-        var showReturnRoom = _featureUiShown && hosting && onConsole;
+        var lanHosting = _lanSession.Current is not null;
+        var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
+                            (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
+        var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings)) ||
+                             (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole));
         var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
-        var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom;
+        var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom &&
+                              !onLanSetup && !onLanRoom;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
         _closeRoomTopButton.Visible = showCloseRoom;
         _returnRoomTopButton.Visible = showReturnRoom;
-        _openLinkTopButton.Visible = _featureUiShown;
-        _refreshTopButton.Visible = _featureUiShown;
-        _refreshTopButton.Enabled = _featureUiShown &&
-                                    _pages.Find<IOnlineDirectoryController>()?.IsBusy != true;
         // The transparent HUD rail and its window buttons always stay in place;
-        // only the contextual navigation buttons appear or disappear.
+        // only the contextual navigation buttons appear or disappear. Directory
+        // refresh and tonga:// link entry live on the online room list page.
     }
 
-    private void CloseHostedRoom()
+    private void ReturnToHostedRoom()
     {
+        if (_lanSession.Current is not null)
+            ShowFeaturePage(PageIds.LanRoom);
+        else
+            ShowFeaturePage(PageIds.RoomConsole);
+    }
+
+    private async Task CloseHostedRoomAsync()
+    {
+        var selected = _tabs?.SelectedTab;
+        var onLanPage = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View) ||
+                        ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
+        if (onLanPage)
+        {
+            await CloseLanHostedRoomAsync();
+            return;
+        }
+
         if (_roomSession.Current is null)
         {
             ShowFeaturePage(PageIds.MainMenu);
@@ -288,15 +391,60 @@ public sealed partial class MainForm
         }
 
         if (UiMessageBox.Show(this,
-                Loc.T("关闭房间将结束当前房主控制并返回主菜单。BFV 不会被关闭。继续？"),
+                Loc.T("关闭房间将断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？"),
                 Loc.T("关闭房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
 
+        await TryReturnGameToLobbyAsync();
         _roomSession.Clear();
+        _roomRoster.Clear();
         _log.Info("Hosted room session closed from the room console.");
         ShowFeaturePage(PageIds.MainMenu);
+    }
+
+    private async Task CloseLanHostedRoomAsync()
+    {
+        if (_lanSession.Current is null)
+        {
+            ShowFeaturePage(PageIds.MainMenu);
+            return;
+        }
+
+        if (UiMessageBox.Show(this,
+                Loc.T("关闭房间将停止局域网广播、断开当前对局并让 BFV 返回大厅，同时结束启动器侧房主控制。BFV 不会被关闭。继续？"),
+                Loc.T("关闭房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return;
+        }
+
+        await TryReturnGameToLobbyAsync();
+        var stopped = _lanSession.RequestClose();
+        _log.Info(stopped
+            ? "LAN room broadcast stopped and host session closed."
+            : "LAN room host session closed without an active broadcast.");
+        ShowFeaturePage(PageIds.MainMenu);
+    }
+
+    private async Task TryReturnGameToLobbyAsync()
+    {
+        var rcon = _rcon;
+        if (rcon is null || !rcon.IsAuthenticated)
+        {
+            _log.Warn("Could not request lobby return because the local control connection is unavailable.");
+            return;
+        }
+
+        try
+        {
+            await rcon.SendAsync(RconCommands.ReturnToLobby(), _lifetime.Token);
+            _log.Info("Requested BFV lobby return with the disconnect console command.");
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not request BFV lobby return: " + ex.Message);
+        }
     }
 
     private void OnSelectedPageChanged()
@@ -314,13 +462,15 @@ public sealed partial class MainForm
     {
         base.OnResize(e);
         RefreshWindowChromeState();
+        if (!_interactiveSizeMove)
+            ScheduleBackdropRefresh();
     }
 
     protected override void OnMove(EventArgs e)
     {
         base.OnMove(e);
-        if (WindowState == FormWindowState.Normal && IsHandleCreated && _maximizeWindowButton is not null)
-            MaximizedBounds = Screen.FromControl(this).WorkingArea;
+        if (_maximizeWindowButton is not null)
+            UpdateMaximizedBounds();
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -353,6 +503,22 @@ public sealed partial class MainForm
                 if (hit != HtClient)
                     m.Result = (IntPtr)hit;
             }
+            return;
+        }
+
+        if (m.Msg == WmEnterSizeMove)
+        {
+            _interactiveSizeMove = true;
+            _backdropRefreshTimer.Stop();
+            base.WndProc(ref m);
+            return;
+        }
+
+        if (m.Msg == WmExitSizeMove)
+        {
+            base.WndProc(ref m);
+            _interactiveSizeMove = false;
+            RequestBackdropRefresh();
             return;
         }
 

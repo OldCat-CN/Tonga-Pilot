@@ -1,12 +1,12 @@
 # TONGA 运行时接口与行为约束
 
-当前版本：0.9.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前版本：0.16.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
 - TONGA 启动器界面与 `Tonga.dll` 运行时是两个独立部分；Tonga-Pilot 替代的是启动器外壳，不替代 `Tonga.dll`。
 - 运行仍依赖本机 BFV、`Tonga.dll`、Steam/EA 官方启动链和 TONGA 官方服务；启动器不包含可独立运行的服务器运行时。
-- `Tonga.dll` 由启动器随发布包提供静态副本，启动器只读取、展示哈希并注入，不修改、替换或自动下载。
+- 启动器只读取、展示路径并注入随发布包提供的 `Tonga.dll` 静态副本，不修改、替换或自动下载运行时文件。0.10.0 起的随附副本是 Tonga-Admin-V9 加 LAN 运行时补丁的维护者构建；用户改为未打补丁的副本时在线功能仍可用，但 LAN 页会检测到缺少运行时标记并拒绝 LAN 创建/加入。
 - 启动器与已注入的运行时通过本机控制连接通信；用户可见的功能入口必须在本地 RCON 认证成功后解锁。
 - 启动器不依赖 TONGA 源码或符号文件，也不提供 Maxima、mods、Frosty 等启动分支。
 
@@ -16,7 +16,11 @@
 - BFV 已在 EAAC 保护下运行时，提示用户先完全退出 BFV，不对运行中的游戏追做改名。
 - 隐藏启动请求使用与 TONGA 一致的 `ShellExecuteA(open, bfv.exe, SW_HIDE, 空参数, 空工作目录)`，由 Steam/EA 官方链创建最终游戏窗口。
 - 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试，等待流程不设置固定总超时。
+- 取消等待会立即恢复 EAAC，但不会撤销已发出的 Steam/EA 启动请求。3 分钟复用窗口内再次启动时，启动器重新临时处理 EAAC 并继续等待原请求，不重复调用隐藏的 `ShellExecuteA`；复用窗口只控制是否重新发起，不是等待超时。
+- 启动等待进度只显示“等待 Steam/EA 拉起 BFV、等待 BFV 初始化、等待控制端口/RCON 认证”三个阶段，不显示已等待秒数；可附加 90 秒后的非阻塞提示，不得自动取消等待。
 - 注入成功、发现 `Tonga.dll` 已加载、找到已有控制 listener、取消等待、启动失败、返回启动页、断开 RCON 和关闭启动器时，都必须尝试恢复 EAAC。
+- BFV 已运行且 `Tonga.dll` 已加载时，启动器会尝试跳过注入并通过本地 RCON 附加，不关闭或重启 BFV；启动页仍只显示“启动游戏”并提示将尝试连接，不再提供“连接游戏”按钮或直接复连承诺。仅有 `Tonga.dll` 已加载但无法发现 listener 时，必须提示需要重启 BFV，不能把“已注入”当作“可重新连接”。
+- 当前 TONGA 运行时在最后一个本地控制连接断开后，可能停止接受新的控制连接；关闭启动器、断开 RCON 或最后一个控制客户端退出都会触发该行为。真实测试中即使系统仍显示 11790 处于监听，新客户端也可能收不到认证响应或被拒绝，因此重新打开启动器只能尝试附加，失败后必须完全退出 BFV 后重新启动。
 - 原版启动器在连接成功后才允许主机和服务器浏览器入口；Tonga-Pilot 以本地 RCON 认证成功作为等价门禁，且把原版“开始 TONGA → 开始游戏”合并为“启动游戏”。
 - 原版 EAAC 恢复入口包括返回欢迎页、返回服务器浏览器、返回主机页和退出；Tonga-Pilot 保持相同语义。
 - 不自动重试认证失败；本地控制连接丢失会重新锁定功能页。
@@ -28,29 +32,37 @@
 - 公开接口文档中的旧字段 `password` 不再作为实现依据；以当前实现和测试为准。
 - 命令中所有标量值都是 JSON 字符串；布尔标志使用 `"0"` / `"1"`。
 - 主机加入密码使用 `server` 命令的 `m_Password`，不是 `m_ServerPassword`。
-- 运行时还存在 `lanclient` 命令（带 `m_IV` / `m_Key`）；当前启动器未使用。如需使用，应先确认字段语义和兼容版本。
+- 当前 BFV Tonga-Admin-V9 没有可用的 `lanclient` 命令；0.10.0 的 LAN 模式通过随附 `Tonga.dll` 的 LAN 运行时补丁和 `lan-mode.bin` 实现，启动器仍发送原有 `client` / `server` 命令。不要把 BF1/MARNE 的 `lanclient` 字段套到 BFV 运行时上。
 - 本地控制端口优先使用配置中的显式端口；否则按最近日志的控制端口、`lanip` 末尾端口、BFV 唯一 LISTEN 端口的顺序发现。`rcon_port` 不作为本地控制端口。
 - 认证后每 10 秒发送 keepalive；认证失败不自动重试。
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
+- 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。完整实际消息形状与发送时机仍需真实抓包确认。
+- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送，连接前已在场的玩家是否补发仍需真实对局验证；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体美军/英军/德军/日军由地图和模式决定）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 
 ## 4. 公共目录与外部服务
 
 - 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。
-- 运行时或官方工具还可能使用 `rendezvous.marne.io`、服务器身份文件和请求签名等机制；当前启动器只实现公共目录读取和本地控制，不实现私有会合、私有中继或请求签名。
+- 运行时或官方工具还可能使用 `rendezvous.marne.io`、服务器身份文件和请求签名等机制；启动器自身只实现公共目录读取和本地控制，不实现私有会合、私有中继或请求签名。0.10.0 LAN 模式由随附运行时补丁使用本地会话密钥绕过 Rendezvous，不是启动器实现了 Rendezvous 协议。
 - `tonga://<房间号>/<0 或 1>` 由启动器解析为房间链接；启动器不注册系统协议处理程序，也不读写 `HKCU\Software\Classes\tonga`。
 - Longa/LongaLocal/Friends 等外部工具只作为兼容性背景：它们仍依赖 TONGA 官方会合或服务，不代表离线运行方式；启动器不复用其私有 TUN/路由代码。
 - TongaFriends、Tonga-Bots、AllPages 等是独立工具或插件，不属于启动器运行时依赖，也不作为本项目的插件/Mod 部署机制。
+- 公共目录的 `tickRate` 在原版启动器中按 0/1/2 显示为 30/60/144 Hz；启动器列表沿用该映射，其他正数按 Hz 显示，不改变本地主机设置或发送的协议值。
+- 公共目录的 `natType` 在原版启动器中显示为信号格：0/1 为绿色三格、2 为橙色两格、3 为红色一格。启动器在线列表沿用该显示，只呈现目录返回值，不把 NAT 列当作本地 NAT 检测或可加入保证；局域网 LL1 Offer 没有 NAT 字段，不显示 NAT 列。
+- 服务器列表延迟由启动器本地测量，不是公共目录字段：在线为可见行主机的近似 ICMP 往返（1 秒超时、30 秒缓存），局域网为现有 LL1 Query→Offer 往返；无结果/无响应显示 `—`，不附加防火墙/代理屏蔽提示，也不作为游戏端口可达性或可加入保证。
 
 ## 5. 配置文件与数据约束
 
-- `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log` 和 `%APPDATA%\TONGA\ServerSettings.txt` 属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。
-- `Tonga.cfg` 的 `preround` 沿用原版 `NO_PREROUND` 语义：`1` 表示禁用准备阶段，`0` 表示保留准备阶段。`server` / `updateserver` 的 `m_DisablePreRound` 直接使用该状态；原版切换运行中的准备阶段时会发送 `consolecmd` 的 `Game.DisablePreRound 1/0`。运行中切换的立即生效范围仍需在真实 BFV 中验证。
-- 原版 TONGA 启动器的 `ticketcount` 与 `roundtime` 都使用 0–300% 的滑块；`ticketcount` 为 0 时界面显示 `UNLIMITED`，`roundtime` 为 0 时显示 `0 %`。本版按该范围提供滑块并改为整十吸附。
-- 读取和写回 `Tonga.cfg` 时必须保留未知字段及其原 JSON 类型；只更新明确修改的键。
-- 启动器自有 `settings.json` 和 `launcher.log` 默认位于启动器目录，目录不可写时回退 `%LOCALAPPDATA%\TongaPilot`。
-- 首次启动可从旧 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器文件；不覆盖已有文件，不迁移 TONGA 运行时数据。
+- `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`%APPDATA%\TONGA\Profiles`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。启动器的规则、房间默认值和日志不依赖迁移这些运行时文件。
+- `%APPDATA%\TONGA\lan-mode.bin` 是 0.10.0 启动器与 LAN 补丁运行时共享的 312 字节短期会话文件：启动器写入（15 分钟过期），运行时在工作线程启动时读取；在线 Rendezvous 路径不会读取或写入该文件。
+- `Tonga.cfg` 的 `preround` 兼容视图仍按原版 `NO_PREROUND` 语义解析（`1` 表示禁用准备阶段），但不再是启动器主机默认值的来源。启动器使用 `ServerSettingsProfile` 中的 `Game.DisablePreRound`，通过 `HostSettingsRuleSync` 映射到 `HostSettings.DisablePreRound`；原版切换运行中的准备阶段时会发送 `consolecmd` 的 `Game.DisablePreRound 1/0`。运行中切换的立即生效范围仍需在真实 BFV 中验证。
+- 启动器不再自动读写 `ServerSettings.txt`；服务器规则保存在 `%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`，原版规则文件和 `Tonga.cfg` 主机字段只通过界面显式导入，且不导入加入密码或 RCON 密码。`Tonga.cfg` 仅保留 RCON 凭据窄写入（保留未知字段）。`Tonga.dll` 的文件位置与运行时数据根无关；运行时数据仍使用 `APPDATA`，日志的 `TONGA_LOG_DIR` 覆盖不属于配置隔离方案。
+- 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd`，其 `m_Value` 为 `disconnect`，尝试离开当前主机对局并返回 BFV 大厅；当前实现的命令形状有离线测试，真实 BFV 中的实际返回大厅效果尚未验证。发送失败不会阻止启动器关闭房间。
+- 原版 TONGA 启动器的 `ticketcount` 与 `roundtime` 都使用 0–300% 的滑块；`ticketcount` 为 0 时界面显示 `UNLIMITED`，`roundtime` 为 0 时显示 `0 %`。本版按该范围提供滑块，精度为 1%；三个重叠值通过 `HostSettingsRuleSync` 在主机表单与规则 profile 间共用。
+- 只有 RCON 凭据窄写入等明确操作会更新 `Tonga.cfg`，必须保留未知字段及其原 JSON 类型；只更新明确修改的键。
+- 启动器自有数据默认位于 `%LOCALAPPDATA%\TongaPilot`：`settings.json`、`profiles\room.json`、`profiles\server-settings.json` 和 `logs\launcher.log`；不再探测程序目录写权限，显式便携数据目录仅作为 API/调用方选项保留。
+- 首次启动可从旧程序目录和 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器文件，并保留旧文件；旧 `settings.json` 的 map/mode/UseProxy 迁移到房间 profile。不复制 `Tonga.cfg`、`ServerSettings.txt` 或运行时身份/状态文件。
 - 日志不得记录 RCON 密码、完整认证帧或完整 RCON JSON 负载。
 
 ## 6. 版本兼容与开发约束
@@ -59,5 +71,5 @@
 - 不要把历史定位地址、函数名、固定端口或内部标志位写入新代码；版本适配应通过显式字段、可配置路径和日志诊断完成。
 - 地图轮换、服务器设置、管理命令等文本/字段格式需要真实主机确认；未验证前只能描述为“已实现命令发送”，不能写成“游戏内已验证”。
 - 公共目录可能返回部分页或房间下线；列表实现必须保留分页、去重、部分失败提示和详情刷新。
-- 局域网功能当前是同私有 IPv4 子网的实验性直连实现；不要把它扩展描述为离线、跨子网或完整 LAN 路由方案。真实双机验证仍属待验证项。
-- 与官方运行时交互的功能，优先使用公开 API、本地 RCON 和明确的本机文件；不要通过注入修改运行时内部状态来实现启动器功能。
+- 局域网运行时模式当前面向同一私有 IPv4 子网，需要双方使用同版 Tonga-Pilot 与支持 LAN 模式的运行时；会话密钥由 LL1 广播的房间 ID 派生，不构成秘密交换。0.14.0 起 LL1 Offer 为 v2 格式，仅当前版本互相兼容；字段、限制与旧版不兼容边界见 [局域网运行时模式](局域网运行时模式.md)。不要把它描述为跨子网、完全离线或完整 LAN 路由方案；真实双机验证仍属待验证项。
+- 与官方运行时交互的功能，优先使用公开 API、本地 RCON 和明确的本机文件。除 0.10.0 的 [TongaLanPatch](../tools/TongaLanPatch/README.md) 外，不要通过注入修改运行时内部状态来实现启动器功能；LAN 补丁依赖 Tonga-Admin-V9 的固定 RVA，升级基线时必须重新逆向确认并更新文档与哈希，不能在未知版本上直接套用偏移。

@@ -68,6 +68,7 @@ public sealed class RconClient : IAsyncDisposable
     private readonly TaskCompletionSource<AuthState> _authCompletion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TimeSpan _keepAliveInterval;
+    private readonly Action<RconMessage>? _messageHandler;
 
     private Task? _readLoop;
     private Task? _keepAliveLoop;
@@ -76,7 +77,12 @@ public sealed class RconClient : IAsyncDisposable
     private volatile bool _disposed;
     private string _authFailure = "The server did not authenticate the launcher.";
 
-    private RconClient(TcpClient tcp, string host, int port, TimeSpan keepAliveInterval)
+    private RconClient(
+        TcpClient tcp,
+        string host,
+        int port,
+        TimeSpan keepAliveInterval,
+        Action<RconMessage>? messageHandler)
     {
         _tcp = tcp;
         _tcp.NoDelay = true;
@@ -84,6 +90,7 @@ public sealed class RconClient : IAsyncDisposable
         Port = port;
         _stream = tcp.GetStream();
         _keepAliveInterval = keepAliveInterval;
+        _messageHandler = messageHandler;
     }
 
     public string Host { get; }
@@ -101,7 +108,8 @@ public sealed class RconClient : IAsyncDisposable
         string password,
         CancellationToken cancellationToken = default,
         TimeSpan? keepAliveInterval = null,
-        TimeSpan? authTimeout = null)
+        TimeSpan? authTimeout = null,
+        Action<RconMessage>? messageHandler = null)
     {
         if (string.IsNullOrWhiteSpace(host))
             throw new ArgumentException("A control host is required.", nameof(host));
@@ -126,7 +134,8 @@ public sealed class RconClient : IAsyncDisposable
             throw new RconConnectionException($"Could not connect to the TONGA control port {host}:{port}.", ex);
         }
 
-        var client = new RconClient(tcp, host, port, keepAliveInterval ?? TimeSpan.FromSeconds(10));
+        var client = new RconClient(
+            tcp, host, port, keepAliveInterval ?? TimeSpan.FromSeconds(10), messageHandler);
         client._readLoop = Task.Run(client.ReadLoopAsync, CancellationToken.None);
         try
         {
@@ -250,10 +259,29 @@ public sealed class RconClient : IAsyncDisposable
     private void HandleMessage(JsonObject payload)
     {
         var command = payload.GetString("command");
+        var message = new RconMessage(payload);
+        var authenticationFailed = string.Equals(command, "autherror", StringComparison.OrdinalIgnoreCase);
 
-        if (string.Equals(command, "autherror", StringComparison.OrdinalIgnoreCase))
-        {
+        if (authenticationFailed)
             _authFailure = "The TONGA control port rejected the RCON password.";
+
+        // Run the authentication-phase handler before completing the
+        // authentication wait so greeting frames cannot be missed by a caller
+        // that only subscribes to MessageReceived after ConnectAsync returns.
+        if (_messageHandler is not null)
+        {
+            try
+            {
+                _messageHandler(message);
+            }
+            catch (Exception ex)
+            {
+                Notice?.Invoke($"Message handler failed: {ex.Message}");
+            }
+        }
+
+        if (authenticationFailed)
+        {
             _authCompletion.TrySetResult(AuthState.Failed);
         }
         else
@@ -265,7 +293,7 @@ public sealed class RconClient : IAsyncDisposable
 
         try
         {
-            MessageReceived?.Invoke(new RconMessage(payload));
+            MessageReceived?.Invoke(message);
         }
         catch (Exception ex)
         {

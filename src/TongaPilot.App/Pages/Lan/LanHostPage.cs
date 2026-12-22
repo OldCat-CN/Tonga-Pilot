@@ -16,7 +16,7 @@ internal sealed class LanHostPage : AppPage
     private HostSettingsEditor _editor = null!;
     private ComboBox _adapterCombo = null!;
     private Button _refreshAdaptersButton = null!;
-    private TextBox _displayNameBox = null!;
+    private UiTextBox _displayNameBox = null!;
     private Button _createButton = null!;
     private Button _stopButton = null!;
     private Button _copyCodeButton = null!;
@@ -40,13 +40,19 @@ internal sealed class LanHostPage : AppPage
 
     public override void OnActivated()
     {
+        if (Host.LanSession.Current is not null)
+        {
+            Host.Navigate(PageIds.LanRoom);
+            return;
+        }
+
         _editor.ClearSelection();
     }
 
     public override void BindFromSettings()
     {
-        var host = HostSettings.FromConfig(Host.Config);
-        _editor.Bind(host, false, Host.Settings.HostLevel, Host.Settings.HostMode);
+        var host = Host.RoomProfile.ToHostSettings(Host.ServerSettingsProfile);
+        _editor.Bind(host, false, host.Level, host.Mode);
         if (string.IsNullOrWhiteSpace(_displayNameBox.Text))
             _displayNameBox.Text = host.ServerName;
     }
@@ -73,7 +79,10 @@ internal sealed class LanHostPage : AppPage
     public override void OnFeatureAccessChanged(bool granted)
     {
         if (!granted)
+        {
             StopLanHostBroadcast(null);
+            Host.RoomRoster.Clear();
+        }
     }
 
     public override void Dispose()
@@ -83,6 +92,20 @@ internal sealed class LanHostPage : AppPage
         _lifecycleTimer.Stop();
         _lifecycleTimer.Dispose();
         StopLanHostBroadcast(null);
+    }
+
+    private void SaveAppliedRules(HostSettings host)
+    {
+        try
+        {
+            var rules = Host.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Host.SaveServerSettingsProfile(rules);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not save the applied LAN rule values: " + ex.Message);
+        }
     }
 
     private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
@@ -130,7 +153,7 @@ internal sealed class LanHostPage : AppPage
         _editor.SetUseProxyVisible(false);
         row = _editor.NextRow;
 
-        _adapterCombo = new ComboBox
+        _adapterCombo = new HudComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
             Width = 340,
@@ -152,16 +175,16 @@ internal sealed class LanHostPage : AppPage
         UiTheme.CenterFlowChildren(adapterRow);
         UiFactory.AddHostRow(layout, row++, "局域网网卡", adapterRow);
 
-        _displayNameBox = new TextBox
+        _displayNameBox = new UiTextBox
         {
             Dock = DockStyle.Fill,
-            PlaceholderText = "局域网中显示的房间名称"
+            HintText = "局域网中显示的房间名称"
         };
         UiFactory.AddHostRow(layout, row++, "局域网显示名称", _displayNameBox);
 
         var note = new Label
         {
-            Text = "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；直接局域网加入需要双方 BFV/TONGA 版本兼容。",
+            Text = "仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             MaximumSize = new Size(1000, 0),
@@ -301,6 +324,14 @@ internal sealed class LanHostPage : AppPage
             return;
         }
 
+        if (!Host.RuntimeSupportsLanMode)
+        {
+            UiMessageBox.Show(View,
+                Loc.T("当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。"),
+                Loc.T("创建局域网对战"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         if (UiMessageBox.Show(View,
                 Loc.T("将使用当前设置创建房间并开始局域网广播。"),
                 Loc.T("创建局域网对战"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
@@ -317,14 +348,29 @@ internal sealed class LanHostPage : AppPage
             Host.Navigate(PageIds.LanSetup);
 
             StopLanHostBroadcast(null);
-            var directory = new LanDirectoryHost(adapterItem.Adapter, label);
-            directory.Start();
+            Host.RoomRoster.Clear();
+            var directory = new LanDirectoryHost(
+                adapterItem.Adapter,
+                label,
+                presenceProvider: () => BuildLanPresence(host));
             _directoryHost = directory;
+            LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);
+            directory.Start();
             _lifecycleTimer.Start();
 
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
+            SaveAppliedRules(host);
+            Host.LanSession.SetHosting(new LanRoomSnapshot(
+                host,
+                directory.Room.Id,
+                directory.Room.ShareCode,
+                adapterItem.Adapter.DisplayName,
+                adapterItem.Adapter.Address.ToString(),
+                directory.Room.GamePort), () => StopLanHostBroadcast(null));
             SetStatus("局域网房间正在广播。查房码: {0}", directory.Room.ShareCode);
             Host.Log.Info("LAN room broadcast started.");
+            Host.Log.Info("LAN runtime mode armed for the host room.");
+            Host.Navigate(PageIds.LanRoom);
         }
         catch (SocketException ex)
         {
@@ -398,7 +444,32 @@ internal sealed class LanHostPage : AppPage
         }
     }
 
-    private void StopLanHostBroadcast(string? statusSource)
+    private LanRoomPresence BuildLanPresence(HostSettings initialSettings)
+    {
+        var settings = Host.LanSession.Current?.Settings ?? initialSettings;
+        var level = Host.RoomRoster.CurrentLevel ?? settings.Level;
+        var mode = Host.RoomRoster.CurrentMode ?? settings.Mode;
+        var maxPlayers = Math.Clamp(settings.MaxPlayers, 0, 256);
+        var playersKnown = Host.RoomRoster.LastUpdateUtc is not null;
+        var currentPlayers = 0;
+        if (playersKnown)
+        {
+            currentPlayers = Host.RoomRoster.Count;
+            currentPlayers = Math.Clamp(currentPlayers, 0, maxPlayers > 0 ? maxPlayers : 256);
+        }
+
+        return new LanRoomPresence(
+            level,
+            mode,
+            currentPlayers,
+            maxPlayers,
+            Math.Clamp(settings.TickRate, 0, 120),
+            !string.IsNullOrEmpty(settings.ServerPassword),
+            playersKnown,
+            settings.IsSpectator);
+    }
+
+    private bool StopLanHostBroadcast(string? statusSource)
     {
         _lifecycleTimer.Stop();
         var host = _directoryHost;
@@ -406,11 +477,24 @@ internal sealed class LanHostPage : AppPage
         if (host is not null)
         {
             try { host.Dispose(); } catch { }
+            Host.RoomRoster.Clear();
+        }
+
+        Host.LanSession.Clear();
+
+        try
+        {
+            LanRuntimeMode.Clear(Host.Paths);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not clear the LAN runtime session file: " + ex.Message);
         }
 
         if (statusSource is not null)
             SetStatus(statusSource);
         UpdateButtons();
+        return host is not null;
     }
 
     private void SetStatus(string source, params object?[] args)

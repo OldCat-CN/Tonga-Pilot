@@ -21,7 +21,6 @@ internal sealed class ServerSettingsPanel : UserControl
     private readonly Dictionary<ServerSettingGroup, Button> _categoryButtons = new();
     private readonly Dictionary<ServerSettingGroup, Control> _categoryPanels = new();
     private readonly Dictionary<ServerSettingGroup, Label> _groupHeadings = new();
-    private readonly Dictionary<ServerSettingGroup, Label> _extensionHeadings = new();
 
     private ServerSettingsProfile _profile;
     private Panel _contentHost = null!;
@@ -145,18 +144,7 @@ internal sealed class ServerSettingsPanel : UserControl
         foreach (var group in ServerSettingsCatalog.Groups)
         {
             if (_groupHeadings.TryGetValue(group.Group, out var heading))
-            {
-                var official = ServerSettingsCatalog.OfficialInGroup(group.Group).ToArray();
-                var implemented = official.Count(definition => definition.IsSupported);
-                heading.Text = Loc.F("{0}（官方 {1}/{2} 已对接）", Loc.T(group.Label),
-                    implemented, official.Length);
-            }
-
-            if (_extensionHeadings.TryGetValue(group.Group, out var extensionHeading))
-            {
-                extensionHeading.Text = Loc.F("Tonga 扩展（{0} 项）",
-                    ServerSettingsCatalog.ExtensionsInGroup(group.Group).Count());
-            }
+                heading.Text = Loc.T(group.Label);
         }
 
         RefreshDirtyLabel();
@@ -487,20 +475,7 @@ internal sealed class ServerSettingsPanel : UserControl
         layout.SetColumnSpan(heading, columns);
         _groupHeadings[group] = heading;
 
-        var row = 1;
-        row = AddBooleanChecks(layout, ServerSettingsCatalog.OfficialInGroup(group).ToArray(), row, columns);
-
-        var extensions = ServerSettingsCatalog.ExtensionsInGroup(group).ToArray();
-        if (extensions.Length > 0)
-        {
-            var extensionHeading = CreateSectionHeading();
-            layout.Controls.Add(extensionHeading, 0, row);
-            layout.SetColumnSpan(extensionHeading, columns);
-            _extensionHeadings[group] = extensionHeading;
-            row++;
-            AddBooleanChecks(layout, extensions, row, columns);
-        }
-
+        AddBooleanChecks(layout, ServerSettingsCatalog.OfficialInGroup(group).ToArray(), 1, columns);
         return layout;
     }
 
@@ -649,8 +624,15 @@ internal sealed class ServerSettingsPanel : UserControl
     {
         if (_dirtyLabel is null || _dirtyLabel.IsDisposed)
             return;
-        _dirtyLabel.ForeColor = _dirty ? UiTheme.Warning : UiTheme.TextMuted;
-        _dirtyLabel.Text = Loc.T(_dirty ? "有未保存的修改" : "没有未保存的修改");
+        _dirtyLabel.Visible = _dirty;
+        if (!_dirty)
+        {
+            _dirtyLabel.Text = string.Empty;
+            return;
+        }
+
+        _dirtyLabel.ForeColor = UiTheme.Warning;
+        _dirtyLabel.Text = Loc.T("有未保存的修改");
     }
 
     private void RefreshControlsFromProfile()
@@ -856,7 +838,7 @@ internal sealed class ServerSettingsPanel : UserControl
         var differences = 0;
         var differenceLabels = new List<string>();
         var saved = _host.ServerSettingsProfile;
-        foreach (var definition in ServerSettingsCatalog.Supported)
+        foreach (var definition in ServerSettingsCatalog.Supported.Where(definition => definition.IsOfficial))
         {
             if (!snapshot.TryGetRaw(definition, out var runtimeRaw))
                 continue;
@@ -894,11 +876,12 @@ internal sealed class ServerSettingsPanel : UserControl
 
         var hasHost = _host.RoomSession.Current is not null || _host.LanSession.Current is not null;
         _applyButton.Enabled = hasHost && _host.IsRconAuthenticated;
+        _applyHintLabel.Visible = !_compact || hasHost;
         _applyHintLabel.ForeColor = hasHost ? UiTheme.TextMuted : UiTheme.Warning;
         _applyHintLabel.Text = hasHost
             ? Loc.T("已检测到活动主机：应用会保存规则并发送到运行时。")
             : Loc.T("当前没有活动主机：可以保存规则，创建或进入主机后再应用。");
-        _toolTip.SetToolTip(_applyButton, _applyHintLabel.Text);
+        _toolTip.SetToolTip(_applyButton, _applyHintLabel.Visible ? _applyHintLabel.Text : string.Empty);
     }
 
     private void ApplyTooltips()
@@ -937,8 +920,6 @@ internal sealed class ServerSettingsPanel : UserControl
             lines.Add(Loc.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。"));
         }
 
-        if (definition.IsExtension)
-            lines.Add(Loc.T("Tonga 扩展/主机字段，不在官方社区游戏分类中。"));
         if (definition.IsMappingUnverified)
             lines.Add(Loc.T("字段映射或极性尚未在真实 BFV 中验证。"));
         if (definition.IsInverted)

@@ -677,8 +677,7 @@ internal static class Program
                   LauncherLocalization.T("侦察兵") == "Recon" &&
                   LauncherLocalization.T("反载具发射器") == "Anti-Vehicle Launcher" &&
                   LauncherLocalization.T("副武器/手枪") == "Sidearms" &&
-                  LauncherLocalization.T("{0}（官方 {1}/{2} 已对接）") ==
-                  "{0} (official {1}/{2} implemented)" &&
+                  LauncherLocalization.T("主持者观战") == "Host as Spectator" &&
                   LauncherLocalization.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。") ==
                   "The current Tonga.dll does not expose this setting field yet; the control is disabled for now.",
                 "BFV server setting labels were not translated");

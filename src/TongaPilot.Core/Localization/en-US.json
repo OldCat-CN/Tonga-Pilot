@@ -178,7 +178,7 @@
   "操作": "Actions",
   "断开 RCON": "Disconnect RCON",
   "旁观": "Spectators",
-  "旁观者模式 (IsSpectator)": "Spectator Mode (IsSpectator)",
+  "主持者观战": "Host as Spectator",
   "无法保存 Tonga.cfg：\n\n": "Could not save Tonga.cfg:\n\n",
   "无法启动 bfv.exe：\n\n": "Could not start bfv.exe:\n\n",
   "无法把生成的 RCON 密码写入 Tonga.cfg：\n\n": "Could not write the generated RCON password to Tonga.cfg:\n\n",

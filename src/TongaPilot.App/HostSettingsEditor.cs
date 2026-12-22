@@ -102,7 +102,7 @@ internal sealed class HostSettingsEditor
             BackColor = Color.Transparent
         };
         _disablePreRound = new UiCheckBox { Text = "禁用准备阶段", AutoSize = true };
-        _spectator = new UiCheckBox { Text = "旁观者模式 (IsSpectator)", AutoSize = true };
+        _spectator = new UiCheckBox { Text = "主持者观战", AutoSize = true };
         _useProxy = new UiCheckBox { Text = "使用代理 (UseProxy)", AutoSize = true };
         flags.Controls.Add(_disablePreRound);
         flags.Controls.Add(_spectator);

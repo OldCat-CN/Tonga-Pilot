@@ -105,8 +105,8 @@ internal sealed class OnlineHostPage : AppPage
             Padding = new Padding(0),
             MinimumSize = new Size(820, 560)
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 44));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 56));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
         root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 

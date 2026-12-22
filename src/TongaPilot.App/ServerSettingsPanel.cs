@@ -286,9 +286,9 @@ internal sealed class ServerSettingsPanel : UserControl
         foreach (var key in CategoryOrder)
         {
             var button = CreateCategoryButton(key);
-            button.Width = 88;
+            button.Width = 78;
             button.Height = 32;
-            button.Margin = new Padding(0, 0, 6, 4);
+            button.Margin = new Padding(0, 0, 4, 4);
             buttons.Controls.Add(button);
         }
 

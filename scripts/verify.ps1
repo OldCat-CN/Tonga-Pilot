@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [switch]$SkipTests,
@@ -18,10 +18,10 @@ $version = Get-TongaPilotVersion -Root $root
 $configurations = @('Debug', 'Release')
 $timeoutSeconds = 30
 
-Write-TongaPilotStep "开始完整验证：Tonga-Pilot $version"
+Write-TongaPilotStep "Starting full verification: Tonga-Pilot $version"
 
 $runtimeDll = Assert-TongaPilotRuntimeDll -Root $root
-Write-TongaPilotSuccess "随附运行时校验通过：runtime\Tonga.dll（$($runtimeDll.Length) 字节，SHA-256 $($runtimeDll.Sha256)）"
+Write-TongaPilotSuccess "Bundled runtime check passed: runtime\Tonga.dll ($($runtimeDll.Length) bytes, SHA-256 $($runtimeDll.Sha256))"
 
 Invoke-TongaPilotBuild -Root $root -DotNetPath $dotnet -Configuration $configurations
 
@@ -48,7 +48,7 @@ if (-not $SkipPublish) {
         if (-not $SkipUiSmoke) {
             $publishedExe = Join-Path $distDirectory 'TongaPilotLauncher.exe'
             try {
-                Invoke-TongaPilotUiSmokeFile -Executable $publishedExe -Label "发布版 $($target.Name)" -TimeoutSeconds $timeoutSeconds
+                Invoke-TongaPilotUiSmokeFile -Executable $publishedExe -Label "Published $($target.Name)" -TimeoutSeconds $timeoutSeconds
             }
             finally {
                 Remove-TongaPilotRuntimeState -Directory $distDirectory
@@ -57,4 +57,4 @@ if (-not $SkipPublish) {
     }
 }
 
-Write-TongaPilotStep '完整验证通过'
+Write-TongaPilotStep 'Full verification passed'

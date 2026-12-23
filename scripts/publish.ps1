@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('Both', 'FrameworkDependent', 'SelfContained')]
@@ -15,4 +15,4 @@ $root = Get-TongaPilotRoot -ScriptDirectory $PSScriptRoot
 $dotnet = Resolve-TongaPilotDotNet -DotNetPath $DotNetPath
 
 Invoke-TongaPilotPublish -Root $root -DotNetPath $dotnet -Mode $Mode -SkipClean:$SkipClean
-Write-TongaPilotStep '发布完成'
+Write-TongaPilotStep 'Publish complete'

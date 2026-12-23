@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [string]$DotNetPath = 'dotnet'
@@ -9,27 +9,27 @@ param(
 $root = Get-TongaPilotRoot -ScriptDirectory $PSScriptRoot
 $warnings = 0
 
-Write-TongaPilotStep '检查 Tonga-Pilot 构建环境'
+Write-TongaPilotStep 'Check Tonga-Pilot build environment'
 
 if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
-    throw 'Tonga-Pilot 仅支持 Windows 10 / 11 x64。'
+    throw 'Tonga-Pilot supports Windows 10 / 11 x64 only.'
 }
 if (-not [System.Environment]::Is64BitOperatingSystem) {
-    throw '需要 64 位 Windows（x64）。'
+    throw '64-bit Windows (x64) is required.'
 }
-Write-TongaPilotSuccess 'Windows x64 环境通过'
-Write-Host "  PowerShell：$($PSVersionTable.PSVersion)"
+Write-TongaPilotSuccess 'Windows x64 environment check passed'
+Write-Host "  PowerShell: $($PSVersionTable.PSVersion)"
 
 $dotnet = Resolve-TongaPilotDotNet -DotNetPath $DotNetPath
 $dotnetVersion = & $dotnet --version
 if ($LASTEXITCODE -ne 0) {
-    throw "无法读取 dotnet 版本：$dotnet"
+    throw "Could not read the dotnet version: $dotnet"
 }
-Write-Host "  dotnet：$dotnetVersion（$dotnet）"
+Write-Host "  dotnet: $dotnetVersion ($dotnet)"
 
 $sdks = @(& $dotnet --list-sdks)
 if ($LASTEXITCODE -ne 0) {
-    throw '无法列出已安装的 .NET SDK。'
+    throw 'Could not list the installed .NET SDKs.'
 }
 $supportedSdk = $null
 foreach ($line in $sdks) {
@@ -41,13 +41,13 @@ foreach ($line in $sdks) {
     }
 }
 if ($null -eq $supportedSdk) {
-    throw '未找到 .NET 8 或更高版本的 SDK。请安装能够构建 net8.0-windows 的 .NET SDK。'
+    throw 'No .NET 8 or newer SDK was found. Install a .NET SDK that can build net8.0-windows.'
 }
-Write-TongaPilotSuccess ".NET SDK 可用：$supportedSdk"
+Write-TongaPilotSuccess ".NET SDK available: $supportedSdk"
 
 $runtimes = @(& $dotnet --list-runtimes)
 if ($LASTEXITCODE -ne 0) {
-    throw '无法列出已安装的 .NET 运行时。'
+    throw 'Could not list the installed .NET runtimes.'
 }
 $desktopRuntime = $null
 foreach ($line in $runtimes) {
@@ -60,38 +60,38 @@ foreach ($line in $runtimes) {
 }
 if ($null -eq $desktopRuntime) {
     $warnings++
-    Write-Host '  WARN: 未检测到 Microsoft.WindowsDesktop.App 8+ 运行时；框架依赖版无法直接运行。仍可构建并发布自包含版。' -ForegroundColor Yellow
+    Write-Host '  WARN: Microsoft.WindowsDesktop.App 8+ runtime was not found; the framework-dependent build cannot run directly. Self-contained publishing is still available.' -ForegroundColor Yellow
 }
 else {
-    Write-TongaPilotSuccess ".NET Desktop Runtime 可用：$desktopRuntime"
+    Write-TongaPilotSuccess ".NET Desktop Runtime available: $desktopRuntime"
 }
 
 $solutionPath = Join-Path $root 'TongaPilot.sln'
 if (-not (Test-Path -LiteralPath $solutionPath -PathType Leaf)) {
-    throw "找不到解决方案文件：$solutionPath"
+    throw "Could not find the solution file: $solutionPath"
 }
-Write-TongaPilotSuccess '解决方案文件存在'
+Write-TongaPilotSuccess 'Solution file found'
 
 $runtimeDll = Assert-TongaPilotRuntimeDll -Root $root
-Write-TongaPilotSuccess "runtime\Tonga.dll 存在且大小、SHA-256 与固定记录一致（$($runtimeDll.Length) 字节）"
-Write-Host "  SHA-256：$($runtimeDll.Sha256)"
+Write-TongaPilotSuccess "runtime\Tonga.dll exists and matches the fixed size and SHA-256 ($($runtimeDll.Length) bytes)"
+Write-Host "  SHA-256: $($runtimeDll.Sha256)"
 
 $version = Get-TongaPilotVersion -Root $root
-Write-TongaPilotSuccess "项目版本：$version（取自 TongaPilot.App.csproj 的 <Version>）"
+Write-TongaPilotSuccess "Project version: $version (from <Version> in TongaPilot.App.csproj)"
 
 $gitCommand = Get-Command -Name 'git' -ErrorAction SilentlyContinue
 if ($null -eq $gitCommand) {
     $warnings++
-    Write-Host '  WARN: 未检测到 Git；构建/发布脚本不会自动附加 SHA-256 Git 对象格式兼容参数。' -ForegroundColor Yellow
+    Write-Host '  WARN: Git was not found; the build/publish scripts will not add SHA-256 Git object-format compatibility arguments.' -ForegroundColor Yellow
 }
 elseif (Test-TongaPilotSha256Repository -Root $root) {
-    Write-Host '  Git 对象格式：sha256；构建/发布脚本会自动关闭 .NET 的源版本查询。'
+    Write-Host '  Git object format: sha256; build/publish scripts will automatically disable .NET source version queries.'
 }
 else {
-    Write-Host '  Git 对象格式：非 sha256 或无法识别；无需附加源版本查询兼容参数。'
+    Write-Host '  Git object format: not sha256 or unknown; no source-version compatibility arguments are needed.'
 }
 
-Write-TongaPilotStep '环境检查完成'
+Write-TongaPilotStep 'Environment check complete'
 if ($warnings -gt 0) {
-    Write-Host "  提示：共有 $warnings 项警告，请根据上方输出确认。" -ForegroundColor Yellow
+    Write-Host "  Note: $warnings warning(s). Review the output above." -ForegroundColor Yellow
 }

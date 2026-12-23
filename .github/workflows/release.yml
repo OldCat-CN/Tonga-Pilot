@@ -31,7 +31,7 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      # 稳定版 tag 只由项目负责人手动创建。这里先验证 tag 格式、与项目版本一致，
+      # release tag 只由项目负责人手动创建。这里先验证 tag 格式、与项目版本一致，
       # 且指向已经合入 main 的提交；本工作流只生成验证产物，不创建或发布 Release。
       - name: Validate release tag
         shell: pwsh

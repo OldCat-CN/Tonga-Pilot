@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'Release')]
@@ -25,4 +25,4 @@ foreach ($config in $Configuration) {
     Invoke-TongaPilotUiSmoke -Root $root -Configuration $config -TimeoutSeconds $TimeoutSeconds
 }
 
-Write-TongaPilotStep 'UI 冒烟测试完成'
+Write-TongaPilotStep 'UI smoke tests complete'

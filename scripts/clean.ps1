@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('All', 'Debug', 'Release')]
@@ -23,25 +23,25 @@ else {
 
 $solutionPath = Join-Path $root 'TongaPilot.sln'
 if (-not (Test-Path -LiteralPath $solutionPath -PathType Leaf)) {
-    throw "找不到解决方案文件：$solutionPath"
+    throw "Could not find the solution file: $solutionPath"
 }
 
 $scmArguments = @(Get-TongaPilotSourceControlArguments -Root $root)
 
 foreach ($config in $configurations) {
-    Write-TongaPilotStep "清理 $config 构建输出"
+    Write-TongaPilotStep "Clean $config build output"
     $cleanArguments = @('clean', $solutionPath, '-c', $config)
     $cleanArguments += $scmArguments
     Invoke-TongaPilotProcess -FilePath $dotnet -ArgumentList $cleanArguments `
-        -WorkingDirectory $root -Description "清理 $config 构建输出"
-    Write-TongaPilotSuccess "$config 构建输出已清理"
+        -WorkingDirectory $root -Description "Clean $config build output"
+    Write-TongaPilotSuccess "$config build output cleaned"
 }
 
 if ($IncludeDist) {
-    Write-TongaPilotStep '清理发布目录'
+    Write-TongaPilotStep 'Clean publish directories'
     foreach ($target in @(Get-TongaPilotPublishTargets -Mode 'Both')) {
         Remove-TongaPilotOutputDirectory -Root $root -OutputDirectory (Join-Path (Join-Path $root 'dist') $target.Name)
     }
 }
 
-Write-TongaPilotStep '清理完成'
+Write-TongaPilotStep 'Clean complete'

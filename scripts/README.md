@@ -152,7 +152,7 @@
 .\scripts\publish.ps1 -Mode SelfContained
 ```
 
-> `publish.ps1` 会删除仓库 `dist\` 下对应的两个已知输出目录后再发布。请不要把需要保留的个人文件放在这些目录中。`dist\` 本身不入库，稳定版发布 tag 与对外分发仍由项目负责人按仓库规则处理。
+> `publish.ps1` 会删除仓库 `dist\` 下对应的两个已知输出目录后再发布。请不要把需要保留的个人文件放在这些目录中。`dist\` 本身不入库，release tag 与对外分发仍由项目负责人按仓库规则处理。
 
 ### verify.ps1
 

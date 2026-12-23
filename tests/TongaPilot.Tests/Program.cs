@@ -1948,6 +1948,8 @@ internal static partial class Program
             "the default room name must be TongaPilot plus four digits");
         Check(new HostSettings().DisablePreRound,
             "the default host settings must enable DisablePreRound");
+        Check(defaults.TickRate == 60 && new HostSettings().TickRate == 60,
+            "the default room refresh rate must be 60");
 
         var rules = ServerSettingsProfile.CreateDefault();
         var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
@@ -1999,6 +2001,24 @@ internal static partial class Program
             Check(reloaded is not null && reloaded.ServerName == "Unit Test Room" &&
                   reloaded.Level == room.Level && reloaded.MaxPlayers == 48,
                 "room profile did not round-trip");
+
+            var legacyProfilePath = Path.Combine(root, "profiles", "legacy-room.json");
+            File.WriteAllText(legacyProfilePath,
+                "{\"schemaVersion\":1,\"serverName\":\"Legacy\",\"level\":\"\",\"mode\":\"Conquest0\"," +
+                "\"maxPlayers\":64,\"tickRate\":1,\"isSpectator\":false,\"useProxy\":false}",
+                new UTF8Encoding(false));
+            var migrated = LauncherRoomProfileStore.Load(legacyProfilePath);
+            Check(migrated is not null && migrated.TickRate == 60 &&
+                  migrated.SchemaVersion == LauncherRoomProfile.CurrentSchemaVersion,
+                "legacy schema 1 refresh rate default must migrate to 60");
+
+            File.WriteAllText(legacyProfilePath,
+                "{\"schemaVersion\":2,\"serverName\":\"Legacy\",\"level\":\"\",\"mode\":\"Conquest0\"," +
+                "\"maxPlayers\":64,\"tickRate\":1,\"isSpectator\":false,\"useProxy\":false}",
+                new UTF8Encoding(false));
+            var preservedTickRate = LauncherRoomProfileStore.Load(legacyProfilePath);
+            Check(preservedTickRate is not null && preservedTickRate.TickRate == 1,
+                "schema 2 room profile must preserve an explicit refresh rate of 1");
 
             var configPaths = new AppPaths(Path.Combine(root, "roaming"), Path.Combine(root, "local"), root);
             Directory.CreateDirectory(configPaths.RoamingDirectory);

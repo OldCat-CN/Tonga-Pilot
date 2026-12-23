@@ -57,8 +57,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private bool _applyingLanguage;
     private bool _switchingPage;
     private bool _shellInitialized;
-    private LauncherLoadingView? _loadingView;
-    private LauncherLoadingOverlay? _loadingOverlay;
+    private LauncherLoadingThread? _loadingThread;
     private TableLayoutPanel? _shellRoot;
     private Queue<Action>? _shellBuildSteps;
     private System.Windows.Forms.Timer? _shellBuildTimer;
@@ -176,14 +175,14 @@ public sealed partial class MainForm : Form, ILauncherHost
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
 
         // The real shell is built after the window has been shown. Until then
-        // only a compact custom-drawn loading surface exists, so Windows
-        // receives a live top-level window (and its icon) before the expensive
-        // UI work. DPI scaling is enabled once the controls exist; see
-        // InitializeShellAsync.
+        // this window stays transparent but visible in the taskbar, so Windows
+        // receives a live top-level window and the launcher icon before the
+        // expensive UI work. The actual loading window is hosted on its own STA
+        // thread (see MainForm_Shown) so shell construction cannot stall it.
+        // DPI scaling is enabled once the shell controls exist.
         _initializing = true;
         ConfigureWindow();
-        _loadingView = new LauncherLoadingView();
-        Controls.Add(_loadingView);
+        Opacity = 0;
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
@@ -254,9 +253,9 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     /// <summary>
     /// Builds the visible shell in small UI-thread steps. The shell root stays
-    /// detached from the compact loading window until every control exists;
-    /// the loading animation therefore keeps receiving paint/timer messages
-    /// while construction is in progress.
+    /// detached from the window until every control exists. Splitting the work
+    /// keeps the main UI thread responsive; the loading window runs on its own
+    /// STA thread and is never blocked by these steps.
     /// </summary>
     private void PrepareShellBuildSteps()
     {
@@ -749,10 +748,11 @@ public sealed partial class MainForm : Form, ILauncherHost
     }
 
     /// <summary>
-    /// Builds the visible shell after the compact loading window is already
-    /// visible. Construction is split across UI-thread timer steps so the
-    /// spinner keeps animating while the expensive controls are created; the
-    /// completed shell is scaled to the final window size exactly once.
+    /// Builds the visible shell while the transparent main window is already
+    /// shown as the taskbar entry. Construction is split across UI-thread timer
+    /// steps so the main window stays responsive; the loading animation runs on
+    /// a separate STA thread and is independent of these steps. The completed
+    /// shell is scaled to the final window size exactly once.
     /// </summary>
     private async Task<bool> InitializeShellAsync()
     {
@@ -820,19 +820,10 @@ public sealed partial class MainForm : Form, ILauncherHost
         _initializing = true;
         try
         {
-            // Keep the last loading frame in an independent top-level window.
-            // The real window then becomes transparent and can be resized and
-            // laid out without the loading surface changing size or position.
-            ShowLoadingOverlayTransition();
-            Opacity = 0;
-
-            // The loading surface is designed for the compact window. Remove it
-            // before changing the window geometry so it can never be painted at
-            // the final main-window bounds (or anchored to their top-left).
-            DisposeLoadingView();
-
-            // Prepare the completed shell at its 96-DPI design size, lay it out
-            // once, and only then apply the normal per-monitor DPI scaling.
+            // The main window is transparent while the independent loading
+            // window keeps animating on its own STA thread. Prepare the
+            // completed shell at its 96-DPI design size, lay it out once, and
+            // then apply the normal per-monitor DPI scaling.
             SuspendLayout();
             MinimumSize = ShellMinimumSize;
             Padding = ShellPadding;
@@ -855,13 +846,13 @@ public sealed partial class MainForm : Form, ILauncherHost
         finally
         {
             // Paint the completed shell into the still-invisible main window,
-            // then reveal it and remove the independent loading frame. The
-            // old loading surface never becomes visible at the new size. This
-            // also covers the fallback where the overlay could not be created.
+            // then reveal it and close the independent loading window. This
+            // also runs if finalization fails so the user never gets stuck with
+            // only a transparent main window.
             Invalidate();
             Update();
             Opacity = 1;
-            CloseLoadingOverlay();
+            CloseLoadingWindow();
             _initializing = false;
         }
 
@@ -884,52 +875,14 @@ public sealed partial class MainForm : Form, ILauncherHost
         completion?.TrySetResult(true);
     }
 
-    /// <summary>
-    /// Moves the visible loading frame into a short-lived, non-activating
-    /// top-level window positioned exactly over the compact main window. It
-    /// remains there while the main window prepares its final size and shell.
-    /// </summary>
-    private void ShowLoadingOverlayTransition()
+    private void CloseLoadingWindow()
     {
-        if (_loadingView is null || !IsHandleCreated || !Visible)
+        var loadingThread = _loadingThread;
+        _loadingThread = null;
+        if (loadingThread is null)
             return;
 
-        LauncherLoadingOverlay? overlay = null;
-        try
-        {
-            var snapshot = _loadingView.CreateSnapshot();
-            overlay = new LauncherLoadingOverlay(snapshot)
-            {
-                Location = _loadingView.PointToScreen(Point.Empty),
-                Owner = this
-            };
-            overlay.Show();
-            // Force the first frame now: the caller immediately blocks the UI
-            // thread for finalization, so a merely queued WM_PAINT would not be
-            // processed before the overlay is closed.
-            overlay.Invalidate();
-            overlay.Update();
-            _loadingOverlay = overlay;
-        }
-        catch
-        {
-            // Fall back to the normal same-window transition if the temporary
-            // overlay cannot be created.
-            try { overlay?.Close(); } catch { }
-            overlay?.Dispose();
-            _loadingOverlay = null;
-        }
-    }
-
-    private void CloseLoadingOverlay()
-    {
-        var overlay = _loadingOverlay;
-        _loadingOverlay = null;
-        if (overlay is null)
-            return;
-
-        try { overlay.Close(); } catch { }
-        try { overlay.Dispose(); } catch { }
+        try { loadingThread.Dispose(); } catch { }
     }
 
     private void StopShellBuildTimer()
@@ -949,6 +902,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         StopShellBuildTimer();
         _shellBuildSteps = null;
         _initializing = false;
+        CloseLoadingWindow();
         var completion = _shellReadyCompletion;
         _shellReadyCompletion = null;
         completion?.TrySetResult(false);
@@ -960,20 +914,12 @@ public sealed partial class MainForm : Form, ILauncherHost
         _shellBuildSteps = null;
         _initializing = false;
         _log.Warn("Shell initialization failed: " + exception.Message);
+        CloseLoadingWindow();
+        if (!IsDisposed && !_closing && Opacity <= 0)
+            Opacity = 1;
         var completion = _shellReadyCompletion;
         _shellReadyCompletion = null;
         completion?.TrySetException(exception);
-    }
-
-    private void DisposeLoadingView()
-    {
-        var view = _loadingView;
-        _loadingView = null;
-        if (view is null)
-            return;
-
-        Controls.Remove(view);
-        view.Dispose();
     }
 
     private async Task DiscoverGamePathAsync()
@@ -1011,14 +957,45 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_closing || IsDisposed)
             return;
 
-        // Make sure the compact window size survived initial DPI handling and
-        // paint the loading surface before the shell starts building.
+        // Make sure the compact window size survived initial DPI handling. This
+        // window is the taskbar entry; the visible loading window is hosted by
+        // its own STA thread and uses the same bounds.
         ApplyLoadingWindowMetrics();
-        Update();
+        try
+        {
+            var loadingBounds = new Rectangle(PointToScreen(Point.Empty), ClientSize);
+            _loadingThread = new LauncherLoadingThread(Handle, loadingBounds);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not start the loading window thread: " + ex.Message);
+        }
+
         _log.Info($"Window shown after {Program.StartupWatch.ElapsedMilliseconds} ms.");
         // Re-assert the icon once the message loop is running so Explorer
         // refreshes any generic launch placeholder it created earlier.
         AppIcon.Apply(this);
+
+        var loadingThread = _loadingThread;
+        if (loadingThread is not null)
+        {
+            var shownTask = loadingThread.Shown;
+            var completed = await Task.WhenAny(shownTask, Task.Delay(TimeSpan.FromSeconds(2)));
+            var loaderShown = completed == shownTask && await shownTask;
+            if (_closing || IsDisposed)
+            {
+                CloseLoadingWindow();
+                return;
+            }
+            if (loaderShown)
+                _log.Info($"Loading window shown after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+            else
+            {
+                _log.Warn("The loading window did not start; continuing without a loading surface.");
+                CloseLoadingWindow();
+            }
+        }
+
         var shellReady = await InitializeShellAsync();
         if (!shellReady || _closing || IsDisposed)
             return;
@@ -1369,7 +1346,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         ShutdownBackdropRefresh();
         StopFeaturePageBuild();
         CancelShellBuild();
-        DisposeLoadingView();
+        CloseLoadingWindow();
         _prewarmer?.Dispose();
         _prewarmer = null;
         _launchMethodToolTip?.Dispose();

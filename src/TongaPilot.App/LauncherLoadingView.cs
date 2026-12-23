@@ -103,20 +103,6 @@ internal sealed class LauncherLoadingView : Control
         Render(e.Graphics, ClientSize);
     }
 
-    /// <summary>
-    /// Captures the currently displayed loading frame. The temporary handoff
-    /// window uses this snapshot while the real main window is resized behind
-    /// it, so the loading surface never changes size or position on screen.
-    /// </summary>
-    internal Bitmap CreateSnapshot()
-    {
-        var size = ClientSize;
-        var bitmap = new Bitmap(Math.Max(1, size.Width), Math.Max(1, size.Height), PixelFormat.Format32bppPArgb);
-        using var graphics = Graphics.FromImage(bitmap);
-        Render(graphics, size);
-        return bitmap;
-    }
-
     private void Render(Graphics graphics, Size clientSize)
     {
         if (clientSize.Width <= 0 || clientSize.Height <= 0)

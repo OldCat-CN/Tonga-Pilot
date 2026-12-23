@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.28.1（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.28.2（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -16,9 +16,9 @@
 
 主窗口为无边框 HUD 框架，默认大小 1280×820，最小 1040×680，支持 PerMonitorV2 DPI。
 
-完整外壳构建前先显示紧凑的 HUD 加载界面（0.27.4）：`MainForm` 构造时只配置窗口并显示 560×300（96 DPI 逻辑尺寸，按当前 `DeviceDpi` 缩放）的无边框自绘窗口 `LauncherLoadingView`，包含启动器图标、从 `launcher-background.png` 派生的紧凑背景、旋转圆弧和扫描进度条动画。`Shown` 后先构建可见外壳（启动页、设置页、帮助页和窗口框架）；可见外壳的控件根在完成前不挂接到窗口，构建由 UI 线程定时器分步执行（`PrepareShellBuildSteps` / `BuildShell*` / `CompleteShellBuild`），使加载动画在构造期间仍能收到绘制消息。外壳按 96 DPI 设计尺寸创建，完成后统一执行一次 WinForms DPI 自动缩放（`AutoScaleMode.Dpi` + `PerformAutoScale()`）并居中；加载窗口不显示系统标题栏、不参与这次缩放，最终一次性恢复 `1280×820` 逻辑尺寸、`1040×680` 最小尺寸和 6px 内边距。这样任务栏在启动早期即可获得带图标的真实窗口，避免 Windows 约 5 秒无消息响应时显示通用启动占位图标。`Tonga.dll` SHA-256、BFV 自动查找、人机插件本地检查和窗口背景缓存在完整窗口显示后执行；启动页和设置页在 150% DPI 下与 0.26.0 布局一致。0.27.5 起切换前先由 `LauncherLoadingView.CreateSnapshot` 保存当前加载帧，并在原位置显示独立的无边框顶层窗口 `LauncherLoadingOverlay`（不激活、不显示在任务栏、Owner 为主窗口）；强制覆盖窗口完成首帧绘制后才把主窗口设为 `Opacity=0`，移除主窗口内的加载视图，并在不可见状态下完成尺寸、DPI 缩放、布局和绑定。随后在主窗口仍不可见时 `Invalidate()+Update()` 绘制最终外壳，再恢复 `Opacity=1` 并关闭覆盖窗口，因此加载画面不会随主窗口放大或移动到左上角。覆盖窗口只存活于这次同步切换并释放快照；主窗口保持 `Visible`（仅短暂更换透明度），以保留任务栏入口。0.28.1 起，加载视图仍存在时 `RefreshWindowChromeState` 不应用外壳 6px padding（窗体 `Padding` 保持 0），确保加载控件始终填满 840×450、覆盖快照同尺寸；6px padding 只在覆盖窗口已截取加载帧、主窗口隐藏且加载视图移除后设置，避免启动页出现前最后一刻加载画面向内缩。动画定时器仍保持 40ms（25fps），不要为此提高帧率或把 WinForms 控件创建移到后台线程。
+完整外壳构建前先显示紧凑的 HUD 加载界面（0.28.2 起由独立 STA UI 线程承载）：`MainForm` 启动时保持 `Opacity=0`，但仍以带图标的真实窗口显示在任务栏中，避免 Windows 约 5 秒无消息响应时显示通用启动占位图标；`Shown` 后由主 UI 线程定时器分步构建可见外壳（启动页、设置页、帮助页和窗口框架），外壳控件根在完成前不挂接到窗口。`Shown` 同时创建 `LauncherLoadingThread`，在专用 STA 线程上运行带独立消息循环的 `LauncherLoadingWindow`；窗口内是 560×300（96 DPI 逻辑尺寸，按当前 `DeviceDpi` 缩放）的 `LauncherLoadingView`，显示启动器图标、从 `launcher-background.png` 派生的紧凑背景、旋转圆弧和扫描进度条。加载窗口使用主窗口紧凑客户区的屏幕位置与尺寸（150% DPI 下主窗口紧凑客户区和加载窗口均为 840×450），通过原生 owner 关联主窗口、不激活、不显示在任务栏，主窗口最小化时随之隐藏、恢复时重新显示（WinForms 显示时会把加载线程的 parking window 设为原生 owner，需在加载窗口 `OnShown` 重新断言主窗口 owner）；40ms 动画定时器在加载线程自有消息循环中运行，不受主 UI 线程的外壳构建阻塞。外壳按 96 DPI 设计尺寸创建，完成后统一执行一次 WinForms DPI 自动缩放（`AutoScaleMode.Dpi` + `PerformAutoScale()`）并居中；`CompleteShellBuild` 先在主窗口仍不可见（`Opacity=0`）时完成布局和绘制，再恢复 `Opacity=1` 并关闭加载线程。加载线程启动失败或 2 秒超时时关闭加载窗口后继续构建；外壳初始化失败或窗口关闭时也必须关闭加载线程，初始化失败时恢复主窗口可见，避免留下不可见的任务栏窗口。`Tonga.dll` SHA-256、BFV 自动查找、人机插件本地检查和窗口背景缓存在完整窗口显示后执行；启动页和设置页在 150% DPI 下与 0.26.0 布局一致。动画仍为 40ms（25fps）；不要在加载线程上创建主窗口/功能页控件，不要把加载窗口放回主窗口，也不要恢复 0.27.5 的覆盖窗口/快照或 0.28.1 的 padding 规避。
 
-12 个 RCON 功能页采用延迟创建：启动时只登记页面工厂，不构造页面；点击“开始游戏”并在启动等待（Steam/EA/BFV）期间由 UI 线程定时器逐页构建，`SetFeatureUi(true)` 解锁前同步补齐，处理初始或转发的 `tonga://` 链接需要在线列表处理器时也会补齐。晚期创建的功能页在创建时按当前语言本地化、应用主题/卡片包装并执行 `BindFromSettings`；它们仍不参与窗体一次性 `PerformAutoScale`，固定宽度继续按 `DeviceDpi` 调整。不要在启动时同步构造全部功能页，也不要用后台线程创建 WinForms 控件。
+12 个 RCON 功能页采用延迟创建：启动时只登记页面工厂，不构造页面；点击“开始游戏”并在启动等待（Steam/EA/BFV）期间由 UI 线程定时器逐页构建，`SetFeatureUi(true)` 解锁前同步补齐，处理初始或转发的 `tonga://` 链接需要在线列表处理器时也会补齐。晚期创建的功能页在创建时按当前语言本地化、应用主题/卡片包装并执行 `BindFromSettings`；它们仍不参与窗体一次性 `PerformAutoScale`，固定宽度继续按 `DeviceDpi` 调整。不要在启动时同步构造全部功能页，也不要用后台线程创建功能页 WinForms 控件（加载窗口的专用 STA 线程是唯一例外）。
 
 从上到下：
 
@@ -341,8 +341,9 @@
 | [Program.cs](../src/TongaPilot.App/Program.cs) | WinForms 入口、单实例、未处理异常、冒烟参数 |
 | [MainForm.cs](../src/TongaPilot.App/MainForm.cs) | 主窗口、`ILauncherHost`、页面注册表、状态缓存、语言布局、关闭清理 |
 | [MainForm.Chrome.cs](../src/TongaPilot.App/MainForm.Chrome.cs) | HUD 指令轨、窗口控制、拖动/缩放、上下文导航、拉伸期背景刷新调度 |
-| [LauncherLoadingView.cs](../src/TongaPilot.App/LauncherLoadingView.cs) | 紧凑加载界面的图标、背景和加载动画自绘，以及当前帧快照 |
-| [LauncherLoadingOverlay.cs](../src/TongaPilot.App/LauncherLoadingOverlay.cs) | 切换阶段承载加载帧快照的临时无边框、不激活顶层窗口 |
+| [LauncherLoadingView.cs](../src/TongaPilot.App/LauncherLoadingView.cs) | 紧凑加载界面的图标、背景和加载动画自绘 |
+| [LauncherLoadingThread.cs](../src/TongaPilot.App/LauncherLoadingThread.cs) | 创建加载专用 STA UI 线程和消息循环，提供首帧完成信号与关闭协调 |
+| [LauncherLoadingWindow.cs](../src/TongaPilot.App/LauncherLoadingWindow.cs) | 承载加载视图的无边框、不激活、不占任务栏的加载窗口，owner 关联主窗口 |
 | [MainForm.Start.cs](../src/TongaPilot.App/MainForm.Start.cs) | 启动页、门禁、功能页插入/移除、EAAC 恢复 |
 | [LauncherVersion.cs](../src/TongaPilot.App/LauncherVersion.cs) | 从程序集元数据读取启动器版本号，供启动页和状态栏共用 |
 | [AppIcon.cs](../src/TongaPilot.App/AppIcon.cs) | 从内嵌 ICO 资源加载图标，设置主窗口和 HUD 弹窗的窗口图标 |

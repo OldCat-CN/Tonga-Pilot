@@ -35,7 +35,7 @@ Actions 固定到完整 commit SHA（旁边注明版本），避免上游标签�
 4. 生成 `dist/SHA256SUMS.txt`；
 5. 上传 `dist/` 供项目负责人下载（保留 90 天）。
 
-稳定版 tag 仍由项目负责人手动创建；对外发布仍由负责人完成。构建产物会被 GitHub Actions 保留期限清理，不能作为长期唯一分发地址。发布工作流同样只有只读权限。
+release tag 仍由项目负责人手动创建；对外发布仍由负责人完成。构建产物会被 GitHub Actions 保留期限清理，不能作为长期唯一分发地址。发布工作流同样只有只读权限。
 
 ## 2. 验证边界
 
@@ -61,7 +61,7 @@ GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目�
 - 禁止强推和删除受保护分支；
 - 要求解决所有 review conversation；有多个协作者时要求至少一名审核人；
 - 合并方式使用 **Squash and merge**。若改用 GitHub 服务端的 **Rebase and merge**，需先确认生成提交的签名仍显示 Verified；当前不启用 merge queue，若以后启用也必须重新验证签名和线性历史行为；
-- 保护 `v*` 发布 tag，避免非负责人移动或重建稳定版 tag。
+- 保护 `v*` 发布 tag，避免非负责人移动或重建 release tag。
 
 新 workflow 合并到默认分支并至少成功运行一次后，GitHub 才能在下拉列表中提供该状态检查。贡献者可以通过修改 workflow 或测试来改变门禁内容，因此评审仍需关注 `.github/`、`scripts/` 和测试代码本身；多人协作时可用 CODEOWNERS 保护这些路径。
 
@@ -94,7 +94,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 
 以下项目当前未自动化，不应误认为已由 CI 保证：
 
-- PR 版本号必须递增及 README/设计文档版本同步的自动检查；
+- 版本号必须递增及设计文档版本同步的自动检查（README 仅在新增功能、现有表述需要修正或发布 release 时更新）；
 - 页面级 UI 测试、高 DPI 截图回归和异常/弹窗自动化；
 - 在线页与局域网页依赖方向、动态本地化覆盖等静态架构检查；
 - 真实 BFV/EAAC/RCON 的受控实机回归测试；

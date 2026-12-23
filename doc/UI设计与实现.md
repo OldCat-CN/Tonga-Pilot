@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.26.1（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.27.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -154,10 +154,12 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 
 ### 5.2 在线房间列表
 
-- 工具栏：`刷新目录`、筛选框、`自动刷新（30 秒）`、房间数量、目录状态。
+- 工具栏：`刷新目录`、`自动刷新（30 秒）`、房间数量、目录状态。其下为结构化筛选区，包含名称、房间号文本框，地区、地图、模式、状态下拉框，以及右侧的`搜索`按钮。
 - 列表列：房间（地图缩略图、名称、地区/房间号）、地图 / 模式（模式与刷新率 30/60/144 Hz）、状态（可加入/已满、密码、Mod、需相同Mod、代理等徽标）、玩家（人数及 Bot/旁观）、延迟（可见行主机的近似 ICMP 延迟，无响应显示 `—`）、NAT（目录 `natType` 驱动的信号格）。表头不可排序，保留 API 返回顺序。
 - 地图缩略图使用 `Assets/maps` 中内嵌的 BFV 地图图，`MapCatalog.ThumbnailKey` 统一处理 weekly、美军变体和历史内部名；未知/自定义地图显示字母占位牌。地图图、名称和模式仍由 `MapCatalog` 的当前语言解析。
-- 筛选按空格分词，所有词都必须命中房间 ID、名称、地图内部值/显示名、模式、地区、国家或主机，不区分大小写。筛选框输入在停止输入约 200 ms 后应用，避免逐键重建列表。
+- 0.27.0 起筛选为结构化条件：名称按房间名称子串匹配，房间号按房间 ID 文本子串匹配，均不区分大小写；地区下拉按当前目录出现的地区生成，地图下拉按当前目录的地图内部值生成（显示官方/本地化名称），模式下拉按当前目录模式生成，状态下拉提供 `全部`、`可加入`、`已满`、`有密码`、`Mod`、`需相同Mod`、`代理`。各条件之间为“且”关系。
+- 筛选只在点击`搜索`或文本框按 Enter 时应用一次，并保存为已应用条件快照、回到第 1 页；切换页面、每页数量、刷新目录和使用自动刷新时继续使用该快照，不读取尚未提交的下拉框/文本框草稿。目录刷新重建下拉选项时保留当前选中值（即使该值暂时不在目录中），新增选项不改变已应用筛选。
+- 地区代码/名称由 `ServerRegionCatalog` 映射为本地化显示（如 `OC`→`大洋洲`、`Asia`→`亚洲`、`EU`→`欧洲`），列表副标题、详情和地区筛选统一使用该显示名；未知地区保留原值。英文模式使用对应英文地区名。
 - 支持双击加入、按钮加入、旁观、复制 `tonga://` 链接、打开链接输入框；密码房间先输入密码，再加入确认。
 - 目录分页、去重和部分失败由 `TongaApiClient` 处理；手动刷新部分失败时提示，自动刷新只更新状态和日志。
 - 新目录的地图和模式通过 `MapModeOptions` 发布，不直接访问主机页控件；地图建议仅接受 BFV 地图目录中的精确关卡路径。
@@ -167,7 +169,8 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 列表列宽按当前客户区重新计算，房间列占用剩余宽度；宽度不足时保持最小房间列宽而不是压缩数字列。
 - 列表语言切换优先原位更新行（重建 `ServerRowPresentation` 并刷新子项文本）；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
 - 0.25.8 起目录按需懒加载：功能页解锁只标记待刷新，首次进入本页时先在列表区域显示 `HudLoadingView` 的加载动画，再请求目录并渲染列表；30 秒自动刷新只在页面可见时触发，页面隐藏期间只标记待刷新，下次进入再拉取。加载失败或取消后收起动画并恢复空列表/状态提示，不留下旋转动画。
-- 0.26.0 起列表底部使用共用 `RoomListPager` 分页：每页 10/20/50 个房间（默认 20，可在页面修改并保存到启动器 `settings.json` 的 `roomListPageSize`），提供首页、上一页、下一页、末页按钮和“第 X / Y 页 · 共 N 个房间”提示。筛选内容变化或切换每页数量后回到第 1 页；目录刷新保留当前页并钳制到有效页。列表只创建当前页行，延迟探测、详情和选择都只针对当前页。
+- 0.26.0 起列表底部使用共用 `RoomListPager` 分页：每页 10/20/50 个房间（默认 20，可在页面修改并保存到启动器 `settings.json` 的 `roomListPageSize`），提供首页、上一页、下一页、末页按钮和“第 X / Y 页 · 共 N 个房间”提示。点击搜索应用新筛选或切换每页数量后回到第 1 页；目录刷新和分页使用已应用条件，目录刷新保留当前页并钳制到有效页。列表只创建当前页行，延迟探测、详情和选择都只针对当前页。
+- 0.27.0 起 `RoomListPager` 的每页数量下拉框宽度按 `DeviceDpi` 重新计算，筛选输入框和下拉框也按 `DeviceDpi` 设置宽度；功能页在加入页面容器前按 96 DPI 构造，不参与窗体的一次性 `PerformAutoScale`，因此不能依赖 96 DPI 下固定的“20”宽度，否则 125%/150% DPI 会把两位数字裁成一位。
 
 ### 5.3 在线房间设置
 
@@ -365,6 +368,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
 | [HudLoadingView.cs](../src/TongaPilot.App/HudLoadingView.cs) | 懒加载页面的 HUD 加载占位动画（旋转圆弧与加载文案） |
 | [RoomListPager.cs](../src/TongaPilot.App/RoomListPager.cs) | 在线/局域网房间列表共用的每页数量和分页导航条 |
+| [ServerRegionCatalog.cs](../src/TongaPilot.App/ServerRegionCatalog.cs) | 公共目录地区代码/名称的本地化显示映射 |
 | [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
 | [HudRichListView.cs](../src/TongaPilot.App/HudRichListView.cs)、[ServerListPainter.cs](../src/TongaPilot.App/ServerListPainter.cs)、[ServerRowPresentation.cs](../src/TongaPilot.App/ServerRowPresentation.cs)、[MapThumbnailCache.cs](../src/TongaPilot.App/MapThumbnailCache.cs) | 服务器富行列表、单元格/徽标/地图牌绘制、行展示模型和内嵌地图缩略图缓存 |
 | [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md) | 内嵌 BFV 地图缩略图的来源、转码和许可说明 |

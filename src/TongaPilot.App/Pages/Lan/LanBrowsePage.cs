@@ -70,6 +70,7 @@ internal sealed class LanBrowsePage : AppPage
             return;
 
         SyncPageSizeFromSettings();
+        _pager?.RefreshDpiMetrics();
 
         if (!_adaptersLoaded)
         {

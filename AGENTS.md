@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.26.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.27.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -54,6 +54,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 0.25.8 起耗时页面采用“显示页面后再加载”：在线房间目录不再在功能页解锁时或页面隐藏时拉取和重建，首次进入在线房间列表时懒加载并在列表区域显示 `HudLoadingView` 动画；局域网房间列表和房间设置的网卡枚举改为首次显示后在后台线程执行，列表首次发现期间也显示加载动画。重活期间不要让 UI 线程同步枚举网卡或重建整表导致加载动画卡住；新增耗时页面优先复用此模式。
 - 0.26.0 起在线/局域网房间列表共用 `RoomListPager` 分页：每页数量只允许 10/20/50，默认 20，保存在 `settings.json` 的 `roomListPageSize`（无效值回退 20）；筛选变化或切换每页数量回到第 1 页，目录/发现刷新保留当前页并钳制页码范围。列表只渲染当前页行，在线延迟探测、详情和选择只针对当前页；在线计数显示筛选命中数/目录总数，分页条显示当前页及筛选命中或发现总数。分页控件由页面通过 `SetState` 提供数量，不要在页面间互相引用或复制分页状态。
 - 0.26.1 起启动器先显示带图标的轻量加载窗口，再在 `Shown` 后构建完整 HUD 外壳：`MainForm` 构造函数只做轻量配置并设置 `AutoScaleMode=None`，完整 96 DPI 控件树构建完成后执行一次 `AutoScaleMode.Dpi` + `PerformAutoScale()` 并居中。不要恢复在构造/显示前同步构建全部页面、查找 BFV、计算 `Tonga.dll` SHA-256 或解码背景；人机插件本地检查、`Tonga.dll` 哈希和背景渲染必须在完整窗口显示后执行，且不要移除延迟 DPI 缩放步骤。
+- 0.27.0 起在线房间列表筛选为结构化条件：名称/房间号文本框，地区/地图/模式/状态下拉框，以及“搜索”按钮；只有点击搜索或回车时才把控件值保存为已应用条件并重置到第 1 页，目录刷新、分页和每页数量变化继续使用已应用条件（不读取未提交的控件草稿）。地图/模式/地区选项从当前目录生成并在重建时保留选中值，地区代码经 `ServerRegionCatalog` 本地化显示（未知值保留原样）。功能页在加入页面容器前已按 96 DPI 构造、不参与窗体一次性 `PerformAutoScale`，因此分页每页下拉框和筛选输入/下拉框的固定宽度必须按 `DeviceDpi` 重新调整，避免 125%/150% DPI 下“20”被裁成一位。
 - 0.17.0 起地图轮换页使用内嵌地图缩略图绘制“下一张地图”和轮转队列预览；解析仍以 `RotationText` 为准，格式无效时只显示错误提示。LAN 房间设置不再有独立“局域网显示名称”，服务器名称同时作为 TONGA 服务器名和局域网目录标签（1–32 字符）。
 - 0.13.1 起窗口渲染约束：不要恢复 `WS_EX_COMPOSITED` 整窗离屏合成；主窗口与页面/容器使用 `UiTheme.EnableDoubleBuffering` 开启逐控件双缓冲。全局背景只使用 `LauncherBackdrop` 的尺寸缓存/可复用预览缓存，实时拉伸期间不得在每个 `WM_SIZE` 上同步重建整窗背景，最终缓存由 `MainForm.Chrome` 节流并在后台生成；背景最终合成不要使用 `CompositingQuality.HighQuality`（会造成数百毫秒级整窗渐变）。`UiTextBox`/`UiNumericUpDown` 通过绘制透明父级背景实现切角，不要恢复随尺寸重建的 Win32 窗口区域；`HudComboBox` 的窗口区域只在尺寸/DPI 切角变化时更新，并保持非同步重绘。0.25.4 起 `LauncherTabPage`、`LauncherTabControl`、`LauncherCardPanel` 的背景由 `LauncherBackdrop` 和 `CardOverlayCache` 缓存直接绘制，`CachedSurfacePainter` 负责贴背景和外层卡片外观，不要再让整页透明父级链在每次子控件重绘时逐级回溯到主窗体；切页通过 `MainForm.SelectTab` 批量暂停整棵页面布局树，恢复并布局后再激活页面；不要在整页布局暂停期间调用 `OnActivated` 后只依赖外层一次 `PerformLayout`，否则 `OnActivated` 中切换控件可见性或修改 AutoSize 文案会保留空状态尺寸（在线房间控制台左侧设置区曾因此空白）。0.25.6 起由 `PagePrewarmer` 在窗口显示、功能页解锁、DPI 或尺寸稳定后空闲预热隐藏页（布局、可见子树句柄、卡片外观、旋转预览和列表缩略图），页面选中时取消对应预热项，不要在首次点击路径上恢复同步创建句柄或逐页重绘。玩家面板列宽、局域网房间列表列宽和主菜单工具栏按钮尺寸必须按 DPI/可用宽度适配。
 

@@ -726,6 +726,19 @@ internal static partial class Program
             Check(LauncherLocalization.F("{0} ms", 28) == "28 ms" &&
                   LauncherLocalization.F("{0} Hz", 60) == "60 Hz",
                 "server list latency/refresh-rate formats were not translated");
+            Check(LauncherLocalization.T("房间号") == "Room ID" &&
+                  LauncherLocalization.T("搜索") == "Search" &&
+                  LauncherLocalization.T("全部") == "All" &&
+                  LauncherLocalization.T("有密码") == "Has Password",
+                "online server-list filter text was not translated");
+            Check(LauncherLocalization.T("大洋洲") == "Oceania" &&
+                  LauncherLocalization.T("亚洲") == "Asia" &&
+                  LauncherLocalization.T("欧洲") == "Europe" &&
+                  LauncherLocalization.T("北美洲") == "North America" &&
+                  LauncherLocalization.T("南美洲") == "South America" &&
+                  LauncherLocalization.T("非洲") == "Africa" &&
+                  LauncherLocalization.T("中东") == "Middle East",
+                "server region names were not translated");
             Check(LauncherLocalization.T("在线房间列表") == "Online Matches",
                 "online English overlay was not loaded");
             Check(LauncherLocalization.T("未提供的文本") == "未提供的文本", "missing English text must fall back to Chinese");

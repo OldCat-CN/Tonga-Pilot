@@ -45,7 +45,7 @@ internal sealed class RoomListPager : FlowLayoutPanel
         _sizeCombo = new HudComboBox
         {
             DropDownStyle = ComboBoxStyle.DropDownList,
-            Width = 68,
+            Width = 78,
             Margin = new Padding(0, 3, 12, 3)
         };
         foreach (var size in LauncherSettings.RoomListPageSizes)
@@ -76,6 +76,15 @@ internal sealed class RoomListPager : FlowLayoutPanel
         SetPageSize(PageSize);
         RefreshLanguage();
         SetState(0, 0);
+
+        // Feature pages are created before they join the tab tree, so they
+        // miss the form's one-time auto-scale. Size the fixed-width selector
+        // from the actual device DPI instead of trusting the 96-DPI default;
+        // otherwise a two-digit page size is clipped to its first digit at
+        // 125%/150% DPI.
+        HandleCreated += (_, _) => UpdateDpiMetrics();
+        DpiChangedAfterParent += (_, _) => UpdateDpiMetrics();
+        UpdateDpiMetrics();
     }
 
     public event EventHandler? PageChanged;
@@ -89,6 +98,8 @@ internal sealed class RoomListPager : FlowLayoutPanel
     public int PageCount => _pageCount;
 
     public int TotalCount => _totalCount;
+
+    public void RefreshDpiMetrics() => UpdateDpiMetrics();
 
     public void SetPageSize(int pageSize)
     {
@@ -135,6 +146,15 @@ internal sealed class RoomListPager : FlowLayoutPanel
     {
         control.Tag = source;
         control.Text = Loc.T(source);
+    }
+
+    private void UpdateDpiMetrics()
+    {
+        if (_sizeCombo is null || _sizeCombo.IsDisposed)
+            return;
+        var width = (int)Math.Ceiling(78f * Math.Max(1f, DeviceDpi / 96f));
+        if (_sizeCombo.Width != width)
+            _sizeCombo.Width = width;
     }
 
     private void UpdateControls()

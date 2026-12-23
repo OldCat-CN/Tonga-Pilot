@@ -68,5 +68,16 @@
   "Mod": "Mod",
   "需相同Mod": "Same Mods Required",
   "代理": "Proxy",
-  "Bot {0}": "Bot {0}"
+  "Bot {0}": "Bot {0}",
+  "房间号": "Room ID",
+  "搜索": "Search",
+  "全部": "All",
+  "有密码": "Has Password",
+  "大洋洲": "Oceania",
+  "亚洲": "Asia",
+  "欧洲": "Europe",
+  "北美洲": "North America",
+  "南美洲": "South America",
+  "非洲": "Africa",
+  "中东": "Middle East"
 }

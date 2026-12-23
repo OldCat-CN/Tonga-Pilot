@@ -660,6 +660,10 @@ internal static partial class Program
             Check(LauncherLocalization.T("需要重启 BFV") == "Restart BFV Required",
                 "control-closed dialog title was not translated");
             Check(LauncherLocalization.T(
+                      "正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。") ==
+                  "The game is starting or connecting. Wait for the current process to finish before installing or updating the bot plugin.",
+                "bot plugin wait prompt was not translated");
+            Check(LauncherLocalization.T(
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
                   "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",
                 "control-closed status text was not translated");

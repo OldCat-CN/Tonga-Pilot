@@ -291,9 +291,16 @@ public sealed partial class MainForm
 
     private async Task UpdateBundledBotsAsync()
     {
-        if (_updateBotsButton is null || _botPluginOperationRunning ||
-            _startGameButton is { Enabled: false })
+        if (_updateBotsButton is null || _botPluginOperationRunning)
             return;
+        if (_startGameButton is { Enabled: false })
+        {
+            var caption = _updateBotsButton.Tag as string ?? "更新人机插件";
+            UiMessageBox.Show(this,
+                Loc.T("正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。"),
+                Loc.T(caption), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
 
         CancelBotPluginCheck();
         if (_botPluginCheckState == BotPluginCheckState.Checking)

@@ -136,6 +136,7 @@
   "安装人机插件": "Install bot plugin",
   "更新人机插件": "Update bot plugin",
   "请先完全退出 Battlefield V，再更新人机插件。": "Fully exit Battlefield V before updating the bot plugin.",
+  "正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。": "The game is starting or connecting. Wait for the current process to finish before installing or updating the bot plugin.",
   "选择 BFV 游戏根目录或服务器实例目录。": "Choose the BFV game root or server instance folder.",
   "无法使用所选游戏目录，请检查目录和插件文件是否完整。": "That game folder cannot be used. Check the folder and plugin files.",
   "目标游戏目录：{0}\n将执行：{1}\n配置与数据会保留；完成后请重新创建房主对局。继续吗？": "Target game folder: {0}\nAction: {1}\nConfiguration and data will be preserved. Recreate the hosted match afterward. Continue?",

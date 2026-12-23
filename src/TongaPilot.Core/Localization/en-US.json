@@ -469,5 +469,18 @@
   "上一个启动请求仍在等待中，且使用的启动方式与当前不同；请切回原启动方式继续等待，或等待请求过期后再启动。": "A previous launch request is still pending with a different launch method. Switch back and continue waiting, or wait for it to expire before starting again.",
   "未检测到 Steam 版 BFV，无法选择 Steam 启动。": "Steam-installed BFV was not detected, so Steam launch is unavailable.",
   "无法通过 Steam 启动游戏。\n\n请确认 Steam 已安装并已登录，然后重试。": "Could not start the game through Steam.\n\nConfirm Steam is installed and signed in, then try again.",
-  "无法通过 EA 启动游戏。\n\n请确认 EA App 已安装并已登录，然后重试。": "Could not start the game through EA.\n\nConfirm the EA App is installed and signed in, then try again."
+  "无法通过 EA 启动游戏。\n\n请确认 EA App 已安装并已登录，然后重试。": "Could not start the game through EA.\n\nConfirm the EA App is installed and signed in, then try again.",
+  "清理后台进程": "Clean Up Background Processes",
+  "清理后台进程？": "Clean Up Background Processes?",
+  "多次启动失败时可尝试清理；会结束 BFV / EA 后台进程。": "If launching keeps failing, try cleaning up; this will end BFV / EA background processes.",
+  "将先停止当前启动等待并恢复 EAAC。": "The current launch wait will be stopped and EAAC restored first.",
+  "将结束当前正在运行的 BFV 与 EA 桌面端后台进程。": "This will end the running BFV and EA desktop background processes.",
+  "正在进行的对局、主机房间和 EA 下载会中断。\n清理后，请重新点击“启动游戏”。": "Active matches, hosted rooms, and EA downloads will be interrupted.\nAfter cleanup, click “Start Game” again.",
+  "不会结束 Steam，也不会结束 EAAC 服务。": "Steam and the EAAC service will not be ended.",
+  "正在启动或连接游戏，请稍后重试。": "The game is starting or connecting. Try again shortly.",
+  "正在清理 BFV / EA 后台进程...": "Cleaning up BFV / EA background processes...",
+  "已清理 BFV / EA 后台进程，请重新启动游戏。": "BFV / EA background processes were cleaned up. Start the game again.",
+  "没有检测到需要清理的 BFV / EA 后台进程。": "No BFV / EA background processes need cleanup.",
+  "清理未完成；请手动退出 EA 或重启电脑后重试。": "Cleanup did not complete. Exit EA manually or restart the computer and try again.",
+  "清理后台进程失败，请重试。": "Background process cleanup failed. Try again."
 }

@@ -89,6 +89,10 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _startStatusLabel = null!;
     private Button _startSettingsButton = null!;
     private Button _cancelWaitButton = null!;
+    private TableLayoutPanel _startupCleanupSection = null!;
+    private Button _cleanupProcessesButton = null!;
+    private bool _startupCleanupSuggested;
+    private bool _backgroundCleanupRunning;
     private HudComboBox _statusLanguageCombo = null!;
     private bool _featureUiShown;
     private Control _statusStrip = null!;

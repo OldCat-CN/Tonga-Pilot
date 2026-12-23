@@ -67,6 +67,8 @@ public sealed partial class MainForm
 
         _log.Info("Cancel requested while waiting for BFV and Tonga.dll injection; " +
                   "a still-pending Steam/EA launch request remains reusable on the next start attempt.");
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
         if (_cancelWaitButton is not null && !_cancelWaitButton.IsDisposed)
             _cancelWaitButton.Enabled = false;
         SetStartPageStatus("正在取消等待并恢复 EAAC...");
@@ -148,6 +150,8 @@ public sealed partial class MainForm
             _launchSlowWarningLogged = true;
             _log.Warn($"Launch is still in stage '{DescribeLaunchStage(_launchProgressStage)}' after {elapsedSeconds}s; " +
                       "check the Steam/EA launch chain and sign-in state if it persists.");
+            _startupCleanupSuggested = true;
+            UpdateStartupCleanupRowVisibility();
         }
 
         SetStartPageStatus(
@@ -332,6 +336,7 @@ public sealed partial class MainForm
                 catch (Exception ex)
                 {
                     _log.Error($"Could not start BFV through {GetLaunchMethodDisplayName(launchMethod)}: {ex.Message}");
+                    SuggestStartupCleanup();
                     RestoreEaac("Game launch request failed", showError: false);
                     var failureMessage = launchMethod switch
                     {
@@ -449,6 +454,7 @@ public sealed partial class MainForm
                     if (!injection.Succeeded)
                     {
                         _log.Error($"Injection failed: {injection.Outcome}: {injection.Message}");
+                        SuggestStartupCleanup();
                         UiMessageBox.Show(this,
                             Loc.T("无法连接游戏。\n\n请完全退出 BFV 和 EAAC，或以管理员身份运行启动器后重试。"),
                             Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -471,6 +477,7 @@ public sealed partial class MainForm
             if (HasProcessExited(process))
             {
                 _log.Error("BFV exited before the TONGA runtime could be attached.");
+                SuggestStartupCleanup();
                 UiMessageBox.Show(this, Loc.T("游戏已退出。\n\n请重新启动游戏。"),
                     Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
@@ -480,6 +487,7 @@ public sealed partial class MainForm
             if (port is null)
             {
                 _log.Error("The TONGA remote-control port was not discovered within 30 seconds.");
+                SuggestStartupCleanup();
                 UiMessageBox.Show(this,
                     Loc.T("未找到游戏控制端口。\n\n请重启 BFV 后重试。"),
                     Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -488,7 +496,10 @@ public sealed partial class MainForm
 
             _controlPort = port.Value;
             if (!await ConnectRconAsync(process.Id, port.Value))
+            {
+                SuggestStartupCleanup();
                 return false;
+            }
 
             SetFeatureUi(true);
             _log.Info("TONGA runtime is ready; feature pages unlocked.");
@@ -507,6 +518,7 @@ public sealed partial class MainForm
             }
 
             _log.Error("Runtime connection failed: " + ex.Message);
+            SuggestStartupCleanup();
             UiMessageBox.Show(this, Loc.T("连接游戏失败。\n\n请确认 BFV 正在运行后重试。"),
                 "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
@@ -516,7 +528,8 @@ public sealed partial class MainForm
             EndLaunchProgress();
             if (!_closing && !IsDisposed)
             {
-                _startGameButton.Enabled = previousButtonState;
+                if (!_backgroundCleanupRunning)
+                    _startGameButton.Enabled = previousButtonState;
                 UpdateStatusLabels();
             }
             _runtimeGate.Release();
@@ -718,6 +731,8 @@ public sealed partial class MainForm
     private void ShowRunningGameNotReadyMessage(TongaModuleState state, bool eaacActive)
     {
         _log.Error($"Running BFV is not ready for TONGA: Tonga.dll state={DescribeTongaState(state)}, EAAC={eaacActive}.");
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
 
         UiMessageBox.Show(this,
             Loc.T("BFV 正在运行，但还没有准备好。\n\n请完全退出 BFV 后，再回到启动页点击“启动游戏”。"),
@@ -726,6 +741,8 @@ public sealed partial class MainForm
 
     private void ShowControlConnectionClosedMessage()
     {
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
         UiMessageBox.Show(this,
             Loc.T("BFV 正在运行并加载了 Tonga.dll，但 TONGA 本地控制连接已关闭。\n\n" +
                   "关闭启动器或断开控制连接会使最后一个控制连接断开；TONGA 随后停止本地控制监听。" +

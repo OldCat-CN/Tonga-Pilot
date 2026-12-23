@@ -59,6 +59,7 @@ internal static partial class Program
         await RunAsync("BFV installation kind classification", BfvInstallKindClassification);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
+        await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
@@ -695,6 +696,11 @@ internal static partial class Program
                       "正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。") ==
                   "The game is starting or connecting. Wait for the current process to finish before installing or updating the bot plugin.",
                 "bot plugin wait prompt was not translated");
+            Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&
+                  LauncherLocalization.T("清理后台进程？") == "Clean Up Background Processes?" &&
+                  LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==
+                  "Steam and the EAAC service will not be ended.",
+                "background process cleanup text was not translated");
             Check(LauncherLocalization.T(
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
                   "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",

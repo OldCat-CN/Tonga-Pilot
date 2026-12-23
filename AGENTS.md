@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.30.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.31.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -102,7 +102,7 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 随附运行时的专长重置另有独立离线测试，复现基线、构建及运行方式见 `tools/TongaLanPatch/README.md`。
 
-测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 48 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、BFV 地图目录与内部路径/译名、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、启动方式选项、自定义启动 URI 校验与安装渠道识别、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 49 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、BFV 地图目录与内部路径/译名、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、启动方式选项、自定义启动 URI 校验与安装渠道识别、后台进程清理白名单/会话过滤和服务停止接缝、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
 1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
@@ -132,7 +132,8 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 - 打开时只存在“启动”“设置与诊断”和“帮助”这类外壳工具页；功能页仍必须等“启动游戏”经过完整流程、直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
 - 0.7.1 起用户可见的消息/确认/输入弹窗统一使用 `UiMessageBox` + `HudDialog` 的 HUD 深色样式，不再直接调用原生 `MessageBox.Show`；弹窗文案保持动作导向的短句，具体异常和路径细节写入日志，不在界面堆叠实现细节。删除启动确认属明确需求，其他会切换游戏会话、覆盖文件或立即影响服务器的确认仍保留。
-- 仅主菜单顶部提供“返回启动页”；返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。启动器不自动关闭 BFV。
+- 仅主菜单顶部提供“返回启动页”；返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。除用户在启动页确认“清理后台进程”外，启动器不自动关闭 BFV。
+- 0.31.0 起启动页状态卡在启动长时间无进展、失败或取消等待后按需显示“清理后台进程”；只有用户明确确认后才执行，清理 BFV、EADesktop、EASteamLauncher、EASteamAuthHelper、EALaunchHelper、EALauncher，并通过 Windows 服务控制管理器停止 EABackgroundService。不得自动触发，不得结束 Steam 或 EAAC 服务，不得使用 `EA*` 通配进程名或修改/删除游戏文件；执行前取消启动等待、恢复 EAAC、关闭 RCON/功能门禁并清除待复用启动请求，执行后不自动重新启动游戏。
 - 不要在启动前显示主菜单、在线/局域网房间页、控制台、管理等功能入口，也不要绕过解锁条件。不要为了页面截图或调试在提交代码中保留绕过启动/RCON 门禁的常驻入口；临时预览代码必须在验证后移除。
 
 ### EAAC 临时改名

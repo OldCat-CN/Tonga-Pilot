@@ -236,12 +236,13 @@ public sealed partial class MainForm
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 1,
+            RowCount = 2,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         statusLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         statusLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         statusLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         statusLayout.Controls.Add(new Label
         {
@@ -263,6 +264,49 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 0)
         };
         statusLayout.Controls.Add(_startStatusLabel, 1, 0);
+
+        _startupCleanupSection = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 8, 0, 0),
+            Visible = false
+        };
+        _startupCleanupSection.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _startupCleanupSection.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _startupCleanupSection.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _startupCleanupSection.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var cleanupDivider = new HudDivider
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 2, 0, 6)
+        };
+        _startupCleanupSection.Controls.Add(cleanupDivider, 0, 0);
+        _startupCleanupSection.SetColumnSpan(cleanupDivider, 2);
+        _startupCleanupSection.Controls.Add(new Label
+        {
+            Text = "多次启动失败时可尝试清理；会结束 BFV / EA 后台进程。",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextMuted,
+            Font = UiTheme.BodyFont,
+            MaximumSize = new Size(520, 0),
+            Margin = new Padding(0, 5, 12, 0),
+            UseMnemonic = false
+        }, 0, 1);
+        _cleanupProcessesButton = UiFactory.MakeSmallButton("清理后台进程");
+        _cleanupProcessesButton.Tag = "清理后台进程";
+        UiTheme.StyleStandardButton(_cleanupProcessesButton, danger: true);
+        _cleanupProcessesButton.Margin = new Padding(8, 0, 0, 0);
+        _cleanupProcessesButton.Click += async (_, _) => await CleanupBackgroundProcessesAsync();
+        _startupCleanupSection.Controls.Add(_cleanupProcessesButton, 1, 1);
+        statusLayout.Controls.Add(_startupCleanupSection, 0, 1);
+        statusLayout.SetColumnSpan(_startupCleanupSection, 2);
+
         statusCard.Controls.Add(statusLayout);
         hero.Controls.Add(statusCard, 0, row++);
 
@@ -880,10 +924,11 @@ public sealed partial class MainForm
 
     private async Task StartGameAsync()
     {
-        if (_botPluginOperationRunning)
+        if (_botPluginOperationRunning || _backgroundCleanupRunning)
             return;
 
         _startGameButton.Enabled = false;
+        UpdateStartupCleanupRowVisibility();
         try
         {
             var runtimeTask = EnsureRuntimeAsync();
@@ -899,7 +944,8 @@ public sealed partial class MainForm
         {
             if (!_closing && !IsDisposed)
             {
-                _startGameButton.Enabled = true;
+                if (!_backgroundCleanupRunning)
+                    _startGameButton.Enabled = true;
                 UpdateStartPageState();
             }
         }
@@ -1056,6 +1102,10 @@ public sealed partial class MainForm
         if (_startStatusLabel is null)
             return;
 
+        if (_rcon?.IsAuthenticated == true)
+            _startupCleanupSuggested = false;
+        UpdateStartupCleanupRowVisibility();
+
         if (_cancelWaitButton?.Visible == true && !_startStatusFromState)
         {
             RefreshStartStatusText();
@@ -1128,6 +1178,157 @@ public sealed partial class MainForm
 
         UpdateStartGameButtonText(pendingReusable);
         SetStartPageStatusCore(status, color, true);
+        UpdateStartupCleanupRowVisibility();
+    }
+
+    private void SuggestStartupCleanup()
+    {
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
+    }
+
+    private void UpdateStartupCleanupRowVisibility()
+    {
+        if (_startupCleanupSection is null || _startupCleanupSection.IsDisposed)
+            return;
+
+        var show = !_closing &&
+                   _startupCleanupSuggested &&
+                   _rcon?.IsAuthenticated != true;
+        // Always assign: Visible is effective visibility when the start page
+        // is hidden behind a feature page, so comparing it can skip turning
+        // the row off while the start page is not selected.
+        _startupCleanupSection.Visible = show;
+
+        if (_cleanupProcessesButton is not null && !_cleanupProcessesButton.IsDisposed)
+        {
+            _cleanupProcessesButton.Enabled = show &&
+                                              !_backgroundCleanupRunning &&
+                                              !_botPluginOperationRunning &&
+                                              (_launchWaitCts is not null || _startGameButton.Enabled);
+        }
+    }
+
+    private async Task CleanupBackgroundProcessesAsync()
+    {
+        if (_closing || IsDisposed || _backgroundCleanupRunning || _botPluginOperationRunning)
+            return;
+        if (_launchWaitCts is null && !_startGameButton.Enabled)
+        {
+            UiMessageBox.Show(this,
+                Loc.T("正在启动或连接游戏，请稍后重试。"),
+                Loc.T("清理后台进程"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var waiting = _launchWaitCts is not null && !_launchWaitCts.IsCancellationRequested;
+        if (!StartupCleanupDialog.Confirm(this, waiting))
+            return;
+
+        _backgroundCleanupRunning = true;
+        _startGameButton.Enabled = false;
+        _updateBotsButton.Enabled = false;
+        _cleanupProcessesButton.Enabled = false;
+        SetStartPageStatus("正在清理 BFV / EA 后台进程...", UiTheme.TextMuted);
+        _log.Info("Background process cleanup requested by the user.");
+
+        var gateHeld = false;
+        try
+        {
+            if (waiting)
+                CancelLaunchWait();
+
+            // Cancellation releases the runtime gate; wait for that attempt to
+            // finish before replacing its processes.
+            await _runtimeGate.WaitAsync(_lifetime.Token);
+            gateHeld = true;
+            if (_closing || IsDisposed)
+                return;
+
+            var rcon = _rcon;
+            _rcon = null;
+            if (rcon is not null)
+            {
+                try { await rcon.DisposeAsync(); } catch { }
+            }
+            if (_featureUiShown)
+                SetFeatureUi(false);
+            RestoreEaac("Background process cleanup", showError: false);
+            ResolvePendingLaunch("Background process cleanup");
+            SetStartPageStatus("正在清理 BFV / EA 后台进程...", UiTheme.TextMuted);
+
+            var result = await Task.Run(
+                () => BackgroundProcessCleanup.Clean(_lifetime.Token),
+                _lifetime.Token);
+            if (_closing || IsDisposed)
+                return;
+
+            LogBackgroundCleanupResult(result);
+            _startupCleanupSuggested = !result.Succeeded;
+            UpdateStartPageState();
+            if (result.Succeeded)
+            {
+                if (result.HadTargets)
+                    SetStartPageStatus("已清理 BFV / EA 后台进程，请重新启动游戏。", StartOkColor);
+                else
+                    SetStartPageStatus("没有检测到需要清理的 BFV / EA 后台进程。");
+            }
+            else
+            {
+                SetStartPageStatus("清理未完成；请手动退出 EA 或重启电脑后重试。", StartErrorColor);
+            }
+        }
+        catch (OperationCanceledException) when (_closing || IsDisposed)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!_closing && !IsDisposed)
+            {
+                _log.Error("Background process cleanup failed: " + ex.Message);
+                _startupCleanupSuggested = true;
+                SetStartPageStatus("清理后台进程失败，请重试。", StartErrorColor);
+            }
+        }
+        finally
+        {
+            if (gateHeld)
+                _runtimeGate.Release();
+            _backgroundCleanupRunning = false;
+            if (!_closing && !IsDisposed)
+            {
+                if (!_botPluginOperationRunning)
+                {
+                    _startGameButton.Enabled = true;
+                    _updateBotsButton.Enabled = true;
+                }
+                UpdateStartupCleanupRowVisibility();
+            }
+        }
+    }
+
+    private void LogBackgroundCleanupResult(BackgroundProcessCleanupResult result)
+    {
+        var terminated = result.Processes.Count(item =>
+            item.Outcome == BackgroundProcessTermination.Terminated);
+        var alreadyExited = result.Processes.Count(item =>
+            item.Outcome == BackgroundProcessTermination.AlreadyExited);
+        _log.Info("Background process cleanup finished: " +
+                  $"terminated={terminated}, alreadyExited={alreadyExited}, " +
+                  $"failed={result.FailedProcessCount}, serviceFound={result.Service.Found}, " +
+                  $"serviceStopped={result.Service.Stopped}.");
+        foreach (var item in result.Processes.Where(item =>
+                     item.Outcome == BackgroundProcessTermination.Failed))
+        {
+            _log.Warn($"Background process cleanup could not terminate {item.Name} " +
+                      $"(PID {item.Id}): {item.Error ?? "unknown error"}");
+        }
+        if (!result.Service.Succeeded)
+        {
+            _log.Warn("Background process cleanup could not stop service " +
+                      BackgroundProcessCleanup.EaBackgroundServiceName + ": " +
+                      (result.Service.Error ?? "unknown error"));
+        }
     }
 
     private void UpdateStartGameButtonText(bool pendingReusable)

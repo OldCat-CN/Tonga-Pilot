@@ -78,7 +78,7 @@ public sealed class LauncherRoomProfile
         Level = host.Level ?? string.Empty;
         Mode = string.IsNullOrWhiteSpace(host.Mode) ? "Conquest0" : host.Mode;
         MaxPlayers = Math.Clamp(host.MaxPlayers, 1, 256);
-        TickRate = Math.Clamp(host.TickRate, 0, 120);
+        TickRate = Math.Clamp(host.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
         IsSpectator = host.IsSpectator;
         UseProxy = host.UseProxy;
     }
@@ -113,7 +113,7 @@ public sealed class LauncherRoomProfile
             SchemaVersion = CurrentSchemaVersion;
         }
 
-        TickRate = Math.Clamp(TickRate, 0, 120);
+        TickRate = Math.Clamp(TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
     }
 }
 

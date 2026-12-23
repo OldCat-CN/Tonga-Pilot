@@ -764,6 +764,10 @@ internal static partial class Program
         Check(ServerRefreshRate.GetDisplayHertz(60) == 60 &&
               ServerRefreshRate.GetDisplayHertz(144) == 144,
             "direct refresh-rate values above the legacy range were altered");
+        Check(ServerRefreshRate.NormalizeHostRefreshRate(1) == 60 &&
+              ServerRefreshRate.NormalizeHostRefreshRate(30) == 30 &&
+              ServerRefreshRate.NormalizeHostRefreshRate(120) == 144,
+            "host refresh-rate values were not mapped to the fixed choices");
         Check(ServerRefreshRate.GetDisplayHertz(-1) is null,
             "a negative refresh-rate value must not be displayed");
 
@@ -798,7 +802,7 @@ internal static partial class Program
             "Conquest0",
             7,
             64,
-            120,
+            144,
             PasswordRequired: true,
             PlayersKnown: true,
             SpectatorAllowed: false);
@@ -1987,7 +1991,7 @@ internal static partial class Program
             Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam",
             Mode = "Conquest0",
             MaxPlayers = 48,
-            TickRate = 60,
+            TickRate = 144,
             IsSpectator = true,
             UseProxy = true
         };
@@ -2006,7 +2010,7 @@ internal static partial class Program
 
         var roundTrip = LauncherRoomProfile.FromHostSettings(host);
         Check(roundTrip.ServerName == room.ServerName && roundTrip.Level == room.Level &&
-              roundTrip.MaxPlayers == 48 && roundTrip.TickRate == 60 && roundTrip.IsSpectator &&
+              roundTrip.MaxPlayers == 48 && roundTrip.TickRate == 144 && roundTrip.IsSpectator &&
               roundTrip.UseProxy,
             "room profile did not capture non-secret host fields");
 
@@ -2021,7 +2025,8 @@ internal static partial class Program
                 "room defaults must never persist the join password");
             var reloaded = LauncherRoomProfileStore.Load(path);
             Check(reloaded is not null && reloaded.ServerName == "Unit Test Room" &&
-                  reloaded.Level == room.Level && reloaded.MaxPlayers == 48,
+                  reloaded.Level == room.Level && reloaded.MaxPlayers == 48 &&
+                  reloaded.TickRate == 144,
                 "room profile did not round-trip");
 
             var legacyProfilePath = Path.Combine(root, "profiles", "legacy-room.json");

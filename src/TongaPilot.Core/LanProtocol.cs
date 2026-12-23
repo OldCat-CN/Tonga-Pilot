@@ -202,7 +202,7 @@ public static class LanWire
                    $"{room.GamePort.ToString(CultureInfo.InvariantCulture)}|{label}|{level}|{mode}|" +
                    $"{Clamp(presence.CurrentPlayers, 0, 256).ToString(CultureInfo.InvariantCulture)}|" +
                    $"{Clamp(presence.MaxPlayers, 0, 256).ToString(CultureInfo.InvariantCulture)}|" +
-                   $"{Clamp(presence.TickRate, 0, 120).ToString(CultureInfo.InvariantCulture)}|" +
+                   $"{Clamp(presence.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate).ToString(CultureInfo.InvariantCulture)}|" +
                    flags.ToString(CultureInfo.InvariantCulture);
         if (text.Length <= MaxPacketBytes)
             return text;
@@ -278,7 +278,7 @@ public static class LanWire
         }
         if (!TryParseBound(parts[10], 0, 256, out var currentPlayers) ||
             !TryParseBound(parts[11], 0, 256, out var maxPlayers) ||
-            !TryParseBound(parts[12], 0, 120, out var tickRate) ||
+            !TryParseBound(parts[12], ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate, out var tickRate) ||
             !TryParseBound(parts[13], 0, 7, out var flags))
         {
             return false;

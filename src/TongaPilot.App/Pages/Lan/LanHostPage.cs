@@ -585,7 +585,7 @@ internal sealed class LanHostPage : AppPage
             mode,
             currentPlayers,
             maxPlayers,
-            Math.Clamp(settings.TickRate, 0, 120),
+            Math.Clamp(settings.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate),
             !string.IsNullOrEmpty(settings.ServerPassword),
             playersKnown,
             settings.IsSpectator);

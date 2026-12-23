@@ -1,36 +1,45 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
-    手动生成 Tonga-Pilot 发布资产：两个安装方式的 ZIP、update-manifest.json 和 SHA256SUMS.txt。
+    Build Tonga-Pilot release assets manually: two flavor ZIPs, update-manifest.json and SHA256SUMS.txt.
 
 .DESCRIPTION
-    读取已经由 publish.ps1 或 verify.ps1 生成的两个 dist 发布目录，校验启动器版本和随附 Tonga.dll 后，
-    在默认的 dist\release 中生成可直接上传到 GitHub Release 的资产：
+    Reads the two release directories already produced by publish.ps1 or verify.ps1, validates the
+    launcher version and bundled Tonga.dll, then writes upload-ready assets to dist\release by default:
 
       - Tonga-Pilot-<version>-win-x64-framework-dependent.zip
       - Tonga-Pilot-<version>-win-x64-self-contained.zip
       - update-manifest.json
       - SHA256SUMS.txt
 
-    本脚本不构建代码、不发布、不修改启动器版本、源码、项目配置或两个发布目录。
-    ZIP 内文件位于根目录，根目录下的运行期文件 settings.json 和 launcher.log 不会被打包。
-    update-manifest.json 的 notes 来自 -NotesPath；未指定时会尝试读取
-    doc\releases\v<version>.md 或 doc\releases\<version>.md，找不到时 notes 为空并在控制台提示。
+    This script does not build, publish, or modify the launcher version, source files, project
+    configuration, or the two release source directories.
+
+    ZIP entries are stored at the archive root. Root-level runtime files settings.json and
+    launcher.log are excluded. The update-manifest.json notes value comes from -NotesPath. When
+    it is omitted, the script looks for doc\releases\v<version>.md and doc\releases\<version>.md.
+    If no notes file is found, notes is empty and a warning is written to the console.
+
+    This file is intentionally ASCII-only. Windows PowerShell 5.1 can misread a BOM-less UTF-8
+    script as the system ANSI code page, corrupting localized strings and causing parser errors.
+    Do not add non-ASCII text to this script.
 
 .PARAMETER NotesPath
-    面向玩家的更新日志 Markdown 文件。相对路径相对于仓库根目录。不提供时自动尝试
-    doc\releases\v<version>.md、doc\releases\<version>.md。
+    Player-facing update notes in Markdown. Relative paths are resolved against the repository
+    root. When omitted, the script tries doc\releases\v<version>.md and
+    doc\releases\<version>.md.
 
 .PARAMETER OutputDirectory
-    发布资产输出目录，默认是 dist\release。相对路径相对于仓库根目录；目录必须位于仓库 dist 下，
-    并会在生成前清空。不能指向两个发布源目录。
+    Directory for the generated assets. Defaults to dist\release. Relative paths are resolved
+    against the repository root. The directory must be inside the repository dist directory and
+    is cleared before generation. It must not overlap either release source directory.
 
 .EXAMPLE
     .\scripts\publish.ps1
     .\scripts\package-release.ps1
 
 .EXAMPLE
-    .\scripts\package-release.ps1 -NotesPath .\doc\releases\v0.31.2.md
+    .\scripts\package-release.ps1 -NotesPath .\doc\releases\v1.0.1.md
 
 .EXAMPLE
     .\scripts\package-release.ps1 -OutputDirectory .\dist\release-check
@@ -71,10 +80,10 @@ function New-TongaPilotReleaseZip {
     )
 
     if (-not (Test-Path -LiteralPath $SourceDirectory -PathType Container)) {
-        throw "缺少发布源目录：$SourceDirectory"
+        throw "Release source directory not found: $SourceDirectory"
     }
     if (Test-Path -LiteralPath $DestinationPath) {
-        throw "目标 ZIP 已存在，拒绝覆盖：$DestinationPath"
+        throw "Destination ZIP already exists; refusing to overwrite: $DestinationPath"
     }
 
     Add-Type -AssemblyName 'System.IO.Compression'
@@ -86,7 +95,7 @@ function New-TongaPilotReleaseZip {
     $sourcePrefix = $sourceFull + $separator
     $files = @(Get-ChildItem -LiteralPath $sourceFull -Recurse -File -Force | Sort-Object FullName)
     if ($files.Count -eq 0) {
-        throw "发布源目录为空：$SourceDirectory"
+        throw "Release source directory is empty: $SourceDirectory"
     }
 
     $archive = [System.IO.Compression.ZipFile]::Open(
@@ -95,7 +104,7 @@ function New-TongaPilotReleaseZip {
     try {
         foreach ($file in $files) {
             if (-not $file.FullName.StartsWith($sourcePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-                throw "拒绝打包发布源目录之外的文件：$($file.FullName)"
+                throw "Refusing to package a file outside the release source directory: $($file.FullName)"
             }
 
             if ($file.DirectoryName -eq $sourceFull -and $ExcludedRootFiles -contains $file.Name) {
@@ -128,7 +137,7 @@ function New-TongaPilotReleaseZip {
         $names = @($check.Entries | ForEach-Object { $_.FullName })
         foreach ($required in @('TongaPilotLauncher.exe', 'Tonga.dll')) {
             if ($names -notcontains $required) {
-                throw "生成的 ZIP 缺少必要文件 $required：$DestinationPath"
+                throw "Generated ZIP is missing required file ${required}: $DestinationPath"
             }
         }
     }
@@ -150,17 +159,17 @@ function Get-TongaPilotReleaseSha256 {
 $root = Get-TongaPilotRoot -ScriptDirectory $PSScriptRoot
 $version = Get-TongaPilotVersion -Root $root
 if ($version -notmatch '^\d+\.\d+\.\d+$') {
-    throw "启动器版本不是 MAJOR.MINOR.PATCH 格式：$version"
+    throw "Launcher version is not MAJOR.MINOR.PATCH: $version"
 }
 
-Write-TongaPilotStep "生成 Tonga-Pilot $version 发布资产"
+Write-TongaPilotStep "Generate Tonga-Pilot $version release assets"
 
 $runtime = Assert-TongaPilotRuntimeDll -Root $root
 $targets = @(Get-TongaPilotPublishTargets -Mode 'Both')
 foreach ($target in $targets) {
     $sourceDirectory = Join-Path (Join-Path $root 'dist') $target.Name
     if (-not (Test-Path -LiteralPath $sourceDirectory -PathType Container)) {
-        throw "缺少发布目录：$sourceDirectory。请先运行 scripts\publish.ps1 或 scripts\verify.ps1。"
+        throw "Release directory not found: $sourceDirectory. Run scripts\publish.ps1 or scripts\verify.ps1 first."
     }
 
     Assert-TongaPilotArtifact -Root $root -OutputDirectory $sourceDirectory -ExpectedVersion $version
@@ -178,7 +187,7 @@ else {
 $releaseOutput = $releaseOutput.TrimEnd($trimChars)
 $distPrefix = $distRoot + [System.IO.Path]::DirectorySeparatorChar
 if (-not $releaseOutput.StartsWith($distPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-    throw "发布资产只能生成在仓库 dist 目录内：$releaseOutput"
+    throw "Release assets must be generated inside the repository dist directory: $releaseOutput"
 }
 
 foreach ($target in $targets) {
@@ -187,7 +196,7 @@ foreach ($target in $targets) {
     if ($releaseOutput -eq $sourceFull -or
         $releaseOutput.StartsWith($sourceFull + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase) -or
         $sourceFull.StartsWith($releaseOutput + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "输出目录不能与发布源目录重叠：$releaseOutput"
+        throw "Output directory must not overlap a release source directory: $releaseOutput"
     }
 }
 
@@ -195,7 +204,7 @@ $notesFile = $null
 if (-not [string]::IsNullOrWhiteSpace($NotesPath)) {
     $notesCandidate = Resolve-TongaPilotReleasePath -Root $referenceRoot -Path $NotesPath
     if (-not (Test-Path -LiteralPath $notesCandidate -PathType Leaf)) {
-        throw "找不到更新日志文件：$notesCandidate"
+        throw "Update notes file not found: $notesCandidate"
     }
     $notesFile = $notesCandidate
 }
@@ -217,15 +226,15 @@ if ($null -ne $notesFile) {
     $notesText = $notesText -replace "`r`n", "`n"
     $notesText = $notesText -replace "`r", "`n"
     if ([string]::IsNullOrWhiteSpace($notesText)) {
-        Write-Host "  注意：更新日志为空：$notesFile" -ForegroundColor Yellow
+        Write-Host "  WARNING: Update notes file is empty: $notesFile" -ForegroundColor Yellow
     }
     else {
-        Write-TongaPilotSuccess "使用更新日志：$notesFile"
+        Write-TongaPilotSuccess "Using update notes: $notesFile"
     }
 }
 else {
-    Write-Host '  注意：未找到更新日志；update-manifest.json 的 notes 为空。' -ForegroundColor Yellow
-    Write-Host '        可通过 -NotesPath 指定，或创建 doc\releases\v<version>.md。' -ForegroundColor Yellow
+    Write-Host '  WARNING: No update notes file found; update-manifest.json notes will be empty.' -ForegroundColor Yellow
+    Write-Host '           Pass -NotesPath or create doc\releases\v<version>.md.' -ForegroundColor Yellow
 }
 
 Remove-TongaPilotOutputDirectory -Root $root -OutputDirectory $releaseOutput
@@ -249,7 +258,7 @@ foreach ($target in $targets) {
         size   = [long]$zipFile.Length
         sha256 = $zipHash
     }
-    Write-TongaPilotSuccess "已生成 $zipName（$($zipFile.Length) 字节，SHA-256 $zipHash）"
+    Write-TongaPilotSuccess "Created $zipName ($($zipFile.Length) bytes, SHA-256 $zipHash)"
 }
 
 $manifest = [ordered]@{
@@ -267,7 +276,7 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $manifestPath,
     $manifestJson + [Environment]::NewLine,
     $utf8NoBom)
-Write-TongaPilotSuccess '已生成 update-manifest.json'
+Write-TongaPilotSuccess 'Created update-manifest.json'
 
 $checksumEntries = @()
 foreach ($asset in $assets) {
@@ -290,12 +299,12 @@ $checksumPath = Join-Path $releaseOutput 'SHA256SUMS.txt'
     $checksumPath,
     (($checksumLines -join "`n") + "`n"),
     [System.Text.Encoding]::ASCII)
-Write-TongaPilotSuccess '已生成 SHA256SUMS.txt'
+Write-TongaPilotSuccess 'Created SHA256SUMS.txt'
 
-Write-TongaPilotStep "发布资产已生成：$releaseOutput"
+Write-TongaPilotStep "Release assets generated: $releaseOutput"
 Get-ChildItem -LiteralPath $releaseOutput -File |
     Sort-Object Name |
-    ForEach-Object { Write-Host ("  {0}  ({1} 字节)" -f $_.Name, $_.Length) }
+    ForEach-Object { Write-Host ("  {0}  ({1} bytes)" -f $_.Name, $_.Length) }
 Write-Host ''
-Write-Host '下一步：将两个 ZIP、update-manifest.json 和 SHA256SUMS.txt 上传到同一 GitHub Release。'
-Write-Host '如果 update-manifest.json 的 notes 为空，请通过 -NotesPath 提供玩家更新日志后重新生成。'
+Write-Host 'Next: upload both ZIPs, update-manifest.json and SHA256SUMS.txt to the same GitHub Release.'
+Write-Host 'If update-manifest.json notes is empty, pass -NotesPath and run again.'

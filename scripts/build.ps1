@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'Release')]
@@ -17,4 +17,4 @@ $root = Get-TongaPilotRoot -ScriptDirectory $PSScriptRoot
 $dotnet = Resolve-TongaPilotDotNet -DotNetPath $DotNetPath
 
 Invoke-TongaPilotBuild -Root $root -DotNetPath $dotnet -Configuration $Configuration -Clean:$Clean -NoRestore:$NoRestore
-Write-TongaPilotStep '构建完成'
+Write-TongaPilotStep 'Build complete'

@@ -1,11 +1,11 @@
-﻿#requires -Version 5.1
-# 仅供 scripts 目录下的其他脚本点源引用，请勿直接运行本文件。
+#requires -Version 5.1
+# Only dot-sourced by other scripts in this directory. Do not run directly.
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# 随发布启动器一起分发的静态运行时（Tonga-Admin-V9 + tools/TongaLanPatch 的 LAN 与专长重置补丁）。
-# 升级 Tonga.dll 时必须使用可复现的补丁构建，并在同一个经审核的改动中同步更新此处、
-# runtime/README.md 和所有记录哈希的文档，并说明来源与验证结果。
+# Static runtime distributed with the launcher (Tonga-Admin-V9 plus the tools/TongaLanPatch LAN and talent-reset patches).
+# When upgrading Tonga.dll, build it reproducibly from the approved baseline, update this file,
+# runtime/README.md and every document that records hashes, and document the source and validation results.
 $script:TongaPilotExpectedRuntimeDllSize = 9430528
 $script:TongaPilotExpectedRuntimeDllSha256 = '03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817'
 
@@ -49,17 +49,17 @@ function Resolve-TongaPilotDotNet {
 
     $command = Get-Command -Name $DotNetPath -ErrorAction SilentlyContinue
     if ($null -eq $command) {
-        throw "找不到 dotnet 命令 '$DotNetPath'。请安装 .NET 8 SDK，或使用 -DotNetPath 指定 dotnet.exe 的完整路径。"
+        throw "Could not find the dotnet command '$DotNetPath'. Install the .NET 8 SDK or use -DotNetPath to provide the full path to dotnet.exe."
     }
 
     $pathProperty = $command.PSObject.Properties['Path']
     if ($null -eq $pathProperty) {
-        throw "无法解析 dotnet 命令的路径：$DotNetPath。"
+        throw "Could not resolve the dotnet command path: $DotNetPath."
     }
 
     $resolvedPath = [string]$pathProperty.Value
     if ([string]::IsNullOrWhiteSpace($resolvedPath) -or -not (Test-Path -LiteralPath $resolvedPath -PathType Leaf)) {
-        throw "dotnet 命令路径无效：$DotNetPath。"
+        throw "The dotnet command path is invalid: $DotNetPath."
     }
 
     return $resolvedPath
@@ -105,7 +105,7 @@ function Get-TongaPilotSourceControlArguments {
 
     $arguments = @()
     if (Test-TongaPilotSha256Repository -Root $Root) {
-        # .NET SDK 8 在 SHA-256 Git 对象格式仓库中读取源版本信息可能失败。
+        # .NET SDK 8 may fail to read source version information from a SHA-256 Git object-format repository.
         $arguments += '-p:EnableSourceControlManagerQueries=false'
         $arguments += '-p:IncludeSourceRevisionInInformationalVersion=false'
     }
@@ -122,13 +122,13 @@ function Get-TongaPilotVersion {
 
     $projectPath = Join-Path $Root 'src\TongaPilot.App\TongaPilot.App.csproj'
     if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
-        throw "找不到 App 项目文件：$projectPath"
+        throw "Could not find the App project file: $projectPath"
     }
 
     [xml]$project = Get-Content -LiteralPath $projectPath -Raw -Encoding UTF8
     $versionNode = $project.SelectSingleNode('/Project/PropertyGroup/Version')
     if ($null -eq $versionNode -or [string]::IsNullOrWhiteSpace($versionNode.InnerText)) {
-        throw "App 项目缺少可用的 <Version>：$projectPath"
+        throw "The App project is missing a usable <Version>: $projectPath"
     }
 
     return $versionNode.InnerText.Trim()
@@ -143,17 +143,17 @@ function Assert-TongaPilotRuntimeDll {
 
     $runtimeDllPath = Join-Path $Root 'runtime\Tonga.dll'
     if (-not (Test-Path -LiteralPath $runtimeDllPath -PathType Leaf)) {
-        throw "缺少随附运行时文件：$runtimeDllPath。请从仓库恢复原始 Tonga.dll。"
+        throw "The bundled runtime file is missing: $runtimeDllPath. Restore the original Tonga.dll from the repository."
     }
 
     $runtimeDll = Get-Item -LiteralPath $runtimeDllPath
     if ($runtimeDll.Length -ne $script:TongaPilotExpectedRuntimeDllSize) {
-        throw "随附 runtime\Tonga.dll 大小不符：期望 $($script:TongaPilotExpectedRuntimeDllSize) 字节，实际 $($runtimeDll.Length) 字节（$runtimeDllPath）。该文件不应由普通改动替换；如确认升级运行时，必须同步更新 scripts/common.ps1、runtime/README.md 及相关文档。"
+        throw "Bundled runtime\Tonga.dll size mismatch: expected $($script:TongaPilotExpectedRuntimeDllSize) bytes, actual $($runtimeDll.Length) bytes ($runtimeDllPath). This file must not be replaced by ordinary changes; if you are upgrading the runtime, update scripts/common.ps1, runtime/README.md and the related documentation."
     }
 
     $actualHash = (Get-FileHash -LiteralPath $runtimeDllPath -Algorithm SHA256).Hash.ToUpperInvariant()
     if ($actualHash -ne $script:TongaPilotExpectedRuntimeDllSha256) {
-        throw "随附 runtime\Tonga.dll 哈希与固定值不一致：期望 $($script:TongaPilotExpectedRuntimeDllSha256)，实际 $actualHash（$runtimeDllPath）。该文件不应由普通改动替换；如确认升级运行时，必须同步更新 scripts/common.ps1、runtime/README.md 及相关文档。"
+        throw "Bundled runtime\Tonga.dll hash mismatch: expected $($script:TongaPilotExpectedRuntimeDllSha256), actual $actualHash ($runtimeDllPath). This file must not be replaced by ordinary changes; if you are upgrading the runtime, update scripts/common.ps1, runtime/README.md and the related documentation."
     }
 
     return [pscustomobject]@{
@@ -196,7 +196,7 @@ function Invoke-TongaPilotProcess {
     }
 
     if ($exitCode -ne 0) {
-        throw "$Description 失败（退出码 $exitCode）。"
+        throw "$Description failed (exit code $exitCode)."
     }
 }
 
@@ -215,13 +215,13 @@ function Invoke-TongaPilotBuild {
 
     foreach ($item in $Configuration) {
         if ($item -notin @('Debug', 'Release')) {
-            throw "不支持的构建配置：$item。仅支持 Debug 或 Release。"
+            throw "Unsupported build configuration: $item. Only Debug and Release are supported."
         }
     }
 
     $solutionPath = Join-Path $Root 'TongaPilot.sln'
     if (-not (Test-Path -LiteralPath $solutionPath -PathType Leaf)) {
-        throw "找不到解决方案文件：$solutionPath"
+        throw "Could not find the solution file: $solutionPath"
     }
 
     $null = Assert-TongaPilotRuntimeDll -Root $Root
@@ -229,22 +229,22 @@ function Invoke-TongaPilotBuild {
 
     foreach ($config in $Configuration) {
         if ($Clean) {
-            Write-TongaPilotStep "清理 $config 构建输出"
+            Write-TongaPilotStep "Clean $config build output"
             $cleanArguments = @('clean', $solutionPath, '-c', $config)
             $cleanArguments += $scmArguments
             Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $cleanArguments `
-                -WorkingDirectory $Root -Description "清理 $config 构建输出"
+                -WorkingDirectory $Root -Description "Clean $config build output"
         }
 
-        Write-TongaPilotStep "构建 $config"
+        Write-TongaPilotStep "Build $config"
         $buildArguments = @('build', $solutionPath, '-c', $config)
         if ($NoRestore) {
             $buildArguments += '--no-restore'
         }
         $buildArguments += $scmArguments
         Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $buildArguments `
-            -WorkingDirectory $Root -Description "构建 $config"
-        Write-TongaPilotSuccess "$config 构建成功"
+            -WorkingDirectory $Root -Description "Build $config"
+        Write-TongaPilotSuccess "$config build succeeded"
     }
 }
 
@@ -259,14 +259,14 @@ function Invoke-TongaPilotOfflineTests {
 
     $testExe = Join-Path $Root "tests\TongaPilot.Tests\bin\$Configuration\net8.0-windows\TongaPilot.Tests.exe"
     if (-not (Test-Path -LiteralPath $testExe -PathType Leaf)) {
-        throw "找不到 $Configuration 测试运行器：$testExe。请先执行构建。"
+        throw "Could not find the $Configuration test runner: $testExe. Build it first."
     }
 
     $null = Assert-TongaPilotRuntimeDll -Root $Root
 
-    Write-TongaPilotStep "运行 $Configuration 离线自动化测试"
-    Invoke-TongaPilotProcess -FilePath $testExe -WorkingDirectory $Root -Description "运行 $Configuration 离线测试"
-    Write-TongaPilotSuccess "$Configuration 离线测试通过"
+    Write-TongaPilotStep "Run $Configuration offline automated tests"
+    Invoke-TongaPilotProcess -FilePath $testExe -WorkingDirectory $Root -Description "Run $Configuration offline tests"
+    Write-TongaPilotSuccess "$Configuration offline tests passed"
 }
 
 function Invoke-TongaPilotUiSmokeCase {
@@ -282,7 +282,7 @@ function Invoke-TongaPilotUiSmokeCase {
     $existing = @(Get-Process -Name 'TongaPilotLauncher' -ErrorAction SilentlyContinue)
     if ($existing.Count -gt 0) {
         $processIds = ($existing | ForEach-Object { $_.Id }) -join ', '
-        throw "检测到正在运行的 TongaPilotLauncher 进程（PID：$processIds）。请先关闭所有启动器实例，再运行 UI 冒烟测试，避免单实例转发造成误判。"
+        throw "Detected a running TongaPilotLauncher process (PID: $processIds). Close all launcher instances before running UI smoke tests to avoid false results caused by single-instance forwarding."
     }
 
     $resolvedExecutable = (Resolve-Path -LiteralPath $Executable).Path
@@ -299,10 +299,10 @@ function Invoke-TongaPilotUiSmokeCase {
                 }
             }
             catch {
-                # 进程可能在超时后自行退出，忽略清理异常，继续报告超时。
+                # The process may exit on its own after the timeout; ignore cleanup errors and continue reporting the timeout.
             }
             $null = $process.WaitForExit(5000)
-            throw "UI 冒烟测试超时（${TimeoutSeconds} 秒）：$resolvedExecutable $argumentText。请确认没有正在运行的 TongaPilotLauncher 实例。"
+            throw "UI smoke test timed out (${TimeoutSeconds} seconds): $resolvedExecutable $argumentText. Make sure no TongaPilotLauncher instance is running."
         }
 
         $exitCode = $process.ExitCode
@@ -312,7 +312,7 @@ function Invoke-TongaPilotUiSmokeCase {
     }
 
     if ($exitCode -ne 0) {
-        throw "UI 冒烟测试失败（退出码 $exitCode）：$resolvedExecutable $argumentText"
+        throw "UI smoke test failed (exit code $exitCode): $resolvedExecutable $argumentText"
     }
 }
 
@@ -326,19 +326,19 @@ function Invoke-TongaPilotUiSmokeFile {
     )
 
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
-        throw "找不到启动器可执行文件：$Executable。请先构建或发布。"
+        throw "Launcher executable not found: $Executable. Build or publish first."
     }
 
     $prefix = ''
     if (-not [string]::IsNullOrWhiteSpace($Label)) {
-        $prefix = "${Label}："
+        $prefix = "${Label}: "
     }
-    Write-TongaPilotStep "${prefix}UI 冒烟测试"
+    Write-TongaPilotStep "${prefix}UI smoke test"
 
     Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test') -TimeoutSeconds $TimeoutSeconds
     Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test', '--ui-smoke-tab=1') -TimeoutSeconds $TimeoutSeconds
     Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test', '--ui-smoke-tab=2') -TimeoutSeconds $TimeoutSeconds
-    Write-TongaPilotSuccess "${prefix}UI 冒烟测试通过"
+    Write-TongaPilotSuccess "${prefix}UI smoke tests passed"
 }
 
 function Invoke-TongaPilotUiSmoke {
@@ -352,7 +352,7 @@ function Invoke-TongaPilotUiSmoke {
     )
 
     $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows\TongaPilotLauncher.exe"
-    Invoke-TongaPilotUiSmokeFile -Executable $launcherExe -Label "构建输出 $Configuration" -TimeoutSeconds $TimeoutSeconds
+    Invoke-TongaPilotUiSmokeFile -Executable $launcherExe -Label "Build output $Configuration" -TimeoutSeconds $TimeoutSeconds
 }
 
 function Get-TongaPilotPublishTargets {
@@ -397,12 +397,12 @@ function Remove-TongaPilotOutputDirectory {
     $allowedPrefix = $distRoot + $separator
 
     if (-not $target.StartsWith($allowedPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
-        throw "拒绝清理 dist 目录之外的路径：$target"
+        throw "Refusing to clean a path outside the dist directory: $target"
     }
 
     if (Test-Path -LiteralPath $target) {
         Remove-Item -LiteralPath $target -Recurse -Force
-        Write-TongaPilotSuccess "已清理 dist\$([System.IO.Path]::GetFileName($target))"
+        Write-TongaPilotSuccess "Cleaned dist\$([System.IO.Path]::GetFileName($target))"
     }
 }
 
@@ -420,33 +420,33 @@ function Assert-TongaPilotArtifact {
     $exePath = Join-Path $OutputDirectory 'TongaPilotLauncher.exe'
     $dllPath = Join-Path $OutputDirectory 'Tonga.dll'
     if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
-        throw "发布产物缺少启动器：$exePath"
+        throw "Published output is missing the launcher: $exePath"
     }
     if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf)) {
-        throw "发布产物缺少 Tonga.dll：$dllPath"
+        throw "Published output is missing Tonga.dll: $dllPath"
     }
 
     $actualVersion = [string](Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion
     if ([string]::IsNullOrWhiteSpace($actualVersion)) {
-        throw "无法读取启动器 ProductVersion：$exePath"
+        throw "Could not read launcher ProductVersion: $exePath"
     }
     $baseVersion = ($actualVersion.Trim() -split '\+', 2)[0]
     if ($baseVersion -ne $ExpectedVersion) {
-        throw "启动器版本不一致：期望 $ExpectedVersion，实际 $actualVersion（$exePath）。"
+        throw "Launcher version mismatch: expected $ExpectedVersion, actual $actualVersion ($exePath)."
     }
 
     $runtimeDllInfo = Assert-TongaPilotRuntimeDll -Root $Root
     $publishedDll = Get-Item -LiteralPath $dllPath
     if ($publishedDll.Length -ne $runtimeDllInfo.Length) {
-        throw "发布产物 Tonga.dll 大小不一致：期望 $($runtimeDllInfo.Length) 字节，实际 $($publishedDll.Length) 字节（$dllPath）。"
+        throw "Published Tonga.dll size mismatch: expected $($runtimeDllInfo.Length) bytes, actual $($publishedDll.Length) bytes ($dllPath)."
     }
     $actualHash = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToUpperInvariant()
     if ($actualHash -ne $runtimeDllInfo.Sha256) {
-        throw "发布产物 Tonga.dll 哈希与固定值不一致：期望 $($runtimeDllInfo.Sha256)，实际 $actualHash（$dllPath）。"
+        throw "Published Tonga.dll hash mismatch: expected $($runtimeDllInfo.Sha256), actual $actualHash ($dllPath)."
     }
 
     $publishedName = Split-Path -Leaf $OutputDirectory
-    Write-TongaPilotSuccess "产物校验通过：dist\$publishedName（版本 $ExpectedVersion，Tonga.dll SHA-256 $actualHash）"
+    Write-TongaPilotSuccess "Artifact validation passed: dist\$publishedName (version $ExpectedVersion, Tonga.dll SHA-256 $actualHash)"
 }
 
 function Invoke-TongaPilotPublish {
@@ -463,7 +463,7 @@ function Invoke-TongaPilotPublish {
 
     $projectPath = Join-Path $Root 'src\TongaPilot.App\TongaPilot.App.csproj'
     if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
-        throw "找不到 App 项目文件：$projectPath"
+        throw "Could not find the App project file: $projectPath"
     }
 
     $version = Get-TongaPilotVersion -Root $Root
@@ -477,7 +477,7 @@ function Invoke-TongaPilotPublish {
             Remove-TongaPilotOutputDirectory -Root $Root -OutputDirectory $distDirectory
         }
 
-        Write-TongaPilotStep "发布 $($target.Name)（Release / win-x64）"
+        Write-TongaPilotStep "Publish $($target.Name) (Release / win-x64)"
         $publishArguments = @('publish', $projectPath, '-c', 'Release', '-r', 'win-x64', '--self-contained')
         if ($target.SelfContained) {
             $publishArguments += 'true'
@@ -493,7 +493,7 @@ function Invoke-TongaPilotPublish {
         $publishArguments += $scmArguments
 
         Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $publishArguments `
-            -WorkingDirectory $Root -Description "发布 $($target.Name)"
+            -WorkingDirectory $Root -Description "Publish $($target.Name)"
         Assert-TongaPilotArtifact -Root $Root -OutputDirectory $distDirectory -ExpectedVersion $version
     }
 }
@@ -509,7 +509,7 @@ function Remove-TongaPilotRuntimeState {
         $filePath = Join-Path $Directory $fileName
         if (Test-Path -LiteralPath $filePath -PathType Leaf) {
             Remove-Item -LiteralPath $filePath -Force
-            Write-TongaPilotSuccess "已移除运行期文件：$fileName"
+            Write-TongaPilotSuccess "Removed runtime state file: $fileName"
         }
     }
 }

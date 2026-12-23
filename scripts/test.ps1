@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 [CmdletBinding()]
 param(
     [ValidateSet('Debug', 'Release')]
@@ -22,4 +22,4 @@ foreach ($config in $Configuration) {
     Invoke-TongaPilotOfflineTests -Root $root -Configuration $config
 }
 
-Write-TongaPilotStep '离线自动化测试完成'
+Write-TongaPilotStep 'Offline automated tests complete'

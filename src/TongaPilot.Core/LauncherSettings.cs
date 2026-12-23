@@ -29,6 +29,7 @@ public sealed class LauncherSettings
     public int MaxPages { get; set; } = TongaApiClient.DefaultMaxPages;
     public bool AutoRefresh { get; set; }
     public int RoomListPageSize { get; set; } = DefaultRoomListPageSize;
+    public string LaunchMethod { get; set; } = BfvLaunchOptions.DefaultSettingValue;
     public string Language { get; set; } = LauncherLocalization.DefaultLanguage;
 
     public static int NormalizeRoomListPageSize(int pageSize) =>
@@ -45,6 +46,7 @@ public sealed class LauncherSettings
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
                 settings.RconAuthTimeoutSeconds = RconClient.DefaultAuthenticationTimeoutSeconds;
             settings.RoomListPageSize = NormalizeRoomListPageSize(settings.RoomListPageSize);
+            settings.LaunchMethod = BfvLaunchOptions.NormalizeSettingValue(settings.LaunchMethod);
             settings.BotPluginRepositoryUrl = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl).Url;
             return settings;
         }

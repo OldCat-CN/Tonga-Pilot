@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.27.5，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.28.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -57,6 +57,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 0.27.0 起在线房间列表筛选为结构化条件：名称/房间号文本框，地区/地图/模式/状态下拉框，以及“搜索”按钮；只有点击搜索或回车时才把控件值保存为已应用条件并重置到第 1 页，目录刷新、分页和每页数量变化继续使用已应用条件（不读取未提交的控件草稿）。地图/模式/地区选项从当前目录生成并在重建时保留选中值，地区代码经 `ServerRegionCatalog` 本地化显示（未知值保留原样）。功能页在加入页面容器前已按 96 DPI 构造、不参与窗体一次性 `PerformAutoScale`，因此分页每页下拉框和筛选输入/下拉框的固定宽度必须按 `DeviceDpi` 重新调整，避免 125%/150% DPI 下“20”被裁成一位。
 - 0.27.2 起顶部导航规则调整：仅“主菜单”顶部显示“返回启动页”；除主菜单和房间控制页外的页面在“返回主菜单”左侧显示“返回”，按访问顺序返回上一页（上一页不可进入时跳过并继续回退）；上一页是主菜单时隐藏“返回主菜单”；房间控制页（在线房间控制台、局域网房间控制，以及显示“关闭房间”的局域网房间设置）以“关闭房间”承担返回上一页，不显示“返回”。导航历史在功能页锁定/解锁和回到主菜单或启动页时清空。
 - 0.27.4 起启动加载界面是紧凑的无边框 HUD 自绘窗口（`LauncherLoadingView`，默认 560×300 逻辑尺寸，按 `DeviceDpi` 缩放）：显示启动器图标、导出的紧凑 BFV 背景、旋转圆弧和扫描进度条；加载期间不显示系统标题栏、不参与缩放，外壳完成后一次性切换到主窗口尺寸和既有一次性 DPI 自动缩放。可见外壳在 `Shown` 后由 UI 线程定时器分步构建（`PrepareShellBuildSteps`/`BuildShell*`/`CompleteShellBuild`，由 `InitializeShellAsync` 等待完成），外壳根在完成前保持未挂接，以便加载动画在构造期间收到绘制消息；关闭时取消构建并安全释放加载视图。背景使用从现有 `launcher-background.png` 派生的 `Assets/launcher-loading-background.png`，不得在构造/显示前同步解码原 1920×1080 大图；不要恢复全尺寸 Label 加载界面、不要在后台线程创建 WinForms 控件，也不要移除 `ShellClientSize`/`ShellMinimumSize`/`ShellPadding` 的最终恢复与 `PerformAutoScale()` 步骤。
+- 0.28.0 起启动页在“启动游戏”右侧提供齿轮按钮，打开 HUD 模态框选择启动方式：Steam（默认，`steam://run/1238810`）或 EA（`origin://launchgame/196216`）；默认值保存在 `settings.json` 的 `launchMethod`（`steam`/`ea`）。对话框中的 URI 字段为只读并随选择更新，确认启动后保存设置并立即进入启动流程，关闭对话框不修改设置；不实现“加速后自动启动”或任意 URI 手动模式，不使用原始 `ShellExecuteA(bfv.exe)` 启动。`BfvLocator.DetectInstallKind` 按 Steam 清单/库路径与 EA 注册表安装路径识别渠道：检测到 EA 安装时禁用 Steam 选项并将实际启动回退为 EA（不覆盖已保存默认值），未知渠道保留两个选项。复用窗口按启动方式匹配；不同方式在窗口内不能复用旧请求。启动方式选择按钮随“启动游戏”按钮一起禁用。启动方式/URI/安装渠道逻辑放在 `BfvLaunchOptions` 与 `BfvLocator`，并需要离线测试覆盖。
 - 0.27.5 起加载界面到主窗口的切换不能留在同一个正在放大的主窗口内完成：`CompleteShellBuild` 先把当前加载画面做成快照（`LauncherLoadingView.CreateSnapshot`）并显示到独立的无边框顶层窗口 `LauncherLoadingOverlay`（`ShowWithoutActivation`、`WS_EX_NOACTIVATE`、`ShowInTaskbar=false`、Owner 为主窗口），强制其完成首帧绘制后再把主窗口设为 `Opacity=0`，移除主窗口内的加载视图并在不可见状态下完成主窗口尺寸、DPI 缩放、布局与绑定；随后在主窗口仍不可见时 `Invalidate()+Update()` 绘制最终外壳，恢复 `Opacity=1` 并关闭覆盖窗口。不要把加载视图继续留在正在改变尺寸的主窗口里（Windows/DWM 会把旧加载画面拉伸到主窗口左上角），也不要在主窗口尚未绘制完成时恢复可见；主窗口必须保持 `Visible`（用短暂 `Opacity` 切换，不要改成 `Hide()`），避免丢失任务栏入口。覆盖窗口不驻留、不创建长期窗口，关闭后应释放快照。
 - 0.27.1 起 12 个 RCON 功能页改为延迟创建：启动时只创建启动页、设置页、帮助页和外壳，点击“开始游戏”后在 Steam/EA/BFV 启动等待期间由 UI 线程定时器逐页构建；`SetFeatureUi(true)` 前同步补齐全部功能页，初始/转发的 `tonga://` 链接处理需要时也补齐。`PageCatalog.CreateShellPages` 负责外壳/帮助页，`PageCatalog.CreateFeatureFactories` 按原显示顺序登记功能页工厂；`AppPageRegistry` 只保存已创建实例和待建工厂队列。新页面创建时必须完成当前语言本地化、主题/卡片包装、双缓冲和 `BindFromSettings`；不要用后台线程创建 WinForms 控件，也不要在启动时同步构造全部功能页。功能页仍不参与窗体一次性 `PerformAutoScale`，固定尺寸继续按 `DeviceDpi` 调整。
 - 0.17.0 起地图轮换页使用内嵌地图缩略图绘制“下一张地图”和轮转队列预览；解析仍以 `RotationText` 为准，格式无效时只显示错误提示。LAN 房间设置不再有独立“局域网显示名称”，服务器名称同时作为 TONGA 服务器名和局域网目录标签（1–32 字符）。
@@ -98,7 +99,7 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 随附运行时的专长重置另有独立离线测试，复现基线、构建及运行方式见 `tools/TongaLanPatch/README.md`。
 
-测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 44 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、BFV 地图目录与内部路径/译名、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 46 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、BFV 地图目录与内部路径/译名、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、启动方式选项与安装渠道识别、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
 1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
@@ -140,10 +141,10 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 ### 启动、注入与控制端口
 
-- 启动 BFV 使用与原版一致的隐藏 `ShellExecuteA(open, bfv.exe, SW_HIDE, 空参数, 空工作目录)` 请求，不直接向用户展示中间 `bfv.exe`。
+- 启动 BFV 默认通过 Steam 官方协议 `steam://run/1238810`，可在启动页切换到 EA 的 `origin://launchgame/196216`；通过 `ShellExecuteA(open, <协议 URI>, SW_SHOWNORMAL, 空参数, 空工作目录)` 请求 Steam/EA 官方启动链，不直接启动或向用户展示中间 `bfv.exe`。启动方式默认 `steam`，保存在 `settings.json` 的 `launchMethod`；检测到 EA 安装且保存为 Steam 时实际使用 EA 启动，不静默改写已保存的 Steam 默认值；检测不到安装渠道时保留两个选项。启动方式选择不替代 EAAC 临时改名、注入和控制连接门禁。
 - 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试。等待流程没有固定总超时，只能由取消或关闭结束。不要把它改回只看单个初始进程或加短超时。
 - 启动等待进度只显示三个阶段：`等待 Steam/EA 拉起 BFV`、`等待 BFV 初始化`、`等待控制端口/RCON 认证`；不显示已等待秒数，仍需写低频心跳日志，超过 90 秒只做非阻塞提示，不得自动取消或变成固定总超时。
-- 取消等待会立即恢复 EAAC，但不会撤销已经发出的 Steam/EA 启动请求。同一进程内 3 分钟复用窗口内再次点击时必须先重新临时处理 EAAC，再继续等待原请求，不重复调用 `ShellExecuteA`；超出窗口后才允许重新发起。复用窗口不是等待超时。
+- 取消等待会立即恢复 EAAC，但不会撤销已经发出的 Steam/EA 启动请求。同一进程内 3 分钟复用窗口内再次点击时必须先重新临时处理 EAAC，再继续等待原请求，不重复发起启动方式请求；复用请求同时记录启动方式，切换启动方式后只能继续等待原请求（切回原方式）或等待窗口过期，不能把旧请求当成新方式的结果。超出窗口后才允许重新发起。复用窗口不是等待超时。
 - 不再提供“连接游戏”按钮或“关闭启动器后可直接重新连接”的承诺。BFV 已运行、`Tonga.dll` 已加载时，启动页只用“启动游戏”尝试附加并认证 RCON；真实测试确认 TONGA 在最后一个控制连接断开后可能停止接受新的控制连接（即使 11790 仍在监听）。没有 listener 时必须立即提示完全退出 BFV 后重新启动；有 listener 但认证失败时按连接失败处理并建议重启 BFV。除用户明确要求并确认关闭语义外，不要擅自增加后台常驻 RCON 连接/托盘进程来实现复连。
 - 模块状态区分已加载、未加载、无法读取。`Unknown` 不能当作“未加载”；已有本地控制 listener 时应跳过注入直接尝试 RCON，找不到 listener 时提示用户先退出 BFV。
 - 启动器运行时不修改、替换或下载 `Tonga.dll`；随附副本的更新只能由维护者通过 `tools/TongaLanPatch` 从验证基线构建并同步哈希/文档。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。

@@ -201,6 +201,16 @@ public sealed partial class MainForm
         _startGameButton.Click += async (_, _) => await StartGameAsync();
         launchActions.Controls.Add(_startGameButton);
 
+        _launchMethodButton = new UiButton { Text = "⚙" };
+        UiTheme.StyleCompactIconButton(_launchMethodButton);
+        _launchMethodButton.AccessibleName = Loc.T("选择启动方式");
+        _launchMethodButton.Click += async (_, _) => await ShowLaunchMethodDialogAsync();
+        _launchMethodToolTip = new ToolTip { ShowAlways = true };
+        _launchMethodToolTip.SetToolTip(_launchMethodButton, Loc.T("选择启动方式"));
+        launchActions.Controls.Add(_launchMethodButton);
+        _startGameButton.EnabledChanged += (_, _) => SyncLaunchMethodButtonState();
+        SyncLaunchMethodButtonState();
+
         _startSettingsButton = UiFactory.MakeSmallButton("设置与诊断");
         _startSettingsButton.Margin = new Padding(0, 0, 8, 0);
         _startSettingsButton.Click += (_, _) => ShowSettingsPage();
@@ -1059,9 +1069,13 @@ public sealed partial class MainForm
         }
 
         var running = BfvLocator.FindRunning();
-        var pendingReusable = running is null &&
+        var now = DateTime.UtcNow;
+        var pendingWithinWindow = running is null &&
+                                  _pendingLaunch.TryBeginReuse(now, PendingLaunchReuseWindow, out _);
+        var pendingReusable = pendingWithinWindow &&
                               _pendingLaunch.TryBeginReuse(
-                                  DateTime.UtcNow, PendingLaunchReuseWindow, out _);
+                                  now, PendingLaunchReuseWindow,
+                                  GetEffectiveLaunchMethod(GetGamePathForEaac()), out _);
         var controlListenerAvailable = running?.TongaModuleState == TongaModuleState.Loaded &&
                                        FindExistingControlPort(running.Pid) is not null;
         string status;
@@ -1077,6 +1091,11 @@ public sealed partial class MainForm
             if (pendingReusable)
             {
                 status = "已停止等待；Steam/EA 启动请求仍在进行，点击“继续等待”会继续等待，不会重复发起启动。";
+                color = StartWarningColor;
+            }
+            else if (pendingWithinWindow)
+            {
+                status = "上一个启动请求仍在等待中，且使用的启动方式与当前不同；请切回原启动方式继续等待，或等待请求过期后再启动。";
                 color = StartWarningColor;
             }
             else
@@ -1127,6 +1146,60 @@ public sealed partial class MainForm
         var text = Loc.T(source);
         if (!string.Equals(_startGameButton.Text, text, StringComparison.Ordinal))
             _startGameButton.Text = text;
+    }
+
+    private void SyncLaunchMethodButtonState()
+    {
+        if (_launchMethodButton is null || _launchMethodButton.IsDisposed)
+            return;
+        _launchMethodButton.Enabled = _startGameButton.Enabled;
+    }
+
+    private BfvLaunchMethod GetEffectiveLaunchMethod(string? gamePath)
+    {
+        var installKind = string.IsNullOrWhiteSpace(gamePath)
+            ? BfvInstallKind.Unknown
+            : BfvLocator.DetectInstallKind(gamePath);
+        return BfvLaunchOptions.ResolveForInstall(
+            BfvLaunchOptions.Normalize(_settings.LaunchMethod), installKind);
+    }
+
+    private void SaveLaunchMethod(BfvLaunchMethod method)
+    {
+        var value = BfvLaunchOptions.ToSettingValue(method);
+        if (string.Equals(_settings.LaunchMethod, value, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _settings.LaunchMethod = value;
+        try
+        {
+            _settings.Save(_paths.LauncherSettingsPath);
+            _log.Info("Launch method selected: " + BfvLaunchOptions.GetDisplayName(method) + ".");
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not save the launch method: " + ex.Message);
+        }
+    }
+
+    private async Task ShowLaunchMethodDialogAsync()
+    {
+        if (_closing || _botPluginOperationRunning)
+            return;
+
+        var gamePath = GetGamePathForEaac();
+        var installKind = string.IsNullOrWhiteSpace(gamePath)
+            ? BfvInstallKind.Unknown
+            : BfvLocator.DetectInstallKind(gamePath);
+        var current = BfvLaunchOptions.ResolveForInstall(
+            BfvLaunchOptions.Normalize(_settings.LaunchMethod), installKind);
+        var steamAvailable = BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, installKind);
+        var selected = LaunchMethodDialog.Show(this, current, steamAvailable);
+        if (selected is null)
+            return;
+
+        SaveLaunchMethod(selected.Value);
+        await StartGameAsync();
     }
 
     private void OpenGitHubRepository()

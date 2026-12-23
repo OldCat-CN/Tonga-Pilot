@@ -213,6 +213,69 @@ public static class BfvLocator
         }
     }
 
+    /// <summary>
+    /// Detects whether the selected game belongs to a Steam or EA installation.
+    /// Unknown means no reliable candidate could be matched; callers should keep
+    /// both launch choices available instead of guessing a distribution.
+    /// </summary>
+    public static BfvInstallKind DetectInstallKind(string? bfvPath)
+    {
+        var normalized = NormalizeGamePath(bfvPath);
+        if (normalized is null)
+            return BfvInstallKind.Unknown;
+
+        return ClassifyInstallKind(
+            normalized,
+            SteamCandidates(),
+            RegistryInstallDirectories().Concat(CommonDirectories));
+    }
+
+    /// <summary>
+    /// Pure path-classification helper used by DetectInstallKind and offline
+    /// tests. Candidates may point at an installation directory or bfv.exe.
+    /// </summary>
+    public static BfvInstallKind ClassifyInstallKind(
+        string? bfvPath,
+        IEnumerable<string> steamCandidates,
+        IEnumerable<string> eaCandidates)
+    {
+        var normalized = NormalizeGamePath(bfvPath);
+        if (normalized is null)
+            return BfvInstallKind.Unknown;
+
+        var directory = Path.GetDirectoryName(normalized);
+        if (directory is null)
+            return BfvInstallKind.Unknown;
+
+        foreach (var candidate in steamCandidates)
+        {
+            var candidateDirectory = CandidateDirectory(candidate);
+            if (candidateDirectory is not null &&
+                string.Equals(candidateDirectory, directory, StringComparison.OrdinalIgnoreCase))
+            {
+                return BfvInstallKind.Steam;
+            }
+        }
+
+        foreach (var candidate in eaCandidates)
+        {
+            var candidateDirectory = CandidateDirectory(candidate);
+            if (candidateDirectory is not null &&
+                string.Equals(candidateDirectory, directory, StringComparison.OrdinalIgnoreCase))
+            {
+                return BfvInstallKind.Ea;
+            }
+        }
+
+        return BfvInstallKind.Unknown;
+    }
+
+    private static string? CandidateDirectory(string? candidate)
+    {
+        var normalized = NormalizeGamePath(candidate);
+        return normalized is null ? null : Path.GetDirectoryName(normalized);
+    }
+
     public static string? FindInstalled(string? requestedPath = null)
     {
         var normalized = NormalizeGamePath(requestedPath);
@@ -309,7 +372,7 @@ public static class BfvLocator
             {
                 var steamApps = Path.Combine(library, "steamapps");
                 var installDir = "Battlefield V";
-                var manifest = Path.Combine(steamApps, "appmanifest_1238810.acf");
+                var manifest = Path.Combine(steamApps, $"appmanifest_{BfvLaunchOptions.SteamAppId}.acf");
                 if (File.Exists(manifest))
                 {
                     try

@@ -53,6 +53,8 @@ internal static partial class Program
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);
         await RunAsync("module state of current process", CurrentProcessModuleState);
+        await RunAsync("BFV launch method options", LaunchMethodOptions);
+        await RunAsync("BFV installation kind classification", BfvInstallKindClassification);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
@@ -442,6 +444,7 @@ internal static partial class Program
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
                 RoomListPageSize = 50,
+                LaunchMethod = "ea",
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
@@ -450,20 +453,28 @@ internal static partial class Program
                   loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh &&
                   loaded.RoomListPageSize == 50 &&
+                  loaded.LaunchMethod == "ea" &&
                   loaded.Language == LauncherLocalization.English &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
                   missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
-                  missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
-                "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout and 20 rooms per page");
+                  missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize &&
+                  missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue,
+                "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout, 20 rooms per page and Steam launch");
             File.WriteAllText(path, "{\"roomListPageSize\":30}");
             Check(LauncherSettings.Load(path).RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
                 "an unsupported room-list page size must fall back to 20");
             File.WriteAllText(path, "{\"roomListPageSize\":10}");
             Check(LauncherSettings.Load(path).RoomListPageSize == 10,
                 "a supported room-list page size must be preserved");
+            File.WriteAllText(path, "{\"launchMethod\":\"EA\"}");
+            Check(LauncherSettings.Load(path).LaunchMethod == "ea",
+                "a case-insensitive EA launch method must normalize to the saved value");
+            File.WriteAllText(path, "{\"launchMethod\":\"manual\"}");
+            Check(LauncherSettings.Load(path).LaunchMethod == "steam",
+                "an unsupported launch method must fall back to Steam");
             File.WriteAllText(path, "{\"controlPort\":11790}");
             Check(LauncherSettings.Load(path).RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
                 "settings without a timeout field must default to 10 seconds");
@@ -1490,6 +1501,80 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static Task LaunchMethodOptions()
+    {
+        Check(BfvLaunchOptions.DefaultSettingValue == "steam",
+            "Steam must be the default launch method");
+        Check(BfvLaunchOptions.SteamUri == "steam://run/1238810" &&
+              BfvLaunchOptions.SteamUri == "steam://run/" + BfvLaunchOptions.SteamAppId,
+            "the Steam launch URI must use the tested run URL");
+        Check(BfvLaunchOptions.EaUri == "origin://launchgame/196216",
+            "the EA launch URI must use the configured Origin content id");
+        Check(BfvLaunchOptions.Normalize(null) == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.Normalize("") == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.Normalize("steam") == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.Normalize("EA") == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.Normalize(" manual ") == BfvLaunchMethod.Steam,
+            "launch method normalization must default unknown values to Steam");
+        Check(BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Steam) == "steam" &&
+              BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Ea) == "ea" &&
+              BfvLaunchOptions.NormalizeSettingValue("EA") == "ea",
+            "launch method setting values must round-trip in a stable form");
+        Check(BfvLaunchOptions.GetUri(BfvLaunchMethod.Steam) == BfvLaunchOptions.SteamUri &&
+              BfvLaunchOptions.GetUri(BfvLaunchMethod.Ea) == BfvLaunchOptions.EaUri,
+            "the selected launch method must map to the matching official URI");
+        Check(BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Steam) == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Unknown) == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Ea) == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Ea, BfvInstallKind.Steam) == BfvLaunchMethod.Ea,
+            "EA installations must fall back from the Steam default while explicit EA selection is preserved");
+        Check(!BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Ea) &&
+              BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Ea, BfvInstallKind.Ea) &&
+              BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Unknown),
+            "Steam launch must be disabled only for a detected EA installation");
+        return Task.CompletedTask;
+    }
+
+    private static Task BfvInstallKindClassification()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotInstallKindTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var steamDirectory = Path.Combine(root, "SteamLibrary", "steamapps", "common", "Battlefield V");
+            var eaDirectory = Path.Combine(root, "EA Games", "Battlefield V");
+            var otherDirectory = Path.Combine(root, "Other", "Battlefield V");
+            Directory.CreateDirectory(steamDirectory);
+            Directory.CreateDirectory(eaDirectory);
+            Directory.CreateDirectory(otherDirectory);
+            var steamBfv = Path.Combine(steamDirectory, "bfv.exe");
+            var eaBfv = Path.Combine(eaDirectory, "bfv.exe");
+            var otherBfv = Path.Combine(otherDirectory, "bfv.exe");
+            File.WriteAllText(steamBfv, "placeholder");
+            File.WriteAllText(eaBfv, "placeholder");
+            File.WriteAllText(otherBfv, "placeholder");
+
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, Array.Empty<string>()) == BfvInstallKind.Steam,
+                "a Steam candidate directory must classify as a Steam installation");
+            Check(BfvLocator.ClassifyInstallKind(eaBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Ea,
+                "an EA candidate directory must classify as an EA installation");
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Steam,
+                "a Steam match must take precedence when both candidate lists contain the path");
+            Check(BfvLocator.ClassifyInstallKind(otherBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
+                "an unmatched path must remain an unknown installation kind");
+            Check(BfvLocator.ClassifyInstallKind(Path.Combine(steamDirectory, "missing.exe"), new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
+                "a missing bfv.exe must not be classified");
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, Array.Empty<string>(), Array.Empty<string>()) == BfvInstallKind.Unknown,
+                "an empty candidate list must classify as unknown");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
     private static Task PendingLaunchReuse()
     {
         var tracker = new PendingLaunchRequest();
@@ -1498,19 +1583,24 @@ internal static partial class Program
         Check(!tracker.TryBeginReuse(now, TimeSpan.FromMinutes(3), out _),
             "an empty launch tracker should not reuse a request");
 
-        tracker.RecordRequested(now);
-        Check(tracker.HasPending && tracker.RequestedAtUtc == now,
-            "the tracker should retain the launch request time in UTC");
+        tracker.RecordRequested(now, BfvLaunchMethod.Steam);
+        Check(tracker.HasPending && tracker.RequestedAtUtc == now && tracker.Method == BfvLaunchMethod.Steam,
+            "the tracker should retain the launch request time in UTC and its launch method");
         Check(tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), out var age) &&
               age == TimeSpan.FromSeconds(65),
             "a retry inside the reuse window should reuse the original launch request");
+        Check(tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), BfvLaunchMethod.Steam, out _),
+            "a retry with the same launch method should reuse the original launch request");
+        Check(!tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), BfvLaunchMethod.Ea, out _),
+            "a retry with a different launch method must not reuse the original launch request");
         Check(tracker.TryBeginReuse(now.AddMinutes(3), TimeSpan.FromMinutes(3), out _),
             "the reuse window boundary should still be reusable");
         Check(!tracker.TryBeginReuse(now.AddMinutes(3).AddSeconds(1), TimeSpan.FromMinutes(3), out _),
             "a retry after the reuse window should issue a new launch request");
 
         tracker.Clear();
-        Check(!tracker.HasPending, "clearing the tracker should remove the pending request");
+        Check(!tracker.HasPending && tracker.Method is null,
+            "clearing the tracker should remove the pending request and launch method");
         return Task.CompletedTask;
     }
 

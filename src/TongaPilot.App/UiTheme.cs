@@ -259,6 +259,23 @@ internal static class UiTheme
         button.Margin = new Padding(0, 0, 12, 0);
     }
 
+    /// <summary>
+    /// Square secondary button for a single glyph beside a large primary action
+    /// (for example the start page's launch-method picker). It shares the large
+    /// button height so the two controls align on the same row.
+    /// </summary>
+    public static void StyleCompactIconButton(Button button)
+    {
+        StyleButton(button, primary: false, danger: false);
+        button.AutoSize = false;
+        button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        button.Font = LargeButtonFont;
+        button.Padding = new Padding(0);
+        button.MinimumSize = new Size(LargeButtonMinHeight, LargeButtonMinHeight);
+        button.Size = new Size(LargeButtonMinHeight, LargeButtonMinHeight);
+        button.Margin = new Padding(0, 0, 8, 0);
+    }
+
     private static void StyleButton(Button button, bool primary, bool danger)
     {
         button.UseVisualStyleBackColor = false;

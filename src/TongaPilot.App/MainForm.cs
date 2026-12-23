@@ -71,6 +71,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
     private Button _startGameButton = null!;
+    private Button _launchMethodButton = null!;
+    private ToolTip? _launchMethodToolTip;
     private Button _updateBotsButton = null!;
     private bool _botPluginOperationRunning;
     private Button _returnToStartButton = null!;
@@ -1265,6 +1267,12 @@ public sealed partial class MainForm : Form, ILauncherHost
             UpdateDllHashLabel();
             RefreshStatusTextLabels();
             RefreshStartStatusText();
+            if (_launchMethodButton is { IsDisposed: false })
+            {
+                _launchMethodButton.AccessibleName = Loc.T("选择启动方式");
+                _launchMethodToolTip?.SetToolTip(_launchMethodButton, Loc.T("选择启动方式"));
+            }
+
             _botPluginCard?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
@@ -1364,6 +1372,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         DisposeLoadingView();
         _prewarmer?.Dispose();
         _prewarmer = null;
+        _launchMethodToolTip?.Dispose();
+        _launchMethodToolTip = null;
         if (_shellInitialized)
             SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);

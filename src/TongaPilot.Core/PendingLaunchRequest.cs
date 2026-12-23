@@ -4,18 +4,21 @@ namespace TongaPilot.Core;
 
 /// <summary>
 /// In-memory record of the last Steam/EA launch request. A short retry after
-/// cancelling the wait reuses this request instead of invoking ShellExecuteA
-/// again; launcher restarts intentionally start without pending state.
+/// cancelling the wait reuses this request instead of issuing another launch
+/// request; launcher restarts intentionally start without pending state.
 /// </summary>
 public sealed class PendingLaunchRequest
 {
     public DateTime? RequestedAtUtc { get; private set; }
 
+    public BfvLaunchMethod? Method { get; private set; }
+
     public bool HasPending => RequestedAtUtc is not null;
 
-    public void RecordRequested(DateTime utcNow)
+    public void RecordRequested(DateTime utcNow, BfvLaunchMethod method)
     {
         RequestedAtUtc = utcNow.ToUniversalTime();
+        Method = method;
     }
 
     /// <summary>
@@ -36,8 +39,22 @@ public sealed class PendingLaunchRequest
         return age <= reuseWindow;
     }
 
+    /// <summary>
+    /// Same as <see cref="TryBeginReuse(DateTime, TimeSpan, out TimeSpan)"/> but
+    /// also requires the pending request to use the selected launch method.
+    /// A Steam request cannot satisfy an EA retry (or the reverse).
+    /// </summary>
+    public bool TryBeginReuse(DateTime utcNow, TimeSpan reuseWindow, BfvLaunchMethod method, out TimeSpan age)
+    {
+        if (!TryBeginReuse(utcNow, reuseWindow, out age))
+            return false;
+
+        return Method == method;
+    }
+
     public void Clear()
     {
         RequestedAtUtc = null;
+        Method = null;
     }
 }

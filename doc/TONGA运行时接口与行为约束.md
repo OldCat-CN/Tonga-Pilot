@@ -1,6 +1,6 @@
 # TONGA 运行时接口与行为约束
 
-当前版本为 0.27.5（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前版本为 0.28.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料；LAN 运行时模式的流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
@@ -14,9 +14,9 @@
 
 - 只有 BFV 尚未运行时，启动器才在启动前临时禁用 EAAC：将 `EAAntiCheat.GameServiceLauncher.exe` 改名为 `.exe.bak`。
 - BFV 已在 EAAC 保护下运行时，提示用户先完全退出 BFV，不对运行中的游戏追做改名。
-- 隐藏启动请求使用与 TONGA 一致的 `ShellExecuteA(open, bfv.exe, SW_HIDE, 空参数, 空工作目录)`，由 Steam/EA 官方链创建最终游戏窗口。
+- 启动请求通过 Steam/EA 官方协议发出：默认使用 Steam 的 `steam://run/1238810`，玩家可切换到 EA 的 `origin://launchgame/196216`，由 `ShellExecuteA(open, <协议 URI>, SW_SHOWNORMAL, 空参数, 空工作目录)` 交给官方启动链创建最终游戏窗口。选择保存在 `settings.json` 的 `launchMethod`；检测到 EA 安装且保存为 Steam 时实际使用 EA 启动，但保留已保存的默认值。启动器不再直接执行 `ShellExecuteA(bfv.exe)`，启动方式细节不改变 EAAC 临时改名、注入和控制连接时序。
 - 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试，等待流程不设置固定总超时。
-- 取消等待会立即恢复 EAAC，但不会撤销已发出的 Steam/EA 启动请求。3 分钟复用窗口内再次启动时，启动器重新临时处理 EAAC 并继续等待原请求，不重复调用隐藏的 `ShellExecuteA`；复用窗口只控制是否重新发起，不是等待超时。
+- 取消等待会立即恢复 EAAC，但不会撤销已发出的 Steam/EA 启动请求。3 分钟复用窗口内以相同启动方式再次启动时，启动器重新临时处理 EAAC 并继续等待原请求，不重复发起启动协议请求；待复用请求记录启动方式，切换启动方式后不能复用旧请求，需切回原方式或等待窗口过期。复用窗口只控制是否重新发起，不是等待超时。
 - 启动等待进度只显示“等待 Steam/EA 拉起 BFV、等待 BFV 初始化、等待控制端口/RCON 认证”三个阶段，不显示已等待秒数；可附加 90 秒后的非阻塞提示，不得自动取消等待。
 - 注入成功、发现 `Tonga.dll` 已加载、找到已有控制 listener、取消等待、启动失败、返回启动页、断开 RCON 和关闭启动器时，都必须尝试恢复 EAAC。
 - BFV 已运行且 `Tonga.dll` 已加载时，启动器会尝试跳过注入并通过本地 RCON 附加，不关闭或重启 BFV；启动页仍只显示“启动游戏”并提示将尝试连接，不再提供“连接游戏”按钮或直接复连承诺。仅有 `Tonga.dll` 已加载但无法发现 listener 时，必须提示需要重启 BFV，不能把“已注入”当作“可重新连接”。

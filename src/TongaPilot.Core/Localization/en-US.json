@@ -292,6 +292,7 @@
   "输入 BFV 控制台命令，Enter 发送": "Enter a BFV console command; press Enter to send",
   "输入加入密码（无密码可留空）：": "Enter the join password (leave empty if none):",
   "迈尔季营地": "Al Marj Encampment",
+  "返回": "Back",
   "返回主菜单": "Return to Main Menu",
   "返回启动页": "Return to Launch Page",
   "返回启动页或关闭启动器时也会恢复 EAAC。\n\n": "EAAC is also restored when returning to the launch page or closing the launcher.\n\n",

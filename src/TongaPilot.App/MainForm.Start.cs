@@ -936,6 +936,7 @@ public sealed partial class MainForm
             // the start page. Removing the selected start page first makes the
             // tab control jump to Settings and briefly paints that page.
             _featureUiShown = true;
+            _navigationHistory.Clear();
             _tabs.SuspendLayout();
             try
             {
@@ -963,6 +964,7 @@ public sealed partial class MainForm
             // Set the flag before removing pages so the selected-tab handler
             // cannot start LAN discovery while pages are being detached.
             _featureUiShown = false;
+            _navigationHistory.Clear();
             _roomSession.Clear();
             _roomRoster.Clear();
             _runtimeSettings = null;
@@ -1018,7 +1020,10 @@ public sealed partial class MainForm
         if (!_featureUiShown)
         {
             if (_tabs is not null && _tabs.TabPages.Contains(_startTab))
+            {
+                _navigationHistory.Clear();
                 _tabs.SelectedTab = _startTab;
+            }
             return;
         }
 

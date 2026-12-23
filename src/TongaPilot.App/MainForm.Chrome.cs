@@ -125,6 +125,9 @@ public sealed partial class MainForm
         _returnToStartButton = MakeTopButton("返回启动页");
         _returnToStartButton.Visible = false;
         _returnToStartButton.Click += async (_, _) => await ReturnToStartAsync();
+        _backButton = MakeTopButton("返回");
+        _backButton.Visible = false;
+        _backButton.Click += (_, _) => ReturnToPreviousPage();
         _closeRoomTopButton = MakeTopButton("关闭房间");
         _closeRoomTopButton.Visible = false;
         _closeRoomTopButton.Click += async (_, _) => await CloseHostedRoomAsync();
@@ -133,6 +136,7 @@ public sealed partial class MainForm
         _returnRoomTopButton.Click += (_, _) => ReturnToHostedRoom();
 
         bar.Controls.Add(_closeRoomTopButton);
+        bar.Controls.Add(_backButton);
         bar.Controls.Add(_returnRoomTopButton);
         bar.Controls.Add(_returnToMainButton);
         bar.Controls.Add(_returnToStartButton);
@@ -341,8 +345,6 @@ public sealed partial class MainForm
 
         var selected = _tabs.SelectedTab;
         var onMainMenu = ReferenceEquals(selected, _mainMenuTab);
-        var onSettings = ReferenceEquals(selected, _settingsTab);
-        var onHelp = ReferenceEquals(selected, _pages.Find(PageIds.Help)?.View);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
         var onRotation = ReferenceEquals(selected, _pages.Find(PageIds.Rotation)?.View);
@@ -356,16 +358,63 @@ public sealed partial class MainForm
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
         var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings || onBotBehavior)) ||
                              (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole || onBotBehavior));
-        var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
-        var showReturnStart = (_featureUiShown || onSettings || onHelp) && !showCloseRoom && !showReturnRoom &&
-                              !onLanSetup && !onLanRoom;
+        var previous = _navigationHistory.Count > 0 ? _navigationHistory.Peek() : null;
+        var previousIsMainMenu = previous is not null && ReferenceEquals(previous, _mainMenuTab);
+        var onRoomControl = onRoomConsole || onLanRoom;
+        var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom && !previousIsMainMenu;
+        // Only the main menu keeps the launch-page exit. Every other page gets a
+        // contextual back button; room control pages use "关闭房间" instead, and
+        // when the main menu is the previous page the dedicated main-menu
+        // button would be redundant.
+        var showReturnStart = _featureUiShown && onMainMenu;
+        var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
+        _backButton.Visible = showBack;
         _closeRoomTopButton.Visible = showCloseRoom;
         _returnRoomTopButton.Visible = showReturnRoom;
         // The transparent HUD rail and its window buttons always stay in place;
         // only the contextual navigation buttons appear or disappear. Directory
         // refresh and tonga:// link entry live on the online room list page.
+    }
+
+    private void ReturnToPreviousPage()
+    {
+        if (_tabs is null)
+            return;
+
+        var current = _tabs.SelectedTab;
+        while (_navigationHistory.Count > 0)
+        {
+            var target = _navigationHistory.Pop();
+            if (target is null || target.IsDisposed || ReferenceEquals(target, current))
+                continue;
+            if (!_tabs.TabPages.Contains(target))
+                continue;
+
+            var page = _pages.FindByView(target);
+            if (page is not null)
+            {
+                if (page.IsFeaturePage && !_featureUiShown)
+                    continue;
+                if (!page.CanEnter(out _))
+                    continue;
+            }
+
+            _navigatingBack = true;
+            try
+            {
+                SelectTab(target);
+            }
+            finally
+            {
+                _navigatingBack = false;
+            }
+            return;
+        }
+
+        // No reachable history remains: hide the back button immediately.
+        UpdateNavigationChrome();
     }
 
     private void ReturnToHostedRoom()

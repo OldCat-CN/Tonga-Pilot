@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.27.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.27.2，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -55,6 +55,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 0.26.0 起在线/局域网房间列表共用 `RoomListPager` 分页：每页数量只允许 10/20/50，默认 20，保存在 `settings.json` 的 `roomListPageSize`（无效值回退 20）；筛选变化或切换每页数量回到第 1 页，目录/发现刷新保留当前页并钳制页码范围。列表只渲染当前页行，在线延迟探测、详情和选择只针对当前页；在线计数显示筛选命中数/目录总数，分页条显示当前页及筛选命中或发现总数。分页控件由页面通过 `SetState` 提供数量，不要在页面间互相引用或复制分页状态。
 - 0.26.1 起启动器先显示带图标的轻量加载窗口，再在 `Shown` 后构建可见 HUD 外壳（启动页、设置页和帮助页）：`MainForm` 构造函数只做轻量配置并设置 `AutoScaleMode=None`，可见外壳的 96 DPI 控件树构建完成后执行一次 `AutoScaleMode.Dpi` + `PerformAutoScale()` 并居中。不要恢复在构造/显示前同步构建可见外壳、查找 BFV、计算 `Tonga.dll` SHA-256 或解码背景；人机插件本地检查、`Tonga.dll` 哈希和背景渲染必须在完整窗口显示后执行，且不要移除延迟 DPI 缩放步骤。
 - 0.27.0 起在线房间列表筛选为结构化条件：名称/房间号文本框，地区/地图/模式/状态下拉框，以及“搜索”按钮；只有点击搜索或回车时才把控件值保存为已应用条件并重置到第 1 页，目录刷新、分页和每页数量变化继续使用已应用条件（不读取未提交的控件草稿）。地图/模式/地区选项从当前目录生成并在重建时保留选中值，地区代码经 `ServerRegionCatalog` 本地化显示（未知值保留原样）。功能页在加入页面容器前已按 96 DPI 构造、不参与窗体一次性 `PerformAutoScale`，因此分页每页下拉框和筛选输入/下拉框的固定宽度必须按 `DeviceDpi` 重新调整，避免 125%/150% DPI 下“20”被裁成一位。
+- 0.27.2 起顶部导航规则调整：仅“主菜单”顶部显示“返回启动页”；除主菜单和房间控制页外的页面在“返回主菜单”左侧显示“返回”，按访问顺序返回上一页（上一页不可进入时跳过并继续回退）；上一页是主菜单时隐藏“返回主菜单”；房间控制页（在线房间控制台、局域网房间控制，以及显示“关闭房间”的局域网房间设置）以“关闭房间”承担返回上一页，不显示“返回”。导航历史在功能页锁定/解锁和回到主菜单或启动页时清空。
 - 0.27.1 起 12 个 RCON 功能页改为延迟创建：启动时只创建启动页、设置页、帮助页和外壳，点击“开始游戏”后在 Steam/EA/BFV 启动等待期间由 UI 线程定时器逐页构建；`SetFeatureUi(true)` 前同步补齐全部功能页，初始/转发的 `tonga://` 链接处理需要时也补齐。`PageCatalog.CreateShellPages` 负责外壳/帮助页，`PageCatalog.CreateFeatureFactories` 按原显示顺序登记功能页工厂；`AppPageRegistry` 只保存已创建实例和待建工厂队列。新页面创建时必须完成当前语言本地化、主题/卡片包装、双缓冲和 `BindFromSettings`；不要用后台线程创建 WinForms 控件，也不要在启动时同步构造全部功能页。功能页仍不参与窗体一次性 `PerformAutoScale`，固定尺寸继续按 `DeviceDpi` 调整。
 - 0.17.0 起地图轮换页使用内嵌地图缩略图绘制“下一张地图”和轮转队列预览；解析仍以 `RotationText` 为准，格式无效时只显示错误提示。LAN 房间设置不再有独立“局域网显示名称”，服务器名称同时作为 TONGA 服务器名和局域网目录标签（1–32 字符）。
 - 0.13.1 起窗口渲染约束：不要恢复 `WS_EX_COMPOSITED` 整窗离屏合成；主窗口与页面/容器使用 `UiTheme.EnableDoubleBuffering` 开启逐控件双缓冲。全局背景只使用 `LauncherBackdrop` 的尺寸缓存/可复用预览缓存，实时拉伸期间不得在每个 `WM_SIZE` 上同步重建整窗背景，最终缓存由 `MainForm.Chrome` 节流并在后台生成；背景最终合成不要使用 `CompositingQuality.HighQuality`（会造成数百毫秒级整窗渐变）。`UiTextBox`/`UiNumericUpDown` 通过绘制透明父级背景实现切角，不要恢复随尺寸重建的 Win32 窗口区域；`HudComboBox` 的窗口区域只在尺寸/DPI 切角变化时更新，并保持非同步重绘。0.25.4 起 `LauncherTabPage`、`LauncherTabControl`、`LauncherCardPanel` 的背景由 `LauncherBackdrop` 和 `CardOverlayCache` 缓存直接绘制，`CachedSurfacePainter` 负责贴背景和外层卡片外观，不要再让整页透明父级链在每次子控件重绘时逐级回溯到主窗体；切页通过 `MainForm.SelectTab` 批量暂停整棵页面布局树，恢复并布局后再激活页面；不要在整页布局暂停期间调用 `OnActivated` 后只依赖外层一次 `PerformLayout`，否则 `OnActivated` 中切换控件可见性或修改 AutoSize 文案会保留空状态尺寸（在线房间控制台左侧设置区曾因此空白）。0.25.6 起由 `PagePrewarmer` 在窗口显示、功能页解锁、DPI 或尺寸稳定后空闲预热隐藏页（布局、可见子树句柄、卡片外观、旋转预览和列表缩略图），页面选中时取消对应预热项，不要在首次点击路径上恢复同步创建句柄或逐页重绘。玩家面板列宽、局域网房间列表列宽和主菜单工具栏按钮尺寸必须按 DPI/可用宽度适配。
@@ -125,7 +126,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 - 打开时只存在“启动”“设置与诊断”和“帮助”这类外壳工具页；功能页仍必须等“启动游戏”经过完整流程、直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
 - 0.7.1 起用户可见的消息/确认/输入弹窗统一使用 `UiMessageBox` + `HudDialog` 的 HUD 深色样式，不再直接调用原生 `MessageBox.Show`；弹窗文案保持动作导向的短句，具体异常和路径细节写入日志，不在界面堆叠实现细节。删除启动确认属明确需求，其他会切换游戏会话、覆盖文件或立即影响服务器的确认仍保留。
-- 返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。启动器不自动关闭 BFV。
+- 仅主菜单顶部提供“返回启动页”；返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。启动器不自动关闭 BFV。
 - 不要在启动前显示主菜单、在线/局域网房间页、控制台、管理等功能入口，也不要绕过解锁条件。不要为了页面截图或调试在提交代码中保留绕过启动/RCON 门禁的常驻入口；临时预览代码必须在验证后移除。
 
 ### EAAC 临时改名

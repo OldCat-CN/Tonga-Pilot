@@ -62,6 +62,11 @@ internal sealed class AppPageRegistry : IDisposable
     public AppPage? Find(string pageId) =>
         _byId.TryGetValue(pageId, out var page) ? page : null;
 
+    public AppPage? FindByView(Control? view) =>
+        view is LauncherTabPage tabPage && _byView.TryGetValue(tabPage, out var page)
+            ? page
+            : null;
+
     public T? Find<T>() where T : class => _pages.OfType<T>().FirstOrDefault();
 
     public void PrewarmView(Control? view)

@@ -65,8 +65,11 @@ public sealed partial class MainForm : Form, ILauncherHost
     private bool _botPluginOperationRunning;
     private Button _returnToStartButton = null!;
     private Button _returnToMainButton = null!;
+    private Button _backButton = null!;
     private Button _closeRoomTopButton = null!;
     private Button _returnRoomTopButton = null!;
+    private readonly Stack<LauncherTabPage> _navigationHistory = new();
+    private bool _navigatingBack;
     private LauncherTabControl _tabs = null!;
     private LauncherTabPage _startTab = null!;
     private LauncherTabPage? _mainMenuTab;
@@ -409,6 +412,17 @@ public sealed partial class MainForm : Form, ILauncherHost
     {
         if (_tabs is null || page is null || ReferenceEquals(_tabs.SelectedTab, page))
             return;
+        if (!_tabs.TabPages.Contains(page))
+            return;
+
+        // Record the page being left before the selection change so the
+        // navigation chrome evaluates the new page against its real history.
+        // Returning to the main menu or the start page restarts navigation.
+        var previous = _tabs.SelectedTab;
+        if (ReferenceEquals(page, _mainMenuTab) || ReferenceEquals(page, _startTab))
+            _navigationHistory.Clear();
+        else if (!_navigatingBack && previous is not null)
+            _navigationHistory.Push(previous);
 
         _prewarmer?.Cancel(page);
         _switchingPage = true;

@@ -8,6 +8,6 @@
 
 启动页的“安装或更新人机插件”依次尝试 GitHub `main.zip` 和 CNB 镜像 ZIP，不请求 GitHub REST API。它检查 ZIP 路径与插件结构，按纯上游文件内容计算 SHA-256 快照，再与纯上游基线、当前集成源码做三方合并。冲突时保留原文件。成功后将集成版部署至游戏实例，保留既有 `Shared/Config.lua`、`data` 和 modlist 中的其他项目。
 
-**许可说明**：本仓库及其 MIT 许可不自动授予 Bot 插件源码许可。检查时 MarneBF/Tonga-Bots 与 mkswel/Tonga-Bots-pro 均未提供独立 LICENSE 文件。源码在界面和文档中保留来源与提交号，公开分发仍需上游授权确认。
+**许可说明**：本仓库及其 **[GNU GPL v3.0](LICENSE)** 许可不自动授予 Bot 插件源码许可。检查时 MarneBF/Tonga-Bots 与 mkswel/Tonga-Bots-pro 均未提供独立 LICENSE 文件。
 
 `scripts/vendor-bots.py` 是早期开发辅助脚本，直接复制源码会覆盖桥接集成，不应用于升级。运行时更新逻辑由 `BotPluginUpdater` 实现，合并算法、模拟 GitHub 下载、归档穿越和保留行为桥接均纳入 Core 离线测试。

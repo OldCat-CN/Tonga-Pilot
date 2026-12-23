@@ -37,5 +37,6 @@
 
 - 项目总说明：[README.md](../README.md)
 - AGENTS 协作规范：[AGENTS.md](../AGENTS.md)
+- 玩家向版本更新说明：[releases/](releases/)（供 GitHub Release 和 `update-manifest.json` 使用）
 - 运行时伴随文件说明：[runtime/README.md](../runtime/README.md)
 - 运行时 LAN 补丁构建说明：[tools/TongaLanPatch/README.md](../tools/TongaLanPatch/README.md)

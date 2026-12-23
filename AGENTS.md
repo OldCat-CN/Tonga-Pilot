@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.1，开发版本，尚未发布为稳定版；最新稳定版 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。启动器自动更新功能正在开发中，当前版本尚未提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.2，开发版本，尚未发布为稳定版；最新稳定版 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。启动器自动更新功能正在开发中，当前版本尚未提供。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -153,7 +153,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 取消等待会立即恢复 EAAC，但不会撤销已经发出的启动请求。同一进程内 3 分钟复用窗口内再次点击时必须先重新临时处理 EAAC，再继续等待原请求，不重复发起启动方式请求；复用请求同时记录启动方式，切换启动方式后只能继续等待原请求（切回原方式）或等待窗口过期，不能把旧请求当成新方式的结果。超出窗口后才允许重新发起。复用窗口不是等待超时。
 - 不再提供“连接游戏”按钮或“关闭启动器后可直接重新连接”的承诺。BFV 已运行、`Tonga.dll` 已加载时，启动页只用“启动游戏”尝试附加并认证 RCON；真实测试确认 TONGA 在最后一个控制连接断开后可能停止接受新的控制连接（即使 11790 仍在监听）。没有 listener 时必须立即提示完全退出 BFV 后重新启动；有 listener 但认证失败时按连接失败处理并建议重启 BFV。除用户明确要求并确认关闭语义外，不要擅自增加后台常驻 RCON 连接/托盘进程来实现复连。
 - 模块状态区分已加载、未加载、无法读取。`Unknown` 不能当作“未加载”；已有本地控制 listener 时应跳过注入直接尝试 RCON，找不到 listener 时提示用户先退出 BFV。
-- 启动器运行时不修改、替换或下载 `Tonga.dll`；随附副本的更新只能由维护者通过 `tools/TongaLanPatch` 从验证基线构建并同步哈希/文档。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。
+- 启动器当前版本运行时不修改、替换或下载 `Tonga.dll`。后续启动器自动更新功能实现后，仅允许在完整发布包更新流程中，于 BFV 已退出且更新清单哈希校验通过后替换启动器目录中的随附 `Tonga.dll`；随附运行时仍必须由维护者通过 `tools/TongaLanPatch` 从验证基线构建并同步哈希/文档。不得借此单独下载运行时，也不得修改 `%APPDATA%\TONGA\Tonga.dll`、用户显式选择的运行时路径或 BFV 游戏目录中的文件。启动器默认优先使用启动器目录随附的静态 `Tonga.dll`，其次回退 `%APPDATA%\TONGA\Tonga.dll`，用户显式选择的路径优先；路径和哈希用于展示/校验，注入目标必须来自启动器目录、回退位置或用户确认的本机文件。
 
 ### 本地控制协议
 
@@ -177,9 +177,9 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 独立“服务器设置”页是房主页：必须存在在线或局域网房主会话，`ServerSettingsPage.CanEnter` 在导航前校验，入口仅位于在线/局域网房间控制页；非房主不能进入，但仍可在在线/局域网房间设置页右侧的嵌入式面板中编辑本地规则 profile。服务器设置页保存到启动器规则 profile；`应用到主机` 仅在检测到在线/LAN 房主会话且 RCON 已认证时可用，先保存再发送 `serversettings`，发送成功只能表述为“已发送”，不能写成游戏内已生效。主机页/房间页的兵力值、回合时间和禁用准备阶段与规则 profile 通过 `HostSettingsRuleSync` 共用值；不能重新建立独立的 `Tonga.cfg` 持久化来源。服务器规则页只展示 BFV 官方 6 类结构化设置（战地一遗留项已移除）；Tonga 扩展字段保留在规则 profile 中但右侧面板不再显示，其中 `Game.DisablePreRound` 由房间设置左侧复选框维护。官方未实现项保留灰显占位且不参与持久化/发送，原始文本和旧 `ServerSettings.txt` 兼容 API 保留在 Core，但界面不再提供原始文本编辑或导入入口，未知/自定义行仍需在 profile 和发送文本中保留。
 - `%APPDATA%\TONGA\lan-mode.bin` 是启动器为 LAN 运行时模式写入的 312 字节、15 分钟过期会话文件（由 `LanRuntimeMode` 生成，随附运行时只读）。房主停止/断线/退出时清理；不得将其内容写入日志或迁移到启动器数据目录。
 - 启动器自己的数据默认保存在 `%LOCALAPPDATA%\TongaPilot`：`settings.json`、`profiles\room.json`、`profiles\server-settings.json` 和 `logs\launcher.log`；不再探测程序目录写权限，显式便携数据目录仅作为 API/调用方选项保留。首次启动由 `LauncherDataMigration` 从旧程序目录和 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器文件，保留旧文件；旧 `settings.json` 的地图/模式/UseProxy 迁移到房间 profile。不迁移 TONGA 运行时文件、不复制 `Tonga.cfg`/`ServerSettings.txt`。写入使用临时文件后原子替换，UTF-8 无 BOM，保持现有 JSON 格式。
-- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前为 Tonga-Admin-V9 + LAN 补丁 + 专长重置修复构建，记录哈希为 `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`（9,430,528 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
+- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前为 Tonga-Admin-V9 + LAN 补丁 + 专长重置修复构建，记录哈希为 `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`（9,430,528 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；除后续启动器自动更新在完整发布包更新中替换启动器目录随附副本外，不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
 - `rcon_pass` 视为秘密：不要打印到日志、控制台或异常消息，也不要提交任何真实密码、令牌、用户目录内容或本机路径。
-- 不要覆盖原始 `TongaLauncher.exe` 或 `%APPDATA%\TONGA\Tonga.dll` 等用户运行时文件；随附副本的更新只按 `tools/TongaLanPatch` 的基线/哈希流程进行。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
+- 不要覆盖原始 `TongaLauncher.exe` 或 `%APPDATA%\TONGA\Tonga.dll` 等用户运行时文件；随附副本的常规升级来源仍按 `tools/TongaLanPatch` 的基线/哈希流程生成，后续自动更新功能只能在完整发布包更新中替换启动器目录随附副本，不得改动用户副本或游戏目录。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
 
 ## 版本号与发布协同
 

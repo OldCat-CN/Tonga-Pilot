@@ -130,7 +130,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ```
 
 - **Data locations and migration**: The launcher uses `%LOCALAPPDATA%\TongaPilot` by default. On first launch, it imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`; the old files are kept. Map/mode/proxy options in old settings are migrated to room defaults. TONGA runtime data is not copied to the launcher directory; `Tonga.cfg` host defaults and `ServerSettings.txt` must be imported explicitly in the UI, and join passwords or RCON passwords are not imported.
-- **`Tonga.dll` load priority**: `user-selected path` > `Tonga.dll beside the launcher` > `%APPDATA%\TONGA\Tonga.dll`. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. The launcher does not automatically delete or overwrite an old copy.
+- **`Tonga.dll` load priority**: `user-selected path` > `Tonga.dll beside the launcher` > `%APPDATA%\TONGA\Tonga.dll`. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. The current launcher version does not automatically delete or overwrite an old copy.
 
 ---
 

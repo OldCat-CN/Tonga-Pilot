@@ -2,7 +2,7 @@
 
 Tonga-Bots人机插件的Tonga-Pilot随附版本，是基于Tonga-Bots-base即 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 分支（
 基准提交为 [`f5f27f6421ba2a6d610e51403421359d59c663a8`](https://github.com/MarneBF/Tonga-Bots/commit/f5f27f6421ba2a6d610e51403421359d59c663a8)
-（2026-12-18 UTC，#64）。[插件清单](plugin.json) 沿用上游名称 `Tonga-Bots` 和版本号 `0.1.0`。）所适配得到的Tonga-Pilot随附版人机插件，相对于Tonga-Bots-base通过脚本添加了!bots behavior系列指令，以及对接了启动器对应的bot行为滑块组件。
+（2026-12-18 UTC，#64）。[插件清单](plugin.json) 沿用上游名称 `Tonga-Bots` 和版本号 `0.1.0`）所适配得到的Tonga-Pilot随附版人机插件，相对于Tonga-Bots-base通过脚本添加了!bots behavior系列指令，以及对接了启动器对应的bot行为滑块组件。
 
 ## 运行时调整 Bot 行为
 

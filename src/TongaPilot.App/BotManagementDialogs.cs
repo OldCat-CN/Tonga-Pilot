@@ -9,7 +9,7 @@ internal static class BotManagementDialogs
     public static DialogResult ShowUpgrade(IWin32Window owner, string instance) =>
         UiMessageBox.Show(owner, Loc.F(
             "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n游戏目录：{0}\n\n联网更新会下载并合并最新上游源码。安装随附版会直接使用本启动器附带的集成插件，无需联网。\n\n两种方式都会备份原插件，保留配置、数据和其他插件登记项。安装后请重新开局。",
-            instance), Loc.T("安装或更新人机插件"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
+            instance), Loc.T("更新人机插件"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
             (Loc.T("联网更新"), Loc.T("安装随附版")));
 
     public static BotCountChoice? ShowAdd(IWin32Window owner) =>

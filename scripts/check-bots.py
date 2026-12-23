@@ -25,6 +25,8 @@ for path in (
     root / "src/TongaPilot.App/Pages/Tools/BotBehaviorPage.cs",
     root / "src/TongaPilot.App/RoomPlayerControl.cs",
     root / "src/TongaPilot.App/BotManagementDialogs.cs",
+    root / "src/TongaPilot.App/BotPluginStatusCard.cs",
+    root / "src/TongaPilot.App/MainForm.Start.cs",
     root / "src/TongaPilot.Core/BotBehaviorCatalog.cs",
 ):
     for match in re.findall(r'"([^"\n]*[\u4e00-\u9fff][^"\n]*)"', path.read_text(encoding="utf-8-sig")):

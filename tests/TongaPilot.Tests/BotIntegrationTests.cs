@@ -128,16 +128,18 @@ internal static partial class Program
         await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: false, upstreamUnchanged: true);
         await RunBotPluginUpdateScenario(conflict: true, maliciousArchive: false);
         await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: true);
+        await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: false, refsUnavailable: true);
     }
 
     private static async Task RunBotPluginUpdateScenario(bool conflict, bool maliciousArchive,
-        bool githubUnavailable = false, bool upstreamUnchanged = false)
+        bool githubUnavailable = false, bool upstreamUnchanged = false, bool refsUnavailable = false)
     {
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotBotUpdate-" + Guid.NewGuid().ToString("N"));
         var botsRoot = Path.Combine(root, "bots");
         var bundle = Path.Combine(botsRoot, "Tonga-Bots");
         var baseline = Path.Combine(botsRoot, "Tonga-Bots-base");
         var baseCommit = new string('a', 40);
+        var latestCommit = new string('b', 40);
         Directory.CreateDirectory(bundle);
         Directory.CreateDirectory(baseline);
         try
@@ -170,20 +172,50 @@ internal static partial class Program
             if (!upstreamUnchanged)
                 archiveFiles["Server/Latest.lua"] = "return true\n";
             var zip = CreateBotSourceZip(archiveFiles, maliciousArchive);
+            var cnbZip = CreateBotSourceZip(archiveFiles, maliciousArchive, wrapped: false);
             var requests = new List<string>();
-            using var client = new HttpClient(new BotArchiveHandler(zip, githubUnavailable, requests));
+            using var client = new HttpClient(new BotArchiveHandler(
+                zip, cnbZip, githubUnavailable, requests, latestCommit, refsUnavailable));
             var updater = new BotPluginUpdater(client);
             var rejected = false;
             BotPluginUpdateResult? result = null;
-            try { result = await updater.UpdateBundledAsync(bundle); }
+            var progress = new ProgressRecorder();
+            BotPluginUpdateCheck? check = null;
+            if (!refsUnavailable)
+            {
+                check = await updater.CheckForUpdateAsync();
+                Check(check.Commit == latestCommit &&
+                      check.Source == (githubUnavailable ? "CNB" : "GitHub"),
+                    "updater resolves the main commit without downloading an archive");
+                Check(requests.All(x => !x.Contains(".zip", StringComparison.OrdinalIgnoreCase)),
+                    "update check does not download the plugin archive");
+            }
+            try { result = await updater.UpdateBundledAsync(bundle, check, progress); }
             catch (BotPluginMergeConflictException) { rejected = true; }
             catch (IOException) when (maliciousArchive) { rejected = true; }
 
             Check(requests.All(x => !x.Contains("api.github.com", StringComparison.OrdinalIgnoreCase)),
                 "updater avoids GitHub REST API requests");
-            Check(requests.FirstOrDefault()?.StartsWith(
-                "https://github.com/MarneBF/Tonga-Bots/archive/refs/heads/main.zip", StringComparison.Ordinal) == true,
-                "updater downloads the GitHub main branch archive directly");
+            if (refsUnavailable)
+                Check(requests.Any(x => x.EndsWith(
+                          "https://github.com/MarneBF/Tonga-Bots/archive/refs/heads/main.zip",
+                          StringComparison.Ordinal)) &&
+                      result is { Commit: null, Changed: true },
+                    "ref discovery failure falls back to a branch archive without inventing a commit");
+            else if (conflict)
+            {
+                Check(requests.Any(x => x.Contains(latestCommit, StringComparison.Ordinal)),
+                    "updater downloads the commit resolved by the update check");
+            }
+            else
+            {
+                Check(requests.Any(x => x.EndsWith(
+                          (githubUnavailable
+                              ? "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/"
+                              : "https://github.com/MarneBF/Tonga-Bots/archive/") +
+                          latestCommit + ".zip", StringComparison.Ordinal)),
+                    "updater downloads a commit-pinned archive from the checked source");
+            }
 
             if (conflict || maliciousArchive)
             {
@@ -197,10 +229,18 @@ internal static partial class Program
 
             if (upstreamUnchanged)
             {
-                Check(result is { Changed: false, UpdatedFiles: 0 } && result.Source == "GitHub",
+                Check(result is { Changed: false, UpdatedFiles: 0, Commit: not null } && result.Source == "GitHub" &&
+                      string.Equals(result.Commit, latestCommit, StringComparison.Ordinal),
                     "identical branch archive is detected by its source snapshot");
                 Check(File.ReadAllText(Path.Combine(bundle, "Server", "init.lua")) == currentInit,
                     "unchanged upstream archive leaves integrated source intact");
+                Check(File.ReadAllText(Path.Combine(botsRoot, "upstream-base.json"))
+                          .Contains(latestCommit, StringComparison.Ordinal),
+                    "unchanged archive still records the resolved commit");
+                Check(progress.Events.Any(x => x.Stage == BotPluginUpdateStage.Downloading &&
+                                               x.BytesReceived == zip.Length &&
+                                               x.Source == "GitHub"),
+                    "download reports real archive progress");
                 return;
             }
 
@@ -208,9 +248,17 @@ internal static partial class Program
                 result.Source == (githubUnavailable ? "CNB" : "GitHub"),
                 "updater records a source snapshot and archive source");
             if (githubUnavailable)
-                Check(requests.Count == 2 && requests[1].StartsWith(
-                    "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/refs/heads/main.zip", StringComparison.Ordinal),
+                Check(requests.Any(x => x.StartsWith(
+                          "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/" + latestCommit,
+                          StringComparison.Ordinal)),
                     "updater falls back to CNB after GitHub fails");
+            else if (!refsUnavailable)
+                Check(result is { Commit: not null } &&
+                      string.Equals(result.Commit, latestCommit, StringComparison.Ordinal),
+                    "successful update reports the resolved commit");
+            Check(progress.Events.Any(x => x.Stage == BotPluginUpdateStage.Verifying) &&
+                  progress.Events.Any(x => x.Stage == BotPluginUpdateStage.Merging),
+                "update reports verification and merge stages");
             var mergedInit = File.ReadAllText(Path.Combine(bundle, "Server", "init.lua"));
             Check(mergedInit.Contains("upstream v2", StringComparison.Ordinal) &&
                   mergedInit.Contains("LauncherBridge", StringComparison.Ordinal), "updater merges upstream and launcher hook");
@@ -219,9 +267,18 @@ internal static partial class Program
             Check(File.ReadAllText(Path.Combine(bundle, "tests", "keep.txt")) == "retained", "updater retains local Lua tests");
             Check(File.ReadAllText(Path.Combine(baseline, "Server", "init.lua")) == upstreamInit,
                 "updater advances its pristine merge baseline");
-            Check(File.ReadAllText(Path.Combine(botsRoot, "upstream-base.json"))
-                .Contains("snapshotSha256", StringComparison.Ordinal),
-                "updater records a source snapshot instead of a GitHub API commit");
+            var updatedMetadata = File.ReadAllText(Path.Combine(botsRoot, "upstream-base.json"));
+            Check(updatedMetadata.Contains("snapshotSha256", StringComparison.Ordinal) &&
+                  (refsUnavailable
+                      ? !updatedMetadata.Contains("\"commit\"", StringComparison.Ordinal)
+                      : updatedMetadata.Contains(latestCommit, StringComparison.Ordinal)),
+                "updater records the verified commit with its source snapshot");
+            var bundledIdentity = BotPluginUpdater.ReadBundledIdentity(bundle, "0.22.0");
+            Check(bundledIdentity is { LauncherVersion: "0.22.0" } &&
+                  (refsUnavailable
+                      ? bundledIdentity.UpstreamCommit is null && bundledIdentity.UpstreamSnapshotSha256 is not null
+                      : string.Equals(bundledIdentity.UpstreamCommit, latestCommit, StringComparison.Ordinal)),
+                "bundled identity exposes the verified commit for installed metadata");
         }
         finally
         {
@@ -295,12 +352,22 @@ internal static partial class Program
         File.WriteAllText(path, text, new UTF8Encoding(false));
     }
 
-    private static byte[] CreateBotSourceZip(IReadOnlyDictionary<string, string> files, bool malicious)
+    private static byte[] CreateBotSourceZip(
+        IReadOnlyDictionary<string, string> files,
+        bool malicious,
+        bool wrapped = true)
     {
         using var memory = new MemoryStream();
         using (var zip = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
         {
-            const string prefix = "Tonga-Bots-main/";
+            var prefix = wrapped ? "Tonga-Bots-main/" : string.Empty;
+            if (!wrapped)
+            {
+                using (var metadata = zip.CreateEntry(".github/ISSUE_TEMPLATE/config.yml").Open())
+                    metadata.Write("blank_issues_enabled: false\n"u8);
+                using (var gitignore = zip.CreateEntry(".gitignore").Open())
+                    gitignore.Write("*.log\n"u8);
+            }
             foreach (var pair in files)
             {
                 var entry = zip.CreateEntry(prefix + pair.Key);
@@ -318,25 +385,77 @@ internal static partial class Program
         return memory.ToArray();
     }
 
-    private sealed class BotArchiveHandler(byte[] archive, bool githubUnavailable, List<string> requests) : HttpMessageHandler
+    private sealed class ProgressRecorder : IProgress<BotPluginUpdateProgress>
+    {
+        public List<BotPluginUpdateProgress> Events { get; } = new();
+
+        public void Report(BotPluginUpdateProgress value) => Events.Add(value);
+    }
+
+    private sealed class BotArchiveHandler(
+        byte[] archive,
+        byte[] cnbArchive,
+        bool githubUnavailable,
+        List<string> requests,
+        string latestCommit,
+        bool refsUnavailable = false) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var uri = request.RequestUri?.ToString() ?? "";
             requests.Add(uri);
-            if (request.RequestUri?.Host == "github.com" &&
-                request.RequestUri.AbsolutePath == "/MarneBF/Tonga-Bots/archive/refs/heads/main.zip" && githubUnavailable)
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+            if (request.RequestUri is { } requestUri)
+            {
+                if (requestUri.AbsolutePath.EndsWith("/info/refs", StringComparison.Ordinal))
                 {
-                    Content = new StringContent("GitHub rate limit exceeded")
-                });
-            if (request.RequestUri?.Host == "github.com" &&
-                request.RequestUri.AbsolutePath == "/MarneBF/Tonga-Bots/archive/refs/heads/main.zip")
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) });
-            if (request.RequestUri?.Host == "cnb.cool" &&
-                request.RequestUri.AbsolutePath == "/dm_tomhe/Tonga-Bots/-/git/archive/refs/heads/main.zip")
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) });
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+                    if (refsUnavailable)
+                        return NotFound();
+                    if (requestUri.Host == "github.com" && githubUnavailable)
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Forbidden)
+                        {
+                            Content = new StringContent("GitHub unavailable")
+                        });
+                    if (requestUri.Host is "github.com" or "cnb.cool")
+                        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                        {
+                            Content = new StringContent(GitRefResponse(latestCommit), Encoding.ASCII, "text/plain")
+                        });
+                }
+
+                if (requestUri.Host == "github.com" &&
+                    requestUri.AbsolutePath == "/MarneBF/Tonga-Bots/archive/refs/heads/main.zip")
+                    return githubUnavailable ? NotFound() : Archive();
+                if (requestUri.Host == "github.com" &&
+                    requestUri.AbsolutePath == "/MarneBF/Tonga-Bots/archive/" + latestCommit + ".zip")
+                    return githubUnavailable ? NotFound() : Archive();
+                if (requestUri.Host == "cnb.cool" &&
+                    requestUri.AbsolutePath == "/dm_tomhe/Tonga-Bots/-/git/archive/refs/heads/main.zip")
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent(cnbArchive)
+                    });
+                if (requestUri.Host == "cnb.cool" &&
+                    requestUri.AbsolutePath == "/dm_tomhe/Tonga-Bots/-/git/archive/" + latestCommit + ".zip")
+                    return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new ByteArrayContent(cnbArchive)
+                    });
+            }
+            return NotFound();
+        }
+
+        private Task<HttpResponseMessage> Archive() => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(archive)
+        });
+
+        private static Task<HttpResponseMessage> NotFound() => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.NotFound));
+
+        private static string GitRefResponse(string commit)
+        {
+            var line = commit + " refs/heads/main\n";
+            return "001e# service=git-upload-pack\n0000" + (line.Length + 4).ToString("x4") + line;
         }
     }
 }

@@ -287,7 +287,7 @@ internal sealed class HelpPage : AppPage
     {
         return CreateTopicPanel(
             BuildInfoCard("安装与更新",
-                "• 完全退出 BFV，在启动页点击“安装或更新人机插件”，确认游戏目录并等待完成。\n" +
+                "• 完全退出 BFV，在启动页点击“安装人机插件”或“更新人机插件”，确认游戏目录并等待完成。\n" +
                 "• 安装或更换插件代码后，重新启动游戏并创建房主对局；只调整参数或增减 Bot 不需要重开。\n" +
                 "• 现有配置、data 数据和其他 modlist 条目会保留。"),
             BuildInfoCard("页面与按钮",

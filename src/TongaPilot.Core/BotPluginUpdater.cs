@@ -6,7 +6,22 @@ using System.Text.Json;
 
 namespace TongaPilot.Core;
 
-public sealed record BotPluginUpdateResult(string Snapshot, int UpdatedFiles, bool Changed, string Source);
+public sealed record BotPluginUpdateResult(string? Commit, string Snapshot, int UpdatedFiles, bool Changed, string Source);
+
+public sealed record BotPluginUpdateCheck(string Commit, string Source);
+
+public enum BotPluginUpdateStage
+{
+    Downloading,
+    Verifying,
+    Merging
+}
+
+public sealed record BotPluginUpdateProgress(
+    BotPluginUpdateStage Stage,
+    string? Source,
+    long BytesReceived,
+    long? TotalBytes);
 
 public sealed class BotPluginMergeConflictException(string relativePath)
     : IOException($"Upstream and local Bot integration both changed {relativePath}.")
@@ -22,21 +37,90 @@ public sealed class BotPluginMergeConflictException(string relativePath)
 public sealed class BotPluginUpdater
 {
     private const string Repository = "https://github.com/MarneBF/Tonga-Bots";
-    private const string GithubArchiveUrl = Repository + "/archive/refs/heads/main.zip";
-    private const string CnbArchiveUrl = "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/refs/heads/main.zip";
+    private const string Branch = "main";
+    private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(7);
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(15);
-    private static readonly (string Name, string Url)[] DownloadSources =
+    private static readonly Source[] DownloadSources =
     [
-        ("GitHub", GithubArchiveUrl),
-        ("CNB", CnbArchiveUrl)
+        new("GitHub",
+            "https://github.com/MarneBF/Tonga-Bots.git/info/refs?service=git-upload-pack",
+            "https://github.com/MarneBF/Tonga-Bots/archive/{0}.zip",
+            "https://github.com/MarneBF/Tonga-Bots/archive/refs/heads/main.zip"),
+        new("CNB",
+            "https://cnb.cool/dm_tomhe/Tonga-Bots.git/info/refs?service=git-upload-pack",
+            "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/{0}.zip",
+            "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/refs/heads/main.zip")
     ];
     private static readonly HttpClient SharedClient = CreateClient();
     private readonly HttpClient _client;
+    private readonly string? _productVersion;
 
-    public BotPluginUpdater(HttpClient? client = null) => _client = client ?? SharedClient;
+    public BotPluginUpdater(HttpClient? client = null, string? productVersion = null)
+    {
+        _client = client ?? SharedClient;
+        _productVersion = productVersion;
+    }
+
+    private sealed record Source(string Name, string RefsUrl, string CommitArchiveUrl, string BranchArchiveUrl)
+    {
+        public string ArchiveUrl(string? commit) => commit is null
+            ? BranchArchiveUrl
+            : string.Format(CommitArchiveUrl, commit);
+    }
+
+    private sealed record UpstreamMetadata(string? Commit, string? SnapshotSha256);
+
+    /// <summary>
+    /// Reads the public main ref without downloading the source archive. No
+    /// GitHub REST API is used; the response is the normal Git ref advert.
+    /// </summary>
+    public async Task<BotPluginUpdateCheck> CheckForUpdateAsync(CancellationToken cancellationToken = default)
+    {
+        var errors = new List<string>();
+        foreach (var source in DownloadSources)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(CheckTimeout);
+            try
+            {
+                var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
+                return new(commit, source.Name);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                errors.Add($"{source.Name}: ref check timed out after {(int)CheckTimeout.TotalSeconds} seconds");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException)
+            {
+                errors.Add($"{source.Name}: {ex.Message}");
+            }
+        }
+
+        throw new IOException("Could not read the Tonga-Bots main commit from GitHub or CNB. " +
+            string.Join(" | ", errors));
+    }
+
+    /// <summary>
+    /// Updates the launcher bundle. When a commit is known, only that immutable
+    /// commit archive is accepted. If no commit can be resolved, the legacy
+    /// branch archive remains available, but the result and metadata carry no
+    /// commit and the UI must not present one as verified.
+    /// </summary>
+    public async Task<BotPluginUpdateResult> UpdateBundledAsync(
+        string bundledPluginDirectory,
+        IProgress<BotPluginUpdateProgress>? progress = null,
+        CancellationToken cancellationToken = default) =>
+        await UpdateBundledAsync(bundledPluginDirectory, null, progress, cancellationToken).ConfigureAwait(false);
 
     public async Task<BotPluginUpdateResult> UpdateBundledAsync(
         string bundledPluginDirectory,
+        BotPluginUpdateCheck? knownLatest,
+        IProgress<BotPluginUpdateProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
         var bundled = Path.GetFullPath(bundledPluginDirectory);
@@ -57,9 +141,9 @@ public sealed class BotPluginUpdater
         var baseFiles = ReadPluginFiles(baseline);
         var currentFiles = ReadPluginFiles(bundled);
         var baseSnapshot = ComputeSnapshot(baseFiles);
-        var recordedBaseSnapshot = ReadBaseSnapshot(metadataPath);
-        if (recordedBaseSnapshot is not null &&
-            !string.Equals(recordedBaseSnapshot, baseSnapshot, StringComparison.OrdinalIgnoreCase))
+        var metadata = ReadBaseMetadata(metadataPath);
+        if (metadata.SnapshotSha256 is not null &&
+            !string.Equals(metadata.SnapshotSha256, baseSnapshot, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The bundled upstream snapshot metadata does not match its baseline files.");
         var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
         var incoming = Path.Combine(work, "incoming");
@@ -69,7 +153,34 @@ public sealed class BotPluginUpdater
 
         try
         {
-            var source = await DownloadAndExtractLatestAsync(incoming, cancellationToken).ConfigureAwait(false);
+            string? commit = knownLatest?.Commit;
+            string? preferredSource = knownLatest?.Source;
+            if (commit is not null)
+                ValidateCommit(commit);
+            if (commit is null)
+            {
+                try
+                {
+                    var check = await CheckForUpdateAsync(cancellationToken).ConfigureAwait(false);
+                    commit = check.Commit;
+                    preferredSource = check.Source;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (IOException)
+                {
+                    // Ref discovery can be blocked while a branch archive is
+                    // still available. Keep that fallback, but do not invent a
+                    // commit for the downloaded content.
+                }
+            }
+
+            var downloaded = await DownloadAndExtractLatestAsync(incoming, commit, preferredSource, progress,
+                cancellationToken).ConfigureAwait(false);
+            progress?.Report(new(BotPluginUpdateStage.Merging, downloaded.Source,
+                downloaded.Bytes, downloaded.Bytes));
             Directory.CreateDirectory(merged);
             Directory.CreateDirectory(nextBase);
 
@@ -102,10 +213,16 @@ public sealed class BotPluginUpdater
 
             var changed = updated > 0 || !string.Equals(baseSnapshot, latestSnapshot, StringComparison.OrdinalIgnoreCase);
             if (!changed)
-                return new(latestSnapshot, 0, false, source);
+            {
+                if (!string.Equals(metadata.Commit, commit, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(metadata.SnapshotSha256, latestSnapshot, StringComparison.OrdinalIgnoreCase))
+                    WriteBaseMetadata(metadataPath, commit, latestSnapshot);
+                return new(commit, latestSnapshot, 0, false, downloaded.Source);
+            }
 
-            ReplaceBundleAndBaseline(bundled, merged, baseline, nextBase, metadataPath, latestSnapshot, work);
-            return new(latestSnapshot, updated, true, source);
+            ReplaceBundleAndBaseline(bundled, merged, baseline, nextBase, metadataPath,
+                commit, latestSnapshot, work);
+            return new(commit, latestSnapshot, updated, true, downloaded.Source);
         }
         finally
         {
@@ -114,19 +231,33 @@ public sealed class BotPluginUpdater
         }
     }
 
-    private async Task<string> DownloadAndExtractLatestAsync(string destination, CancellationToken token)
+    private async Task<(string Source, long Bytes)> DownloadAndExtractLatestAsync(
+        string destination,
+        string? commit,
+        string? preferredSource,
+        IProgress<BotPluginUpdateProgress>? progress,
+        CancellationToken token)
     {
         var errors = new List<string>();
-        foreach (var source in DownloadSources)
+        IEnumerable<Source> sources = string.IsNullOrWhiteSpace(preferredSource)
+            ? DownloadSources
+            : DownloadSources.OrderByDescending(x =>
+                string.Equals(x.Name, preferredSource, StringComparison.OrdinalIgnoreCase));
+        foreach (var source in sources)
         {
             token.ThrowIfCancellationRequested();
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
             attempt.CancelAfter(DownloadTimeout);
             try
             {
-                var archive = await DownloadSourceAsync(source.Url, attempt.Token).ConfigureAwait(false);
+                var archive = await DownloadSourceAsync(source.ArchiveUrl(commit), source.Name, progress, attempt.Token)
+                    .ConfigureAwait(false);
+                if (Directory.Exists(destination))
+                    Directory.Delete(destination, recursive: true);
+                progress?.Report(new(BotPluginUpdateStage.Verifying, source.Name,
+                    archive.LongLength, archive.LongLength));
                 await ExtractPluginAsync(archive, destination, token).ConfigureAwait(false);
-                return source.Name;
+                return (source.Name, archive.LongLength);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -146,19 +277,29 @@ public sealed class BotPluginUpdater
             }
         }
 
-        throw new IOException("Could not fetch a valid Tonga-Bots main archive from GitHub or CNB. " +
+        var target = commit is null ? "branch" : $"commit {commit}";
+        throw new IOException($"Could not fetch a valid Tonga-Bots {target} archive from GitHub or CNB. " +
             string.Join(" | ", errors));
     }
 
-    private async Task<byte[]> DownloadSourceAsync(string url, CancellationToken token)
+    private async Task<byte[]> DownloadSourceAsync(
+        string url,
+        string sourceName,
+        IProgress<BotPluginUpdateProgress>? progress,
+        CancellationToken token)
     {
-        using var response = await _client.GetAsync(url,
+        using var request = CreateRequest(url);
+        using var response = await _client.SendAsync(request,
             HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is > 64 * 1024 * 1024)
+        var total = response.Content.Headers.ContentLength;
+        if (total > 64 * 1024 * 1024)
             throw new InvalidDataException("The upstream Bot source archive is unexpectedly large.");
+        if (total < 0)
+            total = null;
+        progress?.Report(new(BotPluginUpdateStage.Downloading, sourceName, 0, total));
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var memory = new MemoryStream();
+        using var memory = new MemoryStream(total is { } length ? (int)Math.Min(length, int.MaxValue) : 0);
         var buffer = new byte[64 * 1024];
         while (true)
         {
@@ -167,8 +308,47 @@ public sealed class BotPluginUpdater
             if (memory.Length + read > 64 * 1024 * 1024)
                 throw new InvalidDataException("The upstream Bot source archive is unexpectedly large.");
             memory.Write(buffer, 0, read);
+            progress?.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
         }
         return memory.ToArray();
+    }
+
+    private async Task<string> ReadMainCommitAsync(string url, CancellationToken token)
+    {
+        using var request = CreateRequest(url);
+        using var response = await _client.SendAsync(request,
+            HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength is > 1024 * 1024)
+            throw new InvalidDataException("The upstream Git ref response is unexpectedly large.");
+        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+        using var memory = new MemoryStream();
+        var buffer = new byte[16 * 1024];
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
+            if (read == 0) break;
+            if (memory.Length + read > 1024 * 1024)
+                throw new InvalidDataException("The upstream Git ref response is unexpectedly large.");
+            memory.Write(buffer, 0, read);
+        }
+
+        var text = Encoding.UTF8.GetString(memory.ToArray());
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text,
+            @"([0-9a-fA-F]{40}) refs/heads/" + Branch + @"(?:\x00|\r?\n)",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (!match.Success)
+            throw new InvalidDataException("The upstream Git ref response did not contain the main branch commit.");
+        var commit = match.Groups[1].Value.ToLowerInvariant();
+        ValidateCommit(commit);
+        return commit;
+    }
+
+    private static void ValidateCommit(string commit)
+    {
+        if (commit.Length != 40 || commit.Any(c => !Uri.IsHexDigit(c)))
+            throw new InvalidDataException("The upstream commit id is invalid.");
     }
 
     private static async Task ExtractPluginAsync(byte[] archive, string destination, CancellationToken token)
@@ -178,8 +358,13 @@ public sealed class BotPluginUpdater
         using var zip = new ZipArchive(memory, ZipArchiveMode.Read);
         if (zip.Entries.Count > 2048 || zip.Entries.Sum(entry => entry.Length) > 128L * 1024 * 1024)
             throw new InvalidDataException("The upstream Bot archive expands beyond the allowed size.");
-        string? archiveRoot = null;
-        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // GitHub wraps source in Tonga-Bots-<ref>/ while CNB archives the same
+        // repository at the root. Detect one supported layout and ignore
+        // unrelated top-level metadata (for example .github) without treating
+        // it as a second root.
+        var entries = new List<(ZipArchiveEntry Entry, string Normalized, string[] Segments)>();
+        var directPlugin = false;
+        var wrappedRoots = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in zip.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -189,15 +374,44 @@ public sealed class BotPluginUpdater
             var segments = normalized.Split('/');
             if (segments.Any(x => x is ".." or "."))
                 throw new InvalidDataException("The upstream archive contains a path traversal entry.");
-            if (segments.Length < 2)
+            entries.Add((entry, normalized, segments));
+            if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
                 continue;
+            if (IsPluginPath(normalized))
+                directPlugin = true;
+            else if (segments.Length >= 2 &&
+                     IsPluginPath(string.Join('/', segments.Skip(1))))
+                wrappedRoots.Add(segments[0]);
+        }
+
+        if (directPlugin && wrappedRoots.Count > 0)
+            throw new InvalidDataException("The upstream archive mixes direct and wrapped plugin roots.");
+        if (wrappedRoots.Count > 1)
+            throw new InvalidDataException("The upstream archive has multiple root directories.");
+        var archiveRoot = wrappedRoots.SingleOrDefault();
+
+        var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (entry, normalized, segments) in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
+                continue;
+            string relative;
             if (archiveRoot is null)
-                archiveRoot = segments[0];
-            if (!string.Equals(archiveRoot, segments[0], StringComparison.Ordinal))
-                throw new InvalidDataException("The upstream archive has multiple root directories.");
-            var relative = string.Join('/', segments.Skip(1));
-            if (!IsPluginPath(relative) || entry.Name.Length == 0)
-                continue;
+            {
+                if (!IsPluginPath(normalized))
+                    continue;
+                relative = normalized;
+            }
+            else
+            {
+                if (segments.Length < 2 || !string.Equals(segments[0], archiveRoot, StringComparison.Ordinal))
+                    continue;
+                relative = string.Join('/', segments.Skip(1));
+                if (!IsPluginPath(relative))
+                    continue;
+            }
+
             if (entry.Length > 16L * 1024 * 1024)
                 throw new InvalidDataException("The upstream archive contains an oversized plugin file.");
             if (!written.Add(relative))
@@ -268,7 +482,7 @@ public sealed class BotPluginUpdater
     }
 
     private static void ReplaceBundleAndBaseline(string bundle, string merged, string baseline,
-        string nextBase, string metadataPath, string snapshot, string work)
+        string nextBase, string metadataPath, string? commit, string snapshot, string work)
     {
         var oldBundle = Path.Combine(work, "previous-plugin");
         var oldBase = Path.Combine(work, "previous-base");
@@ -287,12 +501,7 @@ public sealed class BotPluginUpdater
             installedBundle = true;
             Directory.Move(nextBase, baseline);
             installedBase = true;
-            BotBehaviorBridge.AtomicWrite(metadataPath, JsonSerializer.Serialize(new
-            {
-                repository = Repository,
-                branch = "main",
-                snapshotSha256 = snapshot
-            }, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+            WriteBaseMetadata(metadataPath, commit, snapshot);
         }
         catch
         {
@@ -352,23 +561,79 @@ public sealed class BotPluginUpdater
         return target;
     }
 
-    private static string? ReadBaseSnapshot(string metadataPath)
+    private static UpstreamMetadata ReadBaseMetadata(string metadataPath)
     {
         using var document = JsonDocument.Parse(File.ReadAllText(metadataPath, Encoding.UTF8));
         var root = document.RootElement;
-        if (root.TryGetProperty("snapshotSha256", out var snapshot))
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("The bundled upstream metadata must be a JSON object.");
+
+        string? snapshot = null;
+        if (root.TryGetProperty("snapshotSha256", out var snapshotElement))
         {
-            var value = snapshot.GetString();
-            if (value is null || value.Length != 64 || value.Any(c => !Uri.IsHexDigit(c)))
+            snapshot = snapshotElement.GetString();
+            if (snapshot is null)
                 throw new InvalidDataException("The bundled upstream snapshot hash is invalid.");
-            return value.ToLowerInvariant();
+            if (snapshot.Length != 64 || snapshot.Any(c => !Uri.IsHexDigit(c)))
+                throw new InvalidDataException("The bundled upstream snapshot hash is invalid.");
+            snapshot = snapshot.ToLowerInvariant();
         }
 
-        // Compatibility with launcher packages created before direct archive downloads.
-        var legacyCommit = root.TryGetProperty("commit", out var commit) ? commit.GetString() : null;
-        if (legacyCommit is null || legacyCommit.Length != 40 || legacyCommit.Any(c => !Uri.IsHexDigit(c)))
-            throw new InvalidDataException("The bundled upstream merge baseline has an invalid commit id.");
-        return null;
+        string? commit = null;
+        if (root.TryGetProperty("commit", out var commitElement))
+        {
+            commit = commitElement.GetString();
+            if (commit is not null)
+            {
+                if (commit.Length != 40 || commit.Any(c => !Uri.IsHexDigit(c)))
+                    throw new InvalidDataException("The bundled upstream commit id is invalid.");
+                commit = commit.ToLowerInvariant();
+            }
+        }
+
+        if (snapshot is null && commit is null)
+            throw new InvalidDataException("The bundled upstream metadata has no commit or snapshot.");
+        return new(commit, snapshot);
+    }
+
+    private static void WriteBaseMetadata(string metadataPath, string? commit, string snapshot)
+    {
+        var metadata = new Dictionary<string, string>
+        {
+            ["repository"] = Repository,
+            ["branch"] = Branch,
+            ["snapshotSha256"] = snapshot
+        };
+        if (commit is not null)
+        {
+            ValidateCommit(commit);
+            metadata["commit"] = commit;
+        }
+
+        BotBehaviorBridge.AtomicWrite(metadataPath,
+            JsonSerializer.Serialize(metadata, new JsonSerializerOptions { WriteIndented = true }) + "\n");
+    }
+
+    public static BotPluginInstallIdentity? ReadBundledIdentity(
+        string bundledPluginDirectory,
+        string? launcherVersion = null)
+    {
+        var bundled = Path.GetFullPath(bundledPluginDirectory);
+        var botsRoot = Directory.GetParent(bundled)?.FullName;
+        if (botsRoot is null)
+            return null;
+        var metadataPath = Path.Combine(botsRoot, "upstream-base.json");
+        if (!File.Exists(metadataPath))
+            return null;
+        try
+        {
+            var metadata = ReadBaseMetadata(metadataPath);
+            return new(metadata.Commit, metadata.SnapshotSha256, "bundle", launcherVersion, null);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
+        {
+            return null;
+        }
     }
 
     private static string ComputeSnapshot(IReadOnlyDictionary<string, byte[]> files)
@@ -406,13 +671,16 @@ public sealed class BotPluginUpdater
                 throw new IOException("Linked Bot plugin paths are not supported.");
     }
 
-    private static HttpClient CreateClient()
+    private HttpRequestMessage CreateRequest(string url)
     {
-        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(90) };
-        client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("TongaPilotLauncher", "0.20"));
-        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
-        return client;
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (!string.IsNullOrWhiteSpace(_productVersion))
+            request.Headers.UserAgent.Add(new ProductInfoHeaderValue("TongaPilotLauncher", _productVersion));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/octet-stream"));
+        return request;
     }
+
+    private static HttpClient CreateClient() => new() { Timeout = TimeSpan.FromSeconds(90) };
 }
 
 /// <summary>Line-based three-way merge used for textual Bot source files.</summary>

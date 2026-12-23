@@ -5,6 +5,13 @@ namespace TongaPilot.Core;
 
 public sealed record BotPluginInstallResult(string PluginDirectory, string? BackupDirectory);
 
+public sealed record BotPluginInstallIdentity(
+    string? UpstreamCommit,
+    string? UpstreamSnapshotSha256,
+    string? Source,
+    string? LauncherVersion,
+    DateTimeOffset? InstalledAtUtc);
+
 public sealed record BotPluginTargetInspection(
     string InstanceDirectory,
     bool PluginsDirectoryExists,
@@ -13,10 +20,16 @@ public sealed record BotPluginTargetInspection(
     bool PluginDirectoryExists,
     bool PluginStructureValid,
     bool LauncherBridgePresent,
-    bool SupportsCountRemoval);
+    bool SupportsCountRemoval,
+    BotPluginInstallIdentity? InstallIdentity)
+{
+    public bool IsInstalled => PluginDirectoryExists && PluginStructureValid && BotEnabled;
+}
 
 public static class BotPluginInstaller
 {
+    public const string InstallationMetadataFileName = "TongaPilot-install.json";
+
     // Older builds ship the same plugin.json version and a working add command,
     // but only accept "remove <id>". Check both ends of the counted operation.
     internal static bool SupportsCountRemoval(string plugin)
@@ -88,11 +101,18 @@ public static class BotPluginInstaller
             }
         }
 
+        BotPluginInstallIdentity? identity = null;
+        if (pluginExists)
+            identity = ReadInstallIdentity(plugin);
+
         return new(instance, Directory.Exists(plugins), modListExists, botEnabled,
-            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin));
+            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), identity);
     }
 
-    public static BotPluginInstallResult Install(string bundledPlugin, string instanceDirectory)
+    public static BotPluginInstallResult Install(
+        string bundledPlugin,
+        string instanceDirectory,
+        BotPluginInstallIdentity? identity = null)
     {
         var source = Path.GetFullPath(bundledPlugin);
         var instance = Path.GetFullPath(instanceDirectory);
@@ -134,6 +154,8 @@ public static class BotPluginInstaller
                 File.Copy(file.FullPath, destination, overwrite: true);
             }
             Directory.CreateDirectory(Path.Combine(staging, "data"));
+            if (identity is not null)
+                WriteInstallIdentity(staging, identity);
             // Also validate direct installs from the bundle, before moving the old plugin.
             BotPluginUpdater.ValidateIntegratedPlugin(staging);
 
@@ -261,6 +283,79 @@ public static class BotPluginInstaller
                 File.Copy(path, targetPath, overwrite: true);
             }
         }
+    }
+
+    private static void WriteInstallIdentity(string pluginDirectory, BotPluginInstallIdentity identity)
+    {
+        if (identity.UpstreamCommit is not null)
+        {
+            if (identity.UpstreamCommit.Length != 40 ||
+                identity.UpstreamCommit.Any(c => !Uri.IsHexDigit(c)))
+                throw new InvalidDataException("The installed upstream commit id is invalid.");
+        }
+        if (identity.UpstreamSnapshotSha256 is not null)
+        {
+            if (identity.UpstreamSnapshotSha256.Length != 64 ||
+                identity.UpstreamSnapshotSha256.Any(c => !Uri.IsHexDigit(c)))
+                throw new InvalidDataException("The installed upstream snapshot hash is invalid.");
+        }
+
+        var metadata = new Dictionary<string, object>
+        {
+            ["schemaVersion"] = 1,
+            ["installedAtUtc"] = (identity.InstalledAtUtc ?? DateTimeOffset.UtcNow).ToString("O")
+        };
+        if (identity.UpstreamCommit is not null)
+            metadata["upstreamCommit"] = identity.UpstreamCommit.ToLowerInvariant();
+        if (identity.UpstreamSnapshotSha256 is not null)
+            metadata["upstreamSnapshotSha256"] = identity.UpstreamSnapshotSha256.ToLowerInvariant();
+        if (!string.IsNullOrWhiteSpace(identity.Source))
+            metadata["source"] = identity.Source;
+        if (!string.IsNullOrWhiteSpace(identity.LauncherVersion))
+            metadata["launcherVersion"] = identity.LauncherVersion;
+
+        File.WriteAllText(Path.Combine(pluginDirectory, InstallationMetadataFileName),
+            JsonSerializer.Serialize(metadata, JsonHelpers.PrettyOptions) + "\n", new UTF8Encoding(false));
+    }
+
+    private static BotPluginInstallIdentity? ReadInstallIdentity(string pluginDirectory)
+    {
+        var path = Path.Combine(pluginDirectory, InstallationMetadataFileName);
+        try
+        {
+            if (!File.Exists(path))
+                return null;
+            RejectReparsePoints(path);
+            if (new FileInfo(path).Length > 64 * 1024)
+                return null;
+            using var document = JsonDocument.Parse(
+                new UTF8Encoding(false, true).GetString(File.ReadAllBytes(path)).TrimStart('\uFEFF'));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                return null;
+            var commit = ReadString(root, "upstreamCommit");
+            if (commit is not null && (commit.Length != 40 || commit.Any(c => !Uri.IsHexDigit(c))))
+                commit = null;
+            var snapshot = ReadString(root, "upstreamSnapshotSha256");
+            if (snapshot is not null && (snapshot.Length != 64 || snapshot.Any(c => !Uri.IsHexDigit(c))))
+                snapshot = null;
+            DateTimeOffset.TryParse(ReadString(root, "installedAtUtc"), out var installedAt);
+            return new(commit?.ToLowerInvariant(), snapshot?.ToLowerInvariant(),
+                ReadString(root, "source"), ReadString(root, "launcherVersion"),
+                installedAt == default ? null : installedAt);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            DecoderFallbackException or JsonException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadString(JsonElement root, string name)
+    {
+        if (root.TryGetProperty(name, out var element) && element.ValueKind == JsonValueKind.String)
+            return element.GetString();
+        return null;
     }
 
     private static void RejectReparsePoints(string path)

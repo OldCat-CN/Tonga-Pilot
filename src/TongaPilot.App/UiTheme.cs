@@ -85,6 +85,7 @@ internal static class UiTheme
     public static readonly Font TechFont = new(MonoFontFamilyName, 8.25F, FontStyle.Regular, GraphicsUnit.Point);
     public static readonly Font TechBoldFont = new(MonoFontFamilyName, 9.25F, FontStyle.Bold, GraphicsUnit.Point);
     public static readonly Font DisplaySmallFont = new(DisplayFontFamilyName, 11F, FontStyle.Bold, GraphicsUnit.Point);
+    public static readonly Font MonoValueFont = new(MonoFontFamilyName, 14F, FontStyle.Bold, GraphicsUnit.Point);
 
     private static readonly ConditionalWeakTable<Control, object> StyledControls = new();
     private static readonly ConditionalWeakTable<ListView, ColumnHeader> HeaderFillers = new();

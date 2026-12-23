@@ -156,6 +156,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         BuildUi();
         BindUiFromSources();
         _initializing = false;
+        RefreshBotPluginLocalState();
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
@@ -520,6 +521,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_closing)
             return;
 
+        _ = CheckBotPluginUpdatesAsync(manual: false);
+
         if (TongaUri.TryFind(_initialArguments, out TongaLink link) &&
             _pages.Find<ITongaLinkHandler>() is { } linkHandler)
         {
@@ -701,6 +704,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             UpdateDllHashLabel();
             RefreshStatusTextLabels();
             RefreshStartStatusText();
+            _botPluginCard?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
             // map/mode selections. The shell never touches page controls.
@@ -747,6 +751,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);
+            if (!_closing)
+                RefreshBotPluginLocalState();
         }
         catch (Exception ex)
         {

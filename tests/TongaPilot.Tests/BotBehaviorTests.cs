@@ -134,13 +134,28 @@ internal static partial class Program
                 "target inspection identifies a fresh game installation");
             var freshInstance = Path.Combine(root, "fresh-instance");
             Directory.CreateDirectory(freshInstance);
-            var freshResult = BotPluginInstaller.Install(source, freshInstance);
+            var installedCommit = new string('c', 40);
+            var installedSnapshot = new string('d', 64);
+            var identity = new BotPluginInstallIdentity(
+                installedCommit, installedSnapshot, "GitHub", "0.22.0", DateTimeOffset.UtcNow);
+            var freshResult = BotPluginInstaller.Install(source, freshInstance, identity);
             var freshInspection = BotPluginInstaller.InspectTarget(freshInstance);
             Check(freshResult.BackupDirectory is null && freshInspection.PluginsDirectoryExists &&
                 freshInspection.ModListExists && freshInspection.BotEnabled &&
                 freshInspection.PluginStructureValid && freshInspection.LauncherBridgePresent &&
                 Directory.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data")),
                 "first install creates and enables the plugin directory structure");
+            Check(freshInspection.IsInstalled &&
+                  freshInspection.InstallIdentity is { UpstreamCommit: var commit, UpstreamSnapshotSha256: var snapshot } &&
+                  commit == installedCommit && snapshot == installedSnapshot &&
+                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots",
+                      BotPluginInstaller.InstallationMetadataFileName)),
+                "installation records the upstream commit with the plugin");
+            File.Delete(Path.Combine(freshInstance, "plugins", "Tonga-Bots",
+                BotPluginInstaller.InstallationMetadataFileName));
+            Check(BotPluginInstaller.InspectTarget(freshInstance).InstallIdentity is null &&
+                  BotPluginInstaller.InspectTarget(freshInstance).IsInstalled,
+                "older installations remain valid when no launcher identity exists");
             Directory.CreateDirectory(Path.Combine(target, "Server"));
             Directory.CreateDirectory(Path.Combine(target, "Shared"));
             Directory.CreateDirectory(Path.Combine(target, "data"));

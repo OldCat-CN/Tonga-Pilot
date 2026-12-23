@@ -447,5 +447,11 @@
   "{0}  ·  {1} 回合": "{0}  ·  {1} round(s)",
   "轮换格式无效：第 {0} 行。修正后这里会显示即将开始的地图和轮转队列。": "Invalid rotation format on line {0}. Fix it to preview the next map and the queue.",
   "添加轮换条目后，这里会显示下一张地图的缩略图和完整轮转队列。": "Add rotation entries to see the next map thumbnail and the full queue here.",
-  "每行：地图路径;模式;回合数。地图和模式只允许从下拉列表选择；发送会更新运行中的服务器。": "Each line: map path;mode;rounds. Map and mode can only be selected from the drop-down lists; sending updates the running server."
+  "每行：地图路径;模式;回合数。地图和模式只允许从下拉列表选择；发送会更新运行中的服务器。": "Each line: map path;mode;rounds. Map and mode can only be selected from the drop-down lists; sending updates the running server.",
+  "每页": "Per page",
+  "首页": "First",
+  "上一页": "Previous",
+  "下一页": "Next",
+  "末页": "Last",
+  "第 {0} / {1} 页 · 共 {2} 个房间": "Page {0} / {1} · {2} rooms"
 }

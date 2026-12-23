@@ -34,6 +34,8 @@ internal sealed class LanBrowsePage : AppPage
     private Button _backButton = null!;
     private Label _statusLabel = null!;
     private HudLoadingView _loadingView = null!;
+    private RoomListPager _pager = null!;
+    private IReadOnlyList<LanDiscoveredRoom> _lastRooms = Array.Empty<LanDiscoveredRoom>();
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
     private LanDirectoryBrowser? _browser;
     private bool _updatingAdapters;
@@ -60,10 +62,14 @@ internal sealed class LanBrowsePage : AppPage
 
     public override void OnDpiChanged() => ApplyLanListLayout();
 
+    public override void BindFromSettings() => SyncPageSizeFromSettings();
+
     public override void OnActivated()
     {
         if (!Host.IsFeatureUiShown)
             return;
+
+        SyncPageSizeFromSettings();
 
         if (!_adaptersLoaded)
         {
@@ -98,6 +104,7 @@ internal sealed class LanBrowsePage : AppPage
         RefreshStatusText();
         UpdateColumnHeaders();
         UpdateListenButtonText();
+        _pager?.RefreshLanguage();
         if (_loadingView is not null && !_loadingView.IsDisposed)
             _loadingView.Caption = Loc.T(_loadingCaptionSource);
         _adapterCombo?.Invalidate();
@@ -296,12 +303,25 @@ internal sealed class LanBrowsePage : AppPage
         listHost.Controls.Add(_loadingView, 0, 0);
         layout.Controls.Add(listHost, 0, 3);
 
+        _pager = new RoomListPager
+        {
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        _pager.PageChanged += (_, _) => RefreshLanRoomPage(revealSelection: true);
+        _pager.PageSizeChanged += (_, _) =>
+        {
+            Host.Settings.RoomListPageSize = _pager.PageSize;
+            _pager.SetState(0, _lastRooms.Count);
+            RefreshLanRoomPage(revealSelection: true);
+        };
+        _pager.SetPageSize(LauncherSettings.NormalizeRoomListPageSize(Host.Settings.RoomListPageSize));
+
         var bottom = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             BackColor = Color.Transparent,
             Padding = new Padding(0, 8, 0, 0)
         };
@@ -321,7 +341,8 @@ internal sealed class LanBrowsePage : AppPage
         buttons.Controls.Add(_joinButton);
         buttons.Controls.Add(_copyCodeButton);
         buttons.Controls.Add(_backButton);
-        bottom.Controls.Add(buttons, 0, 0);
+        bottom.Controls.Add(_pager, 0, 0);
+        bottom.Controls.Add(buttons, 0, 1);
 
         _statusLabel = new Label
         {
@@ -331,7 +352,7 @@ internal sealed class LanBrowsePage : AppPage
             Margin = new Padding(0, 4, 0, 0),
             Text = "选择网卡开始发现。"
         };
-        bottom.Controls.Add(_statusLabel, 0, 1);
+        bottom.Controls.Add(_statusLabel, 0, 2);
         layout.Controls.Add(bottom, 0, 4);
 
         View.Controls.Add(layout);
@@ -568,10 +589,23 @@ internal sealed class LanBrowsePage : AppPage
         UpdateButtons();
     }
 
+    private void SyncPageSizeFromSettings()
+    {
+        var size = LauncherSettings.NormalizeRoomListPageSize(Host.Settings.RoomListPageSize);
+        if (_pager.PageSize == size)
+            return;
+        _pager.SetPageSize(size);
+        _pager.SetState(0, _lastRooms.Count);
+        if (_lastRooms.Count > 0)
+            RefreshLanRoomPage(revealSelection: false);
+    }
+
     private void ClearRoomRows()
     {
         _lastSignature = string.Empty;
+        _lastRooms = Array.Empty<LanDiscoveredRoom>();
         _rowsByKey.Clear();
+        _pager?.SetState(0, 0);
         if (_list is not null && !_list.IsDisposed)
             _list.Items.Clear();
     }
@@ -586,6 +620,7 @@ internal sealed class LanBrowsePage : AppPage
         }
 
         var rooms = browser.GetRooms();
+        _lastRooms = rooms;
         if (_discoveryLoadingStartedUtc is { } loadingStarted &&
             (rooms.Count > 0 || DateTime.UtcNow - loadingStarted >= DiscoveryLoadingGrace))
         {
@@ -593,30 +628,48 @@ internal sealed class LanBrowsePage : AppPage
             HideLoadingView();
         }
 
+        RefreshLanRoomPage(revealSelection: false);
+
+        if (!string.IsNullOrEmpty(browser.LastError))
+            SetStatus("局域网发现失败：{0}", browser.LastError);
+    }
+
+    private bool RefreshLanRoomPage(bool revealSelection)
+    {
+        _pager.SetState(_pager.PageIndex, _lastRooms.Count);
+        var pageStart = _pager.PageIndex * _pager.PageSize;
+        var pageCount = Math.Min(_pager.PageSize, Math.Max(0, _lastRooms.Count - pageStart));
+        var pageRooms = new List<LanDiscoveredRoom>(pageCount);
+        for (var i = 0; i < pageCount; i++)
+            pageRooms.Add(_lastRooms[pageStart + i]);
+
         var selectedKey = SelectedRoomKey();
-        var signature = BuildRoomStructureSignature(rooms);
+        var signature = BuildRoomStructureSignature(pageRooms);
         var structureChanged = !string.Equals(signature, _lastSignature, StringComparison.Ordinal);
         var now = DateTimeOffset.UtcNow;
         var changed = false;
         if (structureChanged)
         {
             _lastSignature = signature;
-            RebuildRoomRows(rooms, selectedKey, now);
+            RebuildRoomRows(pageRooms, selectedKey, now);
             changed = true;
         }
         else
         {
-            changed = UpdateRoomRows(rooms, now);
+            changed = UpdateRoomRows(pageRooms, now);
         }
 
         if (changed)
             _list.Invalidate();
 
-        if (!string.IsNullOrEmpty(browser.LastError))
-            SetStatus("局域网发现失败：{0}", browser.LastError);
-
         if (structureChanged)
+        {
             UpdateJoinButton();
+            if (revealSelection && _list.SelectedItems.Count > 0)
+                _list.SelectedItems[0].EnsureVisible();
+        }
+
+        return structureChanged;
     }
 
     private static string BuildRoomStructureSignature(IReadOnlyList<LanDiscoveredRoom> rooms)

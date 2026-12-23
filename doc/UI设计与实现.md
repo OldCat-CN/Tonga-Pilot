@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.25.8（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.26.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -123,7 +123,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | TONGA 配置 / 启动器设置 / 启动器日志 / 房间默认值 / 服务器规则路径 | 只读显示实际路径 |
 | `语言` | 与底部状态栏语言选择器同步，立即切换并保存到启动器设置 |
 
-路径、人机插件仓库、控制端点、认证超时、自动刷新和语言写入 `%LOCALAPPDATA%\TongaPilot\settings.json`；房间默认值写入 `profiles\room.json`，服务器规则写入 `profiles\server-settings.json`。启动器不自动把主机设置写回 `Tonga.cfg`；RCON 密码仍通过独立按钮更新运行时凭据。旧 `Tonga.cfg` 主机字段可通过“导入 Tonga.cfg 主机默认值”显式导入，不导入加入密码或 RCON 密码。
+路径、人机插件仓库、控制端点、认证超时、自动刷新、房间列表每页数量和语言写入 `%LOCALAPPDATA%\TongaPilot\settings.json`；房间默认值写入 `profiles\room.json`，服务器规则写入 `profiles\server-settings.json`。启动器不自动把主机设置写回 `Tonga.cfg`；RCON 密码仍通过独立按钮更新运行时凭据。旧 `Tonga.cfg` 主机字段可通过“导入 Tonga.cfg 主机默认值”显式导入，不导入加入密码或 RCON 密码。
 
 ### 4.2 操作
 
@@ -133,7 +133,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | `导入 Tonga.cfg 主机默认值` | 始终 | 确认后读取 Tonga.cfg 的房间名称、人数、刷新率、兵力值、回合时间、准备阶段等非秘密字段并写入启动器配置；不修改 Tonga.cfg，不导入密码 |
 | `连接 / 重新连接` | 功能页解锁后 | 调用运行时流程；已认证时保持功能页 |
 | `断开 RCON` | 功能页解锁后 | 断开控制连接、恢复 EAAC、隐藏功能页并返回启动页 |
-| `保存启动器设置` | 始终 | 写入路径、控制端点、认证超时、自动刷新、主机默认值和语言；不弹成功提示 |
+| `保存启动器设置` | 始终 | 写入路径、控制端点、认证超时、自动刷新、房间列表每页数量、主机默认值和语言；不弹成功提示 |
 | `重新加载 Tonga.cfg` | 始终 | 重新读取原配置并刷新密码框；不再用 Tonga.cfg 覆盖主机默认值 |
 | `复制诊断信息` | 始终 | 生成版本、环境、路径、游戏/模块/EAAC、端点、目录数量和链接状态；不包含 RCON 密码值 |
 | `打开 TONGA 数据目录` | 始终 | 用系统文件管理器打开目录；不存在时提示 |
@@ -165,6 +165,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 列表列宽按当前客户区重新计算，房间列占用剩余宽度；宽度不足时保持最小房间列宽而不是压缩数字列。
 - 列表语言切换优先原位更新行（重建 `ServerRowPresentation` 并刷新子项文本）；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
 - 0.25.8 起目录按需懒加载：功能页解锁只标记待刷新，首次进入本页时先在列表区域显示 `HudLoadingView` 的加载动画，再请求目录并渲染列表；30 秒自动刷新只在页面可见时触发，页面隐藏期间只标记待刷新，下次进入再拉取。加载失败或取消后收起动画并恢复空列表/状态提示，不留下旋转动画。
+- 0.26.0 起列表底部使用共用 `RoomListPager` 分页：每页 10/20/50 个房间（默认 20，可在页面修改并保存到启动器 `settings.json` 的 `roomListPageSize`），提供首页、上一页、下一页、末页按钮和“第 X / Y 页 · 共 N 个房间”提示。筛选内容变化或切换每页数量后回到第 1 页；目录刷新保留当前页并钳制到有效页。列表只创建当前页行，延迟探测、详情和选择都只针对当前页。
 
 ### 5.3 在线房间设置
 
@@ -217,6 +218,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 手动查询输入框等空输入框使用 `UiTextBox` 的原生 cue banner（`EM_SETCUEBANNER`）显示提示文案，不使用 WinForms `TextBox.PlaceholderText`。后者在 .NET 的 `WM_PAINT` 处理里会反复使自身失效，即使没有房间、发现已停止，也会让整页透明卡片持续重绘并产生明显闪烁。
 - 进入页面时自动发现，离开页面或门禁锁定时停止发现并清空当前结果。
 - 0.25.8 起首次进入页面时先在列表区域显示“正在读取局域网网卡...”加载动画，网卡枚举在后台线程完成后自动开始发现；自动发现或手动查询开始后的首次等待阶段显示“正在发现局域网房间...”动画，发现到房间或超过约 1.5 秒等待窗口后切换为列表和原有状态文字。刷新网卡同样在后台线程读取，期间禁用网卡选择、发现和查询按钮。
+- 0.26.0 起列表底部同样使用 `RoomListPager`（每页 10/20/50，默认 20，与在线列表共享 `settings.json` 的 `roomListPageSize` 设置）。分页作用于当前发现结果，切换每页数量回到第 1 页并清空选择；切换页面只渲染该页房间，发现的元数据/最后发现时间继续在可见页行上原地更新。
 - 手动查询支持主机 IPv4 或完整查房码，并校验是否在所选网卡子网内。
 - 加入前校验运行时 LAN 标记并输入密码；密码确认后不再弹出额外的版本/登录确认框，直接启动或连接运行时、写入 `lan-mode.bin`（client，目标为 `主机IP:端口`）并发送 RCON `client`。运行时补丁跳过 Rendezvous，直接连接私有端点。
 
@@ -360,6 +362,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
 | [HudLoadingView.cs](../src/TongaPilot.App/HudLoadingView.cs) | 懒加载页面的 HUD 加载占位动画（旋转圆弧与加载文案） |
+| [RoomListPager.cs](../src/TongaPilot.App/RoomListPager.cs) | 在线/局域网房间列表共用的每页数量和分页导航条 |
 | [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
 | [HudRichListView.cs](../src/TongaPilot.App/HudRichListView.cs)、[ServerListPainter.cs](../src/TongaPilot.App/ServerListPainter.cs)、[ServerRowPresentation.cs](../src/TongaPilot.App/ServerRowPresentation.cs)、[MapThumbnailCache.cs](../src/TongaPilot.App/MapThumbnailCache.cs) | 服务器富行列表、单元格/徽标/地图牌绘制、行展示模型和内嵌地图缩略图缓存 |
 | [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md) | 内嵌 BFV 地图缩略图的来源、转码和许可说明 |

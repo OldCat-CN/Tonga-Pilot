@@ -441,6 +441,7 @@ internal static partial class Program
                 ControlPort = 11790,
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
+                RoomListPageSize = 50,
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
@@ -448,13 +449,21 @@ internal static partial class Program
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh &&
+                  loaded.RoomListPageSize == 50 &&
                   loaded.Language == LauncherLocalization.English &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
-                  missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
-                "a missing settings file must default to Simplified Chinese and a 10 second RCON timeout");
+                  missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
+                  missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
+                "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout and 20 rooms per page");
+            File.WriteAllText(path, "{\"roomListPageSize\":30}");
+            Check(LauncherSettings.Load(path).RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
+                "an unsupported room-list page size must fall back to 20");
+            File.WriteAllText(path, "{\"roomListPageSize\":10}");
+            Check(LauncherSettings.Load(path).RoomListPageSize == 10,
+                "a supported room-list page size must be preserved");
             File.WriteAllText(path, "{\"controlPort\":11790}");
             Check(LauncherSettings.Load(path).RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
                 "settings without a timeout field must default to 10 seconds");

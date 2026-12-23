@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.Json;
@@ -14,6 +15,8 @@ public sealed class LauncherSettings
 {
     public const int MinRconAuthTimeoutSeconds = 1;
     public const int MaxRconAuthTimeoutSeconds = 60;
+    public const int DefaultRoomListPageSize = 20;
+    public static readonly IReadOnlyList<int> RoomListPageSizes = Array.AsReadOnly(new[] { 10, 20, 50 });
 
     public string BfvPath { get; set; } = string.Empty;
     public string BotServerInstancePath { get; set; } = string.Empty;
@@ -25,7 +28,11 @@ public sealed class LauncherSettings
     public int RconAuthTimeoutSeconds { get; set; } = RconClient.DefaultAuthenticationTimeoutSeconds;
     public int MaxPages { get; set; } = TongaApiClient.DefaultMaxPages;
     public bool AutoRefresh { get; set; }
+    public int RoomListPageSize { get; set; } = DefaultRoomListPageSize;
     public string Language { get; set; } = LauncherLocalization.DefaultLanguage;
+
+    public static int NormalizeRoomListPageSize(int pageSize) =>
+        pageSize is 10 or 20 or 50 ? pageSize : DefaultRoomListPageSize;
 
     public static LauncherSettings Load(string path)
     {
@@ -37,6 +44,7 @@ public sealed class LauncherSettings
             var settings = json ?? new LauncherSettings();
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
                 settings.RconAuthTimeoutSeconds = RconClient.DefaultAuthenticationTimeoutSeconds;
+            settings.RoomListPageSize = NormalizeRoomListPageSize(settings.RoomListPageSize);
             settings.BotPluginRepositoryUrl = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl).Url;
             return settings;
         }

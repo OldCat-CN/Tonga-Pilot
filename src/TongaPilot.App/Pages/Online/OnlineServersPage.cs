@@ -46,7 +46,9 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private Button _copyLinkButton = null!;
     private Button _openLinkButton = null!;
     private HudLoadingView _loadingView = null!;
+    private RoomListPager _pager = null!;
     private int _refreshInFlight;
+    private int _visibleServerCount;
     private bool _languageDirty;
     private bool _updatingServerList;
     private bool _directoryLoaded;
@@ -75,11 +77,14 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     {
         _autoRefreshCheck.Checked = Host.Settings.AutoRefresh;
         _autoRefreshTimer.Enabled = Host.Settings.AutoRefresh;
+        if (SyncPageSizeFromSettings() && _servers.Count > 0)
+            ApplyServerFilter(revealSelection: false, resetPage: true);
     }
 
     public override void SaveToSettings()
     {
         Host.Settings.AutoRefresh = _autoRefreshCheck.Checked;
+        Host.Settings.RoomListPageSize = _pager.PageSize;
     }
 
     public override void OnActivated()
@@ -87,7 +92,18 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (_languageDirty)
             RefreshServerListLanguage();
         ScheduleVisibleLatencyProbes();
+        if (SyncPageSizeFromSettings() && _servers.Count > 0)
+            ApplyServerFilter(revealSelection: false, resetPage: true);
         EnsureDirectoryLoaded();
+    }
+
+    private bool SyncPageSizeFromSettings()
+    {
+        var size = LauncherSettings.NormalizeRoomListPageSize(Host.Settings.RoomListPageSize);
+        if (_pager.PageSize == size)
+            return false;
+        _pager.SetPageSize(size);
+        return true;
     }
 
     private void EnsureDirectoryLoaded()
@@ -134,6 +150,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         RefreshDirectoryStatusText();
         if (_loadingView is not null && !_loadingView.IsDisposed)
             _loadingView.Caption = Loc.T(LoadingCaptionSource);
+        _pager?.RefreshLanguage();
         if (View.Visible && Host.IsFeatureUiShown)
             RefreshServerListLanguage();
         else
@@ -183,7 +200,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private void FilterTimer_Tick(object? sender, EventArgs e)
     {
         _filterTimer.Stop();
-        ApplyServerFilter(revealSelection: true);
+        ApplyServerFilter(revealSelection: true, resetPage: true);
     }
 
     private void LatencyTimer_Tick(object? sender, EventArgs e)
@@ -433,14 +450,26 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
         _serverList.DoubleClick += async (_, _) => await JoinSelectedServerAsync(false);
 
+        _pager = new RoomListPager
+        {
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        _pager.PageChanged += (_, _) => ApplyServerFilter(revealSelection: true);
+        _pager.PageSizeChanged += (_, _) =>
+        {
+            Host.Settings.RoomListPageSize = _pager.PageSize;
+            ApplyServerFilter(revealSelection: true, resetPage: true);
+        };
+
         var bottom = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             Padding = new Padding(0, 8, 0, 0)
         };
+        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
         bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
@@ -487,8 +516,9 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         buttons.Controls.Add(_copyLinkButton);
         buttons.Controls.Add(_openLinkButton);
 
-        bottom.Controls.Add(detailCard, 0, 0);
-        bottom.Controls.Add(buttons, 0, 1);
+        bottom.Controls.Add(_pager, 0, 0);
+        bottom.Controls.Add(detailCard, 0, 1);
+        bottom.Controls.Add(buttons, 0, 2);
 
         _loadingView = new HudLoadingView
         {
@@ -539,7 +569,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     private readonly record struct OnlineLatencyResult(int? RoundTripMilliseconds, DateTimeOffset MeasuredAt);
 
-    private void ApplyServerFilter(bool revealSelection)
+    private void ApplyServerFilter(bool revealSelection, bool resetPage = false)
     {
         if (View.IsDisposed || _serverList is null)
             return;
@@ -557,12 +587,18 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 visible.Add(server);
         }
 
-        var sameOrder = _serverList.Items.Count == visible.Count;
+        _visibleServerCount = visible.Count;
+        _pager.SetState(resetPage ? 0 : _pager.PageIndex, visible.Count);
+        var pageStart = _pager.PageIndex * _pager.PageSize;
+        var pageCount = Math.Min(_pager.PageSize, Math.Max(0, visible.Count - pageStart));
+
+        var sameOrder = _serverList.Items.Count == pageCount;
         if (sameOrder)
         {
-            for (var i = 0; i < visible.Count; i++)
+            for (var i = 0; i < pageCount; i++)
             {
-                if (_serverList.Items[i].Tag is not ServerRowItem row || row.Server.Id != visible[i].Id)
+                var server = visible[pageStart + i];
+                if (_serverList.Items[i].Tag is not ServerRowItem row || row.Server.Id != server.Id)
                 {
                     sameOrder = false;
                     break;
@@ -578,14 +614,15 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             {
                 if (sameOrder)
                 {
-                    for (var i = 0; i < visible.Count; i++)
-                        UpdateServerRow(_serverList.Items[i], visible[i]);
+                    for (var i = 0; i < pageCount; i++)
+                        UpdateServerRow(_serverList.Items[i], visible[pageStart + i]);
                 }
                 else
                 {
                     _serverList.Items.Clear();
-                    foreach (var server in visible)
+                    for (var i = 0; i < pageCount; i++)
                     {
+                        var server = visible[pageStart + i];
                         var item = CreateServerItem(server);
                         _serverList.Items.Add(item);
                         if (selectedId is not null && server.Id == selectedId)
@@ -943,7 +980,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
             _countLabel.Text = Loc.F(
                 "显示 {0} / {1} 个房间",
-                _serverList.Items.Count,
+                _visibleServerCount,
                 _servers.Count);
         }
         finally

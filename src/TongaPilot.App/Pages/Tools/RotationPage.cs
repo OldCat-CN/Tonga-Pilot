@@ -22,6 +22,8 @@ internal sealed class RotationPage : AppPage
     private string _statusSource = "尚未发送地图轮换。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private Color _statusColor = UiTheme.TextMuted;
+    private bool _languageDirty;
+    private string? _previewKey;
 
     public RotationPage(ILauncherHost host)
         : base(PageIds.Rotation, "地图轮换", host)
@@ -40,12 +42,19 @@ internal sealed class RotationPage : AppPage
 
     public override void OnActivated()
     {
-        UiFactory.ClearComboBoxSelection(_mapBox);
-        UiFactory.ClearComboBoxSelection(_modeBox);
-        UiFactory.DeferClearSelection(_mapBox);
-        UiFactory.DeferClearSelection(_modeBox);
-        MapCatalog.SelectMapValue(_mapBox, MapCatalog.ReadMapValue(_mapBox));
-        MapCatalog.SelectModeValue(_modeBox, MapCatalog.ReadModeValue(_modeBox));
+        if (_languageDirty)
+        {
+            // Only the hidden-language case needs the fixed-list combos to be
+            // re-selected; normal page switches keep their selected items.
+            _languageDirty = false;
+            UiFactory.ClearComboBoxSelection(_mapBox);
+            UiFactory.ClearComboBoxSelection(_modeBox);
+            UiFactory.DeferClearSelection(_mapBox);
+            UiFactory.DeferClearSelection(_modeBox);
+            MapCatalog.SelectMapValue(_mapBox, MapCatalog.ReadMapValue(_mapBox));
+            MapCatalog.SelectModeValue(_modeBox, MapCatalog.ReadModeValue(_modeBox));
+        }
+
         RefreshPreview();
     }
 
@@ -61,12 +70,15 @@ internal sealed class RotationPage : AppPage
     {
         if (state is not MapModeSelection selection)
             return;
+        _languageDirty = false;
         MapCatalog.SelectMapValue(_mapBox, selection.Map);
         MapCatalog.SelectModeValue(_modeBox, selection.Mode);
     }
 
     public override void RefreshLanguage()
     {
+        if (!View.Visible)
+            _languageDirty = true;
         RefreshStatus();
         _preview.RefreshLanguage();
     }
@@ -347,12 +359,23 @@ internal sealed class RotationPage : AppPage
 
         if (!RotationText.TryNormalize(_textBox.Text, out var normalized, out var error))
         {
-            if (error is { Kind: RotationTextErrorKind.InvalidLine } invalid)
-                _preview.ShowInvalid(invalid.LineNumber);
+            var invalidKey = error is { Kind: RotationTextErrorKind.InvalidLine } invalid
+                ? "invalid:" + invalid.LineNumber
+                : "empty";
+            if (string.Equals(_previewKey, invalidKey, StringComparison.Ordinal))
+                return;
+            _previewKey = invalidKey;
+            if (error is { Kind: RotationTextErrorKind.InvalidLine } invalidLine)
+                _preview.ShowInvalid(invalidLine.LineNumber);
             else
                 _preview.ShowEmpty();
             return;
         }
+
+        var key = "entries:" + normalized;
+        if (string.Equals(_previewKey, key, StringComparison.Ordinal))
+            return;
+        _previewKey = key;
 
         var entries = new List<RotationPreviewEntry>();
         foreach (var line in normalized.Split('\n', StringSplitOptions.RemoveEmptyEntries))

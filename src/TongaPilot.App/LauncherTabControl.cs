@@ -18,6 +18,17 @@ internal sealed class LauncherTabPage : Panel
         BackColor = Color.Transparent;
         DoubleBuffered = true;
     }
+
+    protected override void OnPaintBackground(PaintEventArgs e)
+    {
+        var clip = Rectangle.Intersect(e.ClipRectangle, ClientRectangle);
+        if (clip.Width <= 0 || clip.Height <= 0)
+            return;
+
+        // Paint the shared backdrop directly. Delegating to the transparent
+        // parent chain made every child repaint walk up to the main window.
+        CachedSurfacePainter.PaintBackdrop(this, e.Graphics, clip);
+    }
 }
 
 /// <summary>
@@ -153,6 +164,9 @@ internal sealed class LauncherTabControl : Panel
 
     internal bool ContainsPage(LauncherTabPage page) => _pages.Contains(page);
 
+    internal LauncherTabPage? PageAt(int index) =>
+        index >= 0 && index < _pages.Count ? _pages[index] : null;
+
     internal void AddPage(int index, LauncherTabPage page)
     {
         if (page is null || _pages.Contains(page))
@@ -209,8 +223,12 @@ internal sealed class LauncherTabControl : Panel
 
     protected override void OnPaintBackground(PaintEventArgs e)
     {
-        // 透明背景：由父级（主窗体）绘制全局背景图。
-        base.OnPaintBackground(e);
+        var clip = Rectangle.Intersect(e.ClipRectangle, ClientRectangle);
+        if (clip.Width <= 0 || clip.Height <= 0)
+            return;
+
+        // 透明背景：直接复制全局背景缓存，不再逐级回溯父控件。
+        CachedSurfacePainter.PaintBackdrop(this, e.Graphics, clip);
     }
 
     protected override void OnPaint(PaintEventArgs e)

@@ -21,7 +21,7 @@ internal sealed class HostSettingsEditor
     private readonly UiNumericUpDown _maxPlayers;
     private readonly UiSnapSlider _ticketCount;
     private readonly UiSnapSlider _roundTime;
-    private readonly UiNumericUpDown _tickRate;
+    private readonly ComboBox _tickRate;
     private readonly CheckBox _disablePreRound;
     private readonly CheckBox _spectator;
     private readonly CheckBox _useProxy;
@@ -91,7 +91,14 @@ internal sealed class HostSettingsEditor
         _roundTime = new UiSnapSlider(0, 300, 10, " %");
         AddRow("回合时间", _roundTime);
 
-        _tickRate = MakeNumeric(0, 120);
+        _tickRate = new HudComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        foreach (var rate in ServerRefreshRate.HostRefreshRates)
+            _tickRate.Items.Add(new RefreshRateChoiceItem(rate));
+        SelectTickRateValue(LauncherRoomProfile.DefaultTickRate);
         AddRow("刷新率", _tickRate);
 
         var flags = new FlowLayoutPanel
@@ -176,8 +183,28 @@ internal sealed class HostSettingsEditor
     {
         var map = MapText;
         var mode = ModeText;
+        var tickRate = SelectedTickRate;
         SelectMapValue(map);
         SelectModeValue(mode);
+        SelectTickRateValue(tickRate);
+    }
+
+    private int SelectedTickRate =>
+        _tickRate.SelectedItem is RefreshRateChoiceItem item
+            ? item.Value
+            : LauncherRoomProfile.DefaultTickRate;
+
+    private void SelectTickRateValue(int value)
+    {
+        var normalized = ServerRefreshRate.NormalizeHostRefreshRate(value);
+        for (var i = 0; i < _tickRate.Items.Count; i++)
+        {
+            if (_tickRate.Items[i] is RefreshRateChoiceItem item && item.Value == normalized)
+            {
+                _tickRate.SelectedIndex = i;
+                return;
+            }
+        }
     }
 
     public void SetDisablePreRound(bool value) => _disablePreRound.Checked = value;
@@ -194,7 +221,7 @@ internal sealed class HostSettingsEditor
         _maxPlayers.Value = ClampNumeric(_maxPlayers, host.MaxPlayers);
         _ticketCount.Value = host.TicketCountScale;
         _roundTime.Value = host.RoundTimeLimit;
-        _tickRate.Value = ClampNumeric(_tickRate, host.TickRate);
+        SelectTickRateValue(host.TickRate);
         _disablePreRound.Checked = host.DisablePreRound;
         _spectator.Checked = host.IsSpectator;
         _useProxy.Checked = useProxy;
@@ -219,7 +246,7 @@ internal sealed class HostSettingsEditor
             MaxPlayers = (int)_maxPlayers.Value,
             TicketCountScale = _ticketCount.Value,
             RoundTimeLimit = _roundTime.Value,
-            TickRate = (int)_tickRate.Value,
+            TickRate = SelectedTickRate,
             DisablePreRound = _disablePreRound.Checked,
             IsSpectator = _spectator.Checked,
             UseProxy = _useProxy.Checked
@@ -304,4 +331,13 @@ internal sealed class HostSettingsEditor
     {
         return Math.Min(control.Maximum, Math.Max(control.Minimum, value));
     }
+}
+
+internal sealed class RefreshRateChoiceItem
+{
+    public RefreshRateChoiceItem(int value) => Value = value;
+
+    public int Value { get; }
+
+    public override string ToString() => Loc.F("{0} Hz", Value);
 }

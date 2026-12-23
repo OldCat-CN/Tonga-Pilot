@@ -67,6 +67,8 @@ public sealed partial class MainForm
 
         _log.Info("Cancel requested while waiting for BFV and Tonga.dll injection; " +
                   "a still-pending Steam/EA launch request remains reusable on the next start attempt.");
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
         if (_cancelWaitButton is not null && !_cancelWaitButton.IsDisposed)
             _cancelWaitButton.Enabled = false;
         SetStartPageStatus("正在取消等待并恢复 EAAC...");
@@ -148,6 +150,8 @@ public sealed partial class MainForm
             _launchSlowWarningLogged = true;
             _log.Warn($"Launch is still in stage '{DescribeLaunchStage(_launchProgressStage)}' after {elapsedSeconds}s; " +
                       "check the Steam/EA launch chain and sign-in state if it persists.");
+            _startupCleanupSuggested = true;
+            UpdateStartupCleanupRowVisibility();
         }
 
         SetStartPageStatus(
@@ -253,21 +257,52 @@ public sealed partial class MainForm
                     return false;
                 if (!EnsureRuntimeDllPath())
                     return false;
-                if (!EnsureRconPasswordForLaunch())
-                    return false;
 
-                var reusePending = _pendingLaunch.TryBeginReuse(
-                    DateTime.UtcNow, PendingLaunchReuseWindow, out var pendingAge);
+                var installKind = BfvLocator.DetectInstallKind(_gamePath);
+                var configuredMethod = BfvLaunchOptions.Normalize(_settings.LaunchMethod);
+                var launchMethod = BfvLaunchOptions.ResolveForSettings(
+                    configuredMethod,
+                    installKind,
+                    _settings.CustomLaunchUri);
+                if (launchMethod != configuredMethod)
+                {
+                    if (configuredMethod == BfvLaunchMethod.Steam && installKind == BfvInstallKind.Ea)
+                        _log.Info("Detected an EA-installed BFV; using the EA launch method for the Steam default.");
+                    else
+                        _log.Info($"Configured launch method is unavailable; using {GetLaunchMethodDisplayName(launchMethod)}.");
+                }
+
+                var now = DateTime.UtcNow;
+                var pendingWithinWindow = _pendingLaunch.TryBeginReuse(
+                    now, PendingLaunchReuseWindow, out var pendingAge);
+                if (pendingWithinWindow &&
+                    _pendingLaunch.Method is { } pendingMethod &&
+                    pendingMethod != launchMethod)
+                {
+                    _log.Warn($"Refusing to launch through {GetLaunchMethodDisplayName(launchMethod)} while a pending " +
+                              $"{GetLaunchMethodDisplayName(pendingMethod)} request is still inside the reuse window.");
+                    UiMessageBox.Show(this,
+                        Loc.F("上一次启动请求使用的是 {0}，请切回该启动方式并继续等待，或等待请求过期后再启动。",
+                            GetLaunchMethodDisplayName(pendingMethod)),
+                        Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return false;
+                }
+
+                var reusePending = pendingWithinWindow &&
+                                   _pendingLaunch.Method == launchMethod;
                 if (reusePending)
                 {
-                    _log.Info($"Reusing the pending Steam/EA launch request from {pendingAge.TotalSeconds:0}s ago; " +
-                              "not invoking ShellExecuteA again.");
+                    _log.Info($"Reusing the pending {GetLaunchMethodDisplayName(launchMethod)} launch request from " +
+                              $"{pendingAge.TotalSeconds:0}s ago; not issuing another protocol launch request.");
                 }
                 else if (_pendingLaunch.HasPending)
                 {
-                    _log.Info("The pending Steam/EA launch request exceeded the reuse window; issuing a new request.");
+                    _log.Info("The pending Steam/EA launch request exceeded the reuse window or its method changed; issuing a new request.");
                     _pendingLaunch.Clear();
                 }
+
+                if (!EnsureRconPasswordForLaunch())
+                    return false;
 
                 var disable = EaacBypass.Disable(_gamePath!);
                 _log.Info(disable.Message);
@@ -281,13 +316,14 @@ public sealed partial class MainForm
                 {
                     if (!reusePending)
                     {
-                        // TONGA - Start Game:
-                        //   ShellExecuteA(0, "open", bfv.exe, "", "", SW_HIDE)
-                        // The direct hidden process hands off to the Steam/EA launch
-                        // chain; the real game window is created later by that chain.
-                        await Task.Run(() => BfvProcessLauncher.StartLikeTonga(_gamePath!));
-                        _pendingLaunch.RecordRequested(DateTime.UtcNow);
-                        _log.Info("Requested BFV via TONGA-style ShellExecuteA(open, bfv.exe, SW_HIDE, empty working directory).");
+                        // Steam/EA create the real game process through their
+                        // official protocol handlers; BFV's hidden intermediate
+                        // launcher is no longer invoked directly.
+                        var method = launchMethod;
+                        await Task.Run(() => BfvProcessLauncher.Start(method, _settings.CustomLaunchUri));
+                        _pendingLaunch.RecordRequested(DateTime.UtcNow, method);
+                        _log.Info($"Requested BFV launch through {GetLaunchMethodDisplayName(method)} " +
+                                  $"({GetLaunchUri(method)}).");
                     }
 
                     waitForLaunchedGame = true;
@@ -299,10 +335,18 @@ public sealed partial class MainForm
                 }
                 catch (Exception ex)
                 {
-                    _log.Error("Could not start bfv.exe: " + ex.Message);
+                    _log.Error($"Could not start BFV through {GetLaunchMethodDisplayName(launchMethod)}: {ex.Message}");
+                    SuggestStartupCleanup();
                     RestoreEaac("Game launch request failed", showError: false);
+                    var failureMessage = launchMethod switch
+                    {
+                        BfvLaunchMethod.Steam => Loc.T("无法通过 Steam 启动游戏。\n\n请确认 Steam 已安装并已登录，然后重试。"),
+                        BfvLaunchMethod.Ea => Loc.T("无法通过 EA 启动游戏。\n\n请确认 EA App 已安装并已登录，然后重试。"),
+                        _ => Loc.F("无法通过 {0} 启动游戏。\n\n请确认自定义 URI 和对应的协议处理程序后重试。",
+                            GetLaunchMethodDisplayName(launchMethod))
+                    };
                     UiMessageBox.Show(this,
-                        Loc.T("无法启动游戏。\n\n请检查游戏路径和 Steam/EA 登录状态后重试。"),
+                        failureMessage,
                         Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return false;
                 }
@@ -410,6 +454,7 @@ public sealed partial class MainForm
                     if (!injection.Succeeded)
                     {
                         _log.Error($"Injection failed: {injection.Outcome}: {injection.Message}");
+                        SuggestStartupCleanup();
                         UiMessageBox.Show(this,
                             Loc.T("无法连接游戏。\n\n请完全退出 BFV 和 EAAC，或以管理员身份运行启动器后重试。"),
                             Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -432,6 +477,7 @@ public sealed partial class MainForm
             if (HasProcessExited(process))
             {
                 _log.Error("BFV exited before the TONGA runtime could be attached.");
+                SuggestStartupCleanup();
                 UiMessageBox.Show(this, Loc.T("游戏已退出。\n\n请重新启动游戏。"),
                     Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return false;
@@ -441,6 +487,7 @@ public sealed partial class MainForm
             if (port is null)
             {
                 _log.Error("The TONGA remote-control port was not discovered within 30 seconds.");
+                SuggestStartupCleanup();
                 UiMessageBox.Show(this,
                     Loc.T("未找到游戏控制端口。\n\n请重启 BFV 后重试。"),
                     Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -449,7 +496,10 @@ public sealed partial class MainForm
 
             _controlPort = port.Value;
             if (!await ConnectRconAsync(process.Id, port.Value))
+            {
+                SuggestStartupCleanup();
                 return false;
+            }
 
             SetFeatureUi(true);
             _log.Info("TONGA runtime is ready; feature pages unlocked.");
@@ -468,6 +518,7 @@ public sealed partial class MainForm
             }
 
             _log.Error("Runtime connection failed: " + ex.Message);
+            SuggestStartupCleanup();
             UiMessageBox.Show(this, Loc.T("连接游戏失败。\n\n请确认 BFV 正在运行后重试。"),
                 "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return false;
@@ -477,7 +528,8 @@ public sealed partial class MainForm
             EndLaunchProgress();
             if (!_closing && !IsDisposed)
             {
-                _startGameButton.Enabled = previousButtonState;
+                if (!_backgroundCleanupRunning)
+                    _startGameButton.Enabled = previousButtonState;
                 UpdateStatusLabels();
             }
             _runtimeGate.Release();
@@ -679,6 +731,8 @@ public sealed partial class MainForm
     private void ShowRunningGameNotReadyMessage(TongaModuleState state, bool eaacActive)
     {
         _log.Error($"Running BFV is not ready for TONGA: Tonga.dll state={DescribeTongaState(state)}, EAAC={eaacActive}.");
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
 
         UiMessageBox.Show(this,
             Loc.T("BFV 正在运行，但还没有准备好。\n\n请完全退出 BFV 后，再回到启动页点击“启动游戏”。"),
@@ -687,6 +741,8 @@ public sealed partial class MainForm
 
     private void ShowControlConnectionClosedMessage()
     {
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
         UiMessageBox.Show(this,
             Loc.T("BFV 正在运行并加载了 Tonga.dll，但 TONGA 本地控制连接已关闭。\n\n" +
                   "关闭启动器或断开控制连接会使最后一个控制连接断开；TONGA 随后停止本地控制监听。" +

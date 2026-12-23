@@ -1,20 +1,19 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Runtime.InteropServices;
 
 namespace TongaPilot.Core;
 
 /// <summary>
-/// Launches BFV with the same shell call as TONGA's client Start Game button.
-/// The original passes an empty working directory and SW_HIDE to ShellExecuteA;
-/// the hidden direct bfv.exe only triggers the distribution platform's normal
-/// launch chain, after which BFV appears under Steam/EA and TONGA injects.
+/// Requests a launch through protocol URLs registered on the machine. Steam and
+/// EA use their official URLs; the custom method uses a validated player URI.
+/// The protocol handler creates the game; the launcher only waits for the
+/// resulting bfv.exe and injects Tonga.dll.
 /// </summary>
 public static class BfvProcessLauncher
 {
-    private const int SwHide = 0;
+    private const int SwShowNormal = 1;
 
     [DllImport("shell32.dll", CharSet = CharSet.Ansi, SetLastError = true, ExactSpelling = true)]
     private static extern IntPtr ShellExecuteA(
@@ -26,23 +25,24 @@ public static class BfvProcessLauncher
         int nShowCmd);
 
     /// <summary>
-    /// Mirrors TONGA's <c>ShellExecuteA(0, "open", bfv.exe, "", "", 0)</c>.
-    /// No process object is returned: the directly started bfv.exe is a hidden
-    /// handoff process that exits and is replaced by the distribution
-    /// platform's real game process.
+    /// Starts the selected protocol handler. Steam uses
+    /// <c>steam://run/1238810</c>; EA uses <c>origin://launchgame/196216</c>;
+    /// a custom launch method uses the saved custom URI. No process object is
+    /// returned: the protocol handler creates the real game process later,
+    /// after its own sign-in and handoff steps.
     /// </summary>
-    public static void StartLikeTonga(string bfvPath)
+    public static void Start(BfvLaunchMethod method, string? customUri = null)
     {
-        if (!File.Exists(bfvPath))
-            throw new FileNotFoundException("bfv.exe was not found.", bfvPath);
-
-        var result = ShellExecuteA(IntPtr.Zero, "open", bfvPath, string.Empty, string.Empty, SwHide);
+        var uri = BfvLaunchOptions.GetUri(method, customUri);
+        if (string.IsNullOrWhiteSpace(uri))
+            throw new InvalidOperationException("The custom launch URI is not configured.");
+        var result = ShellExecuteA(IntPtr.Zero, "open", uri, string.Empty, string.Empty, SwShowNormal);
         if (result.ToInt64() <= 32)
         {
             var code = result.ToInt64() == 0
                 ? Marshal.GetLastWin32Error()
                 : (int)result.ToInt64();
-            throw new Win32Exception(code, $"ShellExecuteA(open, bfv.exe, SW_HIDE) failed with code {code}.");
+            throw new Win32Exception(code, $"ShellExecuteA(open, {uri}) failed with code {code}.");
         }
     }
 

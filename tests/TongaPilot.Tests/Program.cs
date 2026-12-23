@@ -46,6 +46,7 @@ internal static partial class Program
         await RunAsync("API paging and de-duplication", ApiPaging);
         await RunAsync("API second-page partial result", ApiPartial);
         await RunAsync("API detail endpoint", ApiDetail);
+        await RunAsync("public room detail projection", PublicRoomDetailProjection);
         await RunAsync("API first-page failure", ApiFailure);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
         await RunAsync("RCON auth, greeting, console and keepalive", RconHappyPath);
@@ -53,8 +54,12 @@ internal static partial class Program
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);
         await RunAsync("module state of current process", CurrentProcessModuleState);
+        await RunAsync("BFV launch method options", LaunchMethodOptions);
+        await RunAsync("custom BFV launch method options", CustomLaunchMethodOptions);
+        await RunAsync("BFV installation kind classification", BfvInstallKindClassification);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
+        await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
@@ -441,6 +446,9 @@ internal static partial class Program
                 ControlPort = 11790,
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
+                RoomListPageSize = 50,
+                LaunchMethod = "ea",
+                CustomLaunchUri = "steam://run/1238810",
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
@@ -448,13 +456,38 @@ internal static partial class Program
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh &&
+                  loaded.RoomListPageSize == 50 &&
+                  loaded.LaunchMethod == "ea" &&
+                  loaded.CustomLaunchUri == "steam://run/1238810" &&
                   loaded.Language == LauncherLocalization.English &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
-                  missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
-                "a missing settings file must default to Simplified Chinese and a 10 second RCON timeout");
+                  missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
+                  missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize &&
+                  missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue,
+                "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout, 20 rooms per page and Steam launch");
+            File.WriteAllText(path, "{\"roomListPageSize\":30}");
+            Check(LauncherSettings.Load(path).RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
+                "an unsupported room-list page size must fall back to 20");
+            File.WriteAllText(path, "{\"roomListPageSize\":10}");
+            Check(LauncherSettings.Load(path).RoomListPageSize == 10,
+                "a supported room-list page size must be preserved");
+            File.WriteAllText(path, "{\"launchMethod\":\"EA\"}");
+            Check(LauncherSettings.Load(path).LaunchMethod == "ea",
+                "a case-insensitive EA launch method must normalize to the saved value");
+            File.WriteAllText(path, "{\"launchMethod\":\"manual\"}");
+            Check(LauncherSettings.Load(path).LaunchMethod == "steam",
+                "an unsupported launch method must fall back to Steam");
+            File.WriteAllText(path, "{\"launchMethod\":\"custom\",\"customLaunchUri\":\" steam://custom \"}");
+            var custom = LauncherSettings.Load(path);
+            Check(custom.LaunchMethod == "custom" &&
+                  custom.CustomLaunchUri == "steam://custom",
+                "custom launch method settings must normalize and round-trip");
+            File.WriteAllText(path, "{\"launchMethod\":\"custom\",\"customLaunchUri\":\"not-a-uri\"}");
+            Check(LauncherSettings.Load(path).LaunchMethod == "steam",
+                "an invalid custom URI must not remain the selected launch method");
             File.WriteAllText(path, "{\"controlPort\":11790}");
             Check(LauncherSettings.Load(path).RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
                 "settings without a timeout field must default to 10 seconds");
@@ -660,6 +693,15 @@ internal static partial class Program
             Check(LauncherLocalization.T("需要重启 BFV") == "Restart BFV Required",
                 "control-closed dialog title was not translated");
             Check(LauncherLocalization.T(
+                      "正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。") ==
+                  "The game is starting or connecting. Wait for the current process to finish before installing or updating the bot plugin.",
+                "bot plugin wait prompt was not translated");
+            Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&
+                  LauncherLocalization.T("清理后台进程？") == "Clean Up Background Processes?" &&
+                  LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==
+                  "Steam and the EAAC service will not be ended.",
+                "background process cleanup text was not translated");
+            Check(LauncherLocalization.T(
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
                   "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",
                 "control-closed status text was not translated");
@@ -713,6 +755,19 @@ internal static partial class Program
             Check(LauncherLocalization.F("{0} ms", 28) == "28 ms" &&
                   LauncherLocalization.F("{0} Hz", 60) == "60 Hz",
                 "server list latency/refresh-rate formats were not translated");
+            Check(LauncherLocalization.T("房间号") == "Room ID" &&
+                  LauncherLocalization.T("搜索") == "Search" &&
+                  LauncherLocalization.T("全部") == "All" &&
+                  LauncherLocalization.T("有密码") == "Has Password",
+                "online server-list filter text was not translated");
+            Check(LauncherLocalization.T("大洋洲") == "Oceania" &&
+                  LauncherLocalization.T("亚洲") == "Asia" &&
+                  LauncherLocalization.T("欧洲") == "Europe" &&
+                  LauncherLocalization.T("北美洲") == "North America" &&
+                  LauncherLocalization.T("南美洲") == "South America" &&
+                  LauncherLocalization.T("非洲") == "Africa" &&
+                  LauncherLocalization.T("中东") == "Middle East",
+                "server region names were not translated");
             Check(LauncherLocalization.T("在线房间列表") == "Online Matches",
                 "online English overlay was not loaded");
             Check(LauncherLocalization.T("未提供的文本") == "未提供的文本", "missing English text must fall back to Chinese");
@@ -738,6 +793,10 @@ internal static partial class Program
         Check(ServerRefreshRate.GetDisplayHertz(60) == 60 &&
               ServerRefreshRate.GetDisplayHertz(144) == 144,
             "direct refresh-rate values above the legacy range were altered");
+        Check(ServerRefreshRate.NormalizeHostRefreshRate(1) == 60 &&
+              ServerRefreshRate.NormalizeHostRefreshRate(30) == 30 &&
+              ServerRefreshRate.NormalizeHostRefreshRate(120) == 144,
+            "host refresh-rate values were not mapped to the fixed choices");
         Check(ServerRefreshRate.GetDisplayHertz(-1) is null,
             "a negative refresh-rate value must not be displayed");
 
@@ -772,7 +831,7 @@ internal static partial class Program
             "Conquest0",
             7,
             64,
-            120,
+            144,
             PasswordRequired: true,
             PlayersKnown: true,
             SpectatorAllowed: false);
@@ -1184,6 +1243,65 @@ internal static partial class Program
         Check(await api.GetServerAsync(8) is null, "404 detail should return null");
     }
 
+    private static async Task PublicRoomDetailProjection()
+    {
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/7"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":7,\"name\":\"Detail\",\"settings\":{" +
+                    "\"misc\":{\"hud\":true,\"friendly fire\":false,\"disable pre-round\":true}," +
+                    "\"scales\":{\"ticket count\":1,\"round time limit\":0,\"bullet damage\":1.5}," +
+                    "\"weapons\":{\"class gadgets\":true,\"smg\":false}," +
+                    "\"vehicles\":{\"land vehicles\":true}," +
+                    "\"kits\":{\"assault\":true}}," +
+                    "\"playerList\":[{\"name\":\"Alpha\",\"team\":1},{\"name\":\"Bravo\",\"team\":2}]}}");
+            }
+
+            if (request.RequestUri!.AbsolutePath.EndsWith("/9"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":9,\"name\":\"Nested\",\"details\":{" +
+                    "\"settings\":{\"misc\":{\"hud\":true}}," +
+                    "\"playerList\":[{\"name\":\"NestedPlayer\",\"team\":2}]}}}");
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+        var server = await api.GetServerAsync(7);
+        Check(server is not null && server.EffectiveSettings is not null, "public detail settings were not parsed");
+        Check(server!.EffectivePlayerList.Count == 2, "public player list was not parsed");
+        Check(server.EffectivePlayerList[0].Name == "Alpha" && server.EffectivePlayerList[0].Team == 1,
+            "player name/team was not retained");
+
+        var settings = server.EffectiveSettings!;
+        var hud = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "hud");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, hud, out var hudEnabled) && hudEnabled,
+            "public HUD boolean must be read without runtime inversion");
+        var friendlyFire = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "friendly fire");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, friendlyFire, out var friendlyEnabled) && !friendlyEnabled,
+            "public boolean false value was lost");
+        var tickets = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "ticket count");
+        Check(PublicRoomSettingsCatalog.TryGetPercent(settings, tickets, out var ticketPercent) && ticketPercent == 100,
+            "public factor scale was not converted to percent");
+        var damage = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "bullet damage");
+        Check(PublicRoomSettingsCatalog.TryGetPercent(settings, damage, out var damagePercent) && damagePercent == 150,
+            "fractional public scale was not rounded to percent");
+        Check(settings.TryGetBoolean("misc", "disable pre-round", out var preRound) && preRound,
+            "public disable pre-round field was not read");
+        Check(PublicRoomSettingsCatalog.All.Count == 30, "public room rule catalog count changed");
+
+        var nested = await api.GetServerAsync(9);
+        Check(nested is not null && nested.EffectiveSettings is not null && nested.EffectivePlayerList.Count == 1,
+            "nested details fallback was not parsed");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(nested!.EffectiveSettings, hud, out var nestedHud) && nestedHud,
+            "nested settings fallback value was wrong");
+    }
+
     private static async Task ApiFailure()
     {
         var handler = new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
@@ -1460,6 +1578,116 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static Task LaunchMethodOptions()
+    {
+        Check(BfvLaunchOptions.DefaultSettingValue == "steam",
+            "Steam must be the default launch method");
+        Check(BfvLaunchOptions.SteamUri == "steam://run/1238810" &&
+              BfvLaunchOptions.SteamUri == "steam://run/" + BfvLaunchOptions.SteamAppId,
+            "the Steam launch URI must use the tested run URL");
+        Check(BfvLaunchOptions.EaUri == "origin://launchgame/196216",
+            "the EA launch URI must use the configured Origin content id");
+        Check(BfvLaunchOptions.Normalize(null) == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.Normalize("") == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.Normalize("steam") == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.Normalize("EA") == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.Normalize(" manual ") == BfvLaunchMethod.Steam,
+            "launch method normalization must default unknown values to Steam");
+        Check(BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Steam) == "steam" &&
+              BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Ea) == "ea" &&
+              BfvLaunchOptions.NormalizeSettingValue("EA") == "ea",
+            "launch method setting values must round-trip in a stable form");
+        Check(BfvLaunchOptions.GetUri(BfvLaunchMethod.Steam) == BfvLaunchOptions.SteamUri &&
+              BfvLaunchOptions.GetUri(BfvLaunchMethod.Ea) == BfvLaunchOptions.EaUri,
+            "the selected launch method must map to the matching official URI");
+        Check(BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Steam) == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Unknown) == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Ea) == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Ea, BfvInstallKind.Steam) == BfvLaunchMethod.Ea,
+            "EA installations must fall back from the Steam default while explicit EA selection is preserved");
+        Check(!BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Ea) &&
+              BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Ea, BfvInstallKind.Ea) &&
+              BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Unknown),
+            "Steam launch must be disabled only for a detected EA installation");
+        return Task.CompletedTask;
+    }
+
+    private static Task CustomLaunchMethodOptions()
+    {
+        Check(BfvLaunchOptions.CustomSettingValue == "custom" &&
+              BfvLaunchOptions.Normalize("custom") == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.Normalize("CUSTOM") == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.Normalize(" manual ") == BfvLaunchMethod.Steam,
+            "custom launch method normalization must preserve Steam and EA defaults");
+        Check(BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Custom) == "custom" &&
+              BfvLaunchOptions.NormalizeSettingValue("custom") == "custom",
+            "the custom launch setting value must round-trip");
+        Check(BfvLaunchOptions.IsValidCustomUri("steam://run/1238810") &&
+              BfvLaunchOptions.IsValidCustomUri("origin://launchgame/196216") &&
+              BfvLaunchOptions.IsValidCustomUri("https://example.test/launch?x=1") &&
+              BfvLaunchOptions.IsValidCustomUri(" steam://custom "),
+            "valid protocol URIs must be accepted as custom launch URIs");
+        Check(!BfvLaunchOptions.IsValidCustomUri(null) &&
+              !BfvLaunchOptions.IsValidCustomUri("") &&
+              !BfvLaunchOptions.IsValidCustomUri("bfv.exe") &&
+              !BfvLaunchOptions.IsValidCustomUri(@"C:\Games\bfv.exe") &&
+              !BfvLaunchOptions.IsValidCustomUri("file:///C:/Games/bfv.exe") &&
+              !BfvLaunchOptions.IsValidCustomUri("steam://run/1238810 extra") &&
+              !BfvLaunchOptions.IsValidCustomUri("steam://跑"),
+            "custom launch URIs must be ASCII scheme URIs without file paths or whitespace");
+        Check(BfvLaunchOptions.NormalizeCustomUri(" steam://custom ") == "steam://custom",
+            "custom launch URIs must normalize by trimming outer whitespace");
+        Check(BfvLaunchOptions.GetUri(BfvLaunchMethod.Custom, "steam://custom") == "steam://custom" &&
+              BfvLaunchOptions.GetDisplayName(BfvLaunchMethod.Custom) == "Custom",
+            "a configured custom method must expose its URI and a stable fallback display name");
+        Check(BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Custom, BfvInstallKind.Ea) == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Custom, BfvInstallKind.Unknown, "steam://custom") == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Custom, BfvInstallKind.Unknown, "not-a-uri") == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Custom, BfvInstallKind.Ea, "not-a-uri") == BfvLaunchMethod.Ea,
+            "custom launch configuration must fall back safely when its URI is invalid");
+        return Task.CompletedTask;
+    }
+
+    private static Task BfvInstallKindClassification()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotInstallKindTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var steamDirectory = Path.Combine(root, "SteamLibrary", "steamapps", "common", "Battlefield V");
+            var eaDirectory = Path.Combine(root, "EA Games", "Battlefield V");
+            var otherDirectory = Path.Combine(root, "Other", "Battlefield V");
+            Directory.CreateDirectory(steamDirectory);
+            Directory.CreateDirectory(eaDirectory);
+            Directory.CreateDirectory(otherDirectory);
+            var steamBfv = Path.Combine(steamDirectory, "bfv.exe");
+            var eaBfv = Path.Combine(eaDirectory, "bfv.exe");
+            var otherBfv = Path.Combine(otherDirectory, "bfv.exe");
+            File.WriteAllText(steamBfv, "placeholder");
+            File.WriteAllText(eaBfv, "placeholder");
+            File.WriteAllText(otherBfv, "placeholder");
+
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, Array.Empty<string>()) == BfvInstallKind.Steam,
+                "a Steam candidate directory must classify as a Steam installation");
+            Check(BfvLocator.ClassifyInstallKind(eaBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Ea,
+                "an EA candidate directory must classify as an EA installation");
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Steam,
+                "a Steam match must take precedence when both candidate lists contain the path");
+            Check(BfvLocator.ClassifyInstallKind(otherBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
+                "an unmatched path must remain an unknown installation kind");
+            Check(BfvLocator.ClassifyInstallKind(Path.Combine(steamDirectory, "missing.exe"), new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
+                "a missing bfv.exe must not be classified");
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, Array.Empty<string>(), Array.Empty<string>()) == BfvInstallKind.Unknown,
+                "an empty candidate list must classify as unknown");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
     private static Task PendingLaunchReuse()
     {
         var tracker = new PendingLaunchRequest();
@@ -1468,19 +1696,24 @@ internal static partial class Program
         Check(!tracker.TryBeginReuse(now, TimeSpan.FromMinutes(3), out _),
             "an empty launch tracker should not reuse a request");
 
-        tracker.RecordRequested(now);
-        Check(tracker.HasPending && tracker.RequestedAtUtc == now,
-            "the tracker should retain the launch request time in UTC");
+        tracker.RecordRequested(now, BfvLaunchMethod.Steam);
+        Check(tracker.HasPending && tracker.RequestedAtUtc == now && tracker.Method == BfvLaunchMethod.Steam,
+            "the tracker should retain the launch request time in UTC and its launch method");
         Check(tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), out var age) &&
               age == TimeSpan.FromSeconds(65),
             "a retry inside the reuse window should reuse the original launch request");
+        Check(tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), BfvLaunchMethod.Steam, out _),
+            "a retry with the same launch method should reuse the original launch request");
+        Check(!tracker.TryBeginReuse(now.AddSeconds(65), TimeSpan.FromMinutes(3), BfvLaunchMethod.Ea, out _),
+            "a retry with a different launch method must not reuse the original launch request");
         Check(tracker.TryBeginReuse(now.AddMinutes(3), TimeSpan.FromMinutes(3), out _),
             "the reuse window boundary should still be reusable");
         Check(!tracker.TryBeginReuse(now.AddMinutes(3).AddSeconds(1), TimeSpan.FromMinutes(3), out _),
             "a retry after the reuse window should issue a new launch request");
 
         tracker.Clear();
-        Check(!tracker.HasPending, "clearing the tracker should remove the pending request");
+        Check(!tracker.HasPending && tracker.Method is null,
+            "clearing the tracker should remove the pending request and launch method");
         return Task.CompletedTask;
     }
 
@@ -1944,6 +2177,8 @@ internal static partial class Program
             "the default room name must be TongaPilot plus four digits");
         Check(new HostSettings().DisablePreRound,
             "the default host settings must enable DisablePreRound");
+        Check(defaults.TickRate == 60 && new HostSettings().TickRate == 60,
+            "the default room refresh rate must be 60");
 
         var rules = ServerSettingsProfile.CreateDefault();
         var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
@@ -1959,7 +2194,7 @@ internal static partial class Program
             Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam",
             Mode = "Conquest0",
             MaxPlayers = 48,
-            TickRate = 60,
+            TickRate = 144,
             IsSpectator = true,
             UseProxy = true
         };
@@ -1978,7 +2213,7 @@ internal static partial class Program
 
         var roundTrip = LauncherRoomProfile.FromHostSettings(host);
         Check(roundTrip.ServerName == room.ServerName && roundTrip.Level == room.Level &&
-              roundTrip.MaxPlayers == 48 && roundTrip.TickRate == 60 && roundTrip.IsSpectator &&
+              roundTrip.MaxPlayers == 48 && roundTrip.TickRate == 144 && roundTrip.IsSpectator &&
               roundTrip.UseProxy,
             "room profile did not capture non-secret host fields");
 
@@ -1993,8 +2228,27 @@ internal static partial class Program
                 "room defaults must never persist the join password");
             var reloaded = LauncherRoomProfileStore.Load(path);
             Check(reloaded is not null && reloaded.ServerName == "Unit Test Room" &&
-                  reloaded.Level == room.Level && reloaded.MaxPlayers == 48,
+                  reloaded.Level == room.Level && reloaded.MaxPlayers == 48 &&
+                  reloaded.TickRate == 144,
                 "room profile did not round-trip");
+
+            var legacyProfilePath = Path.Combine(root, "profiles", "legacy-room.json");
+            File.WriteAllText(legacyProfilePath,
+                "{\"schemaVersion\":1,\"serverName\":\"Legacy\",\"level\":\"\",\"mode\":\"Conquest0\"," +
+                "\"maxPlayers\":64,\"tickRate\":1,\"isSpectator\":false,\"useProxy\":false}",
+                new UTF8Encoding(false));
+            var migrated = LauncherRoomProfileStore.Load(legacyProfilePath);
+            Check(migrated is not null && migrated.TickRate == 60 &&
+                  migrated.SchemaVersion == LauncherRoomProfile.CurrentSchemaVersion,
+                "legacy schema 1 refresh rate default must migrate to 60");
+
+            File.WriteAllText(legacyProfilePath,
+                "{\"schemaVersion\":2,\"serverName\":\"Legacy\",\"level\":\"\",\"mode\":\"Conquest0\"," +
+                "\"maxPlayers\":64,\"tickRate\":1,\"isSpectator\":false,\"useProxy\":false}",
+                new UTF8Encoding(false));
+            var preservedTickRate = LauncherRoomProfileStore.Load(legacyProfilePath);
+            Check(preservedTickRate is not null && preservedTickRate.TickRate == 1,
+                "schema 2 room profile must preserve an explicit refresh rate of 1");
 
             var configPaths = new AppPaths(Path.Combine(root, "roaming"), Path.Combine(root, "local"), root);
             Directory.CreateDirectory(configPaths.RoamingDirectory);

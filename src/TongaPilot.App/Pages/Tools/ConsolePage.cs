@@ -38,6 +38,23 @@ internal sealed class ConsolePage : AppPage
         FlushLogLines();
     }
 
+    public override void PrewarmVisuals()
+    {
+        // Hidden pages keep a bounded backlog; append it while hidden so the
+        // first activation does not pay the text-box update cost.
+        if (Volatile.Read(ref _logActive) != 0)
+            return;
+        Volatile.Write(ref _logActive, 1);
+        try
+        {
+            FlushLogLines();
+        }
+        finally
+        {
+            Volatile.Write(ref _logActive, 0);
+        }
+    }
+
     public override void OnDeactivated()
     {
         Volatile.Write(ref _logActive, 0);

@@ -42,27 +42,6 @@ internal static class LauncherBackdrop
     }
 
     /// <summary>
-    /// 预热：在窗口显示前解码图片并生成当前窗口大小的缓存，避免首次绘制时卡顿、闪烁。
-    /// </summary>
-    internal static void WarmUp(Size size)
-    {
-        if (size.Width <= 0 || size.Height <= 0)
-            return;
-
-        var rendered = Render(size);
-        lock (Sync)
-        {
-            if (_cache is not null && _cacheSize == size)
-            {
-                rendered.Dispose();
-                return;
-            }
-
-            ReplaceCacheLocked(rendered, size);
-        }
-    }
-
-    /// <summary>
     /// 按指定尺寸生成背景缓存。该方法只读取不可变的源图并在独立位图上绘制，
     /// 不接触当前缓存，可安全地交给后台线程执行。
     /// </summary>
@@ -128,7 +107,57 @@ internal static class LauncherBackdrop
                 return;
             }
 
-            PaintCachedRegion(graphics, source, visibleClip);
+            PaintCachedRegion(graphics, source, visibleClip, visibleClip);
+        }
+    }
+
+    /// <summary>
+    /// Paints the cached window backdrop into a control's own client
+    /// coordinates. The destination rectangle is shifted by the control's
+    /// offset inside the window to find the matching window region, so
+    /// transparent children no longer have to walk up their parent chain to
+    /// reach <see cref="Paint"/>.
+    /// </summary>
+    internal static void PaintRegion(Graphics graphics, Size windowSize, Rectangle destRect, Point windowOffset)
+    {
+        if (windowSize.Width <= 0 || windowSize.Height <= 0 ||
+            destRect.Width <= 0 || destRect.Height <= 0)
+        {
+            return;
+        }
+
+        var sourceRect = destRect;
+        sourceRect.Offset(windowOffset);
+        var windowBounds = new Rectangle(0, 0, windowSize.Width, windowSize.Height);
+        var visible = Rectangle.Intersect(sourceRect, windowBounds);
+        if (visible.Width <= 0 || visible.Height <= 0)
+            return;
+
+        var destination = new Rectangle(
+            destRect.X + visible.X - sourceRect.X,
+            destRect.Y + visible.Y - sourceRect.Y,
+            visible.Width,
+            visible.Height);
+
+        lock (Sync)
+        {
+            var cache = _cache;
+            if (cache is null)
+            {
+                graphics.Clear(FallbackColor);
+                return;
+            }
+
+            var source = _cacheSize == windowSize
+                ? cache
+                : EnsurePreviewLocked(cache, windowSize);
+            if (source is null)
+            {
+                graphics.Clear(FallbackColor);
+                return;
+            }
+
+            PaintCachedRegion(graphics, source, destination, visible);
         }
     }
 
@@ -143,7 +172,8 @@ internal static class LauncherBackdrop
         _previewSize = Size.Empty;
     }
 
-    private static void PaintCachedRegion(Graphics graphics, Bitmap cache, Rectangle visibleClip)
+    private static void PaintCachedRegion(
+        Graphics graphics, Bitmap cache, Rectangle destination, Rectangle source)
     {
         var state = graphics.Save();
         try
@@ -152,7 +182,7 @@ internal static class LauncherBackdrop
             graphics.CompositingMode = CompositingMode.SourceCopy;
             graphics.InterpolationMode = InterpolationMode.NearestNeighbor;
             graphics.PixelOffsetMode = PixelOffsetMode.None;
-            graphics.DrawImage(cache, visibleClip, visibleClip, GraphicsUnit.Pixel);
+            graphics.DrawImage(cache, destination, source, GraphicsUnit.Pixel);
         }
         finally
         {

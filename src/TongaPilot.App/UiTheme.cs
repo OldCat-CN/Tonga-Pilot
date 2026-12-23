@@ -31,6 +31,9 @@ internal static class UiTheme
     public static readonly Color AccentBorder = Color.FromArgb(92, 234, 255);
     public static readonly Color HoloBlue = Color.FromArgb(66, 145, 255);
     public static readonly Color AccentSoft = Color.FromArgb(34, 0, 157, 186);
+    public static readonly Color PrimarySurface = Color.FromArgb(48, 0, 166, 191);
+    public static readonly Color PrimaryHover = Color.FromArgb(82, 0, 161, 185);
+    public static readonly Color PrimaryPressed = Color.FromArgb(70, 0, 90, 110);
 
     public static readonly Color SecondarySurface = Color.FromArgb(13, 27, 38);
     public static readonly Color SecondaryHover = Color.FromArgb(12, 46, 60);
@@ -70,6 +73,7 @@ internal static class UiTheme
     public const int StandardButtonMinHeight = 32;
     public const int LargeButtonMinWidth = 232;
     public const int LargeButtonMinHeight = 54;
+    public const int SplitArrowWidth = 44;
     public const int CommandRailButtonMinWidth = 250;
     public const int CommandRailButtonMaxWidth = 320;
     public const int CommandRailButtonHeight = 40;
@@ -85,6 +89,7 @@ internal static class UiTheme
     public static readonly Font TechFont = new(MonoFontFamilyName, 8.25F, FontStyle.Regular, GraphicsUnit.Point);
     public static readonly Font TechBoldFont = new(MonoFontFamilyName, 9.25F, FontStyle.Bold, GraphicsUnit.Point);
     public static readonly Font DisplaySmallFont = new(DisplayFontFamilyName, 11F, FontStyle.Bold, GraphicsUnit.Point);
+    public static readonly Font LoadingTitleFont = new(DisplayFontFamilyName, 24F, FontStyle.Bold, GraphicsUnit.Point);
     public static readonly Font MonoValueFont = new(MonoFontFamilyName, 14F, FontStyle.Bold, GraphicsUnit.Point);
 
     private static readonly ConditionalWeakTable<Control, object> StyledControls = new();

@@ -13,14 +13,16 @@ namespace TongaPilot.Core;
 /// </summary>
 public sealed class LauncherRoomProfile
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
+    public const int DefaultTickRate = 60;
+    private const int LegacyDefaultTickRate = 1;
 
     public int SchemaVersion { get; set; } = CurrentSchemaVersion;
     public string ServerName { get; set; } = string.Empty;
     public string Level { get; set; } = string.Empty;
     public string Mode { get; set; } = "Conquest0";
     public int MaxPlayers { get; set; } = 64;
-    public int TickRate { get; set; } = 1;
+    public int TickRate { get; set; } = DefaultTickRate;
     public bool IsSpectator { get; set; }
     public bool UseProxy { get; set; }
 
@@ -76,7 +78,7 @@ public sealed class LauncherRoomProfile
         Level = host.Level ?? string.Empty;
         Mode = string.IsNullOrWhiteSpace(host.Mode) ? "Conquest0" : host.Mode;
         MaxPlayers = Math.Clamp(host.MaxPlayers, 1, 256);
-        TickRate = Math.Clamp(host.TickRate, 0, 120);
+        TickRate = Math.Clamp(host.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
         IsSpectator = host.IsSpectator;
         UseProxy = host.UseProxy;
     }
@@ -102,7 +104,16 @@ public sealed class LauncherRoomProfile
         Level ??= string.Empty;
         Mode = string.IsNullOrWhiteSpace(Mode) ? "Conquest0" : Mode;
         MaxPlayers = Math.Clamp(MaxPlayers, 1, 256);
-        TickRate = Math.Clamp(TickRate, 0, 120);
+        if (SchemaVersion < 2)
+        {
+            // The old launcher default was 1. Upgrade only that untouched
+            // default once; values saved under schema 2 (including 1) are kept.
+            if (TickRate == LegacyDefaultTickRate)
+                TickRate = DefaultTickRate;
+            SchemaVersion = CurrentSchemaVersion;
+        }
+
+        TickRate = Math.Clamp(TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
     }
 }
 

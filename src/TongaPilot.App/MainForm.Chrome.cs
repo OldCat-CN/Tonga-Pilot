@@ -121,10 +121,16 @@ public sealed partial class MainForm
 
         _returnToMainButton = MakeTopButton("返回主菜单");
         _returnToMainButton.Visible = false;
-        _returnToMainButton.Click += (_, _) => ReturnToMainMenu();
+        _returnToMainButton.Click += async (_, _) => await ReturnToMainMenuAsync();
         _returnToStartButton = MakeTopButton("返回启动页");
         _returnToStartButton.Visible = false;
         _returnToStartButton.Click += async (_, _) => await ReturnToStartAsync();
+        _backButton = MakeTopButton("返回");
+        _backButton.Visible = false;
+        _backButton.Click += async (_, _) => await ReturnToPreviousPageAsync();
+        _openConsoleButton = MakeTopButton("控制台");
+        _openConsoleButton.Visible = false;
+        _openConsoleButton.Click += (_, _) => ShowFeaturePage(PageIds.Console);
         _closeRoomTopButton = MakeTopButton("关闭房间");
         _closeRoomTopButton.Visible = false;
         _closeRoomTopButton.Click += async (_, _) => await CloseHostedRoomAsync();
@@ -133,8 +139,10 @@ public sealed partial class MainForm
         _returnRoomTopButton.Click += (_, _) => ReturnToHostedRoom();
 
         bar.Controls.Add(_closeRoomTopButton);
+        bar.Controls.Add(_backButton);
         bar.Controls.Add(_returnRoomTopButton);
         bar.Controls.Add(_returnToMainButton);
+        bar.Controls.Add(_openConsoleButton);
         bar.Controls.Add(_returnToStartButton);
         _actionBar = bar;
         return bar;
@@ -297,6 +305,7 @@ public sealed partial class MainForm
             LauncherBackdrop.Publish(rendered, size);
             rendered = null;
             Invalidate(true);
+            SchedulePagePrewarm();
         }
         catch (Exception ex)
         {
@@ -340,8 +349,6 @@ public sealed partial class MainForm
 
         var selected = _tabs.SelectedTab;
         var onMainMenu = ReferenceEquals(selected, _mainMenuTab);
-        var onSettings = ReferenceEquals(selected, _settingsTab);
-        var onHelp = ReferenceEquals(selected, _pages.Find(PageIds.Help)?.View);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
         var onRotation = ReferenceEquals(selected, _pages.Find(PageIds.Rotation)?.View);
@@ -350,21 +357,82 @@ public sealed partial class MainForm
         var onLanSetup = ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
         var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
+        var joined = _joinedRoom.Current;
         var lanHosting = _lanSession.Current is not null;
         var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
         var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings || onBotBehavior)) ||
                              (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole || onBotBehavior));
-        var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
-        var showReturnStart = (_featureUiShown || onSettings || onHelp) && !showCloseRoom && !showReturnRoom &&
-                              !onLanSetup && !onLanRoom;
+        var previous = _navigationHistory.Count > 0 ? _navigationHistory.Peek() : null;
+        var previousIsMainMenu = previous is not null && ReferenceEquals(previous, _mainMenuTab);
+        var onRoomControl = onRoomConsole || onLanRoom;
+        var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom && !previousIsMainMenu;
+        // Only the main menu keeps the launch-page exit. Every other page gets a
+        // contextual back button; room control pages use "关闭房间" instead, and
+        // when the main menu is the previous page the dedicated main-menu
+        // button would be redundant.
+        var showReturnStart = _featureUiShown && onMainMenu;
+        var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
+        var showOpenConsole = _featureUiShown &&
+                             joined?.State == JoinedRoomState.InRoom &&
+                             !onConsole;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
+        _backButton.Visible = showBack;
+        _openConsoleButton.Visible = showOpenConsole;
         _closeRoomTopButton.Visible = showCloseRoom;
         _returnRoomTopButton.Visible = showReturnRoom;
         // The transparent HUD rail and its window buttons always stay in place;
         // only the contextual navigation buttons appear or disappear. Directory
         // refresh and tonga:// link entry live on the online room list page.
+    }
+
+    private async Task ReturnToPreviousPageAsync()
+    {
+        if (_tabs is null)
+            return;
+
+        var current = _tabs.SelectedTab;
+        var previous = _navigationHistory.Count > 0 ? _navigationHistory.Peek() : null;
+        var returningToRoomDetail = previous is not null &&
+                                    ReferenceEquals(previous, _pages.Find(PageIds.OnlineRoomDetail)?.View);
+        if (_joinedRoom.Current is not null &&
+            !returningToRoomDetail &&
+            !await ConfirmLeaveJoinedRoomAsync())
+        {
+            return;
+        }
+        while (_navigationHistory.Count > 0)
+        {
+            var target = _navigationHistory.Pop();
+            if (target is null || target.IsDisposed || ReferenceEquals(target, current))
+                continue;
+            if (!_tabs.TabPages.Contains(target))
+                continue;
+
+            var page = _pages.FindByView(target);
+            if (page is not null)
+            {
+                if (page.IsFeaturePage && !_featureUiShown)
+                    continue;
+                if (!page.CanEnter(out _))
+                    continue;
+            }
+
+            _navigatingBack = true;
+            try
+            {
+                SelectTab(target);
+            }
+            finally
+            {
+                _navigatingBack = false;
+            }
+            return;
+        }
+
+        // No reachable history remains: hide the back button immediately.
+        UpdateNavigationChrome();
     }
 
     private void ReturnToHostedRoom()
@@ -373,6 +441,34 @@ public sealed partial class MainForm
             ShowFeaturePage(PageIds.LanRoom);
         else
             ShowFeaturePage(PageIds.RoomConsole);
+    }
+
+    private async Task<bool> ConfirmLeaveJoinedRoomAsync()
+    {
+        if (_joinedRoom.Current is null)
+            return true;
+
+        if (UiMessageBox.Show(this,
+                Loc.T("确定要退出当前房间吗？\n\nBFV 不会被关闭。"),
+                Loc.T("退出房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return false;
+        }
+
+        await LeaveJoinedRoomAsync();
+        return true;
+    }
+
+    private async Task LeaveJoinedRoomAsync()
+    {
+        if (_joinedRoom.Current is null)
+            return;
+
+        _joinedRoom.BeginLeaving();
+        await TryReturnGameToLobbyAsync();
+        _joinedRoom.Clear();
+        _roomRoster.Clear();
+        _log.Info("Joined room session closed.");
     }
 
     private async Task CloseHostedRoomAsync()
@@ -489,11 +585,21 @@ public sealed partial class MainForm
     private void OnSelectedPageChanged()
     {
         UpdateNavigationChrome();
+        if (_switchingPage)
+        {
+            // SelectTab owns the activation of a programmatic switch: it runs
+            // after the suspended layout batch has been resumed and laid out.
+            // Activating inside the suspended batch discarded the nested
+            // AutoSize layouts requested by OnActivated.
+            return;
+        }
+
         var selected = _tabs.SelectedTab;
         if (selected is not null && _deferredLanguagePages.Remove(selected))
             UiLocalization.PerformLayoutTree(selected);
         else
             selected?.PerformLayout();
+
         _pages.NotifySelectedView(selected);
     }
 
@@ -517,6 +623,16 @@ public sealed partial class MainForm
         base.OnPaint(e);
         if (WindowState == FormWindowState.Normal)
         {
+            // Transparent children invoke the form paint for every leaf clip;
+            // only draw the 1px window frame when the clip can touch it.
+            var clip = e.ClipRectangle;
+            var bounds = ClientRectangle;
+            if (clip.Left >= 1 && clip.Top >= 1 &&
+                clip.Right <= bounds.Width - 1 && clip.Bottom <= bounds.Height - 1)
+            {
+                return;
+            }
+
             using var border = new Pen(Color.FromArgb(128, UiTheme.CardBorder), 1f);
             e.Graphics.DrawRectangle(border, 0, 0, Math.Max(0, ClientSize.Width - 1), Math.Max(0, ClientSize.Height - 1));
             using var accent = new Pen(Color.FromArgb(190, UiTheme.Accent), 1f);

@@ -195,10 +195,10 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 8)
         };
 
-        _startGameButton = new UiButton { Text = "启动游戏", Tag = "启动游戏" };
-        UiTheme.StyleLargePrimaryButton(_startGameButton);
+        _startGameButton = new HudSplitButton { Text = "启动游戏", Tag = "启动游戏" };
         _startGameButton.Margin = new Padding(0, 0, 12, 0);
         _startGameButton.Click += async (_, _) => await StartGameAsync();
+        _startGameButton.DropDownRequested += (_, _) => ShowLaunchMethodMenu();
         launchActions.Controls.Add(_startGameButton);
 
         _startSettingsButton = UiFactory.MakeSmallButton("设置与诊断");
@@ -236,12 +236,13 @@ public sealed partial class MainForm
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 2,
-            RowCount = 1,
+            RowCount = 2,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         statusLayout.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         statusLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         statusLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         statusLayout.Controls.Add(new Label
         {
@@ -263,6 +264,49 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 0)
         };
         statusLayout.Controls.Add(_startStatusLabel, 1, 0);
+
+        _startupCleanupSection = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 2,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 8, 0, 0),
+            Visible = false
+        };
+        _startupCleanupSection.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _startupCleanupSection.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        _startupCleanupSection.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _startupCleanupSection.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var cleanupDivider = new HudDivider
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0, 2, 0, 6)
+        };
+        _startupCleanupSection.Controls.Add(cleanupDivider, 0, 0);
+        _startupCleanupSection.SetColumnSpan(cleanupDivider, 2);
+        _startupCleanupSection.Controls.Add(new Label
+        {
+            Text = "多次启动失败时可尝试清理；会结束 BFV / EA 后台进程。",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextMuted,
+            Font = UiTheme.BodyFont,
+            MaximumSize = new Size(520, 0),
+            Margin = new Padding(0, 5, 12, 0),
+            UseMnemonic = false
+        }, 0, 1);
+        _cleanupProcessesButton = UiFactory.MakeSmallButton("清理后台进程");
+        _cleanupProcessesButton.Tag = "清理后台进程";
+        UiTheme.StyleStandardButton(_cleanupProcessesButton, danger: true);
+        _cleanupProcessesButton.Margin = new Padding(8, 0, 0, 0);
+        _cleanupProcessesButton.Click += async (_, _) => await CleanupBackgroundProcessesAsync();
+        _startupCleanupSection.Controls.Add(_cleanupProcessesButton, 1, 1);
+        statusLayout.Controls.Add(_startupCleanupSection, 0, 1);
+        statusLayout.SetColumnSpan(_startupCleanupSection, 2);
+
         statusCard.Controls.Add(statusLayout);
         hero.Controls.Add(statusCard, 0, row++);
 
@@ -291,9 +335,16 @@ public sealed partial class MainForm
 
     private async Task UpdateBundledBotsAsync()
     {
-        if (_updateBotsButton is null || _botPluginOperationRunning ||
-            _startGameButton is { Enabled: false })
+        if (_updateBotsButton is null || _botPluginOperationRunning)
             return;
+        if (_startGameButton is { Enabled: false })
+        {
+            var caption = _updateBotsButton.Tag as string ?? "更新人机插件";
+            UiMessageBox.Show(this,
+                Loc.T("正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。"),
+                Loc.T(caption), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
 
         CancelBotPluginCheck();
         if (_botPluginCheckState == BotPluginCheckState.Checking)
@@ -700,26 +751,28 @@ public sealed partial class MainForm
         if (_botPluginOperationRunning)
             return;
         _botPluginSuccessSource = null;
+        var version = ++_botPluginLocalInspectVersion;
+        _ = RefreshBotPluginLocalStateAsync(version);
+    }
 
-        var instance = ResolveBotInstanceDirectory();
-        BotPluginTargetInspection? inspection = null;
-        _botPluginTargetMissing = instance is null;
-        _botPluginInspectFailed = false;
-        if (instance is not null)
+    private async Task RefreshBotPluginLocalStateAsync(int version)
+    {
+        var state = await Task.Run(InspectBotPluginLocalState);
+        if (version != _botPluginLocalInspectVersion || _closing || IsDisposed ||
+            _botPluginOperationRunning)
         {
-            try
-            {
-                inspection = InspectBotPluginTarget(instance);
-            }
-            catch (Exception ex)
-            {
-                _botPluginInspectFailed = true;
-                _log.Warn("Bot plugin local inspection failed: " + ex.Message);
-            }
+            return;
         }
+        if (_botPluginCard is null || _botPluginCard.IsDisposed)
+            return;
 
-        _botPluginInspection = inspection;
-        if (inspection is null)
+        _botPluginTargetMissing = state.Instance is null;
+        _botPluginInspectFailed = state.Failed;
+        if (state.Failed)
+            _log.Warn("Bot plugin local inspection failed: " + state.Error);
+
+        _botPluginInspection = state.Inspection;
+        if (state.Inspection is null)
         {
             _botPluginCard.SetLocal(false, null, unavailable: true);
             _botPluginCard.SetUninstallAvailable(false);
@@ -727,12 +780,29 @@ public sealed partial class MainForm
         }
         else
         {
-            _botPluginCard.SetLocal(inspection.IsInstalled,
-                inspection.InstallIdentity?.UpstreamCommit);
-            _botPluginCard.SetUninstallAvailable(inspection.PluginDirectoryExists || inspection.BotEnabled);
-            UpdateBotPluginActionLabel(inspection.IsInstalled);
+            _botPluginCard.SetLocal(state.Inspection.IsInstalled,
+                state.Inspection.InstallIdentity?.UpstreamCommit);
+            _botPluginCard.SetUninstallAvailable(
+                state.Inspection.PluginDirectoryExists || state.Inspection.BotEnabled);
+            UpdateBotPluginActionLabel(state.Inspection.IsInstalled);
         }
         UpdateBotPluginSummaryStatus();
+    }
+
+    private (string? Instance, BotPluginTargetInspection? Inspection, bool Failed, string? Error)
+        InspectBotPluginLocalState()
+    {
+        var instance = ResolveBotInstanceDirectory();
+        if (instance is null)
+            return (null, null, false, null);
+        try
+        {
+            return (instance, InspectBotPluginTarget(instance), false, null);
+        }
+        catch (Exception ex)
+        {
+            return (instance, null, true, ex.Message);
+        }
     }
 
     private BotPluginTargetInspection InspectBotPluginTarget(string instance)
@@ -854,27 +924,38 @@ public sealed partial class MainForm
 
     private async Task StartGameAsync()
     {
-        if (_botPluginOperationRunning)
+        if (_botPluginOperationRunning || _backgroundCleanupRunning)
             return;
 
         _startGameButton.Enabled = false;
+        UpdateStartupCleanupRowVisibility();
         try
         {
-            if (await EnsureRuntimeAsync())
+            var runtimeTask = EnsureRuntimeAsync();
+            // The launch request has been issued synchronously up to its first
+            // await. Build the hidden feature pages incrementally while Steam,
+            // EA and BFV are starting instead of at launcher startup.
+            if (!runtimeTask.IsCompleted)
+                StartFeaturePageBuild();
+            if (await runtimeTask)
                 _log.Info("TONGA runtime is ready; feature pages unlocked.");
         }
         finally
         {
             if (!_closing && !IsDisposed)
             {
-                _startGameButton.Enabled = true;
+                if (!_backgroundCleanupRunning)
+                    _startGameButton.Enabled = true;
                 UpdateStartPageState();
             }
         }
     }
 
-    private void ReturnToMainMenu()
+    private async Task ReturnToMainMenuAsync()
     {
+        if (_joinedRoom.Current is not null && !await ConfirmLeaveJoinedRoomAsync())
+            return;
+
         ShowFeaturePage(PageIds.MainMenu);
     }
 
@@ -890,6 +971,12 @@ public sealed partial class MainForm
         if (_featureUiShown == show)
             return;
 
+        // The page set must be complete before the gate opens. Normally it was
+        // already built incrementally during the launch wait; this is the
+        // synchronous fallback for a fast attach or an early link handler.
+        EnsureFeaturePagesBuilt();
+        _mainMenuTab ??= _pages.Find(PageIds.MainMenu)?.View
+            ?? throw new InvalidOperationException("The main menu page is missing.");
         var featureViews = _pages.FeaturePages.Select(page => page.View).ToArray();
 
         if (show)
@@ -898,6 +985,7 @@ public sealed partial class MainForm
             // the start page. Removing the selected start page first makes the
             // tab control jump to Settings and briefly paints that page.
             _featureUiShown = true;
+            _navigationHistory.Clear();
             _tabs.SuspendLayout();
             try
             {
@@ -908,7 +996,7 @@ public sealed partial class MainForm
                         _tabs.TabPages.Insert(i, page);
                 }
 
-                _tabs.SelectedTab = _mainMenuTab;
+                _tabs.SelectedTab = _mainMenuTab!;
                 if (_tabs.TabPages.Contains(_startTab))
                     _tabs.TabPages.Remove(_startTab);
             }
@@ -925,7 +1013,9 @@ public sealed partial class MainForm
             // Set the flag before removing pages so the selected-tab handler
             // cannot start LAN discovery while pages are being detached.
             _featureUiShown = false;
+            _navigationHistory.Clear();
             _roomSession.Clear();
+            _joinedRoom.Clear();
             _roomRoster.Clear();
             _runtimeSettings = null;
             NotifyFeatureAccessChanged();
@@ -960,6 +1050,11 @@ public sealed partial class MainForm
         // 解锁/锁定会同时改变页面集合、指令轨按钮和状态文本；一次整窗
         // 失效确保这些同步发生的布局变化不会留下遗漏的子窗口表面。
         Invalidate(true);
+
+        if (show)
+            SchedulePagePrewarm();
+        else
+            _prewarmer?.Reset();
     }
 
     private void NotifyFeatureAccessChanged()
@@ -975,7 +1070,10 @@ public sealed partial class MainForm
         if (!_featureUiShown)
         {
             if (_tabs is not null && _tabs.TabPages.Contains(_startTab))
+            {
+                _navigationHistory.Clear();
                 _tabs.SelectedTab = _startTab;
+            }
             return;
         }
 
@@ -1004,6 +1102,10 @@ public sealed partial class MainForm
         if (_startStatusLabel is null)
             return;
 
+        if (_rcon?.IsAuthenticated == true)
+            _startupCleanupSuggested = false;
+        UpdateStartupCleanupRowVisibility();
+
         if (_cancelWaitButton?.Visible == true && !_startStatusFromState)
         {
             RefreshStartStatusText();
@@ -1011,9 +1113,13 @@ public sealed partial class MainForm
         }
 
         var running = BfvLocator.FindRunning();
-        var pendingReusable = running is null &&
+        var now = DateTime.UtcNow;
+        var pendingWithinWindow = running is null &&
+                                  _pendingLaunch.TryBeginReuse(now, PendingLaunchReuseWindow, out _);
+        var pendingReusable = pendingWithinWindow &&
                               _pendingLaunch.TryBeginReuse(
-                                  DateTime.UtcNow, PendingLaunchReuseWindow, out _);
+                                  now, PendingLaunchReuseWindow,
+                                  GetEffectiveLaunchMethod(GetGamePathForEaac()), out _);
         var controlListenerAvailable = running?.TongaModuleState == TongaModuleState.Loaded &&
                                        FindExistingControlPort(running.Pid) is not null;
         string status;
@@ -1029,6 +1135,11 @@ public sealed partial class MainForm
             if (pendingReusable)
             {
                 status = "已停止等待；Steam/EA 启动请求仍在进行，点击“继续等待”会继续等待，不会重复发起启动。";
+                color = StartWarningColor;
+            }
+            else if (pendingWithinWindow)
+            {
+                status = "上一个启动请求仍在等待中，且使用的启动方式与当前不同；请切回原启动方式继续等待，或等待请求过期后再启动。";
                 color = StartWarningColor;
             }
             else
@@ -1067,6 +1178,157 @@ public sealed partial class MainForm
 
         UpdateStartGameButtonText(pendingReusable);
         SetStartPageStatusCore(status, color, true);
+        UpdateStartupCleanupRowVisibility();
+    }
+
+    private void SuggestStartupCleanup()
+    {
+        _startupCleanupSuggested = true;
+        UpdateStartupCleanupRowVisibility();
+    }
+
+    private void UpdateStartupCleanupRowVisibility()
+    {
+        if (_startupCleanupSection is null || _startupCleanupSection.IsDisposed)
+            return;
+
+        var show = !_closing &&
+                   _startupCleanupSuggested &&
+                   _rcon?.IsAuthenticated != true;
+        // Always assign: Visible is effective visibility when the start page
+        // is hidden behind a feature page, so comparing it can skip turning
+        // the row off while the start page is not selected.
+        _startupCleanupSection.Visible = show;
+
+        if (_cleanupProcessesButton is not null && !_cleanupProcessesButton.IsDisposed)
+        {
+            _cleanupProcessesButton.Enabled = show &&
+                                              !_backgroundCleanupRunning &&
+                                              !_botPluginOperationRunning &&
+                                              (_launchWaitCts is not null || _startGameButton.Enabled);
+        }
+    }
+
+    private async Task CleanupBackgroundProcessesAsync()
+    {
+        if (_closing || IsDisposed || _backgroundCleanupRunning || _botPluginOperationRunning)
+            return;
+        if (_launchWaitCts is null && !_startGameButton.Enabled)
+        {
+            UiMessageBox.Show(this,
+                Loc.T("正在启动或连接游戏，请稍后重试。"),
+                Loc.T("清理后台进程"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var waiting = _launchWaitCts is not null && !_launchWaitCts.IsCancellationRequested;
+        if (!StartupCleanupDialog.Confirm(this, waiting))
+            return;
+
+        _backgroundCleanupRunning = true;
+        _startGameButton.Enabled = false;
+        _updateBotsButton.Enabled = false;
+        _cleanupProcessesButton.Enabled = false;
+        SetStartPageStatus("正在清理 BFV / EA 后台进程...", UiTheme.TextMuted);
+        _log.Info("Background process cleanup requested by the user.");
+
+        var gateHeld = false;
+        try
+        {
+            if (waiting)
+                CancelLaunchWait();
+
+            // Cancellation releases the runtime gate; wait for that attempt to
+            // finish before replacing its processes.
+            await _runtimeGate.WaitAsync(_lifetime.Token);
+            gateHeld = true;
+            if (_closing || IsDisposed)
+                return;
+
+            var rcon = _rcon;
+            _rcon = null;
+            if (rcon is not null)
+            {
+                try { await rcon.DisposeAsync(); } catch { }
+            }
+            if (_featureUiShown)
+                SetFeatureUi(false);
+            RestoreEaac("Background process cleanup", showError: false);
+            ResolvePendingLaunch("Background process cleanup");
+            SetStartPageStatus("正在清理 BFV / EA 后台进程...", UiTheme.TextMuted);
+
+            var result = await Task.Run(
+                () => BackgroundProcessCleanup.Clean(_lifetime.Token),
+                _lifetime.Token);
+            if (_closing || IsDisposed)
+                return;
+
+            LogBackgroundCleanupResult(result);
+            _startupCleanupSuggested = !result.Succeeded;
+            UpdateStartPageState();
+            if (result.Succeeded)
+            {
+                if (result.HadTargets)
+                    SetStartPageStatus("已清理 BFV / EA 后台进程，请重新启动游戏。", StartOkColor);
+                else
+                    SetStartPageStatus("没有检测到需要清理的 BFV / EA 后台进程。");
+            }
+            else
+            {
+                SetStartPageStatus("清理未完成；请手动退出 EA 或重启电脑后重试。", StartErrorColor);
+            }
+        }
+        catch (OperationCanceledException) when (_closing || IsDisposed)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!_closing && !IsDisposed)
+            {
+                _log.Error("Background process cleanup failed: " + ex.Message);
+                _startupCleanupSuggested = true;
+                SetStartPageStatus("清理后台进程失败，请重试。", StartErrorColor);
+            }
+        }
+        finally
+        {
+            if (gateHeld)
+                _runtimeGate.Release();
+            _backgroundCleanupRunning = false;
+            if (!_closing && !IsDisposed)
+            {
+                if (!_botPluginOperationRunning)
+                {
+                    _startGameButton.Enabled = true;
+                    _updateBotsButton.Enabled = true;
+                }
+                UpdateStartupCleanupRowVisibility();
+            }
+        }
+    }
+
+    private void LogBackgroundCleanupResult(BackgroundProcessCleanupResult result)
+    {
+        var terminated = result.Processes.Count(item =>
+            item.Outcome == BackgroundProcessTermination.Terminated);
+        var alreadyExited = result.Processes.Count(item =>
+            item.Outcome == BackgroundProcessTermination.AlreadyExited);
+        _log.Info("Background process cleanup finished: " +
+                  $"terminated={terminated}, alreadyExited={alreadyExited}, " +
+                  $"failed={result.FailedProcessCount}, serviceFound={result.Service.Found}, " +
+                  $"serviceStopped={result.Service.Stopped}.");
+        foreach (var item in result.Processes.Where(item =>
+                     item.Outcome == BackgroundProcessTermination.Failed))
+        {
+            _log.Warn($"Background process cleanup could not terminate {item.Name} " +
+                      $"(PID {item.Id}): {item.Error ?? "unknown error"}");
+        }
+        if (!result.Service.Succeeded)
+        {
+            _log.Warn("Background process cleanup could not stop service " +
+                      BackgroundProcessCleanup.EaBackgroundServiceName + ": " +
+                      (result.Service.Error ?? "unknown error"));
+        }
     }
 
     private void UpdateStartGameButtonText(bool pendingReusable)
@@ -1079,6 +1341,96 @@ public sealed partial class MainForm
         var text = Loc.T(source);
         if (!string.Equals(_startGameButton.Text, text, StringComparison.Ordinal))
             _startGameButton.Text = text;
+    }
+
+    private BfvLaunchMethod GetEffectiveLaunchMethod(string? gamePath)
+    {
+        var installKind = string.IsNullOrWhiteSpace(gamePath)
+            ? BfvInstallKind.Unknown
+            : BfvLocator.DetectInstallKind(gamePath);
+        return BfvLaunchOptions.ResolveForSettings(
+            BfvLaunchOptions.Normalize(_settings.LaunchMethod),
+            installKind,
+            _settings.CustomLaunchUri);
+    }
+
+    private string GetLaunchMethodDisplayName(BfvLaunchMethod method) =>
+        method == BfvLaunchMethod.Custom
+            ? Loc.T("自定义")
+            : BfvLaunchOptions.GetDisplayName(method);
+
+    private string GetLaunchUri(BfvLaunchMethod method) =>
+        BfvLaunchOptions.GetUri(method, _settings.CustomLaunchUri);
+
+    private void PersistLaunchSettings(string logMessage)
+    {
+        try
+        {
+            _settings.Save(_paths.LauncherSettingsPath);
+            _log.Info(logMessage);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not save the launch method: " + ex.Message);
+        }
+    }
+
+    private void SaveLaunchMethod(BfvLaunchMethod method)
+    {
+        var value = BfvLaunchOptions.ToSettingValue(method);
+        if (string.Equals(_settings.LaunchMethod, value, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _settings.LaunchMethod = value;
+        PersistLaunchSettings("Launch method selected: " + GetLaunchMethodDisplayName(method) + ".");
+    }
+
+    private void ShowLaunchMethodMenu()
+    {
+        if (_closing || _botPluginOperationRunning || _launchMethodMenu is { IsDisposed: false })
+            return;
+
+        var gamePath = GetGamePathForEaac();
+        var installKind = string.IsNullOrWhiteSpace(gamePath)
+            ? BfvInstallKind.Unknown
+            : BfvLocator.DetectInstallKind(gamePath);
+        var current = GetEffectiveLaunchMethod(gamePath);
+        var steamAvailable = BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, installKind);
+        var menu = new LaunchMethodMenu(
+            _startGameButton.RectangleToScreen(_startGameButton.ClientRectangle),
+            _startGameButton.DeviceDpi,
+            current,
+            steamAvailable,
+            _settings.CustomLaunchUri);
+        _launchMethodMenu = menu;
+        menu.FormClosed += (_, _) =>
+        {
+            _launchMethodMenu = null;
+            var selected = menu.SelectedMethod;
+            var customUri = menu.CustomUri;
+            menu.Dispose();
+            if (_closing || IsDisposed)
+                return;
+
+            _startGameButton.Focus();
+            if (BfvLaunchOptions.IsValidCustomUri(customUri) &&
+                !string.Equals(_settings.CustomLaunchUri, customUri, StringComparison.Ordinal))
+            {
+                _settings.CustomLaunchUri = customUri!;
+                PersistLaunchSettings("Custom launch URI updated.");
+            }
+
+            if (selected is not null)
+            {
+                if (selected == BfvLaunchMethod.Custom &&
+                    !BfvLaunchOptions.IsValidCustomUri(_settings.CustomLaunchUri))
+                    return;
+                SaveLaunchMethod(selected.Value);
+            }
+
+            UpdateStartPageState();
+        };
+        menu.Show(this);
     }
 
     private void OpenGitHubRepository()

@@ -28,12 +28,14 @@ internal interface ILauncherHost
     MapModeOptions MapOptions { get; }
     DirectoryStatus DirectoryStatus { get; }
     HostRoomSession RoomSession { get; }
+    JoinedRoomSession JoinedRoom { get; }
     LanRoomSession LanSession { get; }
     RconRoomRoster RoomRoster { get; }
     RuntimeSettingsSnapshot? RuntimeSettings { get; }
 
     Task<bool> EnsureRuntimeAsync();
     Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);
+    Task LeaveJoinedRoomAsync();
     void Navigate(string pageId);
     void SaveRoomProfile(LauncherRoomProfile profile);
     void SaveServerSettingsProfile(ServerSettingsProfile profile);

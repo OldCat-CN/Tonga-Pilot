@@ -40,6 +40,7 @@
   "未找到可用的私有 IPv4 网卡。": "No usable private IPv4 adapter was found.",
   "查房码": "Share Code",
   "查询": "Query",
+  "正在读取局域网网卡...": "Reading LAN adapters...",
   "正在发现局域网房间...": "Discovering LAN rooms...",
   "正在定向查询 {0}...": "Querying {0}...",
   "浏览局域网对战": "Browse LAN Matches",

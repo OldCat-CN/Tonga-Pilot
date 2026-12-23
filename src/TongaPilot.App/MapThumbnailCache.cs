@@ -19,6 +19,7 @@ internal static class MapThumbnailCache
 
     private static readonly object Sync = new();
     private static readonly Dictionary<(string Segment, int Width, int Height), Bitmap> Tiles = new();
+    private static readonly Dictionary<string, Bitmap?> SourceImages = new(StringComparer.Ordinal);
 
     public static Bitmap GetTile(string mapPath, int width, int height)
     {
@@ -61,7 +62,8 @@ internal static class MapThumbnailCache
         graphics.FillPath(background, path);
 
         var key = MapCatalog.ThumbnailKey(segment);
-        using var image = string.IsNullOrEmpty(key) ? null : LoadImage(key);
+        // Decode each embedded JPEG once; every tile size reuses the bitmap.
+        var image = string.IsNullOrEmpty(key) ? null : GetSourceImageLocked(key);
         graphics.SetClip(path);
         if (image is not null)
         {
@@ -81,7 +83,17 @@ internal static class MapThumbnailCache
         return bitmap;
     }
 
-    private static Image? LoadImage(string key)
+    private static Bitmap? GetSourceImageLocked(string key)
+    {
+        if (SourceImages.TryGetValue(key, out var cached))
+            return cached;
+
+        var image = LoadImage(key);
+        SourceImages[key] = image;
+        return image;
+    }
+
+    private static Bitmap? LoadImage(string key)
     {
         using var stream = typeof(MapThumbnailCache).Assembly
             .GetManifestResourceStream(ResourcePrefix + key + ".jpg");

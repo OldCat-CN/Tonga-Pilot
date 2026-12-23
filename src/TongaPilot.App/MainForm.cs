@@ -15,6 +15,10 @@ namespace TongaPilot;
 
 public sealed partial class MainForm : Form, ILauncherHost
 {
+    private static readonly Size ShellClientSize = new(1280, 820);
+    private static readonly Size ShellMinimumSize = new(1040, 680);
+    private static readonly Padding ShellPadding = new(6);
+
     private readonly AppPaths _paths = AppPaths.Default;
     private readonly SingleInstanceGuard _instance;
     private readonly string[] _initialArguments;
@@ -32,6 +36,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly MapModeOptions _mapOptions = new();
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
+    private readonly JoinedRoomSession _joinedRoom = new();
     private readonly LanRoomSession _lanSession = new();
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
@@ -51,22 +56,43 @@ public sealed partial class MainForm : Form, ILauncherHost
     private object?[] _rconStatusArgs = Array.Empty<object?>();
     private Color _rconStatusColor = UiTheme.TextMuted;
     private bool _applyingLanguage;
+    private bool _switchingPage;
+    private bool _shellInitialized;
+    private LauncherLoadingThread? _loadingThread;
+    private TableLayoutPanel? _shellRoot;
+    private Queue<Action>? _shellBuildSteps;
+    private System.Windows.Forms.Timer? _shellBuildTimer;
+    private TaskCompletionSource<bool>? _shellReadyCompletion;
+    private int _pendingSmokeTabIndex = -1;
+    private readonly Queue<TongaLink> _pendingLinks = new();
+    private int _botPluginLocalInspectVersion;
+    private PagePrewarmer? _prewarmer;
+    private System.Windows.Forms.Timer? _featurePageBuildTimer;
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
-    private Button _startGameButton = null!;
+    private HudSplitButton _startGameButton = null!;
+    private LaunchMethodMenu? _launchMethodMenu;
     private Button _updateBotsButton = null!;
     private bool _botPluginOperationRunning;
     private Button _returnToStartButton = null!;
     private Button _returnToMainButton = null!;
+    private Button _backButton = null!;
     private Button _closeRoomTopButton = null!;
     private Button _returnRoomTopButton = null!;
+    private Button _openConsoleButton = null!;
+    private readonly Stack<LauncherTabPage> _navigationHistory = new();
+    private bool _navigatingBack;
     private LauncherTabControl _tabs = null!;
     private LauncherTabPage _startTab = null!;
-    private LauncherTabPage _mainMenuTab = null!;
+    private LauncherTabPage? _mainMenuTab;
     private LauncherTabPage _settingsTab = null!;
     private Label _startStatusLabel = null!;
     private Button _startSettingsButton = null!;
     private Button _cancelWaitButton = null!;
+    private TableLayoutPanel _startupCleanupSection = null!;
+    private Button _cleanupProcessesButton = null!;
+    private bool _startupCleanupSuggested;
+    private bool _backgroundCleanupRunning;
     private HudComboBox _statusLanguageCombo = null!;
     private bool _featureUiShown;
     private Control _statusStrip = null!;
@@ -127,11 +153,10 @@ public sealed partial class MainForm : Form, ILauncherHost
             _configLoadErrors.Add(ex.Message);
         }
 
-        LauncherDataMigration.ImportLegacyIfNeeded(_paths);
         _settings = LauncherSettings.Load(_paths.LauncherSettingsPath);
         _settings.Language = LauncherLocalization.NormalizeLanguage(_settings.Language);
         LauncherLocalization.SetLanguage(_settings.Language);
-        _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath) ?? BfvLocator.FindInstalled();
+        _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath);
         if (!_settings.TongaDllPathExplicit &&
             IsSamePath(_settings.TongaDllPath, _paths.InstalledRuntimeDllPath) &&
             File.Exists(_paths.LauncherRuntimeDllPath))
@@ -154,67 +179,161 @@ public sealed partial class MainForm : Form, ILauncherHost
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
 
+        // The real shell is built after the window has been shown. Until then
+        // this window stays transparent but visible in the taskbar, so Windows
+        // receives a live top-level window and the launcher icon before the
+        // expensive UI work. The actual loading window is hosted on its own STA
+        // thread (see MainForm_Shown) so shell construction cannot stall it.
+        // DPI scaling is enabled once the shell controls exist.
         _initializing = true;
-        BuildUi();
-        BindUiFromSources();
-        _initializing = false;
-        RefreshBotPluginLocalState();
+        ConfigureWindow();
+        Opacity = 0;
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
+        _joinedRoom.Changed += (_, _) => UpdateNavigationChrome();
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
         DpiChanged += (_, _) =>
         {
+            if (!_shellInitialized)
+            {
+                // WinForms applies its own WM_DPICHANGED bounds after the
+                // DpiChanged event; defer the compact-window metric update so
+                // it wins over that transient suggestion.
+                if (IsHandleCreated && !IsDisposed)
+                {
+                    try { BeginInvoke(new Action(ApplyLoadingWindowMetrics)); }
+                    catch (ObjectDisposedException) { }
+                    catch (InvalidOperationException) { }
+                }
+                return;
+            }
+
             _pages.NotifyDpiChanged();
             UpdateMaximizedBounds();
+            SchedulePagePrewarm();
         };
     }
 
-    private void BuildUi()
+    protected override void OnHandleCreated(EventArgs e)
     {
-        SuspendLayout();
-        Text = "Tonga-Pilot - 独立启动器";
+        base.OnHandleCreated(e);
+        if (!_shellInitialized)
+            ApplyLoadingWindowMetrics();
+    }
+
+    private float GetLoadingUiScale()
+    {
+        var scale = LauncherLoadingView.GetUiScale(DeviceDpi);
+        return LauncherLoadingView.ClampToWorkingArea(
+            scale,
+            Screen.FromHandle(Handle).WorkingArea.Size);
+    }
+
+    private void ApplyLoadingWindowMetrics()
+    {
+        if (_shellInitialized || _closing || IsDisposed)
+            return;
+
+        MinimumSize = Size.Empty;
+        Padding = Padding.Empty;
+        ClientSize = LauncherLoadingView.GetWindowSize(GetLoadingUiScale());
+        if (Visible)
+            CenterToScreen();
+    }
+
+    /// <summary>
+    /// Creates only the lightweight window frame used while the real shell is
+    /// being built. DPI scaling is intentionally deferred until the controls
+    /// exist: AutoScaleMode.None keeps the 96-DPI layout valid while the tree
+    /// is constructed, then InitializeShell applies the normal per-monitor
+    /// auto-scale once to the whole form and its children.
+    /// </summary>
+    private void ConfigureWindow()
+    {
+        Text = Loc.T("Tonga-Pilot - 独立启动器");
         FormBorderStyle = FormBorderStyle.None;
-        Padding = new Padding(6);
+        Padding = Padding.Empty;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(1280, 820);
-        MinimumSize = new Size(1040, 680);
+        AutoScaleMode = AutoScaleMode.None;
+        ClientSize = LauncherLoadingView.DesignSize;
+        MinimumSize = Size.Empty;
         BackColor = LauncherBackdrop.FallbackColor;
         Font = UiTheme.BodyFont;
+    }
 
-        var root = new TableLayoutPanel
+    /// <summary>
+    /// Builds the visible shell in small UI-thread steps. The shell root stays
+    /// detached from the window until every control exists. Splitting the work
+    /// keeps the main UI thread responsive; the loading window runs on its own
+    /// STA thread and is never blocked by these steps.
+    /// </summary>
+    private void PrepareShellBuildSteps()
+    {
+        _shellBuildSteps = new Queue<Action>();
+        _shellBuildSteps.Enqueue(BuildShellRoot);
+        _shellBuildSteps.Enqueue(BuildShellTitleBar);
+        _shellBuildSteps.Enqueue(BuildShellSettingsTab);
+        _shellBuildSteps.Enqueue(BuildShellStartTab);
+        _shellBuildSteps.Enqueue(BuildShellPages);
+        _shellBuildSteps.Enqueue(BuildShellTabs);
+        _shellBuildSteps.Enqueue(BuildShellStatusStrip);
+        _shellBuildSteps.Enqueue(FinalizeShellContent);
+        _shellBuildSteps.Enqueue(CompleteShellBuild);
+    }
+
+    private void BuildShellRoot()
+    {
+        _shellRoot = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 3,
             BackColor = Color.Transparent
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _shellRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+    }
 
+    private void BuildShellTitleBar()
+    {
         // Row 0 is the transparent HUD command rail (no brand/title bar).
-        root.Controls.Add(BuildTitleBar(), 0, 0);
+        _shellRoot!.Controls.Add(BuildTitleBar(), 0, 0);
+    }
 
-        _tabs = new LauncherTabControl
-        {
-            Dock = DockStyle.Fill,
-            ShowTabStrip = false
-        };
+    private void BuildShellSettingsTab()
+    {
         _settingsTab = BuildSettingsTab();
+    }
+
+    private void BuildShellStartTab()
+    {
         _startTab = BuildStartTab();
-        foreach (var page in PageCatalog.Create(this))
+    }
+
+    private void BuildShellPages()
+    {
+        foreach (var page in PageCatalog.CreateShellPages(this))
         {
             _pages.Add(page);
             UiTheme.ApplyToPage(page.View);
             UiTheme.WrapContentInCard(page.View);
         }
-        _mainMenuTab = _pages.Find(PageIds.MainMenu)?.View
-            ?? throw new InvalidOperationException("The main menu page is missing.");
+        foreach (var factory in PageCatalog.CreateFeatureFactories(this))
+            _pages.AddDeferred(factory);
+    }
+
+    private void BuildShellTabs()
+    {
+        _tabs = new LauncherTabControl
+        {
+            Dock = DockStyle.Fill,
+            ShowTabStrip = false
+        };
         UiTheme.ApplyToPage(_settingsTab);
         UiTheme.WrapContentInCard(_settingsTab);
         UiTheme.ApplyToPage(_startTab);
@@ -229,14 +348,20 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
         _tabs.SelectedTab = _startTab;
         _tabs.SelectedIndexChanged += (_, _) => OnSelectedPageChanged();
-        root.Controls.Add(_tabs, 0, 1);
+        _shellRoot!.Controls.Add(_tabs, 0, 1);
+    }
 
-        root.Controls.Add(BuildStatusStrip(), 0, 2);
-        Controls.Add(root);
+    private void BuildShellStatusStrip()
+    {
+        _shellRoot!.Controls.Add(BuildStatusStrip(), 0, 2);
+    }
 
-        // Localize every page, including feature pages that are not yet added
-        // to the tab container, so switching language later never needs to
-        // rebuild the window or lose live UI state.
+    private void FinalizeShellContent()
+    {
+        var root = _shellRoot!;
+
+        // Localize the visible shell now. Feature pages are localized when
+        // they are built later, using the language active at that time.
         UiLocalization.Apply(_startTab);
         UiLocalization.Apply(_settingsTab);
         foreach (var page in _pages.Pages)
@@ -253,7 +378,78 @@ public sealed partial class MainForm : Form, ILauncherHost
         // 整窗重合成在拉伸和透明控件较多时开销明显，关闭后配合每个控件的
         // 双缓冲可以同时降低帧耗时并避免逐控件中间帧。
         UiTheme.EnableDoubleBuffering(root);
-        ResumeLayout(true);
+        _prewarmer = new PagePrewarmer(_tabs, _log, page => _pages.PrewarmView(page));
+    }
+
+    /// <summary>
+    /// Finishes one RCON-gated page. This is the same preparation the shell
+    /// used to apply to every page at startup, now applied only when the page
+    /// is actually created during the launch wait or before unlock.
+    /// </summary>
+    private void CompleteFeaturePage(AppPage page)
+    {
+        UiTheme.ApplyToPage(page.View);
+        UiTheme.WrapContentInCard(page.View);
+        UiLocalization.Apply(page.View);
+        page.BindFromSettings();
+        if (string.Equals(page.Id, PageIds.MainMenu, StringComparison.Ordinal))
+            _mainMenuTab = page.View;
+    }
+
+    /// <summary>
+    /// Starts building the RCON-gated feature pages one at a time after the
+    /// user clicks "Start Game". Construction stays on the UI thread (WinForms
+    /// controls are thread-affine) but the timer yields between pages so the
+    /// launch wait remains responsive.
+    /// </summary>
+    private void StartFeaturePageBuild()
+    {
+        if (_closing || IsDisposed || !_pages.HasDeferredPages || _featurePageBuildTimer is not null)
+            return;
+
+        var timer = new System.Windows.Forms.Timer { Interval = 30 };
+        timer.Tick += (_, _) => BuildNextFeaturePage();
+        _featurePageBuildTimer = timer;
+        timer.Start();
+    }
+
+    private void BuildNextFeaturePage()
+    {
+        if (_closing || IsDisposed)
+        {
+            StopFeaturePageBuild();
+            return;
+        }
+
+        var page = _pages.AddNextDeferred();
+        if (page is not null)
+            CompleteFeaturePage(page);
+        if (!_pages.HasDeferredPages)
+            StopFeaturePageBuild();
+    }
+
+    /// <summary>
+    /// Creates every remaining feature page synchronously. Used before the
+    /// feature UI unlocks (or when a startup link needs the online handler),
+    /// so the RCON gate never exposes an incomplete page set.
+    /// </summary>
+    private void EnsureFeaturePagesBuilt()
+    {
+        StopFeaturePageBuild();
+        while (_pages.AddNextDeferred() is { } page)
+            CompleteFeaturePage(page);
+        _mainMenuTab ??= _pages.Find(PageIds.MainMenu)?.View;
+    }
+
+    private void StopFeaturePageBuild()
+    {
+        var timer = _featurePageBuildTimer;
+        _featurePageBuildTimer = null;
+        if (timer is null)
+            return;
+
+        timer.Stop();
+        timer.Dispose();
     }
 
     private void ShowFeaturePage(string pageId)
@@ -285,21 +481,89 @@ public sealed partial class MainForm : Form, ILauncherHost
             return;
         }
 
-        _tabs.SelectedTab = page.View;
+        SelectTab(page.View);
     }
 
     private void ShowSettingsPage()
     {
         if (_tabs is not null && _tabs.TabPages.Contains(_settingsTab))
-            _tabs.SelectedTab = _settingsTab;
+            SelectTab(_settingsTab);
     }
 
-    protected override void OnLoad(EventArgs e)
+    /// <summary>
+    /// Switches pages in one layout batch. Visibility and navigation chrome run
+    /// while the page is layout-suspended; activation runs only after the batch
+    /// is laid out, so OnActivated can show/hide or retitle controls and let
+    /// WinForms lay them out normally. Activating while the whole tree was
+    /// suspended dropped those nested layout requests and left pages such as
+    /// the online room console stuck at their previous empty-state size.
+    /// </summary>
+    private void SelectTab(LauncherTabPage page)
     {
-        base.OnLoad(e);
+        if (_tabs is null || page is null || ReferenceEquals(_tabs.SelectedTab, page))
+            return;
+        if (!_tabs.TabPages.Contains(page))
+            return;
 
-        // Load 发生在句柄创建和 PerMonitorV2 尺寸调整之后，此时才是最终客户区尺寸。
-        LauncherBackdrop.WarmUp(ClientSize);
+        // Record the page being left before the selection change so the
+        // navigation chrome evaluates the new page against its real history.
+        // Returning to the main menu or the start page restarts navigation.
+        var previous = _tabs.SelectedTab;
+        if (ReferenceEquals(page, _mainMenuTab) || ReferenceEquals(page, _startTab))
+            _navigationHistory.Clear();
+        else if (!_navigatingBack && previous is not null)
+            _navigationHistory.Push(previous);
+
+        _prewarmer?.Cancel(page);
+        _switchingPage = true;
+        var selected = false;
+        SuspendLayout();
+        _tabs.SuspendLayout();
+        UiLocalization.SuspendLayoutTree(page);
+        try
+        {
+            _tabs.SelectedTab = page;
+            selected = ReferenceEquals(_tabs.SelectedTab, page);
+        }
+        finally
+        {
+            UiLocalization.ResumeLayoutTree(page, false);
+            _tabs.ResumeLayout(false);
+            ResumeLayout(false);
+            _switchingPage = false;
+
+            // Deferred language layout must run after ResumeLayout: WinForms
+            // does not complete nested layout while a container is suspended.
+            if (_deferredLanguagePages.Remove(page))
+                UiLocalization.PerformLayoutTree(page);
+
+            page.PerformLayout();
+            _tabs.PerformLayout();
+            PerformLayout();
+
+            if (selected)
+                _pages.NotifySelectedView(page);
+        }
+    }
+
+    /// <summary>
+    /// Queues the hidden pages that are currently in the tab container for
+    /// idle warm-up. Called after the window is shown, after the feature pages
+    /// are unlocked, and after a DPI or settled window-size change.
+    /// </summary>
+    private void SchedulePagePrewarm()
+    {
+        if (_prewarmer is null || _tabs is null || _closing || IsDisposed)
+            return;
+
+        var pages = new List<LauncherTabPage>(_tabs.TabCount);
+        for (var i = 0; i < _tabs.TabCount; i++)
+        {
+            if (_tabs.PageAt(i) is { } page)
+                pages.Add(page);
+        }
+
+        _prewarmer.Start(pages, _featureUiShown);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -380,17 +644,23 @@ public sealed partial class MainForm : Form, ILauncherHost
         UiTheme.CenterFlowChildren(versionFlow);
         UiTheme.ApplyToPage(versionFlow);
 
-        // 帮助和语言选择固定在状态栏右侧，帮助位于语言左侧。
-        var languageFlow = new FlowLayoutPanel
+        // 帮助和语言选择固定在状态栏右侧，帮助位于语言左侧。使用单行
+        // TableLayoutPanel 并让每个子控件按垂直居中锚定，避免 FlowLayoutPanel
+        // 的自动边距把短文本推到组合框上方。
+        var languageGroup = new TableLayoutPanel
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            FlowDirection = FlowDirection.LeftToRight,
+            ColumnCount = 3,
+            RowCount = 1,
             BackColor = Color.Transparent,
             Anchor = AnchorStyles.Right,
             Margin = new Padding(0)
         };
+        languageGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        languageGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        languageGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        languageGroup.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var helpLink = new LinkLabel
         {
             Text = "帮助",
@@ -408,8 +678,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             Margin = new Padding(0, 0, 14, 0)
         };
         helpLink.LinkClicked += (_, _) => ShowFeaturePage(PageIds.Help);
-        languageFlow.Controls.Add(helpLink);
-        languageFlow.Controls.Add(new Label
+        UiTheme.CenterRowControl(helpLink, stretchWidth: false);
+        languageGroup.Controls.Add(helpLink, 0, 0);
+        var languageLabel = new Label
         {
             Text = "语言",
             AutoSize = true,
@@ -417,7 +688,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             ForeColor = UiTheme.TextSecondary,
             Font = UiTheme.MonoFont,
             Margin = new Padding(0, 0, 8, 0)
-        });
+        };
+        UiTheme.CenterRowControl(languageLabel, stretchWidth: false);
+        languageGroup.Controls.Add(languageLabel, 1, 0);
         _statusLanguageCombo = new HudComboBox
         {
             Width = 140,
@@ -428,16 +701,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         foreach (var option in LauncherLocalization.SupportedLanguages)
             _statusLanguageCombo.Items.Add(option);
         _statusLanguageCombo.SelectedIndexChanged += (_, _) => OnLanguageSelectionChanged(_statusLanguageCombo);
-        languageFlow.Controls.Add(_statusLanguageCombo);
-        UiTheme.CenterFlowChildren(languageFlow);
-        UiTheme.ApplyToPage(languageFlow);
+        UiTheme.CenterRowControl(_statusLanguageCombo, stretchWidth: false);
+        languageGroup.Controls.Add(_statusLanguageCombo, 2, 0);
+        UiTheme.ApplyToPage(languageGroup);
 
         strip.Controls.Add(_gameStatusLabel, 0, 0);
         strip.Controls.Add(MakeStatusSeparator(), 1, 0);
         strip.Controls.Add(_rconStatusLabel, 2, 0);
         strip.Controls.Add(MakeStatusSeparator(), 3, 0);
         strip.Controls.Add(versionFlow, 4, 0);
-        strip.Controls.Add(languageFlow, 6, 0);
+        strip.Controls.Add(languageGroup, 6, 0);
         _statusStrip = strip;
         return strip;
     }
@@ -472,8 +745,14 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     internal void SelectTabForSmokeTest(int index)
     {
-        if (_tabs is not null && index >= 0 && index < _tabs.TabCount)
-            _tabs.SelectedIndex = index;
+        if (!_shellInitialized)
+        {
+            _pendingSmokeTabIndex = index;
+            return;
+        }
+
+        if (_tabs?.PageAt(index) is { } page)
+            SelectTab(page);
     }
 
     private void BindUiFromSources()
@@ -491,8 +770,260 @@ public sealed partial class MainForm : Form, ILauncherHost
         UpdateStatusLabels();
     }
 
+    /// <summary>
+    /// Builds the visible shell while the transparent main window is already
+    /// shown as the taskbar entry. Construction is split across UI-thread timer
+    /// steps so the main window stays responsive; the loading animation runs on
+    /// a separate STA thread and is independent of these steps. The completed
+    /// shell is scaled to the final window size exactly once.
+    /// </summary>
+    private async Task<bool> InitializeShellAsync()
+    {
+        if (_shellInitialized)
+            return true;
+        if (_closing || IsDisposed)
+            return false;
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _shellReadyCompletion = completion;
+        _initializing = true;
+        try
+        {
+            PrepareShellBuildSteps();
+            var timer = new System.Windows.Forms.Timer { Interval = 25 };
+            timer.Tick += OnShellBuildTick;
+            _shellBuildTimer = timer;
+            timer.Start();
+        }
+        catch (Exception ex)
+        {
+            FailShellBuild(ex);
+        }
+
+        return await completion.Task;
+    }
+
+    private void OnShellBuildTick(object? sender, EventArgs e)
+    {
+        if (_closing || IsDisposed)
+        {
+            CancelShellBuild();
+            return;
+        }
+
+        if (_shellBuildSteps is null || _shellBuildSteps.Count == 0)
+        {
+            StopShellBuildTimer();
+            return;
+        }
+
+        var step = _shellBuildSteps.Dequeue();
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            FailShellBuild(ex);
+            return;
+        }
+
+        if (_shellBuildSteps.Count == 0)
+            StopShellBuildTimer();
+    }
+
+    private void CompleteShellBuild()
+    {
+        if (_closing || IsDisposed || _shellInitialized)
+            return;
+
+        var root = _shellRoot
+            ?? throw new InvalidOperationException("The shell root has not been built.");
+
+        _initializing = true;
+        try
+        {
+            // The main window is transparent while the independent loading
+            // window keeps animating on its own STA thread. Prepare the
+            // completed shell at its 96-DPI design size, lay it out once, and
+            // then apply the normal per-monitor DPI scaling.
+            SuspendLayout();
+            MinimumSize = ShellMinimumSize;
+            Padding = ShellPadding;
+            ClientSize = ShellClientSize;
+            Controls.Add(root);
+            ResumeLayout(true);
+            PerformLayout();
+
+            SuspendLayout();
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            PerformAutoScale();
+            ResumeLayout(true);
+            PerformLayout();
+            if (WindowState == FormWindowState.Normal)
+                CenterToScreen();
+
+            BindUiFromSources();
+        }
+        finally
+        {
+            // Paint the completed shell into the still-invisible main window,
+            // then reveal it and close the independent loading window. This
+            // also runs if finalization fails so the user never gets stuck with
+            // only a transparent main window.
+            Invalidate();
+            Update();
+            Opacity = 1;
+            CloseLoadingWindow();
+            _initializing = false;
+        }
+
+        _shellInitialized = true;
+        _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+
+        var smokeIndex = _pendingSmokeTabIndex;
+        _pendingSmokeTabIndex = -1;
+        if (smokeIndex >= 0)
+            SelectTabForSmokeTest(smokeIndex);
+
+        // Heavy disk/network work starts only after the shell is on screen and
+        // pumping messages.
+        _ = DiscoverGamePathAsync();
+        RefreshBotPluginLocalState();
+        RequestBackdropRefresh();
+
+        var completion = _shellReadyCompletion;
+        _shellReadyCompletion = null;
+        completion?.TrySetResult(true);
+    }
+
+    private void CloseLoadingWindow()
+    {
+        var loadingThread = _loadingThread;
+        _loadingThread = null;
+        if (loadingThread is null)
+            return;
+
+        try { loadingThread.Dispose(); } catch { }
+    }
+
+    private void StopShellBuildTimer()
+    {
+        var timer = _shellBuildTimer;
+        _shellBuildTimer = null;
+        if (timer is null)
+            return;
+
+        timer.Stop();
+        timer.Tick -= OnShellBuildTick;
+        timer.Dispose();
+    }
+
+    private void CancelShellBuild()
+    {
+        StopShellBuildTimer();
+        _shellBuildSteps = null;
+        _initializing = false;
+        CloseLoadingWindow();
+        var completion = _shellReadyCompletion;
+        _shellReadyCompletion = null;
+        completion?.TrySetResult(false);
+    }
+
+    private void FailShellBuild(Exception exception)
+    {
+        StopShellBuildTimer();
+        _shellBuildSteps = null;
+        _initializing = false;
+        _log.Warn("Shell initialization failed: " + exception.Message);
+        CloseLoadingWindow();
+        if (!IsDisposed && !_closing && Opacity <= 0)
+            Opacity = 1;
+        var completion = _shellReadyCompletion;
+        _shellReadyCompletion = null;
+        completion?.TrySetException(exception);
+    }
+
+    private async Task DiscoverGamePathAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_gamePath) || _closing)
+            return;
+
+        string? found;
+        try
+        {
+            found = await Task.Run(() => BfvLocator.FindInstalled());
+        }
+        catch (Exception ex)
+        {
+            if (!_closing)
+                _log.Warn("Automatic BFV discovery failed: " + ex.Message);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(found) || _closing || IsDisposed ||
+            !string.IsNullOrWhiteSpace(_gamePath))
+        {
+            return;
+        }
+
+        _gamePath = found;
+        _settings.BfvPath = found;
+        if (_bfvPathBox is { IsDisposed: false } && string.IsNullOrWhiteSpace(_bfvPathBox.Text))
+            _bfvPathBox.Text = found;
+        UpdateStatusLabels();
+    }
+
     private async void MainForm_Shown(object? sender, EventArgs e)
     {
+        if (_closing || IsDisposed)
+            return;
+
+        // Make sure the compact window size survived initial DPI handling. This
+        // window is the taskbar entry; the visible loading window is hosted by
+        // its own STA thread and uses the same bounds.
+        ApplyLoadingWindowMetrics();
+        try
+        {
+            var loadingScale = GetLoadingUiScale();
+            var loadingBounds = new Rectangle(PointToScreen(Point.Empty), ClientSize);
+            _loadingThread = new LauncherLoadingThread(Handle, loadingBounds, loadingScale);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not start the loading window thread: " + ex.Message);
+        }
+
+        _log.Info($"Window shown after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+        // Re-assert the icon once the message loop is running so Explorer
+        // refreshes any generic launch placeholder it created earlier.
+        AppIcon.Apply(this);
+
+        var loadingThread = _loadingThread;
+        if (loadingThread is not null)
+        {
+            var shownTask = loadingThread.Shown;
+            var completed = await Task.WhenAny(shownTask, Task.Delay(TimeSpan.FromSeconds(2)));
+            var loaderShown = completed == shownTask && await shownTask;
+            if (_closing || IsDisposed)
+            {
+                CloseLoadingWindow();
+                return;
+            }
+            if (loaderShown)
+                _log.Info($"Loading window shown after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+            else
+            {
+                _log.Warn("The loading window did not start; continuing without a loading surface.");
+                CloseLoadingWindow();
+            }
+        }
+
+        var shellReady = await InitializeShellAsync();
+        if (!shellReady || _closing || IsDisposed)
+            return;
+
         _log.Info($"Tonga-Pilot started (independent rewrite {LauncherVersion.Number} HUD, modular pages).");
         _log.Info($"UI scale: DeviceDpi={DeviceDpi}, ClientSize={ClientSize}.");
         _log.Info($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
@@ -525,10 +1056,33 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _ = CheckBotPluginUpdatesAsync(manual: false);
 
-        if (TongaUri.TryFind(_initialArguments, out TongaLink link) &&
-            _pages.Find<ITongaLinkHandler>() is { } linkHandler)
+        SchedulePagePrewarm();
+
+        await HandlePendingLinksAsync();
+        if (!_closing && TongaUri.TryFind(_initialArguments, out TongaLink link))
         {
-            await linkHandler.HandleLinkAsync(link);
+            // A link can be handled before the feature UI is unlocked, so the
+            // online-list handler has to exist even when no game start was
+            // requested yet. This is the only startup path allowed to build
+            // the deferred pages eagerly.
+            EnsureFeaturePagesBuilt();
+            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
+                await linkHandler.HandleLinkAsync(link);
+        }
+    }
+
+    private async Task HandlePendingLinksAsync()
+    {
+        if (_pendingLinks.Count == 0)
+            return;
+        EnsureFeaturePagesBuilt();
+        while (_pendingLinks.Count > 0)
+        {
+            if (_closing || IsDisposed)
+                return;
+            var link = _pendingLinks.Dequeue();
+            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
+                await linkHandler.HandleLinkAsync(link);
         }
     }
 
@@ -537,6 +1091,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_closing)
             return;
 
+        var hasLink = TongaUri.TryFind(arguments, out TongaLink link);
         PostToUi(() =>
         {
             if (_closing)
@@ -547,11 +1102,18 @@ public sealed partial class MainForm : Form, ILauncherHost
             Activate();
             BringToFront();
 
-            if (TongaUri.TryFind(arguments, out TongaLink link) &&
-                _pages.Find<ITongaLinkHandler>() is { } linkHandler)
+            if (!hasLink)
+                return;
+
+            if (!_shellInitialized)
             {
-                _ = linkHandler.HandleLinkAsync(link);
+                _pendingLinks.Enqueue(link);
+                return;
             }
+
+            EnsureFeaturePagesBuilt();
+            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
+                _ = linkHandler.HandleLinkAsync(link);
         });
     }
 
@@ -706,6 +1268,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             UpdateDllHashLabel();
             RefreshStatusTextLabels();
             RefreshStartStatusText();
+            if (_startGameButton is { IsDisposed: false })
+                _startGameButton.RefreshLocalization();
+
             _botPluginCard?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
@@ -792,7 +1357,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (!_closing && !_pages.ConfirmClose())
+        if (_shellInitialized && !_closing && !_pages.ConfirmClose())
         {
             e.Cancel = true;
             return;
@@ -800,9 +1365,19 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _closing = true;
         ShutdownBackdropRefresh();
-        SaveLauncherSettingsFromUi();
+        StopFeaturePageBuild();
+        CancelShellBuild();
+        CloseLoadingWindow();
+        if (_launchMethodMenu is { IsDisposed: false } launchMenu)
+            launchMenu.Close();
+        _launchMethodMenu = null;
+        _prewarmer?.Dispose();
+        _prewarmer = null;
+        if (_shellInitialized)
+            SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
+        _joinedRoom.Clear();
         RestoreEaac("Launcher exit", showError: false);
         try { _instance.ArgumentsReceived -= OnForwardedArguments; } catch { }
         try { _lifetime.Cancel(); } catch { }
@@ -835,11 +1410,14 @@ public sealed partial class MainForm : Form, ILauncherHost
     MapModeOptions ILauncherHost.MapOptions => _mapOptions;
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
+    JoinedRoomSession ILauncherHost.JoinedRoom => _joinedRoom;
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
     RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
+
+    Task ILauncherHost.LeaveJoinedRoomAsync() => LeaveJoinedRoomAsync();
 
     async Task ILauncherHost.SendRconAsync(JsonObject command, CancellationToken cancellationToken)
     {

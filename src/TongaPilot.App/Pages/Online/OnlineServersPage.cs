@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Threading;
@@ -20,43 +21,58 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private const int ServerSubItemCount = 6;
     private const int LatencyTimeoutMs = HostLatencyProbe.DefaultTimeoutMs;
     private const int LatencyCacheSeconds = 30;
+    private const string LoadingCaptionSource = "正在加载房间目录...";
     private static readonly string[] ServerColumnHeaderSources =
     {
         "房间", "地图 / 模式", "状态", "玩家", "延迟", "NAT"
     };
 
     private readonly List<ServerInfo> _servers = new();
+    private readonly OnlineRoomDetailContext _detailContext;
     private readonly System.Windows.Forms.Timer _autoRefreshTimer = new() { Interval = 30000 };
-    private readonly System.Windows.Forms.Timer _filterTimer = new() { Interval = 200 };
     private readonly System.Windows.Forms.Timer _latencyTimer = new() { Interval = 1000 };
     private readonly HostLatencyProbe _latencyProbe = new();
     private readonly Dictionary<string, OnlineLatencyResult> _latencyResults = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _latencyInFlight = new(StringComparer.OrdinalIgnoreCase);
     private readonly CancellationTokenSource _latencyLifetime = new();
-    private UiTextBox _filterBox = null!;
+    private UiTextBox _nameFilterBox = null!;
+    private UiTextBox _idFilterBox = null!;
+    private HudComboBox _regionFilterCombo = null!;
+    private HudComboBox _mapFilterCombo = null!;
+    private HudComboBox _modeFilterCombo = null!;
+    private HudComboBox _statusFilterCombo = null!;
+    private Button _searchFilterButton = null!;
+    private ServerFilterState _appliedFilter = new();
+    private string _filterOptionsSignature = string.Empty;
     private CheckBox _autoRefreshCheck = null!;
     private Button _refreshButton = null!;
     private HudRichListView _serverList = null!;
-    private Label _detailLabel = null!;
     private Label _countLabel = null!;
     private Label _directoryStatusLabel = null!;
-    private Button _joinButton = null!;
-    private Button _spectateButton = null!;
-    private Button _copyLinkButton = null!;
     private Button _openLinkButton = null!;
+    private HudLoadingView _loadingView = null!;
+    private RoomListPager _pager = null!;
     private int _refreshInFlight;
+    private int _visibleServerCount;
     private bool _languageDirty;
     private bool _updatingServerList;
+    private bool _directoryLoaded;
+    private bool _needsRefresh = true;
     private bool _disposed;
 
-    public OnlineServersPage(ILauncherHost host)
+    public OnlineServersPage(ILauncherHost host, OnlineRoomDetailContext detailContext)
         : base(PageIds.OnlineList, "在线房间列表", host)
     {
+        _detailContext = detailContext ?? throw new ArgumentNullException(nameof(detailContext));
         BuildUi();
         _autoRefreshTimer.Tick += AutoRefreshTimer_Tick;
-        _filterTimer.Tick += FilterTimer_Tick;
         _latencyTimer.Tick += LatencyTimer_Tick;
-        View.HandleCreated += (_, _) => ApplyServerListLayout();
+        View.HandleCreated += (_, _) =>
+        {
+            ApplyServerListLayout();
+            UpdateFilterControlWidths();
+        };
+        View.DpiChangedAfterParent += (_, _) => UpdateFilterControlWidths();
         _serverList.HandleCreated += (_, _) => ApplyServerListLayout();
         _serverList.ClientSizeChanged += (_, _) => ApplyServerListLayout();
         ApplyServerListLayout();
@@ -71,39 +87,104 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     {
         _autoRefreshCheck.Checked = Host.Settings.AutoRefresh;
         _autoRefreshTimer.Enabled = Host.Settings.AutoRefresh;
+        if (SyncPageSizeFromSettings() && _servers.Count > 0)
+            ApplyServerFilter(revealSelection: false, resetPage: true);
     }
 
     public override void SaveToSettings()
     {
         Host.Settings.AutoRefresh = _autoRefreshCheck.Checked;
+        Host.Settings.RoomListPageSize = _pager.PageSize;
     }
 
     public override void OnActivated()
     {
+        UpdateFilterControlWidths();
+        _pager?.RefreshDpiMetrics();
         if (_languageDirty)
             RefreshServerListLanguage();
-        QueueVisibleLatencyProbes();
+        ScheduleVisibleLatencyProbes();
+        if (SyncPageSizeFromSettings() && _servers.Count > 0)
+            ApplyServerFilter(revealSelection: false, resetPage: true);
+        EnsureDirectoryLoaded();
+    }
+
+    private bool SyncPageSizeFromSettings()
+    {
+        var size = LauncherSettings.NormalizeRoomListPageSize(Host.Settings.RoomListPageSize);
+        if (_pager.PageSize == size)
+            return false;
+        _pager.SetPageSize(size);
+        return true;
+    }
+
+    private void EnsureDirectoryLoaded()
+    {
+        if (_disposed)
+            return;
+        if (!_directoryLoaded || _needsRefresh)
+            _ = RefreshAsync(userInitiated: false);
+    }
+
+    private void ScheduleVisibleLatencyProbes()
+    {
+        if (_disposed)
+            return;
+
+        try
+        {
+            var root = Host.UiRoot;
+            if (!root.IsHandleCreated)
+            {
+                QueueVisibleLatencyProbes();
+                return;
+            }
+
+            // Queue the probes after the switch frame so page navigation does
+            // not start network work and row updates in the same message.
+            root.BeginInvoke((Action)(() =>
+            {
+                if (!_disposed)
+                    QueueVisibleLatencyProbes();
+            }));
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     public override void RefreshLanguage()
     {
         UpdateServerColumnHeaders();
         RefreshDirectoryStatusText();
+        if (_loadingView is not null && !_loadingView.IsDisposed)
+            _loadingView.Caption = Loc.T(LoadingCaptionSource);
+        _pager?.RefreshLanguage();
+        _regionFilterCombo?.Invalidate();
+        _mapFilterCombo?.Invalidate();
+        _modeFilterCombo?.Invalidate();
+        _statusFilterCombo?.Invalidate();
         if (View.Visible && Host.IsFeatureUiShown)
             RefreshServerListLanguage();
         else
             _languageDirty = true;
     }
 
-    public override void OnDpiChanged() => ApplyServerListLayout();
+    public override void OnDpiChanged()
+    {
+        ApplyServerListLayout();
+        UpdateFilterControlWidths();
+    }
 
     public override void Dispose()
     {
         _disposed = true;
+        _loadingView?.Stop();
         _autoRefreshTimer.Stop();
         _autoRefreshTimer.Dispose();
-        _filterTimer.Stop();
-        _filterTimer.Dispose();
         _latencyTimer.Stop();
         _latencyTimer.Dispose();
         _latencyLifetime.Cancel();
@@ -112,21 +193,26 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     public override void OnFeatureAccessChanged(bool granted)
     {
-        if (granted)
-            _ = RefreshAsync(userInitiated: false);
+        // Loading is lazy: unlock only marks the directory stale. The first
+        // activation shows the page and its loading animation, then refreshes.
+        _needsRefresh = true;
+        if (!granted)
+            HideLoadingView();
     }
 
     private void AutoRefreshTimer_Tick(object? sender, EventArgs e)
     {
         if (!Host.IsFeatureUiShown || !_autoRefreshCheck.Checked)
             return;
-        _ = RefreshAsync(userInitiated: false);
-    }
+        if (!View.Visible)
+        {
+            // Never rebuild the list while the user is on another page. The
+            // next activation picks the pending refresh up.
+            _needsRefresh = true;
+            return;
+        }
 
-    private void FilterTimer_Tick(object? sender, EventArgs e)
-    {
-        _filterTimer.Stop();
-        ApplyServerFilter(revealSelection: true);
+        _ = RefreshAsync(userInitiated: false);
     }
 
     private void LatencyTimer_Tick(object? sender, EventArgs e)
@@ -143,6 +229,9 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         NotifyBusyChanged();
         _refreshButton.Enabled = false;
+        var showLoading = !_directoryLoaded;
+        if (showLoading)
+            ShowLoadingView();
         SetDirectoryStatus("目录: 正在加载...");
         try
         {
@@ -151,10 +240,21 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 TongaApiClient.DefaultPageSize,
                 Host.Lifetime);
 
+            // The page is already visible with the loading animation while the
+            // directory request runs. Yield once more before building rows so
+            // that animation actually paints before the synchronous list work.
+            if (showLoading)
+                await Task.Yield();
+            if (View.IsDisposed)
+                return;
+
             _servers.Clear();
             _servers.AddRange(result.Servers);
             PublishServerOptions(result.Servers);
+            RebuildFilterOptions();
             ApplyServerFilter(revealSelection: false);
+            _directoryLoaded = true;
+            _needsRefresh = false;
 
             Host.DirectoryStatus.RoomCount = _servers.Count;
             SetDirectoryStatus("目录: {0} 个房间 / {1} 页{2}", _servers.Count, result.PagesLoaded,
@@ -192,10 +292,34 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             Interlocked.Exchange(ref _refreshInFlight, 0);
             if (!View.IsDisposed)
             {
+                HideLoadingView();
                 _refreshButton.Enabled = true;
                 NotifyBusyChanged();
             }
         }
+    }
+
+    private void ShowLoadingView()
+    {
+        if (_loadingView is null || _loadingView.IsDisposed)
+            return;
+        _loadingView.Caption = Loc.T(LoadingCaptionSource);
+        _loadingView.SetActive(true);
+        _loadingView.Visible = true;
+        _loadingView.BringToFront();
+        if (_serverList.Visible)
+            _serverList.Visible = false;
+    }
+
+    private void HideLoadingView()
+    {
+        if (_loadingView is null || _loadingView.IsDisposed)
+            return;
+        _loadingView.SetActive(false);
+        if (_loadingView.Visible)
+            _loadingView.Visible = false;
+        if (_serverList is not null && !_serverList.IsDisposed && !_serverList.Visible)
+            _serverList.Visible = true;
     }
 
     private void NotifyBusyChanged()
@@ -237,8 +361,9 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3
+            RowCount = 4
         };
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -252,18 +377,8 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
         _refreshButton = UiFactory.MakeSmallButton("刷新目录");
         _refreshButton.Click += async (_, _) => await RefreshAsync(userInitiated: true);
-
-        _filterBox = new UiTextBox
-        {
-            Width = 310,
-            HintText = "筛选：名称 / 房间号 / 地图 / 模式 / 地区",
-            Margin = new Padding(8, 4, 4, 4)
-        };
-        _filterBox.TextChanged += (_, _) =>
-        {
-            _filterTimer.Stop();
-            _filterTimer.Start();
-        };
+        _openLinkButton = UiFactory.MakeSmallButton("打开 TONGA 链接...");
+        _openLinkButton.Click += async (_, _) => await OpenLinkPromptAsync();
 
         _autoRefreshCheck = new UiCheckBox
         {
@@ -293,12 +408,25 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
 
         toolbar.Controls.Add(_refreshButton);
-        toolbar.Controls.Add(new Label { Text = "筛选:", AutoSize = true, Margin = new Padding(8, 6, 0, 0) });
-        toolbar.Controls.Add(_filterBox);
+        toolbar.Controls.Add(_openLinkButton);
         toolbar.Controls.Add(_autoRefreshCheck);
         toolbar.Controls.Add(_countLabel);
         toolbar.Controls.Add(_directoryStatusLabel);
         UiTheme.CenterFlowChildren(toolbar);
+
+        var filterBar = BuildFilterBar();
+        RebuildFilterOptions();
+
+        var listHost = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        listHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        listHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         _serverList = new HudRichListView
         {
@@ -321,74 +449,360 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         }
         _serverList.PaintItem = e => ServerListPainter.PaintItem(e, PresentationOf(e.Item));
         _serverList.PaintSubItem = e => ServerListPainter.PaintSubItem(e, PresentationOf(e.Item));
-        _serverList.SelectedIndexChanged += (_, _) =>
+        _serverList.MouseClick += ServerList_MouseClick;
+        _serverList.KeyDown += ServerList_KeyDown;
+
+        _pager = new RoomListPager
         {
-            if (!_updatingServerList)
-                UpdateSelectedServerUi();
+            Margin = new Padding(0, 0, 0, 6)
         };
-        _serverList.DoubleClick += async (_, _) => await JoinSelectedServerAsync(false);
+        _pager.PageChanged += (_, _) => ApplyServerFilter(revealSelection: true);
+        _pager.PageSizeChanged += (_, _) =>
+        {
+            Host.Settings.RoomListPageSize = _pager.PageSize;
+            ApplyServerFilter(revealSelection: true, resetPage: true);
+        };
 
         var bottom = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 1,
             Padding = new Padding(0, 8, 0, 0)
         };
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
         bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        bottom.Controls.Add(_pager, 0, 0);
 
-        var detailCard = new LauncherCardPanel
+        _loadingView = new HudLoadingView
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(8, 5, 8, 5),
-            Margin = new Padding(0, 0, 0, 4),
-            CardColor = UiTheme.PanelSurface,
-            BorderColor = UiTheme.CardBorder
+            Margin = new Padding(0),
+            Visible = false
         };
-        _detailLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = false,
-            Text = "选择一个房间查看详情。双击房间即可加入。",
-            ForeColor = UiTheme.TextSecondary,
-            BackColor = Color.Transparent,
-            BorderStyle = BorderStyle.None,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-        detailCard.Controls.Add(_detailLabel);
+        listHost.Controls.Add(_serverList, 0, 0);
+        listHost.Controls.Add(_loadingView, 0, 0);
 
-        var buttons = new FlowLayoutPanel
+        layout.Controls.Add(toolbar, 0, 0);
+        layout.Controls.Add(filterBar, 0, 1);
+        layout.Controls.Add(listHost, 0, 2);
+        layout.Controls.Add(bottom, 0, 3);
+        View.Controls.Add(layout);
+    }
+
+    private FlowLayoutPanel BuildFilterBar()
+    {
+        var bar = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
             WrapContents = true,
-            Padding = new Padding(0, 2, 0, 0)
+            BackColor = Color.Transparent,
+            Padding = new Padding(0, 0, 0, 6)
         };
-        _joinButton = UiFactory.MakeSmallButton("加入选定房间");
-        _joinButton.Click += async (_, _) => await JoinSelectedServerAsync(false);
-        _spectateButton = UiFactory.MakeSmallButton("以旁观者加入");
-        _spectateButton.Click += async (_, _) => await JoinSelectedServerAsync(true);
-        _copyLinkButton = UiFactory.MakeSmallButton("复制 tonga:// 链接");
-        _copyLinkButton.Click += (_, _) => CopySelectedLink();
-        _openLinkButton = UiFactory.MakeSmallButton("打开 TONGA 链接...");
-        _openLinkButton.Click += async (_, _) => await OpenLinkPromptAsync();
-        _joinButton.Enabled = false;
-        _spectateButton.Enabled = false;
-        _copyLinkButton.Enabled = false;
-        buttons.Controls.Add(_joinButton);
-        buttons.Controls.Add(_spectateButton);
-        buttons.Controls.Add(_copyLinkButton);
-        buttons.Controls.Add(_openLinkButton);
 
-        bottom.Controls.Add(detailCard, 0, 0);
-        bottom.Controls.Add(buttons, 0, 1);
+        _nameFilterBox = new UiTextBox { Width = 150, Margin = new Padding(0, 3, 0, 3) };
+        _idFilterBox = new UiTextBox { Width = 90, Margin = new Padding(0, 3, 0, 3) };
+        _regionFilterCombo = new HudComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 120,
+            Margin = new Padding(0, 3, 0, 3)
+        };
+        _mapFilterCombo = new HudComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 190,
+            Margin = new Padding(0, 3, 0, 3)
+        };
+        _modeFilterCombo = new HudComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 140,
+            Margin = new Padding(0, 3, 0, 3)
+        };
+        _statusFilterCombo = new HudComboBox
+        {
+            DropDownStyle = ComboBoxStyle.DropDownList,
+            Width = 110,
+            Margin = new Padding(0, 3, 0, 3)
+        };
+        _searchFilterButton = UiFactory.MakeSmallButton("搜索");
+        _searchFilterButton.Click += (_, _) => ApplyFilterFromControls();
+        _nameFilterBox.KeyDown += FilterBox_KeyDown;
+        _idFilterBox.KeyDown += FilterBox_KeyDown;
 
-        layout.Controls.Add(toolbar, 0, 0);
-        layout.Controls.Add(_serverList, 0, 1);
-        layout.Controls.Add(bottom, 0, 2);
-        View.Controls.Add(layout);
+        bar.Controls.Add(MakeFilterField("名称", _nameFilterBox));
+        bar.Controls.Add(MakeFilterField("房间号", _idFilterBox));
+        bar.Controls.Add(MakeFilterField("地区", _regionFilterCombo));
+        bar.Controls.Add(MakeFilterField("地图", _mapFilterCombo));
+        bar.Controls.Add(MakeFilterField("模式", _modeFilterCombo));
+        bar.Controls.Add(MakeFilterField("状态", _statusFilterCombo));
+        bar.Controls.Add(_searchFilterButton);
+        PopulateStatusFilterChoices();
+        UiTheme.CenterFlowChildren(bar);
+        return bar;
+    }
+
+    private static Control MakeFilterField(string labelSource, Control input)
+    {
+        var group = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 0, 12, 0)
+        };
+        group.Controls.Add(new Label
+        {
+            Text = labelSource,
+            AutoSize = true,
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 7, 6, 0)
+        });
+        group.Controls.Add(input);
+        UiTheme.CenterFlowChildren(group);
+        return group;
+    }
+
+    private void FilterBox_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter)
+            return;
+        e.SuppressKeyPress = true;
+        ApplyFilterFromControls();
+    }
+
+    private void ApplyFilterFromControls()
+    {
+        _appliedFilter = new ServerFilterState
+        {
+            Name = _nameFilterBox.Text.Trim(),
+            Id = _idFilterBox.Text.Trim(),
+            Region = SelectedFilterValue(_regionFilterCombo),
+            Map = SelectedFilterValue(_mapFilterCombo),
+            Mode = SelectedFilterValue(_modeFilterCombo),
+            Status = SelectedFilterValue(_statusFilterCombo)
+        };
+        ApplyServerFilter(revealSelection: true, resetPage: true);
+    }
+
+    private void PopulateStatusFilterChoices()
+    {
+        _statusFilterCombo.BeginUpdate();
+        try
+        {
+            _statusFilterCombo.Items.Clear();
+            _statusFilterCombo.Items.Add(new FilterChoice(string.Empty, () => Loc.T("全部")));
+            _statusFilterCombo.Items.Add(new FilterChoice("joinable", () => Loc.T("可加入")));
+            _statusFilterCombo.Items.Add(new FilterChoice("full", () => Loc.T("已满")));
+            _statusFilterCombo.Items.Add(new FilterChoice("password", () => Loc.T("有密码")));
+            _statusFilterCombo.Items.Add(new FilterChoice("mod", () => Loc.T("Mod")));
+            _statusFilterCombo.Items.Add(new FilterChoice("sameMods", () => Loc.T("需相同Mod")));
+            _statusFilterCombo.Items.Add(new FilterChoice("proxy", () => Loc.T("代理")));
+            _statusFilterCombo.SelectedIndex = 0;
+        }
+        finally
+        {
+            _statusFilterCombo.EndUpdate();
+        }
+    }
+
+    private void UpdateFilterControlWidths()
+    {
+        if (_nameFilterBox is null || _nameFilterBox.IsDisposed)
+            return;
+
+        var scale = Math.Max(1f, View.DeviceDpi / 96f);
+        SetFilterWidth(_nameFilterBox, 150, scale);
+        SetFilterWidth(_idFilterBox, 90, scale);
+        SetFilterWidth(_regionFilterCombo, 120, scale);
+        SetFilterWidth(_mapFilterCombo, 190, scale);
+        SetFilterWidth(_modeFilterCombo, 140, scale);
+        SetFilterWidth(_statusFilterCombo, 110, scale);
+    }
+
+    private static void SetFilterWidth(Control control, float logicalWidth, float scale)
+    {
+        if (control is null || control.IsDisposed)
+            return;
+        var width = (int)Math.Ceiling(logicalWidth * scale);
+        if (control.Width != width)
+            control.Width = width;
+    }
+
+    private void RebuildFilterOptions()
+    {
+        var regionValues = _servers
+            .Select(server => ServerRegionCatalog.DisplaySource(ServerRegionCatalog.ServerLocation(server)))
+            .Where(value => value.Length > 0)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => ServerRegionCatalog.DisplayName(value), StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        AddSelectedFilterValue(regionValues, SelectedFilterValue(_regionFilterCombo));
+
+        var mapValues = _servers
+            .Select(server => server.MapName)
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => MapCatalog.ChoiceDisplayName(value), StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        AddSelectedFilterValue(mapValues, SelectedFilterValue(_mapFilterCombo));
+
+        var modeValues = _servers
+            .Select(server => server.GameMode)
+            .Where(value => !string.IsNullOrWhiteSpace(value) &&
+                            !string.Equals(value, "0", StringComparison.Ordinal))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(value => MapCatalog.ModeDisplayName(value), StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        AddSelectedFilterValue(modeValues, SelectedFilterValue(_modeFilterCombo));
+
+        var signature = string.Join("\u001f", regionValues) + "\u001e" +
+                        string.Join("\u001f", mapValues) + "\u001e" +
+                        string.Join("\u001f", modeValues);
+        if (string.Equals(signature, _filterOptionsSignature, StringComparison.Ordinal))
+            return;
+
+        _filterOptionsSignature = signature;
+        ReplaceFilterChoices(_regionFilterCombo, regionValues, ServerRegionCatalog.DisplayName);
+        ReplaceFilterChoices(_mapFilterCombo, mapValues, MapCatalog.ChoiceDisplayName);
+        ReplaceFilterChoices(_modeFilterCombo, modeValues, MapCatalog.ModeDisplayName);
+    }
+
+    private static void AddSelectedFilterValue(List<string> values, string selected)
+    {
+        if (selected.Length == 0 ||
+            values.Any(value => string.Equals(value, selected, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        values.Insert(0, selected);
+    }
+
+    private static void ReplaceFilterChoices(
+        HudComboBox combo,
+        IReadOnlyList<string> values,
+        Func<string, string> display)
+    {
+        var previous = SelectedFilterValue(combo);
+        combo.BeginUpdate();
+        try
+        {
+            combo.Items.Clear();
+            combo.Items.Add(new FilterChoice(string.Empty, () => Loc.T("全部")));
+            foreach (var value in values)
+            {
+                var captured = value;
+                combo.Items.Add(new FilterChoice(captured, () => display(captured)));
+            }
+
+            combo.SelectedIndex = 0;
+            if (previous.Length > 0)
+            {
+                for (var i = 0; i < combo.Items.Count; i++)
+                {
+                    if (combo.Items[i] is FilterChoice choice &&
+                        string.Equals(choice.Value, previous, StringComparison.OrdinalIgnoreCase))
+                    {
+                        combo.SelectedIndex = i;
+                        break;
+                    }
+                }
+            }
+        }
+        finally
+        {
+            combo.EndUpdate();
+        }
+    }
+
+    private static string SelectedFilterValue(ComboBox combo) =>
+        (combo.SelectedItem as FilterChoice)?.Value ?? string.Empty;
+
+    private bool MatchesAppliedFilter(ServerInfo server)
+    {
+        if (_appliedFilter.Name.Length > 0 &&
+            !server.Name.Contains(_appliedFilter.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (_appliedFilter.Id.Length > 0 &&
+            !server.Id.ToString(CultureInfo.InvariantCulture)
+                .Contains(_appliedFilter.Id, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (_appliedFilter.Region.Length > 0 &&
+            !string.Equals(ServerRegionCatalog.DisplaySource(ServerRegionCatalog.ServerLocation(server)),
+                _appliedFilter.Region, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (_appliedFilter.Map.Length > 0 &&
+            !string.Equals(server.MapName, _appliedFilter.Map, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (_appliedFilter.Mode.Length > 0 &&
+            !string.Equals(server.GameMode, _appliedFilter.Mode, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        return _appliedFilter.Status.Length == 0 || MatchesStatus(server, _appliedFilter.Status);
+    }
+
+    private static bool MatchesStatus(ServerInfo server, string status)
+    {
+        var full = server.MaxPlayers > 0 && server.CurrentPlayers >= server.MaxPlayers;
+        return status switch
+        {
+            "joinable" => !full,
+            "full" => full,
+            "password" => server.Password,
+            "mod" => server.IsModded,
+            "sameMods" => server.NeedSameMods,
+            "proxy" => server.IsProxied,
+            _ => true
+        };
+    }
+
+    private sealed class FilterChoice
+    {
+        private readonly Func<string> _display;
+
+        public FilterChoice(string value, Func<string> display)
+        {
+            Value = value;
+            _display = display;
+        }
+
+        public string Value { get; }
+
+        public override string ToString() => _display();
+    }
+
+    private sealed class ServerFilterState
+    {
+        public string Name { get; init; } = string.Empty;
+
+        public string Id { get; init; } = string.Empty;
+
+        public string Region { get; init; } = string.Empty;
+
+        public string Map { get; init; } = string.Empty;
+
+        public string Mode { get; init; } = string.Empty;
+
+        public string Status { get; init; } = string.Empty;
     }
 
     private void UpdateServerColumnHeaders()
@@ -425,30 +839,32 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     private readonly record struct OnlineLatencyResult(int? RoundTripMilliseconds, DateTimeOffset MeasuredAt);
 
-    private void ApplyServerFilter(bool revealSelection)
+    private void ApplyServerFilter(bool revealSelection, bool resetPage = false)
     {
         if (View.IsDisposed || _serverList is null)
             return;
 
-        _filterTimer.Stop();
-
         var selectedId = SelectedServer?.Id;
         var topId = TopVisibleServerId();
-        var query = _filterBox.Text.Trim();
-        var tokens = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var visible = new List<ServerInfo>();
         foreach (var server in _servers)
         {
-            if (Matches(server, tokens))
+            if (MatchesAppliedFilter(server))
                 visible.Add(server);
         }
 
-        var sameOrder = _serverList.Items.Count == visible.Count;
+        _visibleServerCount = visible.Count;
+        _pager.SetState(resetPage ? 0 : _pager.PageIndex, visible.Count);
+        var pageStart = _pager.PageIndex * _pager.PageSize;
+        var pageCount = Math.Min(_pager.PageSize, Math.Max(0, visible.Count - pageStart));
+
+        var sameOrder = _serverList.Items.Count == pageCount;
         if (sameOrder)
         {
-            for (var i = 0; i < visible.Count; i++)
+            for (var i = 0; i < pageCount; i++)
             {
-                if (_serverList.Items[i].Tag is not ServerRowItem row || row.Server.Id != visible[i].Id)
+                var server = visible[pageStart + i];
+                if (_serverList.Items[i].Tag is not ServerRowItem row || row.Server.Id != server.Id)
                 {
                     sameOrder = false;
                     break;
@@ -464,14 +880,15 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             {
                 if (sameOrder)
                 {
-                    for (var i = 0; i < visible.Count; i++)
-                        UpdateServerRow(_serverList.Items[i], visible[i]);
+                    for (var i = 0; i < pageCount; i++)
+                        UpdateServerRow(_serverList.Items[i], visible[pageStart + i]);
                 }
                 else
                 {
                     _serverList.Items.Clear();
-                    foreach (var server in visible)
+                    for (var i = 0; i < pageCount; i++)
                     {
+                        var server = visible[pageStart + i];
                         var item = CreateServerItem(server);
                         _serverList.Items.Add(item);
                         if (selectedId is not null && server.Id == selectedId)
@@ -502,7 +919,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         }
 
         _languageDirty = false;
-        UpdateSelectedServerUi();
         QueueVisibleLatencyProbes();
     }
 
@@ -671,7 +1087,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     private ServerRowPresentation BuildServerPresentation(ServerInfo server)
     {
-        var location = string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region;
+        var location = ServerRegionCatalog.DisplayName(ServerRegionCatalog.ServerLocation(server));
         var subtitle = string.IsNullOrWhiteSpace(location)
             ? $"#{server.Id}"
             : $"{Loc.T("地区")}: {location} · #{server.Id}";
@@ -810,7 +1226,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (!Host.IsFeatureUiShown || _servers.Count == 0)
         {
             _languageDirty = false;
-            UpdateSelectedServerUi();
             return;
         }
 
@@ -829,7 +1244,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
             _countLabel.Text = Loc.F(
                 "显示 {0} / {1} 个房间",
-                _serverList.Items.Count,
+                _visibleServerCount,
                 _servers.Count);
         }
         finally
@@ -839,34 +1254,9 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         _serverList.Invalidate();
         _languageDirty = false;
-        UpdateSelectedServerUi();
     }
 
     private static int EndpointPort(ServerInfo server) => server.EndpointPort;
-
-    private static bool Matches(ServerInfo server, string[] tokens)
-    {
-        if (tokens.Length == 0)
-            return true;
-
-        var haystack = string.Join('\n',
-            server.Id.ToString(),
-            server.Name,
-            server.MapName,
-            MapCatalog.DisplayName(server.MapName),
-            MapCatalog.ModeDisplayName(server.GameMode),
-            server.GameMode,
-            server.Region,
-            server.Country,
-            server.Host);
-        foreach (var token in tokens)
-        {
-            if (!haystack.Contains(token, StringComparison.OrdinalIgnoreCase))
-                return false;
-        }
-
-        return true;
-    }
 
     private ServerInfo? SelectedServer
     {
@@ -878,104 +1268,40 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         }
     }
 
-    private void UpdateSelectedServerUi()
+    private void ServerList_MouseClick(object? sender, MouseEventArgs e)
     {
-        if (_detailLabel is null)
+        if (e.Button != MouseButtons.Left || _updatingServerList)
             return;
 
-        var server = SelectedServer;
-        if (server is null)
-        {
-            _detailLabel.Text = Loc.T("选择一个房间查看详情。双击房间即可加入。");
-            _joinButton.Enabled = false;
-            _spectateButton.Enabled = false;
-            _copyLinkButton.Enabled = false;
-            return;
-        }
-
-        _joinButton.Enabled = true;
-        _spectateButton.Enabled = true;
-        _copyLinkButton.Enabled = true;
-        var location = string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region;
-        var refreshRateText = ServerRefreshRate.GetDisplayHertz(server.TickRate) is int hertz
-            ? Loc.F("{0} Hz", hertz)
-            : ServerLatencyPresentation.Missing;
-        _detailLabel.Text = Loc.F(
-            "房间 #{0} — {1}\n地图: {2} ({3})  |  模式: {4}  |  人数: {5}/{6}  |  旁观: {7}  |  Bot: {8}  |  刷新率: {9}  |  密码: {10}  |  地区: {11}  |  Mod: {12}  |  地址: {13}:{14}",
-            server.Id, server.Name,
-            MapCatalog.DisplayName(server.MapName), server.MapName, MapCatalog.ModeDisplayName(server.GameMode),
-            server.CurrentPlayers, server.MaxPlayers, server.CurrentSpectators,
-            server.BotCount, refreshRateText, Loc.T(server.Password ? "是" : "否"),
-            location, Loc.T(server.IsModded ? "是" : "否"),
-            server.EndpointIp, server.EndpointPort);
+        var hit = _serverList.HitTest(e.Location);
+        if (hit.Item?.Tag is ServerRowItem row)
+            OpenRoomDetail(row.Server);
     }
 
-    private async Task JoinSelectedServerAsync(bool spectator)
+    private void ServerList_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyCode != Keys.Enter || _updatingServerList)
+            return;
+
         var server = SelectedServer;
         if (server is null)
             return;
 
-        var password = string.Empty;
-        if (server.Password)
-        {
-            var prompt = UiPrompt.Text(View, Loc.T("服务器密码"),
-                Loc.F("房间 #{0} 需要密码。请输入服务器密码：", server.Id), password: true);
-            if (prompt is null)
-                return;
-            password = prompt;
-        }
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        OpenRoomDetail(server);
+    }
 
-        if (UiMessageBox.Show(View,
-                (spectator ? Loc.T("以旁观者加入房间？") : Loc.T("加入房间？")) +
-                $"\n\n#{server.Id} {server.Name}",
-                Loc.T("确认加入"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        await JoinServerAsync(server, spectator, password);
+    private void OpenRoomDetail(ServerInfo server)
+    {
+        _detailContext.Select(server);
+        Host.Navigate(PageIds.OnlineRoomDetail);
     }
 
     private async Task JoinServerAsync(ServerInfo server, bool spectator, string password)
     {
-        var target = server;
-        if (string.IsNullOrWhiteSpace(target.EndpointIp) || target.EndpointPort <= 0)
-        {
-            try
-            {
-                target = await Host.Api.GetServerAsync(server.Id, Host.Lifetime) ?? server;
-            }
-            catch (Exception ex)
-            {
-                Host.Log.Warn($"Could not refresh room #{server.Id} details: {ex.Message}");
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(target.EndpointIp) || target.EndpointPort <= 0)
-        {
-            UiMessageBox.Show(View, Loc.F("房间 #{0} 当前不可用。", server.Id),
-                "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        try
-        {
-            var command = RconCommands.Client(target.EndpointIp, target.EndpointPort, spectator, password);
-            await Host.SendRconAsync(command, Host.Lifetime);
-            Host.Log.Info($"Join command sent for room #{target.Id} ({target.EndpointIp}:{target.EndpointPort}), " +
-                          $"spectator={spectator}.");
+        if (await OnlineRoomJoinFlow.JoinAsync(Host, View, server, spectator, password))
             Host.Navigate(PageIds.Console);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the join command: " + ex.Message);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
     }
 
     public async Task HandleLinkAsync(TongaLink link)
@@ -1061,21 +1387,4 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         await HandleLinkAsync(link);
     }
 
-    private void CopySelectedLink()
-    {
-        var server = SelectedServer;
-        if (server is null)
-            return;
-
-        var link = TongaUri.Format(server.Id);
-        try
-        {
-            Clipboard.SetText(link);
-            Host.Log.Info($"Copied tonga:// link for room #{server.Id}.");
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Clipboard access failed: " + ex.Message);
-        }
-    }
 }

@@ -18,6 +18,7 @@ internal sealed class RotationPreviewControl : Control
     private IReadOnlyList<RotationPreviewEntry> _entries = Array.Empty<RotationPreviewEntry>();
     private bool _hasText;
     private bool _valid = true;
+    private bool _initialized;
     private int _invalidLine;
 
     public RotationPreviewControl()
@@ -37,6 +38,10 @@ internal sealed class RotationPreviewControl : Control
 
     public void ShowEmpty()
     {
+        if (_initialized && _valid && !_hasText && _entries.Count == 0)
+            return;
+
+        _initialized = true;
         _entries = Array.Empty<RotationPreviewEntry>();
         _hasText = false;
         _valid = true;
@@ -46,6 +51,10 @@ internal sealed class RotationPreviewControl : Control
 
     public void ShowInvalid(int lineNumber)
     {
+        if (_initialized && !_valid && _invalidLine == lineNumber && _entries.Count == 0)
+            return;
+
+        _initialized = true;
         _entries = Array.Empty<RotationPreviewEntry>();
         _hasText = true;
         _valid = false;
@@ -56,11 +65,33 @@ internal sealed class RotationPreviewControl : Control
 
     public void ShowEntries(IReadOnlyList<RotationPreviewEntry> entries)
     {
-        _entries = entries ?? Array.Empty<RotationPreviewEntry>();
+        var wanted = entries ?? Array.Empty<RotationPreviewEntry>();
+        if (_initialized && _valid && _hasText && EntriesEqual(_entries, wanted))
+            return;
+
+        _initialized = true;
+        _entries = wanted;
         _hasText = _entries.Count > 0;
         _valid = true;
         UpdateHeight();
         Invalidate();
+    }
+
+    private static bool EntriesEqual(
+        IReadOnlyList<RotationPreviewEntry> left,
+        IReadOnlyList<RotationPreviewEntry> right)
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (left.Count != right.Count)
+            return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!Equals(left[i], right[i]))
+                return false;
+        }
+
+        return true;
     }
 
     public void RefreshLanguage()
@@ -68,19 +99,46 @@ internal sealed class RotationPreviewControl : Control
         Invalidate();
     }
 
+    /// <summary>
+    /// Builds the same map tiles that <see cref="OnPaint"/> would request, so
+    /// the first paint of a hidden page does not decode and resize them.
+    /// </summary>
+    internal void PrewarmTiles()
+    {
+        if (!_valid || _entries.Count == 0 || ClientSize.Width <= 0)
+            return;
+
+        var scale = UiScale;
+        var pad = 4f * scale;
+        var nextCardWidth = Math.Max(10f, ClientSize.Width - pad * 2f);
+        var tileHeight = 104f * scale;
+        var tileWidth = Math.Min(nextCardWidth * 0.42f, tileHeight * 16f / 9f);
+        MapThumbnailCache.GetTile(
+            _entries[0].Map,
+            Math.Max(2, (int)Math.Round(tileWidth)),
+            Math.Max(2, (int)Math.Round(tileHeight)));
+
+        var rowTileHeight = 66f * scale;
+        var rowTileWidth = rowTileHeight * 16f / 9f;
+        for (var i = 1; i < _entries.Count; i++)
+        {
+            MapThumbnailCache.GetTile(
+                _entries[i].Map,
+                Math.Max(2, (int)Math.Round(rowTileWidth)),
+                Math.Max(2, (int)Math.Round(rowTileHeight)));
+        }
+    }
+
     private float UiScale => Math.Max(1f, DeviceDpi / 96f);
 
     private void UpdateHeight()
     {
         var scale = UiScale;
-        if (!_valid || _entries.Count == 0)
-        {
-            Height = Math.Max(1, (int)Math.Round(148f * scale));
-            return;
-        }
-
-        var height = 8f + 24f + 136f + 12f + 24f + _entries.Count * 84f + 8f;
-        Height = Math.Max(1, (int)Math.Round(height * scale));
+        var wanted = !_valid || _entries.Count == 0
+            ? Math.Max(1, (int)Math.Round(148f * scale))
+            : Math.Max(1, (int)Math.Round((8f + 24f + 136f + 12f + 24f + _entries.Count * 84f + 8f) * scale));
+        if (Height != wanted)
+            Height = wanted;
     }
 
     protected override void OnDpiChangedAfterParent(EventArgs e)

@@ -76,6 +76,15 @@ public sealed class ServerInfo
     [JsonPropertyName("lastSeen")]
     public string LastSeen { get; set; } = string.Empty;
 
+    [JsonPropertyName("settings")]
+    public PublicServerSettings? Settings { get; set; }
+
+    [JsonPropertyName("playerList")]
+    public List<PublicServerPlayer>? PlayerList { get; set; }
+
+    [JsonPropertyName("details")]
+    public PublicServerDetails? Details { get; set; }
+
     [JsonPropertyName("isproxied")]
     public bool IsProxied { get; set; }
 
@@ -110,6 +119,20 @@ public sealed class ServerInfo
 
     [JsonIgnore]
     public int EndpointPort => Connection?.Port is > 0 ? Connection!.Port : Port;
+
+    [JsonIgnore]
+    public PublicServerSettings? EffectiveSettings => Settings ?? Details?.Settings;
+
+    [JsonIgnore]
+    public IReadOnlyList<PublicServerPlayer> EffectivePlayerList
+    {
+        get
+        {
+            IReadOnlyList<PublicServerPlayer>? players = PlayerList;
+            players ??= Details?.PlayerList;
+            return players ?? Array.Empty<PublicServerPlayer>();
+        }
+    }
 
     public string DisplayMap
     {

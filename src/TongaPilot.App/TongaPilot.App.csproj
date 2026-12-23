@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,7 +12,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>0.25.3</Version>
+    <Version>0.31.2</Version>
     <Authors>Tonga-Pilot</Authors>
     <Product>Tonga-Pilot</Product>
     <AssemblyTitle>Tonga-Pilot</AssemblyTitle>
@@ -32,6 +32,7 @@
     </Content>
     <EmbeddedResource Include="Assets\github-mark.png" LogicalName="TongaPilot.GitHubMark.png" />
     <EmbeddedResource Include="Assets\launcher-background.png" LogicalName="TongaPilot.LauncherBackground.png" />
+    <EmbeddedResource Include="Assets\launcher-loading-background.png" LogicalName="TongaPilot.LauncherLoadingBackground.png" />
     <EmbeddedResource Include="Assets\launcher-icon.ico" LogicalName="TongaPilot.LauncherIcon.ico" />
     <EmbeddedResource Include="Assets\maps\*.jpg">
       <LogicalName>TongaPilot.MapThumbnails.%(Filename)%(Extension)</LogicalName>

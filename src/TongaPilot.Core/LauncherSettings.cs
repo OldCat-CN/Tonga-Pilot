@@ -30,6 +30,7 @@ public sealed class LauncherSettings
     public bool AutoRefresh { get; set; }
     public int RoomListPageSize { get; set; } = DefaultRoomListPageSize;
     public string LaunchMethod { get; set; } = BfvLaunchOptions.DefaultSettingValue;
+    public string CustomLaunchUri { get; set; } = string.Empty;
     public string Language { get; set; } = LauncherLocalization.DefaultLanguage;
 
     public static int NormalizeRoomListPageSize(int pageSize) =>
@@ -47,6 +48,12 @@ public sealed class LauncherSettings
                 settings.RconAuthTimeoutSeconds = RconClient.DefaultAuthenticationTimeoutSeconds;
             settings.RoomListPageSize = NormalizeRoomListPageSize(settings.RoomListPageSize);
             settings.LaunchMethod = BfvLaunchOptions.NormalizeSettingValue(settings.LaunchMethod);
+            settings.CustomLaunchUri = BfvLaunchOptions.NormalizeCustomUri(settings.CustomLaunchUri);
+            if (settings.LaunchMethod == BfvLaunchOptions.CustomSettingValue &&
+                !BfvLaunchOptions.IsValidCustomUri(settings.CustomLaunchUri))
+            {
+                settings.LaunchMethod = BfvLaunchOptions.DefaultSettingValue;
+            }
             settings.BotPluginRepositoryUrl = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl).Url;
             return settings;
         }

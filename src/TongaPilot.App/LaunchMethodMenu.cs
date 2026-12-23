@@ -23,25 +23,40 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
     private const int WmNcRightButtonDown = 0x00A4;
     private const int WmNcMiddleButtonDown = 0x00A7;
 
+    private const float ItemTop = 29f;
+    private const float StandardItemHeight = 54f;
+    private const float CustomItemHeight = 80f;
+    private const float CustomInputTop = 34f;
+    private const float CustomInputLeft = 31f;
+    private const float BottomPadding = 23f;
+    private const float HintExtra = 26f;
+
     private readonly float _scale;
     private readonly BfvLaunchMethod _current;
     private readonly bool _steamAvailable;
+    private readonly string _initialCustomUri;
     private readonly List<LaunchMethodItemButton> _items = new();
     private readonly System.Windows.Forms.Timer _deactivateTimer;
+    private UiTextBox? _customInput;
     private bool _closing;
     private bool _filterInstalled;
 
     public BfvLaunchMethod? SelectedMethod { get; private set; }
 
+    public string? CustomUri { get; private set; }
+
     public LaunchMethodMenu(
         Rectangle anchorScreenBounds,
         int ownerDpi,
         BfvLaunchMethod current,
-        bool steamAvailable)
+        bool steamAvailable,
+        string? customUri)
     {
         _scale = Math.Max(1f, ownerDpi / 96f);
         _current = current;
         _steamAvailable = steamAvailable;
+        _initialCustomUri = BfvLaunchOptions.NormalizeCustomUri(customUri);
+        CustomUri = _initialCustomUri;
 
         AutoScaleMode = AutoScaleMode.None;
         FormBorderStyle = FormBorderStyle.None;
@@ -57,7 +72,8 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
         AccessibleName = Loc.T("选择启动方式");
         AccessibleRole = AccessibleRole.Dialog;
 
-        var height = _steamAvailable ? 160f : 186f;
+        var height = ItemTop + StandardItemHeight * 2f + CustomItemHeight + BottomPadding +
+                     (_steamAvailable ? 0f : HintExtra);
         ClientSize = new Size(ScaleValue(360f), ScaleValue(height));
 
         BuildItems();
@@ -77,18 +93,67 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
 
     private void BuildItems()
     {
-        var itemTop = ScaleValue(29f);
-        var itemHeight = ScaleValue(54f);
+        var itemTop = ScaleValue(ItemTop);
+        var itemHeight = ScaleValue(StandardItemHeight);
+        var customHeight = ScaleValue(CustomItemHeight);
         var itemLeft = ScaleValue(10f);
         var itemWidth = ScaleValue(360f) - itemLeft * 2;
 
-        AddItem(BfvLaunchMethod.Steam, "通过 Steam 启动", _steamAvailable, itemTop, itemLeft, itemWidth, itemHeight, 0);
-        AddItem(BfvLaunchMethod.Ea, "通过 EA 启动", true, itemTop, itemLeft, itemWidth, itemHeight, 1);
+        AddMethodItem(
+            BfvLaunchMethod.Steam,
+            Loc.T("通过 Steam 启动"),
+            _steamAvailable,
+            itemTop,
+            itemLeft,
+            itemWidth,
+            itemHeight,
+            0);
+        AddMethodItem(
+            BfvLaunchMethod.Ea,
+            Loc.T("通过 EA 启动"),
+            true,
+            itemTop,
+            itemLeft,
+            itemWidth,
+            itemHeight,
+            1);
+
+        var customTop = itemTop + itemHeight * 2;
+        var customItem = new LaunchMethodItemButton(
+            BfvLaunchMethod.Custom,
+            Loc.T("自定义"),
+            string.Empty,
+            _current == BfvLaunchMethod.Custom,
+            _scale)
+        {
+            Enabled = true,
+            TabStop = true,
+            TabIndex = 2,
+            Bounds = new Rectangle(itemLeft, customTop, itemWidth, customHeight)
+        };
+        customItem.Click += (_, _) => TrySelectCustom();
+        _items.Add(customItem);
+        Controls.Add(customItem);
+
+        _customInput = new UiTextBox
+        {
+            Text = _initialCustomUri,
+            HintText = Loc.T("例如：steam://run/1238810"),
+            AccessibleName = Loc.T("启动 URI"),
+            TabIndex = 3,
+            Bounds = new Rectangle(
+                itemLeft + ScaleValue(CustomInputLeft),
+                customTop + ScaleValue(CustomInputTop),
+                Math.Max(0, itemWidth - ScaleValue(CustomInputLeft) - ScaleValue(2f)),
+                ScaleValue(30f))
+        };
+        Controls.Add(_customInput);
+        _customInput.BringToFront();
     }
 
-    private void AddItem(
+    private void AddMethodItem(
         BfvLaunchMethod method,
-        string titleSource,
+        string title,
         bool enabled,
         int top,
         int left,
@@ -98,13 +163,14 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
     {
         var item = new LaunchMethodItemButton(
             method,
-            Loc.T(titleSource),
-            BfvLaunchOptions.GetUri(method),
+            title,
+            BfvLaunchOptions.GetUri(method, _initialCustomUri),
             method == _current,
             _scale)
         {
             Enabled = enabled,
             TabStop = enabled,
+            TabIndex = index,
             Bounds = new Rectangle(left, top + index * height, width, height)
         };
         item.Click += (_, _) =>
@@ -116,6 +182,23 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
         };
         _items.Add(item);
         Controls.Add(item);
+    }
+
+    private void TrySelectCustom()
+    {
+        if (_closing)
+            return;
+
+        var uri = BfvLaunchOptions.NormalizeCustomUri(_customInput?.Text);
+        if (uri.Length == 0)
+        {
+            _customInput?.Focus();
+            return;
+        }
+
+        CustomUri = uri;
+        SelectedMethod = BfvLaunchMethod.Custom;
+        Close();
     }
 
     private void PositionUnder(Rectangle anchorScreenBounds)
@@ -168,6 +251,9 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
     protected override void OnFormClosing(FormClosingEventArgs e)
     {
         _closing = true;
+        var uri = BfvLaunchOptions.NormalizeCustomUri(_customInput?.Text);
+        if (uri.Length > 0)
+            CustomUri = uri;
         base.OnFormClosing(e);
     }
 
@@ -230,14 +316,29 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
-        base.OnKeyDown(e);
         if (e.KeyCode == Keys.Escape)
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
             CloseFromOutside();
+            return;
         }
-        else if (e.KeyCode == Keys.Up)
+
+        if (_customInput is { } input && input.ContainsFocus)
+        {
+            if (e.KeyCode == Keys.Enter)
+            {
+                e.Handled = true;
+                e.SuppressKeyPress = true;
+                TrySelectCustom();
+                return;
+            }
+            base.OnKeyDown(e);
+            return;
+        }
+
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Up)
         {
             e.Handled = true;
             e.SuppressKeyPress = true;
@@ -308,19 +409,26 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
             TextFormatFlags.NoPrefix |
             TextFormatFlags.SingleLine);
 
-        var itemTop = ScaleValue(29f);
-        var itemHeight = ScaleValue(54f);
+        var itemTop = ScaleValue(ItemTop);
+        var itemHeight = ScaleValue(StandardItemHeight);
+        var customHeight = ScaleValue(CustomItemHeight);
         using (var separator = new Pen(Color.FromArgb(45, UiTheme.AccentBorder), 1f))
         {
-            g.DrawLine(separator, ScaleValue(10f), itemTop - 1, Width - ScaleValue(10f), itemTop - 1);
-            g.DrawLine(separator, ScaleValue(10f), itemTop + itemHeight - 1, Width - ScaleValue(10f), itemTop + itemHeight - 1);
+            var rowTops = new[] { itemTop, itemTop + itemHeight, itemTop + itemHeight * 2 };
+            foreach (var rowTop in rowTops)
+                g.DrawLine(
+                    separator,
+                    ScaleValue(10f),
+                    rowTop - 1,
+                    Width - ScaleValue(10f),
+                    rowTop - 1);
         }
 
         if (!_steamAvailable)
         {
             var hintRect = new Rectangle(
                 ScaleValue(14f),
-                ScaleValue(142f),
+                itemTop + itemHeight * 2 + customHeight + ScaleValue(5f),
                 Width - ScaleValue(28f),
                 ScaleValue(28f));
             TextRenderer.DrawText(
@@ -345,14 +453,14 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
         public LaunchMethodItemButton(
             BfvLaunchMethod method,
             string title,
-            string uri,
+            string subtitle,
             bool isCurrent,
             float scale)
         {
             _scale = scale;
             Method = method;
             Title = title;
-            Uri = uri;
+            Subtitle = subtitle;
             IsCurrent = isCurrent;
 
             SetStyle(
@@ -369,8 +477,8 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
             Text = title;
             AccessibleName = title;
             AccessibleDescription = isCurrent
-                ? uri + "，" + Loc.T("默认")
-                : uri;
+                ? subtitle + "，" + Loc.T("默认")
+                : subtitle;
             AccessibleRole = AccessibleRole.PushButton;
             Font = UiTheme.SectionFont;
         }
@@ -379,7 +487,7 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
 
         public string Title { get; }
 
-        public string Uri { get; }
+        public string Subtitle { get; }
 
         public bool IsCurrent { get; }
 
@@ -517,7 +625,7 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
                 ScaleValue(18f));
             TextRenderer.DrawText(
                 g,
-                Uri,
+                Subtitle,
                 UiTheme.TechFont,
                 uriRect,
                 uriColor,

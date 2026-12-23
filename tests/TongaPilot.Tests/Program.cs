@@ -55,6 +55,7 @@ internal static partial class Program
         await RunAsync("Injection argument validation", InjectionValidation);
         await RunAsync("module state of current process", CurrentProcessModuleState);
         await RunAsync("BFV launch method options", LaunchMethodOptions);
+        await RunAsync("custom BFV launch method options", CustomLaunchMethodOptions);
         await RunAsync("BFV installation kind classification", BfvInstallKindClassification);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
@@ -446,6 +447,7 @@ internal static partial class Program
                 AutoRefresh = true,
                 RoomListPageSize = 50,
                 LaunchMethod = "ea",
+                CustomLaunchUri = "steam://run/1238810",
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
@@ -455,6 +457,7 @@ internal static partial class Program
                   loaded.AutoRefresh &&
                   loaded.RoomListPageSize == 50 &&
                   loaded.LaunchMethod == "ea" &&
+                  loaded.CustomLaunchUri == "steam://run/1238810" &&
                   loaded.Language == LauncherLocalization.English &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
@@ -476,6 +479,14 @@ internal static partial class Program
             File.WriteAllText(path, "{\"launchMethod\":\"manual\"}");
             Check(LauncherSettings.Load(path).LaunchMethod == "steam",
                 "an unsupported launch method must fall back to Steam");
+            File.WriteAllText(path, "{\"launchMethod\":\"custom\",\"customLaunchUri\":\" steam://custom \"}");
+            var custom = LauncherSettings.Load(path);
+            Check(custom.LaunchMethod == "custom" &&
+                  custom.CustomLaunchUri == "steam://custom",
+                "custom launch method settings must normalize and round-trip");
+            File.WriteAllText(path, "{\"launchMethod\":\"custom\",\"customLaunchUri\":\"not-a-uri\"}");
+            Check(LauncherSettings.Load(path).LaunchMethod == "steam",
+                "an invalid custom URI must not remain the selected launch method");
             File.WriteAllText(path, "{\"controlPort\":11790}");
             Check(LauncherSettings.Load(path).RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds,
                 "settings without a timeout field must default to 10 seconds");
@@ -1592,6 +1603,42 @@ internal static partial class Program
               BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Ea, BfvInstallKind.Ea) &&
               BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Unknown),
             "Steam launch must be disabled only for a detected EA installation");
+        return Task.CompletedTask;
+    }
+
+    private static Task CustomLaunchMethodOptions()
+    {
+        Check(BfvLaunchOptions.CustomSettingValue == "custom" &&
+              BfvLaunchOptions.Normalize("custom") == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.Normalize("CUSTOM") == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.Normalize(" manual ") == BfvLaunchMethod.Steam,
+            "custom launch method normalization must preserve Steam and EA defaults");
+        Check(BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Custom) == "custom" &&
+              BfvLaunchOptions.NormalizeSettingValue("custom") == "custom",
+            "the custom launch setting value must round-trip");
+        Check(BfvLaunchOptions.IsValidCustomUri("steam://run/1238810") &&
+              BfvLaunchOptions.IsValidCustomUri("origin://launchgame/196216") &&
+              BfvLaunchOptions.IsValidCustomUri("https://example.test/launch?x=1") &&
+              BfvLaunchOptions.IsValidCustomUri(" steam://custom "),
+            "valid protocol URIs must be accepted as custom launch URIs");
+        Check(!BfvLaunchOptions.IsValidCustomUri(null) &&
+              !BfvLaunchOptions.IsValidCustomUri("") &&
+              !BfvLaunchOptions.IsValidCustomUri("bfv.exe") &&
+              !BfvLaunchOptions.IsValidCustomUri(@"C:\Games\bfv.exe") &&
+              !BfvLaunchOptions.IsValidCustomUri("file:///C:/Games/bfv.exe") &&
+              !BfvLaunchOptions.IsValidCustomUri("steam://run/1238810 extra") &&
+              !BfvLaunchOptions.IsValidCustomUri("steam://跑"),
+            "custom launch URIs must be ASCII scheme URIs without file paths or whitespace");
+        Check(BfvLaunchOptions.NormalizeCustomUri(" steam://custom ") == "steam://custom",
+            "custom launch URIs must normalize by trimming outer whitespace");
+        Check(BfvLaunchOptions.GetUri(BfvLaunchMethod.Custom, "steam://custom") == "steam://custom" &&
+              BfvLaunchOptions.GetDisplayName(BfvLaunchMethod.Custom) == "Custom",
+            "a configured custom method must expose its URI and a stable fallback display name");
+        Check(BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Custom, BfvInstallKind.Ea) == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Custom, BfvInstallKind.Unknown, "steam://custom") == BfvLaunchMethod.Custom &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Custom, BfvInstallKind.Unknown, "not-a-uri") == BfvLaunchMethod.Steam &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Custom, BfvInstallKind.Ea, "not-a-uri") == BfvLaunchMethod.Ea,
+            "custom launch configuration must fall back safely when its URI is invalid");
         return Task.CompletedTask;
     }
 

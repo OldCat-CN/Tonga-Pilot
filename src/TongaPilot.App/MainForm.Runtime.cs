@@ -256,10 +256,16 @@ public sealed partial class MainForm
 
                 var installKind = BfvLocator.DetectInstallKind(_gamePath);
                 var configuredMethod = BfvLaunchOptions.Normalize(_settings.LaunchMethod);
-                var launchMethod = BfvLaunchOptions.ResolveForInstall(configuredMethod, installKind);
+                var launchMethod = BfvLaunchOptions.ResolveForSettings(
+                    configuredMethod,
+                    installKind,
+                    _settings.CustomLaunchUri);
                 if (launchMethod != configuredMethod)
                 {
-                    _log.Info("Detected an EA-installed BFV; using the EA launch method for the Steam default.");
+                    if (configuredMethod == BfvLaunchMethod.Steam && installKind == BfvInstallKind.Ea)
+                        _log.Info("Detected an EA-installed BFV; using the EA launch method for the Steam default.");
+                    else
+                        _log.Info($"Configured launch method is unavailable; using {GetLaunchMethodDisplayName(launchMethod)}.");
                 }
 
                 var now = DateTime.UtcNow;
@@ -269,11 +275,11 @@ public sealed partial class MainForm
                     _pendingLaunch.Method is { } pendingMethod &&
                     pendingMethod != launchMethod)
                 {
-                    _log.Warn($"Refusing to launch through {BfvLaunchOptions.GetDisplayName(launchMethod)} while a pending " +
-                              $"{BfvLaunchOptions.GetDisplayName(pendingMethod)} request is still inside the reuse window.");
+                    _log.Warn($"Refusing to launch through {GetLaunchMethodDisplayName(launchMethod)} while a pending " +
+                              $"{GetLaunchMethodDisplayName(pendingMethod)} request is still inside the reuse window.");
                     UiMessageBox.Show(this,
                         Loc.F("上一次启动请求使用的是 {0}，请切回该启动方式并继续等待，或等待请求过期后再启动。",
-                            BfvLaunchOptions.GetDisplayName(pendingMethod)),
+                            GetLaunchMethodDisplayName(pendingMethod)),
                         Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return false;
                 }
@@ -282,7 +288,7 @@ public sealed partial class MainForm
                                    _pendingLaunch.Method == launchMethod;
                 if (reusePending)
                 {
-                    _log.Info($"Reusing the pending {BfvLaunchOptions.GetDisplayName(launchMethod)} launch request from " +
+                    _log.Info($"Reusing the pending {GetLaunchMethodDisplayName(launchMethod)} launch request from " +
                               $"{pendingAge.TotalSeconds:0}s ago; not issuing another protocol launch request.");
                 }
                 else if (_pendingLaunch.HasPending)
@@ -310,10 +316,10 @@ public sealed partial class MainForm
                         // official protocol handlers; BFV's hidden intermediate
                         // launcher is no longer invoked directly.
                         var method = launchMethod;
-                        await Task.Run(() => BfvProcessLauncher.Start(method));
+                        await Task.Run(() => BfvProcessLauncher.Start(method, _settings.CustomLaunchUri));
                         _pendingLaunch.RecordRequested(DateTime.UtcNow, method);
-                        _log.Info($"Requested BFV launch through {BfvLaunchOptions.GetDisplayName(method)} " +
-                                  $"({BfvLaunchOptions.GetUri(method)}).");
+                        _log.Info($"Requested BFV launch through {GetLaunchMethodDisplayName(method)} " +
+                                  $"({GetLaunchUri(method)}).");
                     }
 
                     waitForLaunchedGame = true;
@@ -325,12 +331,17 @@ public sealed partial class MainForm
                 }
                 catch (Exception ex)
                 {
-                    _log.Error($"Could not start BFV through {BfvLaunchOptions.GetDisplayName(launchMethod)}: {ex.Message}");
+                    _log.Error($"Could not start BFV through {GetLaunchMethodDisplayName(launchMethod)}: {ex.Message}");
                     RestoreEaac("Game launch request failed", showError: false);
+                    var failureMessage = launchMethod switch
+                    {
+                        BfvLaunchMethod.Steam => Loc.T("无法通过 Steam 启动游戏。\n\n请确认 Steam 已安装并已登录，然后重试。"),
+                        BfvLaunchMethod.Ea => Loc.T("无法通过 EA 启动游戏。\n\n请确认 EA App 已安装并已登录，然后重试。"),
+                        _ => Loc.F("无法通过 {0} 启动游戏。\n\n请确认自定义 URI 和对应的协议处理程序后重试。",
+                            GetLaunchMethodDisplayName(launchMethod))
+                    };
                     UiMessageBox.Show(this,
-                        Loc.T(launchMethod == BfvLaunchMethod.Steam
-                            ? "无法通过 Steam 启动游戏。\n\n请确认 Steam 已安装并已登录，然后重试。"
-                            : "无法通过 EA 启动游戏。\n\n请确认 EA App 已安装并已登录，然后重试。"),
+                        failureMessage,
                         Loc.T("启动游戏"), MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return false;
                 }

@@ -1147,8 +1147,31 @@ public sealed partial class MainForm
         var installKind = string.IsNullOrWhiteSpace(gamePath)
             ? BfvInstallKind.Unknown
             : BfvLocator.DetectInstallKind(gamePath);
-        return BfvLaunchOptions.ResolveForInstall(
-            BfvLaunchOptions.Normalize(_settings.LaunchMethod), installKind);
+        return BfvLaunchOptions.ResolveForSettings(
+            BfvLaunchOptions.Normalize(_settings.LaunchMethod),
+            installKind,
+            _settings.CustomLaunchUri);
+    }
+
+    private string GetLaunchMethodDisplayName(BfvLaunchMethod method) =>
+        method == BfvLaunchMethod.Custom
+            ? Loc.T("自定义")
+            : BfvLaunchOptions.GetDisplayName(method);
+
+    private string GetLaunchUri(BfvLaunchMethod method) =>
+        BfvLaunchOptions.GetUri(method, _settings.CustomLaunchUri);
+
+    private void PersistLaunchSettings(string logMessage)
+    {
+        try
+        {
+            _settings.Save(_paths.LauncherSettingsPath);
+            _log.Info(logMessage);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not save the launch method: " + ex.Message);
+        }
     }
 
     private void SaveLaunchMethod(BfvLaunchMethod method)
@@ -1158,15 +1181,7 @@ public sealed partial class MainForm
             return;
 
         _settings.LaunchMethod = value;
-        try
-        {
-            _settings.Save(_paths.LauncherSettingsPath);
-            _log.Info("Launch method selected: " + BfvLaunchOptions.GetDisplayName(method) + ".");
-        }
-        catch (Exception ex)
-        {
-            _log.Warn("Could not save the launch method: " + ex.Message);
-        }
+        PersistLaunchSettings("Launch method selected: " + GetLaunchMethodDisplayName(method) + ".");
     }
 
     private void ShowLaunchMethodMenu()
@@ -1178,29 +1193,41 @@ public sealed partial class MainForm
         var installKind = string.IsNullOrWhiteSpace(gamePath)
             ? BfvInstallKind.Unknown
             : BfvLocator.DetectInstallKind(gamePath);
-        var current = BfvLaunchOptions.ResolveForInstall(
-            BfvLaunchOptions.Normalize(_settings.LaunchMethod), installKind);
+        var current = GetEffectiveLaunchMethod(gamePath);
         var steamAvailable = BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, installKind);
         var menu = new LaunchMethodMenu(
             _startGameButton.RectangleToScreen(_startGameButton.ClientRectangle),
             _startGameButton.DeviceDpi,
             current,
-            steamAvailable);
+            steamAvailable,
+            _settings.CustomLaunchUri);
         _launchMethodMenu = menu;
-        menu.FormClosed += async (_, _) =>
+        menu.FormClosed += (_, _) =>
         {
             _launchMethodMenu = null;
             var selected = menu.SelectedMethod;
+            var customUri = menu.CustomUri;
             menu.Dispose();
             if (_closing || IsDisposed)
                 return;
 
             _startGameButton.Focus();
-            if (selected is null)
-                return;
+            if (BfvLaunchOptions.IsValidCustomUri(customUri) &&
+                !string.Equals(_settings.CustomLaunchUri, customUri, StringComparison.Ordinal))
+            {
+                _settings.CustomLaunchUri = customUri!;
+                PersistLaunchSettings("Custom launch URI updated.");
+            }
 
-            SaveLaunchMethod(selected.Value);
-            await StartGameAsync();
+            if (selected is not null)
+            {
+                if (selected == BfvLaunchMethod.Custom &&
+                    !BfvLaunchOptions.IsValidCustomUri(_settings.CustomLaunchUri))
+                    return;
+                SaveLaunchMethod(selected.Value);
+            }
+
+            UpdateStartPageState();
         };
         menu.Show(this);
     }

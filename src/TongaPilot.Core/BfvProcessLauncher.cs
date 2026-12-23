@@ -6,9 +6,10 @@ using System.Runtime.InteropServices;
 namespace TongaPilot.Core;
 
 /// <summary>
-/// Requests the Steam/EA launch chain through the same protocol URLs that the
-/// installed clients register. The games are still created by Steam/EA; the
-/// launcher only waits for the resulting bfv.exe and injects Tonga.dll.
+/// Requests a launch through protocol URLs registered on the machine. Steam and
+/// EA use their official URLs; the custom method uses a validated player URI.
+/// The protocol handler creates the game; the launcher only waits for the
+/// resulting bfv.exe and injects Tonga.dll.
 /// </summary>
 public static class BfvProcessLauncher
 {
@@ -24,14 +25,17 @@ public static class BfvProcessLauncher
         int nShowCmd);
 
     /// <summary>
-    /// Starts the selected official protocol handler. Steam uses
-    /// <c>steam://run/1238810</c>; EA uses <c>origin://launchgame/196216</c>.
-    /// No process object is returned: Steam/EA create the real game process
-    /// later, after their own sign-in and handoff steps.
+    /// Starts the selected protocol handler. Steam uses
+    /// <c>steam://run/1238810</c>; EA uses <c>origin://launchgame/196216</c>;
+    /// a custom launch method uses the saved custom URI. No process object is
+    /// returned: the protocol handler creates the real game process later,
+    /// after its own sign-in and handoff steps.
     /// </summary>
-    public static void Start(BfvLaunchMethod method)
+    public static void Start(BfvLaunchMethod method, string? customUri = null)
     {
-        var uri = BfvLaunchOptions.GetUri(method);
+        var uri = BfvLaunchOptions.GetUri(method, customUri);
+        if (string.IsNullOrWhiteSpace(uri))
+            throw new InvalidOperationException("The custom launch URI is not configured.");
         var result = ShellExecuteA(IntPtr.Zero, "open", uri, string.Empty, string.Empty, SwShowNormal);
         if (result.ToInt64() <= 32)
         {

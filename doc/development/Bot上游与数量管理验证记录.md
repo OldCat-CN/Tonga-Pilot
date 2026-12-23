@@ -55,7 +55,7 @@
 
 ## 0.20.8 分支提交前复核
 
-启动器退出后，对 Debug 与 Release 构建分别运行 `--ui-smoke-test` 和 `--ui-smoke-test --ui-smoke-tab=1`。启动页与设置页四次检查均通过。面向房主的说明见[本次更新](../0.20.8更新说明.md)及[行为滑块指南](../Bot行为滑块指南.md)。
+启动器退出后，对 Debug 与 Release 构建分别运行 `--ui-smoke-test` 和 `--ui-smoke-test --ui-smoke-tab=1`。启动页与设置页四次检查均通过。面向房主的说明见[版本更新说明](版本更新说明.md)及[Bot 行为控制](../Bot行为控制.md)。
 
 ## 尚未验证
 

@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\doc\Bot行为控制.md;..\..\doc\Bot行为滑块指南.md" Link="%(Filename)%(Extension)">
+    <Content Include="..\..\doc\Bot行为控制.md" Link="%(Filename)%(Extension)">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>

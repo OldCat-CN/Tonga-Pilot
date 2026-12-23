@@ -5,7 +5,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附的 LAN 补丁版运行时。界面为暗色 HUD 风格，支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：当前源码版本 `0.20.8`（开发版，尚未发布为稳定版，最新稳定版为 `0.8.0`，详见 [版本与开发记录](doc/development/Route-B-实现说明.md)）。
+> **版本状态**：当前源码版本 `0.20.8`（开发版，尚未发布为稳定版，最新稳定版为 `0.8.0`，详见 [版本更新说明](doc/development/版本更新说明.md)）。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -29,9 +29,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 房主可以在启动页安装插件，开局后分队调整 Bot 的行为和人数。首次安装或更新插件代码后，请重新开局。
 
-- [0.20.8 更新说明](doc/0.20.8更新说明.md)介绍本次新增功能、旧版升级和常见报错。
-- [Bot 行为滑块指南](doc/Bot行为滑块指南.md)逐项解释 20 个滑块的局内效果、实际数值、底层决策和搭配示例。
-- [安装与使用说明](doc/Bot行为控制.md)介绍游戏目录选择、局内应用和恢复默认。
+- [版本更新说明](doc/development/版本更新说明.md)记录 0.20.8 开发版的人机功能更新、旧版升级和常见报错。
+- [Bot 行为控制](doc/Bot行为控制.md)介绍插件安装、20 项参数的局内效果与数值、局内人数管理和验证边界。
 
 ## 核心特性
 
@@ -150,31 +149,29 @@ TongaPilot.sln
 
 ### 构建、测试与发布命令
 
-需要 Windows 10 / 11 x64 和 **.NET SDK 8.0 或更高版本**（需包含 Windows 桌面开发组件）。在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行；若 `dotnet` 不在 PATH 中，请使用本机 `dotnet.exe` 的完整路径。
-
-完整的环境要求、项目配置、测试与发布细节和常见排错见 [编译与构建](doc/编译与构建.md)；也可使用 `scripts\` 中的 PowerShell 脚本（如 `.\scripts\verify.ps1`），参数说明见 [scripts/README.md](scripts/README.md)。如构建时遇到 Git 对象格式相关的报错，请按 [编译与构建](doc/编译与构建.md) 的说明追加兼容参数。
+需要 Windows 10 / 11 x64 和 **.NET SDK 8.0 或更高版本**（需包含 Windows 桌面开发组件）。在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行；若 `dotnet` 不在 PATH 中，可给脚本传入 `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'`。完整的环境要求、项目配置、测试与发布细节和常见排错见 [编译与构建](doc/编译与构建.md)，各脚本的参数说明见 [scripts/README.md](scripts/README.md)。
 
 ```powershell
-# 1. 构建 Debug 与 Release
-dotnet build TongaPilot.sln -c Debug
-dotnet build TongaPilot.sln -c Release
+# 1. 检查构建环境（只读，可随时运行）
+.\scripts\check-environment.ps1
 
-# 2. 运行离线自动化测试（默认不访问真实游戏、EAAC、RCON 或外部网络）
-tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe
+# 2. 构建 Debug 与 Release
+.\scripts\build.ps1
 
-# 3. 可选：UI 冒烟测试（验证界面启动与渲染后自动退出，不启动游戏、不连接服务器）
-src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test
-src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=1
+# 3. 运行 Debug 与 Release 的离线自动化测试（默认先构建）
+.\scripts\test.ps1
 
-# 4. 发布框架依赖版单文件（输出到 dist\Tonga-Pilot）
-dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
-  --self-contained false -p:PublishSingleFile=true -o dist\Tonga-Pilot
+# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（每个配置两组参数）
+.\scripts\ui-smoke-test.ps1
 
-# 5. 发布自包含版单文件（输出到 dist\Tonga-Pilot-selfcontained）
-dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
-  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
-  -o dist\Tonga-Pilot-selfcontained
+# 5. 发布框架依赖版和自包含版到 dist\ 下
+.\scripts\publish.ps1
+
+# 6. 提交前/发布前的完整验证（构建、测试、UI 冒烟、发布与产物校验）
+.\scripts\verify.ps1
 ```
+
+脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](doc/编译与构建.md) 的说明手动执行命令。
 
 两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版需要本机安装 .NET Desktop Runtime 8 或更高版本，自包含版可直接运行。完整的验证边界见 [CI 与合并验证](doc/CI与合并验证.md) 和 [编译与构建](doc/编译与构建.md)。
 
@@ -191,7 +188,8 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
   - [局域网运行时模式](doc/局域网运行时模式.md) — 局域网补丁、会话文件与验证边界
   - [TongaLanPatch 构建说明](tools/TongaLanPatch/README.md) — V9 基线、补丁构建与哈希
   - [文档总览](doc/README.md) · [历史开发与验证记录](doc/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)
-- **外部参考**：
+- **致谢**：
+  - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — 随附人机插件与上游行为逻辑
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api)（部分字段为旧接口说明）
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit)（Tonga-Admin-V9 运行时基线与 Longa 背景参考）
 

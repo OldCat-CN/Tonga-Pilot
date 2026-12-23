@@ -29,7 +29,6 @@ for name in names:
     assert (output / "bots" / "SOURCE.md").is_file()
     assert (output / "bots" / "upstream-base.json").is_file()
     assert (output / "Bot行为控制.md").is_file()
-    assert (output / "Bot行为滑块指南.md").is_file()
     assert not (output / "bots" / "Tonga-Bots" / "tests").exists()
     baseline_count = 0
     for folder in ("Server", "Shared", "Client"):

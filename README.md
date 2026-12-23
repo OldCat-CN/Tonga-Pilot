@@ -167,7 +167,7 @@ TongaPilot.sln
 # 3. 运行 Debug 与 Release 的离线自动化测试（默认先构建）
 .\scripts\test.ps1
 
-# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（每个配置两组参数）
+# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（每个配置运行一次）
 .\scripts\ui-smoke-test.ps1
 
 # 5. 发布框架依赖版和自包含版到 dist\ 下

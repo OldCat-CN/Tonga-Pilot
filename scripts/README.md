@@ -47,7 +47,7 @@
 | --- | --- | --- |
 | [build.ps1](build.ps1) | 编译解决方案 | 依次构建 Debug、Release |
 | [test.ps1](test.ps1) | 运行离线自动化测试 | 先构建所选配置，再运行对应的 `TongaPilot.Tests.exe` |
-| [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行两组冒烟参数 |
+| [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行一次 UI 冒烟（依次检查启动页、设置页、帮助页） |
 | [publish.ps1](publish.ps1) | 发布单文件版本 | 清理并发布框架依赖版和自包含版 |
 | [verify.ps1](verify.ps1) | 完整验证流程 | 构建、测试、UI 冒烟、发布并校验发布产物 |
 | [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
@@ -107,13 +107,13 @@
 
 ### ui-smoke-test.ps1
 
-对所选配置的 `TongaPilotLauncher.exe` 依次运行：
+对所选配置的 `TongaPilotLauncher.exe` 各运行一次 `--ui-smoke-test`：
 
-1. `--ui-smoke-test`
-2. `--ui-smoke-test --ui-smoke-tab=1`（设置页冒烟必须同时传这两个参数）
-3. `--ui-smoke-test --ui-smoke-tab=2`（帮助页冒烟）
+- 测试进程等待真实外壳构建完成（不使用固定启动计时），随后依次显示启动页、设置页和帮助页，最后自动退出；外壳未就绪时会继续等待，不会被脚本判为成功。
+- `--ui-smoke-page=start|settings|help`（与 `--ui-smoke-test` 一起使用）可以只检查指定外壳页（多个用逗号分隔）；默认检查全部三个外壳页。
+- 冒烟模式不连接 RCON，并跳过后台的游戏路径扫描、Bot 插件本地检查和联网更新检查。
 
-默认先构建，测试进程约 3.5 秒后自动退出；超时会终止本次启动的进程并报错。
+默认先构建；超时会终止本次启动的进程并报错。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -127,7 +127,7 @@
 .\scripts\ui-smoke-test.ps1 -Configuration Debug -NoBuild
 ```
 
-> UI 冒烟只验证窗口启动、渲染和退出，不启动 BFV、不注入、不连接 RCON，也不代表真实游戏内交互已经验证。启动器只能存在一个实例；脚本会在启动前检测正在运行的 `TongaPilotLauncher` 进程并拒绝继续，避免单实例转发造成“测试通过”的误判。脚本只会终止自己启动且超时的冒烟进程，不会结束用户已有的启动器实例。
+> UI 冒烟只验证窗口启动、外壳就绪、启动页/设置页/帮助页的切换渲染和退出，不启动 BFV、不注入、不连接 RCON，也不代表真实游戏内交互已经验证。启动器只能存在一个实例；脚本会在启动前检测正在运行的 `TongaPilotLauncher` 进程并拒绝继续，避免单实例转发造成“测试通过”的误判。脚本只会终止自己启动且超时的冒烟进程，不会结束用户已有的启动器实例。
 
 ### publish.ps1
 
@@ -161,10 +161,10 @@
 1. 校验 `runtime/Tonga.dll` 与固定大小、SHA-256 一致；
 2. 构建 Debug 和 Release；
 3. 在 Debug 和 Release 下运行离线自动化测试；
-4. 在 Debug 和 Release 下运行两组 UI 冒烟参数；
+4. 在 Debug 和 Release 下各运行一次 UI 冒烟（依次检查启动页、设置页、帮助页）；
 5. 清理并发布框架依赖版和自包含版；
 6. 校验两个发布目录的启动器版本和 `Tonga.dll` 大小、固定哈希；
-7. 对两个发布版再次运行两组 UI 冒烟参数；
+7. 对两个发布版各运行一次同样的 UI 冒烟；
 8. 删除发布版冒烟测试在 `dist\` 中生成的 `settings.json`、`launcher.log`。
 
 | 参数 | 说明 |

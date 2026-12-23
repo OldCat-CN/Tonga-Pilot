@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.2，开发版本，尚未发布为稳定版；最新稳定版 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。启动器自动更新功能正在开发中，当前版本尚未提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.3，开发版本，尚未发布为稳定版；最新稳定版 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。启动器自动更新功能正在开发中，当前版本尚未提供。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -108,15 +108,13 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
 3. 临时文件放在唯一临时目录下并在 `finally` 中清理；HTTP 测试使用现有 `StubHandler`，RCON 测试使用本机回环 mock 服务器。
 
-验证 UI 初始化可用（会创建窗口，约 3.5 秒后自动退出，不连接 RCON）：
+验证 UI 初始化可用（会创建窗口，等待外壳就绪后依次检查启动页、设置页和帮助页再自动退出，不连接 RCON）：
 
 ```powershell
 src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test
-# 设置页布局冒烟必须同时传入两个参数；只传 --ui-smoke-tab=1 不会自动退出。
-src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=1
-# 帮助页布局冒烟。
-src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=2
 ```
+
+`--ui-smoke-page=start|settings|help`（与 `--ui-smoke-test` 一起使用）可以只检查指定外壳页（多个用逗号分隔）；默认不传时检查全部三个外壳页。
 
 以下显式探针会接触真实本机环境，默认不要运行，除非用户明确要求：
 

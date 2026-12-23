@@ -16,10 +16,10 @@
 1. 对照固定大小和 SHA-256 校验 `runtime/Tonga.dll`；
 2. 构建 Debug、Release，要求成功退出；
 3. 在 Debug、Release 下运行全部离线自动化测试；
-4. 在 Debug、Release 下运行默认启动页和设置页两组 UI 冒烟；
+4. 在 Debug、Release 下各运行一次 UI 冒烟（等待外壳就绪后依次检查启动页、设置页、帮助页）；
 5. 清理并发布框架依赖版、自包含版；
 6. 校验两个发布目录的启动器版本、随附 `Tonga.dll` 大小与固定哈希；
-7. 对两个发布版再次运行两组 UI 冒烟；启动器 0.15.0 起的数据默认写入 `%LOCALAPPDATA%\TongaPilot`，同时清理发布目录中可能由旧版遗留的 `settings.json`、`launcher.log`。
+7. 对两个发布版各运行一次同样的 UI 冒烟；启动器 0.15.0 起的数据默认写入 `%LOCALAPPDATA%\TongaPilot`，同时清理发布目录中可能由旧版遗留的 `settings.json`、`launcher.log`。
 
 成功后上传本次 `dist/`（保留 7 天，供审查和排错）；失败时上传运行日志。发布目录不包含启动器用户数据；上传的日志不包含 `settings.json` 或 RCON 密码。workflow 只有 `contents: read` 权限，不注入密钥，也不使用 `pull_request_target` 执行 PR 代码。
 
@@ -47,7 +47,7 @@ CI 验证能证明编译、离线测试、WinForms 基本启动/渲染/退出、
 - 真实双机局域网进图或管理员命令的游戏内效果；
 - 尚未在仓库中定义自动化检查的版本号同步、文档同步或发布代码签名。
 
-`--live-env`、`--rcon-probe`、`--inject-selftest` 不属于 CI 验证，也不会在 workflow 中调用。涉及真实游戏环境的验证必须按 [AGENTS.md](../AGENTS.md) 由用户明确要求后单独执行。UI 冒烟也只验证窗口创建、基本渲染和自动退出，不替代真实环境验收。
+`--live-env`、`--rcon-probe`、`--inject-selftest` 不属于 CI 验证，也不会在 workflow 中调用。涉及真实游戏环境的验证必须按 [AGENTS.md](../AGENTS.md) 由用户明确要求后单独执行。UI 冒烟也只验证窗口创建、外壳就绪、启动页/设置页/帮助页的切换渲染和自动退出，不替代真实环境验收。
 
 GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目支持范围中的 Windows 10/11；需要覆盖该差异时，应在实际支持的 Windows 10/11 机器上对候选版本补做手动冒烟。
 

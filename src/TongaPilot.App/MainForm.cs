@@ -63,7 +63,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Queue<Action>? _shellBuildSteps;
     private System.Windows.Forms.Timer? _shellBuildTimer;
     private TaskCompletionSource<bool>? _shellReadyCompletion;
-    private int _pendingSmokeTabIndex = -1;
+    private bool _uiSmokeTest;
+    private IReadOnlyList<string> _uiSmokePageIds = Array.Empty<string>();
     private readonly Queue<TongaLink> _pendingLinks = new();
     private int _botPluginLocalInspectVersion;
     private PagePrewarmer? _prewarmer;
@@ -743,16 +744,82 @@ public sealed partial class MainForm : Form, ILauncherHost
         };
     }
 
-    internal void SelectTabForSmokeTest(int index)
+    /// <summary>
+    /// Enables the automatic UI smoke flow. The flow waits for the real shell
+    /// (no fixed startup timer), shows the requested shell pages in order and
+    /// closes. The default sequence covers the start, settings and help pages.
+    /// </summary>
+    internal void EnableUiSmokeTest(string[] arguments)
     {
-        if (!_shellInitialized)
+        _uiSmokeTest = true;
+        var ids = new List<string>();
+        foreach (var argument in arguments)
         {
-            _pendingSmokeTabIndex = index;
-            return;
+            if (!argument.StartsWith("--ui-smoke-page=", StringComparison.OrdinalIgnoreCase))
+                continue;
+            ids.AddRange(argument["--ui-smoke-page=".Length..].Split(
+                ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
+        _uiSmokePageIds = ids;
+    }
+
+    private IReadOnlyList<LauncherTabPage> ResolveUiSmokePages()
+    {
+        if (_uiSmokePageIds.Count == 0)
+        {
+            return new[]
+            {
+                _startTab,
+                _settingsTab,
+                _pages.Find(PageIds.Help)?.View
+                    ?? throw new InvalidOperationException("The help page is not available.")
+            };
         }
 
-        if (_tabs?.PageAt(index) is { } page)
-            SelectTab(page);
+        var pages = new List<LauncherTabPage>(_uiSmokePageIds.Count);
+        foreach (var id in _uiSmokePageIds)
+        {
+            LauncherTabPage? page = id.ToLowerInvariant() switch
+            {
+                "start" => _startTab,
+                PageIds.Settings => _settingsTab,
+                PageIds.Help => _pages.Find(PageIds.Help)?.View,
+                _ => null
+            };
+            pages.Add(page ?? throw new InvalidOperationException(
+                $"Unknown UI smoke page '{id}'. Use start, settings or help."));
+        }
+        return pages;
+    }
+
+    private async Task RunUiSmokeSequenceAsync()
+    {
+        try
+        {
+            var pages = ResolveUiSmokePages();
+            _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
+            foreach (var page in pages)
+            {
+                SelectTab(page);
+                if (!ReferenceEquals(_tabs.SelectedTab, page))
+                    throw new InvalidOperationException($"UI smoke test could not select page '{page.Text}'.");
+
+                Invalidate();
+                Update();
+                await Task.Delay(150);
+            }
+            _log.Info("UI smoke test: shell pages checked.");
+        }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            _log.Warn("UI smoke test failed: " + ex);
+        }
+        finally
+        {
+            if (!IsDisposed)
+                Close();
+        }
     }
 
     private void BindUiFromSources()
@@ -882,15 +949,14 @@ public sealed partial class MainForm : Form, ILauncherHost
         _shellInitialized = true;
         _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
 
-        var smokeIndex = _pendingSmokeTabIndex;
-        _pendingSmokeTabIndex = -1;
-        if (smokeIndex >= 0)
-            SelectTabForSmokeTest(smokeIndex);
-
         // Heavy disk/network work starts only after the shell is on screen and
-        // pumping messages.
-        _ = DiscoverGamePathAsync();
-        RefreshBotPluginLocalState();
+        // pumping messages. UI smoke only needs the shell and its pages, so it
+        // skips the game/plugin scans and the network update check.
+        if (!_uiSmokeTest)
+        {
+            _ = DiscoverGamePathAsync();
+            RefreshBotPluginLocalState();
+        }
         RequestBackdropRefresh();
 
         var completion = _shellReadyCompletion;
@@ -1053,6 +1119,12 @@ public sealed partial class MainForm : Form, ILauncherHost
         // 状态在 BindUiFromSources 中已初始化；这里不重复刷新，避免窗口显示后再次重排闪烁。
         if (_closing)
             return;
+
+        if (_uiSmokeTest)
+        {
+            await RunUiSmokeSequenceAsync();
+            return;
+        }
 
         _ = CheckBotPluginUpdatesAsync(manual: false);
 

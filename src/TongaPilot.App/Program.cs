@@ -50,21 +50,8 @@ internal static class Program
         {
             var smokeTest = args.Any(a => string.Equals(a, "--ui-smoke-test", StringComparison.OrdinalIgnoreCase));
             using var form = new MainForm(guard, args);
-            var smokeTab = args.FirstOrDefault(a => a.StartsWith("--ui-smoke-tab=", StringComparison.OrdinalIgnoreCase));
-            if (smokeTab is not null && int.TryParse(smokeTab["--ui-smoke-tab=".Length..], out var smokeTabIndex))
-            {
-                form.Shown += (_, _) => form.BeginInvoke(new Action(() => form.SelectTabForSmokeTest(smokeTabIndex)));
-            }
             if (smokeTest)
-            {
-                var timer = new System.Windows.Forms.Timer { Interval = 3500 };
-                timer.Tick += (_, _) =>
-                {
-                    timer.Stop();
-                    form.Close();
-                };
-                timer.Start();
-            }
+                form.EnableUiSmokeTest(args);
 
             Application.Run(form);
         }

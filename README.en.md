@@ -167,7 +167,7 @@ Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Window
 # 3. Run the offline automated tests for Debug and Release (builds first by default)
 .\scripts\test.ps1
 
-# 4. Optional: run the Debug and Release UI smoke tests (two sets of arguments per configuration)
+# 4. Optional: run the Debug and Release UI smoke tests (one run per configuration)
 .\scripts\ui-smoke-test.ps1
 
 # 5. Publish the framework-dependent and self-contained builds under dist\

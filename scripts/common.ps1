@@ -336,9 +336,7 @@ function Invoke-TongaPilotUiSmokeFile {
     Write-TongaPilotStep "${prefix}UI smoke test"
 
     Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test') -TimeoutSeconds $TimeoutSeconds
-    Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test', '--ui-smoke-tab=1') -TimeoutSeconds $TimeoutSeconds
-    Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test', '--ui-smoke-tab=2') -TimeoutSeconds $TimeoutSeconds
-    Write-TongaPilotSuccess "${prefix}UI smoke tests passed"
+    Write-TongaPilotSuccess "${prefix}UI smoke test passed"
 }
 
 function Invoke-TongaPilotUiSmoke {

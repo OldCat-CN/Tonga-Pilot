@@ -341,20 +341,22 @@ public sealed partial class MainForm
         var selected = _tabs.SelectedTab;
         var onMainMenu = ReferenceEquals(selected, _mainMenuTab);
         var onSettings = ReferenceEquals(selected, _settingsTab);
+        var onHelp = ReferenceEquals(selected, _pages.Find(PageIds.Help)?.View);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
         var onRotation = ReferenceEquals(selected, _pages.Find(PageIds.Rotation)?.View);
         var onServerSettings = ReferenceEquals(selected, _pages.Find(PageIds.ServerSettings)?.View);
+        var onBotBehavior = ReferenceEquals(selected, _pages.Find(PageIds.BotBehavior)?.View);
         var onLanSetup = ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
         var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
         var lanHosting = _lanSession.Current is not null;
         var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
-        var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings)) ||
-                             (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole));
+        var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings || onBotBehavior)) ||
+                             (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole || onBotBehavior));
         var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
-        var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom &&
+        var showReturnStart = (_featureUiShown || onSettings || onHelp) && !showCloseRoom && !showReturnRoom &&
                               !onLanSetup && !onLanRoom;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;

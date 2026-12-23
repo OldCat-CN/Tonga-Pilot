@@ -23,6 +23,8 @@ internal sealed class MapModeOptions
             return;
 
         var value = map.Trim();
+        if (!TongaPilot.Core.BattlefieldMapCatalog.IsSelectablePath(value))
+            return;
         lock (_gate)
         {
             if (!_maps.Add(value))

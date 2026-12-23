@@ -10,7 +10,7 @@ namespace TongaPilot;
 /// outline, edge ticks and bright corner brackets so the background image is
 /// still visible between pages and cards.
 /// </summary>
-internal sealed class LauncherCardPanel : Panel
+internal class LauncherCardPanel : Panel
 {
     /// <summary>
     /// Kept for source compatibility with older callers; HUD panels no longer

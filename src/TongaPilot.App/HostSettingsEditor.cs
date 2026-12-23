@@ -129,25 +129,7 @@ internal sealed class HostSettingsEditor
 
     public void SelectMapValue(string value)
     {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            _mapCombo.SelectedIndex = -1;
-            _mapCombo.Text = string.Empty;
-            UpdateMapHint();
-            return;
-        }
-
-        if (_mapChoices.Add(value))
-            _mapCombo.Items.Add(new MapChoiceItem(value));
-        var item = MapCatalog.FindMapItem(_mapCombo, value);
-        var index = item is null ? -1 : _mapCombo.Items.IndexOf(item);
-        if (index >= 0)
-        {
-            if (_mapCombo.SelectedIndex == index)
-                _mapCombo.SelectedIndex = -1;
-            _mapCombo.SelectedIndex = index;
-            UiFactory.ClearComboBoxSelection(_mapCombo);
-        }
+        MapCatalog.SelectMapValue(_mapCombo, value);
         UpdateMapHint();
     }
 
@@ -255,7 +237,7 @@ internal sealed class HostSettingsEditor
 
     public void AddMapChoice(string map)
     {
-        if (!string.IsNullOrWhiteSpace(map) && _mapChoices.Add(map))
+        if (BattlefieldMapCatalog.IsSelectablePath(map) && _mapChoices.Add(map))
             _mapCombo.Items.Add(new MapChoiceItem(map));
     }
 

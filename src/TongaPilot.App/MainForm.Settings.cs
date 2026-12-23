@@ -81,6 +81,27 @@ public sealed partial class MainForm
         root.SetColumnSpan(_dllHashLabel, 2);
         row++;
 
+        _botPluginRepositoryBox = new UiTextBox { Dock = DockStyle.Fill };
+        _botPluginRepositoryBox.TextChanged += (_, _) => ClearBotPluginRepositoryError();
+        _botPluginRepositoryBox.Leave += (_, _) => TryValidateBotPluginRepository(showError: true);
+        var resetBotRepositoryButton = UiFactory.MakeSmallButton("恢复默认");
+        resetBotRepositoryButton.Click += (_, _) =>
+        {
+            _botPluginRepositoryBox.Text = BotPluginRepository.DefaultUrl;
+            ClearBotPluginRepositoryError();
+        };
+        AddPathRow(root, row++, "人机仓库", _botPluginRepositoryBox, resetBotRepositoryButton);
+
+        _botPluginRepositoryError = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.Error,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        root.Controls.Add(_botPluginRepositoryError, 1, row);
+        root.SetColumnSpan(_botPluginRepositoryError, 2);
+        row++;
+
         _controlHostBox = new UiTextBox { Width = 190 };
         _controlPortNumeric = new UiNumericUpDown
         {
@@ -232,8 +253,8 @@ public sealed partial class MainForm
         _saveSettingsButton = UiFactory.MakeSmallButton("保存启动器设置");
         _saveSettingsButton.Click += (_, _) =>
         {
-            SaveLauncherSettingsFromUi();
-            _log.Info("Launcher settings saved.");
+            if (SaveLauncherSettingsFromUi())
+                _log.Info("Launcher settings saved.");
         };
         _reloadConfigButton = UiFactory.MakeSmallButton("重新加载 Tonga.cfg");
         _reloadConfigButton.Click += (_, _) => ReloadConfig();
@@ -315,6 +336,8 @@ public sealed partial class MainForm
 
     private void BindSettingsUi()
     {
+        _botPluginRepositoryBox.Text = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url;
+        ClearBotPluginRepositoryError();
         _configPathLabel.Text = _paths.ConfigPath;
         _launcherSettingsPathLabel.Text = _paths.LauncherSettingsPath;
         _logPathLabel.Text = _paths.LauncherLogPath;
@@ -347,6 +370,28 @@ public sealed partial class MainForm
             _log.Warn("Could not save launcher language: " + ex.Message);
         }
         _log.Info($"Launcher language changed to {option.Code} in {totalWatch.ElapsedMilliseconds} ms.");
+    }
+
+    private bool TryValidateBotPluginRepository(bool showError)
+    {
+        if (BotPluginRepository.TryParse(_botPluginRepositoryBox.Text, out _))
+        {
+            ClearBotPluginRepositoryError();
+            return true;
+        }
+        if (!showError)
+            return false;
+        _botPluginRepositoryError.Tag = "请输入有效的 GitHub 或 CNB 仓库地址";
+        _botPluginRepositoryError.Text = Loc.T("请输入有效的 GitHub 或 CNB 仓库地址");
+        return false;
+    }
+
+    private void ClearBotPluginRepositoryError()
+    {
+        if (_botPluginRepositoryError is null || _botPluginRepositoryError.IsDisposed)
+            return;
+        _botPluginRepositoryError.Tag = null;
+        _botPluginRepositoryError.Text = string.Empty;
     }
 
     private void SyncLanguageSelectors()
@@ -709,6 +754,8 @@ public sealed partial class MainForm
             sb.AppendLine("Server rules profile: " + _paths.ServerSettingsProfilePath);
             sb.AppendLine("Portable launcher mode: " + (_paths.IsPortableLauncherData ? "yes" : "no"));
             sb.AppendLine("BFV path: " + (_bfvPathBox.Text.Trim().Length == 0 ? "(not set)" : _bfvPathBox.Text.Trim()));
+            sb.AppendLine("Bot plugin repository: " +
+                          BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url);
             var running = BfvLocator.FindRunning();
             sb.AppendLine("Running BFV: " + (running is null
                 ? "no"

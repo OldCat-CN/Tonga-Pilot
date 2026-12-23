@@ -12,7 +12,7 @@ using TongaPilot.Core;
 
 namespace TongaPilot.Tests;
 
-internal static class Program
+internal static partial class Program
 {
     private static int _passed;
     private static readonly List<string> Failures = new();
@@ -59,7 +59,17 @@ internal static class Program
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
         await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
+        await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
         await RunAsync("map rotation text normalization", RotationTextParsing);
+        await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
+        await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
+        await RunAsync("Bot room control bridge", BotControlBridgeTests);
+        await RunAsync("Legacy bot count removal detection and upgrade", LegacyBotUpgradeTests);
+        await RunAsync("Bot upstream three-way merge", ThreeWayBotMergeTests);
+        await RunAsync("Bot upstream download and update", BotPluginUpdaterTests);
+        await RunAsync("Bot repository selection", BotPluginRepositoryTests);
+        await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
+        await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -665,6 +675,9 @@ internal static class Program
                   "Waiting for BFV initialization; if this takes unusually long, check the Steam/EA launch chain and sign-in state",
                 "long-wait BFV initialization text was not translated");
             Check(LauncherLocalization.T("菲耶尔 652") == "Fjell 652", "official map name was not translated");
+            Check(LauncherLocalization.T("艾尔舒丹") == "Al Sundan" &&
+                  !LauncherLocalization.EnglishTranslations.ContainsKey("阿尔苏丹"),
+                "Al Sundan's official Simplified Chinese name was changed or mistranslated");
             Check(LauncherLocalization.T("下一张地图") == "Next Map" &&
                   LauncherLocalization.F("{0} 项轮转", 3) == "3 rotation item(s)" &&
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
@@ -1495,7 +1508,7 @@ internal static class Program
 
             File.WriteAllText(backup, "stale-backup");
             var disabledAgain = EaacBypass.Disable(gamePath);
-            Check(disabledAgain.Outcome == EaacBypassOutcome.Disabled, "second disable did not succeed");
+            Check(disabledAgain.Outcome == EaacBypassOutcome.Disabled, "second disable did not succeed: " + disabledAgain.Message);
             Check(File.ReadAllText(backup) == "active-original", "disable did not overwrite the stale backup");
             Check(!File.Exists(active), "second disable left the active file");
 
@@ -1552,6 +1565,122 @@ internal static class Program
             try { Directory.Delete(root, recursive: true); } catch { }
         }
 
+        return Task.CompletedTask;
+    }
+
+    private static Task BattlefieldMapCatalogTests()
+    {
+        var maps = BattlefieldMapCatalog.SelectableMaps;
+        var expectedPaths = new[]
+        {
+            "Levels/MP/MP_ArcticFjell/MP_ArcticFjell",
+            "Levels/MP/MP_ArcticFjord/MP_ArcticFjord",
+            "Levels/MP/MP_Arras/MP_Arras",
+            "Levels/MP/MP_Devastation/MP_Devastation",
+            "Levels/MP/MP_Rotterdam/MP_Rotterdam",
+            "Levels/MP/MP_Escaut/MP_Escaut",
+            "Live/FactionSwap/MP_Escaut_US/MP_Escaut_US",
+            "Levels/MP/MP_Foxhunt/MP_Foxhunt",
+            "Levels/MP/MP_Halfaya/MP_Halfaya",
+            "Live/Bunker/Levels/MP/MP_Bunker/MP_Bunker",
+            "Live/Cairo/Levels/CMP_Libya/MP_Libya",
+            "Live/Cairo/Levels/CMP_Norway/MP_Norway",
+            "Live/Cairo/Levels/CMP_Provence/MP_Provence",
+            "Live/FactionSwap/MP_Hannut_US/MP_Hannut_US",
+            "Season1/Levels/MP/MP_Hannut/MP_Hannut",
+            "Live/Greece/Crete/Levels/MP/MP_Crete/MP_Crete",
+            "Live/Greece/Kalamas/Levels/MP/MP_Kalamas/MP_Kalamas",
+            "Live/Pacific/Levels/MP/MP_IwoJima/MP_IwoJima",
+            "Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle",
+            "Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
+            "Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
+            "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea"
+        };
+
+        Check(maps.Count == 22, "the selector should contain 20 BFV maps and two US faction-swap variants");
+        Check(maps.Select(map => map.LevelPath).Order(StringComparer.OrdinalIgnoreCase)
+                  .SequenceEqual(expectedPaths.Order(StringComparer.OrdinalIgnoreCase)),
+            "selectable map paths do not match the reviewed BFV catalog");
+        Check(maps.Select(map => map.LevelPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == maps.Count &&
+              maps.Select(map => map.InternalId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == maps.Count,
+            "selectable maps contain duplicated paths or internal ids");
+        Check(maps.All(map => map.LevelPath.EndsWith("/" + map.InternalId, StringComparison.OrdinalIgnoreCase)),
+            "a selectable backend path does not end in its expected BFV internal id");
+        Check(maps.All(map => !string.IsNullOrWhiteSpace(map.ChineseName) &&
+                              LauncherLocalization.EnglishTranslations.ContainsKey(map.ChineseName)),
+            "a selectable BFV map is missing its Simplified Chinese or English display name");
+        Check(BattlefieldMapCatalog.IsSelectablePath(
+                  "Live/Greece/Kalamas/Levels/MP/MP_Kalamas/MP_Kalamas") &&
+              BattlefieldMapCatalog.IsSelectablePath("Live/FactionSwap/MP_Escaut_US/MP_Escaut_US"),
+            "the Marita or Twisted Steel US path is missing from the selector catalog");
+        Check(!BattlefieldMapCatalog.IsSelectablePath("Levels/MP/MP_Amiens/MP_Amiens") &&
+              !BattlefieldMapCatalog.IsSelectablePath(
+                  "WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") &&
+              !BattlefieldMapCatalog.IsSelectablePath("Dakar/Levels/DK_Norway/DK_Norway"),
+            "a BF1, weekly-experience, or unverified directory level became selectable");
+        // Map titles, matched by string ID in the game's fs_cn_loc and fs_us_loc tables.
+        var titles = new Dictionary<string, (string Chinese, string English)>
+        {
+            ["MP_ArcticFjell"] = ("菲耶尔 652", "Fjell 652"),
+            ["MP_ArcticFjord"] = ("纳尔维克", "Narvik"),
+            ["MP_Arras"] = ("阿拉斯", "Arras"),
+            ["MP_Devastation"] = ("荒废之地", "Devastation"),
+            ["MP_Rotterdam"] = ("鹿特丹", "Rotterdam"),
+            ["MP_Escaut"] = ("扭曲钢铁", "Twisted Steel"),
+            ["MP_Escaut_US"] = ("扭曲钢铁", "Twisted Steel"),
+            ["MP_Foxhunt"] = ("小型机场", "Aerodrome"),
+            ["MP_Halfaya"] = ("岩漠", "Hamada"),
+            ["MP_Bunker"] = ("地下行动", "Operation Underground"),
+            ["MP_Libya"] = ("迈尔季营地", "Al Marj Encampment"),
+            ["MP_Norway"] = ("罗弗敦群岛", "Lofoten Islands"),
+            ["MP_Provence"] = ("普罗旺斯", "Provence"),
+            ["MP_Hannut"] = ("战车风暴", "Panzerstorm"),
+            ["MP_Hannut_US"] = ("战车风暴", "Panzerstorm"),
+            ["MP_Crete"] = ("水星", "Mercury"),
+            ["MP_Kalamas"] = ("马瑞塔", "Marita"),
+            ["MP_IwoJima"] = ("硫磺岛", "Iwo Jima"),
+            ["MP_Jungle"] = ("所罗门群岛", "Solomon Islands"),
+            ["MP_TropicIslands"] = ("太平洋风暴", "Pacific Storm"),
+            ["MP_WakeIsland"] = ("威克岛", "Wake Island"),
+            ["MP_SandAndSea"] = ("艾尔舒丹", "Al Sundan")
+        };
+        foreach (var map in maps)
+        {
+            var host = RconCommands.Server(new HostSettings { ServerName = "Test", Level = map.LevelPath });
+            var line = $"{map.LevelPath};Conquest0;1";
+            Check((string?)host["m_Level"] == map.LevelPath &&
+                  RotationText.TryNormalize(line, out var queue, out _) &&
+                  (string?)RconCommands.MapRotation(queue)["m_Value"] == line + "\n",
+                $"map path changed in a host or rotation command for {map.InternalId}");
+
+            var title = titles[map.InternalId];
+            Check(BattlefieldMapCatalog.TryGetChineseName(map.LevelPath, out var name) &&
+                  name == title.Chinese && LauncherLocalization.EnglishTranslations[name] == title.English,
+                $"incorrect BFV map title for {map.InternalId}");
+        }
+
+        foreach (var (alias, expected) in new[]
+        {
+            ("MP_Marita", "MP_Kalamas"), ("MP_TwistedSteel", "MP_Escaut"),
+            ("MP_Aerodrome", "MP_Foxhunt"), ("MP_AfricanFox", "MP_Foxhunt"),
+            ("MP_WE_Grind_Devastation", "MP_Devastation")
+        })
+        {
+            var path = $@"directory\{alias.ToLowerInvariant()}\";
+            Check(BattlefieldMapCatalog.FindForDisplay(path)?.InternalId == expected &&
+                  BattlefieldMapCatalog.ResolveSelection(path) == maps.Single(m => m.InternalId == expected).LevelPath &&
+                  !BattlefieldMapCatalog.IsSelectablePath(path), $"incorrect map alias handling for {alias}");
+        }
+        Check(BattlefieldMapCatalog.ResolveSelection("Levels/MP/MP_Amiens/MP_Amiens") is null &&
+              BattlefieldMapCatalog.FindForDisplay("MP_Unknown") is null, "unknown map mistaken for a BFV level");
+        foreach (var id in new[] { "MP_Escaut", "MP_Hannut" })
+        {
+            Check(BattlefieldMapCatalog.FindForDisplay(id)?.Teams == BattlefieldTeams.UnitedKingdomGermany &&
+                  BattlefieldMapCatalog.FindForDisplay(id + "_US")?.Teams == BattlefieldTeams.UnitedStatesGermany,
+                $"faction swap mismatch for {id}");
+        }
+        Check(BattlefieldMapCatalog.FindForDisplay("MP_Jungle")?.Teams == BattlefieldTeams.UnitedStatesJapan,
+            "Solomon Islands must use US and Japan");
         return Task.CompletedTask;
     }
 

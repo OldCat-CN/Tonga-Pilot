@@ -54,6 +54,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
     private Button _startGameButton = null!;
+    private Button _updateBotsButton = null!;
+    private bool _botPluginOperationRunning;
     private Button _returnToStartButton = null!;
     private Button _returnToMainButton = null!;
     private Button _closeRoomTopButton = null!;
@@ -75,6 +77,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _attachFromSettingsButton = null!;
     private UiTextBox _bfvPathBox = null!;
     private UiTextBox _dllPathBox = null!;
+    private UiTextBox _botPluginRepositoryBox = null!;
+    private Label _botPluginRepositoryError = null!;
     private UiTextBox _controlHostBox = null!;
     private UiNumericUpDown _controlPortNumeric = null!;
     private UiNumericUpDown _rconAuthTimeoutNumeric = null!;
@@ -154,6 +158,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         BuildUi();
         BindUiFromSources();
         _initializing = false;
+        RefreshBotPluginLocalState();
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
@@ -215,6 +220,13 @@ public sealed partial class MainForm : Form, ILauncherHost
         UiTheme.ApplyToPage(_startTab);
         _tabs.TabPages.Add(_startTab);
         _tabs.TabPages.Add(_settingsTab);
+        // Non-feature pages (such as player help) stay available while the
+        // RCON-gated feature pages are locked and return with every language.
+        foreach (var page in _pages.Pages)
+        {
+            if (!page.IsFeaturePage)
+                _tabs.TabPages.Add(page.View);
+        }
         _tabs.SelectedTab = _startTab;
         _tabs.SelectedIndexChanged += (_, _) => OnSelectedPageChanged();
         root.Controls.Add(_tabs, 0, 1);
@@ -246,7 +258,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void ShowFeaturePage(string pageId)
     {
-        if (!_featureUiShown || _tabs is null)
+        if (_tabs is null)
             return;
         if (string.Equals(pageId, PageIds.Settings, StringComparison.Ordinal))
         {
@@ -256,6 +268,10 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         var page = _pages.Find(pageId);
         if (page is null || !_tabs.TabPages.Contains(page.View))
+            return;
+        // Help and settings are shell utilities; only gameplay pages stay
+        // behind the local RCON gate.
+        if (page.IsFeaturePage && !_featureUiShown)
             return;
 
         if (!page.CanEnter(out var blockedReason))
@@ -347,7 +363,24 @@ public sealed partial class MainForm : Form, ILauncherHost
             Loc.F("启动器版本: {0}", LauncherVersion.Display),
             UiTheme.TextSecondary);
 
-        // 语言选择放在底部状态栏中“目录”状态的左侧，随状态栏始终可见。
+        var versionFlow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0)
+        };
+        versionFlow.Controls.Add(_launcherVersionLabel);
+        var githubLink = new GitHubLink { Margin = new Padding(6, 0, 0, 0) };
+        githubLink.RepositoryClicked += (_, _) => OpenGitHubRepository();
+        versionFlow.Controls.Add(githubLink);
+        UiTheme.CenterFlowChildren(versionFlow);
+        UiTheme.ApplyToPage(versionFlow);
+
+        // 帮助和语言选择固定在状态栏右侧，帮助位于语言左侧。
         var languageFlow = new FlowLayoutPanel
         {
             AutoSize = true,
@@ -356,20 +389,40 @@ public sealed partial class MainForm : Form, ILauncherHost
             FlowDirection = FlowDirection.LeftToRight,
             BackColor = Color.Transparent,
             Anchor = AnchorStyles.Right,
-            Margin = new Padding(0, 0, 12, 0)
+            Margin = new Padding(0)
         };
+        var helpLink = new LinkLabel
+        {
+            Text = "帮助",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextSecondary,
+            LinkColor = UiTheme.Accent,
+            ActiveLinkColor = UiTheme.AccentHover,
+            VisitedLinkColor = UiTheme.Accent,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            Font = UiTheme.MonoFont,
+            UseMnemonic = false,
+            Cursor = Cursors.Hand,
+            TabStop = true,
+            Margin = new Padding(0, 0, 14, 0)
+        };
+        helpLink.LinkClicked += (_, _) => ShowFeaturePage(PageIds.Help);
+        languageFlow.Controls.Add(helpLink);
         languageFlow.Controls.Add(new Label
         {
             Text = "语言",
             AutoSize = true,
             BackColor = Color.Transparent,
             ForeColor = UiTheme.TextSecondary,
-            Margin = new Padding(0, 4, 8, 0)
+            Font = UiTheme.MonoFont,
+            Margin = new Padding(0, 0, 8, 0)
         });
         _statusLanguageCombo = new HudComboBox
         {
-            Width = 170,
+            Width = 140,
             DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = UiTheme.MonoFont,
             Margin = new Padding(0, 0, 0, 0)
         };
         foreach (var option in LauncherLocalization.SupportedLanguages)
@@ -383,7 +436,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         strip.Controls.Add(MakeStatusSeparator(), 1, 0);
         strip.Controls.Add(_rconStatusLabel, 2, 0);
         strip.Controls.Add(MakeStatusSeparator(), 3, 0);
-        strip.Controls.Add(_launcherVersionLabel, 4, 0);
+        strip.Controls.Add(versionFlow, 4, 0);
         strip.Controls.Add(languageFlow, 6, 0);
         _statusStrip = strip;
         return strip;
@@ -398,6 +451,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             BackColor = Color.Transparent,
             ForeColor = color,
             Font = UiTheme.MonoFont,
+            Anchor = AnchorStyles.Left,
             Margin = new Padding(0)
         };
     }
@@ -411,6 +465,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             BackColor = Color.Transparent,
             ForeColor = UiTheme.Separator,
             Font = UiTheme.MonoFont,
+            Anchor = AnchorStyles.Left,
             Margin = new Padding(8, 0, 8, 0)
         };
     }
@@ -467,6 +522,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         // 状态在 BindUiFromSources 中已初始化；这里不重复刷新，避免窗口显示后再次重排闪烁。
         if (_closing)
             return;
+
+        _ = CheckBotPluginUpdatesAsync(manual: false);
 
         if (TongaUri.TryFind(_initialArguments, out TongaLink link) &&
             _pages.Find<ITongaLinkHandler>() is { } linkHandler)
@@ -649,6 +706,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             UpdateDllHashLabel();
             RefreshStatusTextLabels();
             RefreshStartStatusText();
+            _botPluginCard?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
             // map/mode selections. The shell never touches page controls.
@@ -680,25 +738,55 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
     }
 
-    private void SaveLauncherSettingsFromUi()
+    private bool SaveLauncherSettingsFromUi()
     {
         if (_closing && _bfvPathBox is null)
-            return;
+            return false;
 
         try
         {
+            if (!_closing && !TryValidateBotPluginRepository(showError: true))
+                return false;
+
+            var previousRepository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
+            var repository = previousRepository;
+            if (BotPluginRepository.TryParse(_botPluginRepositoryBox.Text, out var parsed) &&
+                parsed is not null)
+                repository = parsed;
+            var repositoryChanged = !string.Equals(
+                previousRepository.Url, repository.Url, StringComparison.OrdinalIgnoreCase);
+            if (repositoryChanged && _botPluginOperationRunning && !_closing)
+            {
+                UiMessageBox.Show(this,
+                    Loc.T("人机插件操作进行中，请完成后再更换仓库。"),
+                    Loc.T("人机仓库"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+
             _settings.BfvPath = _bfvPathBox.Text.Trim();
             _settings.TongaDllPath = _dllPathBox.Text.Trim();
+            _settings.BotPluginRepositoryUrl = repository.Url;
             _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
             _settings.ControlPort = (int)_controlPortNumeric.Value;
             _settings.RconAuthTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
+            if (!_closing && !string.Equals(_botPluginRepositoryBox.Text, repository.Url, StringComparison.Ordinal))
+                _botPluginRepositoryBox.Text = repository.Url;
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);
+            if (!_closing)
+            {
+                if (repositoryChanged)
+                    OnBotPluginRepositoryChanged();
+                else
+                    RefreshBotPluginLocalState();
+            }
+            return true;
         }
         catch (Exception ex)
         {
             _log.Warn("Could not save launcher settings: " + ex.Message);
+            return false;
         }
     }
 

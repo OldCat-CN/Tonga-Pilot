@@ -176,10 +176,12 @@ internal sealed class MainMenuPage : AppPage
             Dock = DockStyle.Fill,
             AutoSize = false,
             FlowDirection = FlowDirection.TopDown,
+            AutoScroll = true,
             WrapContents = false,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
+        AddToolButton(tools, "Bot 行为", () => Host.Navigate(PageIds.BotBehavior));
         AddToolButton(tools, "控制台", () => Host.Navigate(PageIds.Console));
         AddToolButton(tools, "设置与诊断", () => Host.Navigate(PageIds.Settings));
         _toolPanel = tools;

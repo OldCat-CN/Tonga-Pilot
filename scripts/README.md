@@ -111,6 +111,7 @@
 
 1. `--ui-smoke-test`
 2. `--ui-smoke-test --ui-smoke-tab=1`（设置页冒烟必须同时传这两个参数）
+3. `--ui-smoke-test --ui-smoke-tab=2`（帮助页冒烟）
 
 默认先构建，测试进程约 3.5 秒后自动退出；超时会终止本次启动的进程并报错。
 

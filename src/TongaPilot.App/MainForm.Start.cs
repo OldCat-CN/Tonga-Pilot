@@ -1,6 +1,9 @@
 using System;
+using System.Diagnostics;
+using System.IO;
 using System.Drawing;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -13,6 +16,26 @@ public sealed partial class MainForm
     private object?[] _startStatusArgs = Array.Empty<object?>();
     private Color _startStatusColor = UiTheme.TextPrimary;
     private bool _startStatusFromState = true;
+
+    private enum BotPluginCheckState
+    {
+        NotChecked,
+        Checking,
+        Succeeded,
+        Failed
+    }
+
+    private BotPluginStatusCard _botPluginCard = null!;
+    private BotPluginCheckState _botPluginCheckState;
+    private BotPluginTargetInspection? _botPluginInspection;
+    private BotPluginUpdateCheck? _botPluginLatestCheck;
+    private CancellationTokenSource? _botPluginCheckCts;
+    private int _botPluginCheckVersion;
+    private int _botPluginOperationVersion;
+    private bool _botPluginTargetMissing;
+    private bool _botPluginInspectFailed;
+    private string? _botPluginSuccessSource;
+    private bool _botPluginAcceptProgress;
 
     // 启动页背景图为深色，状态文字使用高亮的前景色。
     private static Color StartOkColor => UiTheme.Success;
@@ -85,12 +108,12 @@ public sealed partial class MainForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 9,
+            RowCount = 10,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         hero.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (var i = 0; i < 8; i++)
+        for (var i = 0; i < 9; i++)
             hero.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         hero.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
@@ -183,6 +206,12 @@ public sealed partial class MainForm
         _startSettingsButton.Click += (_, _) => ShowSettingsPage();
         launchActions.Controls.Add(_startSettingsButton);
 
+        _updateBotsButton = UiFactory.MakeSmallButton("安装人机插件");
+        _updateBotsButton.Tag = "安装人机插件";
+        _updateBotsButton.Margin = new Padding(0, 0, 8, 0);
+        _updateBotsButton.Click += async (_, _) => await UpdateBundledBotsAsync();
+        launchActions.Controls.Add(_updateBotsButton);
+
         _cancelWaitButton = UiFactory.MakeSmallButton("取消等待");
         _cancelWaitButton.Visible = false;
         _cancelWaitButton.Margin = new Padding(0, 0, 8, 0);
@@ -237,6 +266,11 @@ public sealed partial class MainForm
         statusCard.Controls.Add(statusLayout);
         hero.Controls.Add(statusCard, 0, row++);
 
+        _botPluginCard = new BotPluginStatusCard();
+        _botPluginCard.CheckRequested += async (_, _) => await CheckBotPluginUpdatesAsync(manual: true);
+        _botPluginCard.UninstallRequested += async (_, _) => await UninstallBotPluginAsync();
+        hero.Controls.Add(_botPluginCard, 0, row++);
+
         hero.Controls.Add(new Panel { Height = 1, BackColor = Color.Transparent, Dock = DockStyle.Fill }, 0, row++);
 
         hero.Controls.Add(new Label
@@ -255,8 +289,574 @@ public sealed partial class MainForm
         return page;
     }
 
+    private async Task UpdateBundledBotsAsync()
+    {
+        if (_updateBotsButton is null || _botPluginOperationRunning ||
+            _startGameButton is { Enabled: false })
+            return;
+
+        CancelBotPluginCheck();
+        if (_botPluginCheckState == BotPluginCheckState.Checking)
+            _botPluginCheckState = _botPluginLatestCheck is null
+                ? BotPluginCheckState.NotChecked
+                : BotPluginCheckState.Succeeded;
+        UpdateBotPluginSummaryStatus();
+        if (BfvLocator.FindAllRunning().Count > 0)
+        {
+            UiMessageBox.Show(this,
+                Loc.T("请先完全退出 Battlefield V，再更新人机插件。"),
+                Loc.T("更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var instance = ResolveBotInstanceDirectory();
+        if (instance is null)
+        {
+            using var folder = new FolderBrowserDialog
+            {
+                Description = Loc.T("选择 BFV 游戏根目录或服务器实例目录。"),
+                UseDescriptionForTitle = true
+            };
+            if (folder.ShowDialog(this) != DialogResult.OK)
+                return;
+            instance = folder.SelectedPath.Trim();
+        }
+
+        BotPluginTargetInspection inspection;
+        try
+        {
+            inspection = InspectBotPluginTarget(instance);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Bot target preflight failed: " + ex.Message);
+            UiMessageBox.Show(this,
+                Loc.T("无法使用所选游戏目录，请检查目录和插件文件是否完整。"),
+                Loc.T("安装人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            RefreshBotPluginLocalState();
+            return;
+        }
+
+        var legacyBridge = inspection.LauncherBridgePresent && !inspection.SupportsCountRemoval;
+        var choice = BotManagementDialogs.ShowInstall(
+            this, inspection.InstanceDirectory, inspection.IsInstalled, legacyBridge);
+        var useBundled = choice == DialogResult.No;
+        if (!useBundled && choice != DialogResult.Yes)
+            return;
+
+        _botPluginOperationRunning = true;
+        var operation = ++_botPluginOperationVersion;
+        _botPluginAcceptProgress = false;
+        _botPluginSuccessSource = null;
+        _updateBotsButton.Enabled = false;
+        if (_startGameButton is { IsDisposed: false })
+            _startGameButton.Enabled = false;
+        _botPluginCard.SetOperationBusy(true);
+        _botPluginCard.SetCheckBusy(false);
+        _botPluginCard.SetStatus(useBundled ? "正在安装人机插件…" : "正在检查更新…", UiTheme.TextMuted);
+        _botPluginCard.SetDetail(null);
+        _botPluginCard.SetProgress(null, false);
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        var upstreamReady = false;
+        var installing = false;
+        try
+        {
+            var bundled = Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots");
+            var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
+            BotPluginInstallIdentity identity;
+            if (!useBundled)
+            {
+                _botPluginAcceptProgress = true;
+                var progress = new Progress<BotPluginUpdateProgress>(value =>
+                    ApplyBotPluginProgress(operation, value));
+                var result = await new BotPluginUpdater(
+                    productVersion: LauncherVersion.Number,
+                    repositoryUrl: repository.Url).UpdateBundledAsync(
+                    bundled, null, progress, cancellation.Token);
+                _botPluginAcceptProgress = false;
+                upstreamReady = true;
+                identity = new(result.Commit, result.Snapshot, result.Source,
+                    LauncherVersion.Number, DateTimeOffset.UtcNow);
+                if (result.Commit is not null)
+                {
+                    _botPluginLatestCheck = new(result.Commit, result.Source);
+                    _botPluginCheckState = BotPluginCheckState.Succeeded;
+                    _botPluginCard.SetLatest(result.Commit);
+                }
+                else
+                {
+                    _botPluginLatestCheck = null;
+                    _botPluginCheckState = BotPluginCheckState.Failed;
+                    _botPluginCard.SetLatest(null);
+                }
+                _log.Info($"Bundled Tonga-Bots updated from {result.Source} archive " +
+                    $"({repository.Url}, {result.Commit ?? "unknown commit"}), snapshot {result.Snapshot}. " +
+                    $"Files changed: {result.UpdatedFiles}.");
+            }
+            else
+            {
+                identity = BotPluginUpdater.ReadBundledIdentity(bundled, LauncherVersion.Number)
+                    ?? new BotPluginInstallIdentity(null, null, "bundle", LauncherVersion.Number, null);
+            }
+
+            if (BfvLocator.FindAllRunning().Count > 0)
+            {
+                _botPluginCard.SetStatus("请先完全退出 Battlefield V", UiTheme.Warning);
+                _botPluginCard.SetProgress(null, false);
+                _botPluginCard.SetDetail(null);
+                return;
+            }
+
+            _botPluginCard.SetProgress(100, true);
+            _botPluginCard.SetStatus("正在安装人机插件…", UiTheme.TextMuted);
+            _botPluginCard.SetDetail(null);
+            installing = true;
+            var installed = await Task.Run(
+                () => BotPluginInstaller.Install(bundled, instance, identity), cancellation.Token);
+            _settings.BotServerInstancePath = instance;
+            _settings.Save(_paths.LauncherSettingsPath);
+            _log.Info($"Tonga-Bots installed to {installed.PluginDirectory}. Identity: " +
+                $"{identity.UpstreamCommit ?? "unknown"} from {identity.Source ?? "unknown"}. " +
+                $"Backup created: {installed.BackupDirectory ?? "none"}. Existing Config.lua and plugin data were preserved.");
+
+            BotPluginTargetInspection? refreshed = null;
+            try
+            {
+                refreshed = InspectBotPluginTarget(instance);
+            }
+            catch (Exception ex)
+            {
+                _log.Warn("Bot plugin installed but its final inspection failed: " + ex.Message);
+            }
+            _botPluginInspection = refreshed;
+            _botPluginTargetMissing = false;
+            _botPluginInspectFailed = refreshed is null;
+            _botPluginCard.SetLocal(true,
+                refreshed?.InstallIdentity?.UpstreamCommit ?? identity.UpstreamCommit);
+            _botPluginCard.SetUninstallAvailable(true);
+            _botPluginCard.SetProgress(null, false);
+            _botPluginCard.SetDetail(null);
+            UpdateBotPluginActionLabel(true);
+            _botPluginSuccessSource = inspection.IsInstalled
+                ? "更新完成 · 请重新创建房主对局"
+                : "安装完成 · 请重新创建房主对局";
+            _botPluginCard.SetStatus(_botPluginSuccessSource, StartOkColor);
+        }
+        catch (OperationCanceledException ex) when (!cancellation.IsCancellationRequested)
+        {
+            _log.Error("Bot plugin update request timed out or was interrupted: " + ex.Message);
+            _botPluginCard.SetStatus("更新超时，请重试", StartErrorColor);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closing && !IsDisposed)
+                _botPluginCard.SetStatus("更新已取消", StartWarningColor);
+        }
+        catch (BotPluginMergeConflictException ex)
+        {
+            _log.Error("Bot upstream merge conflict: " + ex.RelativePath);
+            _botPluginCard.SetStatus("合并冲突，当前插件未替换", StartWarningColor);
+        }
+        catch (Exception ex) when (installing)
+        {
+            _log.Error("Bot plugin installation failed: " + ex.Message);
+            _botPluginCard.SetStatus("安装失败，请检查游戏目录", StartErrorColor);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Bot plugin update failed (" +
+                (useBundled ? "bundled" : "online") + "): " + ex.Message);
+            _botPluginCard.SetStatus(upstreamReady
+                ? "下载完成，但未能写入启动器文件，请重试"
+                : useBundled ? "安装失败，请检查启动器文件" : "下载失败，请检查网络", StartErrorColor);
+        }
+        finally
+        {
+            _botPluginAcceptProgress = false;
+            _botPluginOperationVersion++;
+            _botPluginOperationRunning = false;
+            if (!IsDisposed && _updateBotsButton is { IsDisposed: false })
+                _updateBotsButton.Enabled = true;
+            if (!IsDisposed && _startGameButton is { IsDisposed: false })
+                _startGameButton.Enabled = true;
+            if (!IsDisposed && _botPluginCard is { IsDisposed: false })
+            {
+                _botPluginCard.SetOperationBusy(false);
+                _botPluginCard.SetCheckBusy(false);
+                _botPluginCard.StopProgress();
+                _botPluginCard.SetDetail(null);
+            }
+        }
+    }
+
+    private async Task UninstallBotPluginAsync()
+    {
+        if (_botPluginOperationRunning || _botPluginCheckState == BotPluginCheckState.Checking)
+            return;
+        if (BfvLocator.FindAllRunning().Count > 0)
+        {
+            UiMessageBox.Show(this,
+                Loc.T("请先完全退出 Battlefield V，再卸载人机插件。"),
+                Loc.T("卸载人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var instance = ResolveBotInstanceDirectory();
+        if (instance is null)
+        {
+            _botPluginCard.SetStatus("未检测到游戏目录", UiTheme.Warning);
+            return;
+        }
+
+        BotPluginTargetInspection inspection;
+        try
+        {
+            inspection = InspectBotPluginTarget(instance);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Bot uninstall preflight failed: " + ex.Message);
+            _botPluginCard.SetStatus("卸载失败，请检查游戏目录", StartErrorColor);
+            return;
+        }
+
+        if (!inspection.PluginDirectoryExists && !inspection.BotEnabled)
+        {
+            RefreshBotPluginLocalState();
+            return;
+        }
+        if (UiMessageBox.Show(this, Loc.F(
+                    "目标游戏目录：{0}\n将备份并移除人机插件，并移除 modlist 登记。继续吗？",
+                    inspection.InstanceDirectory),
+                Loc.T("卸载人机插件"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            return;
+
+        _botPluginOperationRunning = true;
+        _botPluginSuccessSource = null;
+        _updateBotsButton.Enabled = false;
+        if (_startGameButton is { IsDisposed: false })
+            _startGameButton.Enabled = false;
+        _botPluginCard.SetOperationBusy(true);
+        _botPluginCard.SetCheckBusy(false);
+        _botPluginCard.SetStatus("正在卸载人机插件…", UiTheme.TextMuted);
+        _botPluginCard.SetDetail(null);
+        _botPluginCard.StopProgress();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        try
+        {
+            var result = await Task.Run(
+                () => BotPluginInstaller.Uninstall(instance), cancellation.Token);
+            _log.Info($"Tonga-Bots uninstalled from {instance}. " +
+                $"Backup: {result.BackupDirectory ?? "none"}. Modlist changed: {result.ModListChanged}.");
+            _botPluginOperationRunning = false;
+            if (_closing || IsDisposed)
+                return;
+            try
+            {
+                RefreshBotPluginLocalState();
+            }
+            catch (Exception refreshError)
+            {
+                _log.Warn("Bot plugin was removed but its post-uninstall refresh failed: " +
+                    refreshError.Message);
+            }
+            _botPluginCard.SetStatus("已卸载", StartOkColor);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closing && !IsDisposed)
+                _botPluginCard.SetStatus("卸载已取消", StartWarningColor);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Bot plugin uninstall failed: " + ex.Message);
+            if (!_closing && !IsDisposed)
+                _botPluginCard.SetStatus("卸载失败，请检查游戏目录", StartErrorColor);
+        }
+        finally
+        {
+            _botPluginOperationRunning = false;
+            if (!IsDisposed && _updateBotsButton is { IsDisposed: false })
+                _updateBotsButton.Enabled = true;
+            if (!IsDisposed && _startGameButton is { IsDisposed: false })
+                _startGameButton.Enabled = true;
+            if (!IsDisposed && _botPluginCard is { IsDisposed: false })
+            {
+                _botPluginCard.SetOperationBusy(false);
+                _botPluginCard.SetCheckBusy(false);
+            }
+        }
+    }
+
+    private void ApplyBotPluginProgress(int operation, BotPluginUpdateProgress progress)
+    {
+        PostToUi(() =>
+        {
+            if (operation != _botPluginOperationVersion || !_botPluginAcceptProgress)
+                return;
+            var source = string.IsNullOrWhiteSpace(progress.Source) ? "—" : progress.Source!;
+            switch (progress.Stage)
+            {
+                case BotPluginUpdateStage.Downloading:
+                    var percent = progress.TotalBytes is > 0
+                        ? (int?)Math.Clamp((int)Math.Round(progress.BytesReceived * 100d /
+                            progress.TotalBytes.Value), 0, 100)
+                        : null;
+                    _botPluginCard.SetStatus("正在从 {0} 下载…", UiTheme.TextPrimary, source);
+                    _botPluginCard.SetDetail(BotPluginStatusCard.FormatDownloadDetail(
+                        progress.BytesReceived, progress.TotalBytes));
+                    _botPluginCard.SetProgress(percent, true);
+                    break;
+                case BotPluginUpdateStage.Verifying:
+                    _botPluginCard.SetProgress(100, true);
+                    _botPluginCard.SetDetail(null);
+                    _botPluginCard.SetStatus("正在校验更新包…", UiTheme.TextMuted);
+                    break;
+                case BotPluginUpdateStage.Merging:
+                    _botPluginCard.SetProgress(100, true);
+                    _botPluginCard.SetDetail(null);
+                    _botPluginCard.SetStatus("正在合并更新…", UiTheme.TextMuted);
+                    break;
+            }
+        });
+    }
+
+    private async Task CheckBotPluginUpdatesAsync(bool manual)
+    {
+        if (_closing || _botPluginOperationRunning || _botPluginCard is null)
+            return;
+        if (!manual && _botPluginCheckState == BotPluginCheckState.Checking)
+            return;
+        if (manual && _botPluginCheckState == BotPluginCheckState.Checking)
+            return;
+
+        CancelBotPluginCheck();
+        if (manual)
+            _botPluginSuccessSource = null;
+        var version = ++_botPluginCheckVersion;
+        var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        _botPluginCheckCts = cancellation;
+        _botPluginCheckState = BotPluginCheckState.Checking;
+        if (_botPluginCard is { IsDisposed: false })
+        {
+            _botPluginCard.SetCheckBusy(true);
+            _botPluginCard.SetDetail(null);
+            _botPluginCard.SetStatus("正在检查更新…", UiTheme.TextMuted);
+        }
+
+        try
+        {
+            var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
+            var result = await new BotPluginUpdater(
+                productVersion: LauncherVersion.Number,
+                repositoryUrl: repository.Url).CheckForUpdateAsync(cancellation.Token);
+            if (version != _botPluginCheckVersion || _closing || IsDisposed)
+                return;
+            _botPluginLatestCheck = result;
+            _botPluginCheckState = BotPluginCheckState.Succeeded;
+            _botPluginCard.SetLatest(result.Commit);
+            _log.Info($"Bot plugin update check: main {result.Commit[..8]} from {result.Source} ({repository.Url}).");
+            UpdateBotPluginSummaryStatus();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (version != _botPluginCheckVersion || _closing || IsDisposed)
+                return;
+            _botPluginCheckState = BotPluginCheckState.Failed;
+            _log.Warn("Bot plugin update check failed: " + ex.Message);
+            _botPluginCard.SetDetail(null);
+            if (!UpdateBotPluginSummaryStatus())
+                _botPluginCard.SetStatus("检查失败", UiTheme.Warning);
+        }
+        finally
+        {
+            if (version == _botPluginCheckVersion && !IsDisposed)
+            {
+                if (ReferenceEquals(_botPluginCheckCts, cancellation))
+                    _botPluginCheckCts = null;
+                _botPluginCard.SetCheckBusy(false);
+            }
+            cancellation.Dispose();
+        }
+    }
+
+    private void CancelBotPluginCheck()
+    {
+        _botPluginCheckVersion++;
+        var check = _botPluginCheckCts;
+        _botPluginCheckCts = null;
+        try { check?.Cancel(); } catch { }
+        if (_botPluginCard is { IsDisposed: false })
+            _botPluginCard.SetCheckBusy(false);
+    }
+
+    private void RefreshBotPluginLocalState()
+    {
+        if (IsDisposed || _botPluginCard is { IsDisposed: true })
+            return;
+        if (_botPluginOperationRunning)
+            return;
+        _botPluginSuccessSource = null;
+
+        var instance = ResolveBotInstanceDirectory();
+        BotPluginTargetInspection? inspection = null;
+        _botPluginTargetMissing = instance is null;
+        _botPluginInspectFailed = false;
+        if (instance is not null)
+        {
+            try
+            {
+                inspection = InspectBotPluginTarget(instance);
+            }
+            catch (Exception ex)
+            {
+                _botPluginInspectFailed = true;
+                _log.Warn("Bot plugin local inspection failed: " + ex.Message);
+            }
+        }
+
+        _botPluginInspection = inspection;
+        if (inspection is null)
+        {
+            _botPluginCard.SetLocal(false, null, unavailable: true);
+            _botPluginCard.SetUninstallAvailable(false);
+            UpdateBotPluginActionLabel(false);
+        }
+        else
+        {
+            _botPluginCard.SetLocal(inspection.IsInstalled,
+                inspection.InstallIdentity?.UpstreamCommit);
+            _botPluginCard.SetUninstallAvailable(inspection.PluginDirectoryExists || inspection.BotEnabled);
+            UpdateBotPluginActionLabel(inspection.IsInstalled);
+        }
+        UpdateBotPluginSummaryStatus();
+    }
+
+    private BotPluginTargetInspection InspectBotPluginTarget(string instance)
+    {
+        var inspection = BotPluginInstaller.InspectTarget(instance);
+        if (!inspection.IsInstalled || !string.IsNullOrWhiteSpace(inspection.InstallIdentity?.UpstreamCommit))
+            return inspection;
+
+        var bundled = Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots");
+        var identity = BotPluginUpdater.ReadBundledIdentity(bundled, LauncherVersion.Number);
+        if (identity?.UpstreamCommit is null ||
+            !BotPluginInstaller.InstalledSourceMatchesBundle(instance, bundled))
+            return inspection;
+
+        _log.Info("Installed Tonga-Bots source matches the bundled plugin; using bundled commit " +
+            identity.UpstreamCommit + " for display.");
+        return inspection with { InstallIdentity = identity };
+    }
+
+    private void OnBotPluginRepositoryChanged()
+    {
+        if (_botPluginOperationRunning)
+            return;
+        CancelBotPluginCheck();
+        _botPluginLatestCheck = null;
+        _botPluginCheckState = BotPluginCheckState.NotChecked;
+        _botPluginSuccessSource = null;
+        if (_botPluginCard is { IsDisposed: false })
+            _botPluginCard.SetLatest(null);
+        RefreshBotPluginLocalState();
+        _log.Info("Bot plugin repository changed to " +
+            BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url + ".");
+        if (!_closing)
+            _ = CheckBotPluginUpdatesAsync(manual: true);
+    }
+
+    private void UpdateBotPluginActionLabel(bool installed)
+    {
+        if (_updateBotsButton is null || _updateBotsButton.IsDisposed)
+            return;
+        var source = installed ? "更新人机插件" : "安装人机插件";
+        _updateBotsButton.Tag = source;
+        var text = Loc.T(source);
+        if (!string.Equals(_updateBotsButton.Text, text, StringComparison.Ordinal))
+            _updateBotsButton.Text = text;
+    }
+
+    private bool UpdateBotPluginSummaryStatus()
+    {
+        if (_botPluginCard is null || _botPluginCard.IsDisposed)
+            return false;
+        if (_botPluginSuccessSource is not null)
+        {
+            _botPluginCard.SetStatus(_botPluginSuccessSource, StartOkColor);
+            return true;
+        }
+        if (_botPluginInspectFailed)
+        {
+            _botPluginCard.SetStatus("无法检测插件", UiTheme.Warning);
+            return true;
+        }
+        if (_botPluginTargetMissing)
+        {
+            _botPluginCard.SetStatus("未检测到游戏目录", UiTheme.Warning);
+            return true;
+        }
+        if (_botPluginCheckState == BotPluginCheckState.Failed)
+        {
+            _botPluginCard.SetStatus("检查失败", UiTheme.Warning);
+            return true;
+        }
+        if (_botPluginCheckState == BotPluginCheckState.Checking)
+        {
+            _botPluginCard.SetStatus("正在检查更新…", UiTheme.TextMuted);
+            return true;
+        }
+
+        var inspection = _botPluginInspection;
+        if (inspection is null)
+            return false;
+        if (!inspection.IsInstalled)
+        {
+            _botPluginCard.SetStatus("未安装", UiTheme.TextMuted);
+            return true;
+        }
+
+        var latest = _botPluginLatestCheck;
+        var local = inspection.InstallIdentity?.UpstreamCommit;
+        if (_botPluginCheckState != BotPluginCheckState.Succeeded || latest is null)
+        {
+            _botPluginCard.SetStatus("已安装", UiTheme.TextMuted);
+            return true;
+        }
+        if (inspection.SupportsCountRemoval &&
+            string.Equals(local, latest.Commit, StringComparison.OrdinalIgnoreCase))
+        {
+            _botPluginCard.SetStatus("已是最新", StartOkColor);
+            return true;
+        }
+        if (local is not null)
+        {
+            _botPluginCard.SetStatus("发现更新", UiTheme.Warning);
+            return true;
+        }
+        _botPluginCard.SetStatus("可更新", UiTheme.Warning);
+        return true;
+    }
+
+    private string? ResolveBotInstanceDirectory()
+    {
+        var configured = _settings.BotServerInstancePath?.Trim();
+        if (!string.IsNullOrWhiteSpace(configured) && Directory.Exists(configured))
+            return Path.GetFullPath(configured);
+
+        var gamePath = BfvLocator.NormalizeGamePath(_gamePath) ??
+                       BfvLocator.NormalizeGamePath(_settings.BfvPath) ?? BfvLocator.FindInstalled();
+        return gamePath is null ? null : Path.GetDirectoryName(gamePath);
+    }
+
     private async Task StartGameAsync()
     {
+        if (_botPluginOperationRunning)
+            return;
+
         _startGameButton.Enabled = false;
         try
         {
@@ -479,6 +1079,22 @@ public sealed partial class MainForm
         var text = Loc.T(source);
         if (!string.Equals(_startGameButton.Text, text, StringComparison.Ordinal))
             _startGameButton.Text = text;
+    }
+
+    private void OpenGitHubRepository()
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(GitHubLink.RepositoryUrl) { UseShellExecute = true });
+            _log.Info("Opened the project GitHub repository.");
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Could not open the project GitHub repository: " + ex.Message);
+            UiMessageBox.Show(this,
+                Loc.T("无法打开 GitHub 仓库。请检查默认浏览器设置。"),
+                Loc.T("GitHub 仓库"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private string? GetGamePathForEaac()

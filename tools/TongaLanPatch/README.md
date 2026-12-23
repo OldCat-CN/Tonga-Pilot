@@ -1,16 +1,17 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并只改写网络启动路径中的两个 host/client 工作线程函数指针加载点。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复。
 
 ## 基线
 
 - 基线文件必须是 Tonga-Admin-V9，大小 **9,426,944** 字节，SHA-256：
   `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。
 - 上游来源：[BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 发布包；本仓库历史提交 `6b88f1a`（0.9.4）的 `runtime/Tonga.dll` 也是该文件。
-- 当前输出应为 **9,427,968** 字节，SHA-256：
-  `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`。
+- LAN 阶段的输出也是专长修复的输入，取自 0.25.1 提交 `b8ff473` 的 `runtime/Tonga.dll`，9,427,968 字节，SHA-256 为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`。
+- 两阶段完成后输出应为 **9,430,528** 字节，SHA-256：
+  `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`。
 
-## 补丁行为
+## LAN 补丁行为
 
 - 在 PE 末尾新增可执行节 `.tglan`（RVA `0x90E000`）。
 - 把网络启动函数中的两个函数指针加载改写为注入桩：
@@ -21,7 +22,7 @@
   - 把派生的 32 位 server id 写入 session `+0x174`；
   - 直接返回，不发起 TONGA Rendezvous 握手或公共 API 登记。
 - 文件不存在、过期、角色不符或目标不匹配时，桩调用原始 worker（`0x124DD0` / `0x11D0F0`），保持在线 Rendezvous 路径。
-- 注入代码只引用基线中的现有 RVA 和导入表 IAT 槽位，全部使用 RIP 相对重定位，不需要新增 IAT、基址重定位或异常目录项。它不修改 V9 已有的 `.tgfix`、`.tgstate`、`.tgrules`、`.tgroom`、`.tgadmin` 内容。
+- 注入代码只引用基线中的现有 RVA 和导入表 IAT 槽位，全部使用 RIP 相对重定位，不需要新增 IAT、基址重定位或异常目录项。LAN 阶段不修改 V9 已有的 `.tgfix`、`.tgstate`、`.tgrules`、`.tgroom`、`.tgadmin` 内容。
 
 `lan-mode.bin` 布局（312 字节，小端）：
 
@@ -48,17 +49,36 @@
 
 ## 构建
 
-需要 Python 3 和 MinGW GCC。本次记录的构建使用 **w64devkit GCC 14.2.0**（`x86_64-w64-mingw32` 目标），不需要 clang 或 lld。
+### LAN 基线
+
+需要 Python 3 和 MinGW GCC。LAN 阶段的原始构建使用 **w64devkit GCC 14.2.0**（`x86_64-w64-mingw32` 目标），不需要 clang 或 lld。
 
 ```powershell
 python tools\TongaLanPatch\build_lan_runtime.py `
   --base <verified-Tonga-Admin-V9.dll> `
   --source tools\TongaLanPatch\lan_runtime.c `
-  --output runtime\Tonga.dll `
+  --output Tonga-V9-LAN.dll `
   --gcc <path-to-x86_64-w64-mingw32-gcc.exe>
 ```
 
 脚本会校验基线大小与 SHA-256；在临时目录中编译，解析 AMD64 COFF 节和仅有的 REL32 重定位，追加 `.tglan`，改写两个 worker 函数指针加载，最后打印输出大小与 SHA-256。它不设置 PE header checksum，也不新增 Base Relocation；这是有意的，因为注入代码没有绝对地址重定位。
+
+### 0.25.3 专长重置
+
+第二阶段也可直接使用上面记录的 0.25.1 随附文件作为输入。构建工具先检查完整哈希，输入不匹配就停止。不同编译器可能生成不同的字节。本次第二阶段使用 x86_64-w64-mingw32 GCC 7.3.0。测试需要 Python 的 Unicorn 2.1.4，仅用于离线模拟。
+
+```text
+python -B tools/TongaLanPatch/build_talent_reset.py --base Tonga-V9-LAN.dll --output runtime/Tonga.dll --gcc <path-to-gcc.exe>
+python -B tools/TongaLanPatch/test_talent_reset.py
+```
+
+0.25.2 在弹窗关闭后使用 V9 缓存的专长树。首次进入或切换装备时，缓存可能为空，也可能指向另一件仍在库存中的装备。即使库存查找完全正确，也会选错重置对象。
+
+0.25.3 以本机 BFV 数据版本 3635338 为核对依据。武器、载具专长页及共用专长页的 `BFUIResetSpecTreeEntityData` 会把所选树的 ID 字段交给配装服务。原来监听弹窗关闭和逐帧处理的两个注册项改为仅接收该服务的专长重置操作。只对已核对的两处界面调用执行本地处理。模式参数的两个取值均有效，取消不发出重置请求。
+
+在原操作前后验证当前提供者、树 ID 和装备身份，再核对模型、资产、实例、库存编号及行状态，目标缺失或歧义时不改动本地配装。成功时同步更新树、提供者和库存对象，沿用 V9 的七个槽位清空、刷新及保存流程。刷新调用的返回位置须保持为 `0x2955E2`，以便配装模块识别清空操作。解析器追加在 `.tglan` 末尾。更换基线或 BFV 版本须重新核实两处界面调用、服务入口、回调约定和库存结构。
+
+独立测试在隔离的模拟器中执行 DLL 的注册、首次绑定、重置及配装回调，使用合成数据并模拟原请求处理、画面重绘和文件存储。27 项测试涵盖首件武器和载具、两件有效装备间双向切换、空缓存、取消、重建、冲突和失效引用。逐字节比较整个模拟库存，并核对交给存档的装备和槽位。测试不启动游戏，不读写真实配装，实际页面更新与重启后的存档回读仍待验证。
 
 ## 离线桩测试
 
@@ -82,7 +102,7 @@ tools\TongaLanPatch\test_lan_runtime.exe
 ## 验证边界
 
 - 已验证：基线哈希校验、输出 PE 结构、`.tglan` 节、两个 `lea` 目标、无新增绝对重定位、C 桩的 host/client/回退/过期/目标匹配逻辑。
-- 未验证：真实 BFV 进程内加载、真实 host/client 对局与双机进图。`.tglan` 代码未生成 `.pdata`/`.xdata`；它只调用不抛 C++ 异常的短小逻辑与 Win32/CRT 文件 API，若在真实环境中发生跨帧异常展开，可能缺少栈展开信息。
+- 未验证：真实 BFV 进程内加载、真实 host/client 对局与双机进图。`.tglan` 代码未生成 `.pdata`/`.xdata`；专长重置会调用游戏原有处理函数。若在真实环境中发生跨帧异常展开，可能缺少栈展开信息。
 - 该补丁依赖 V9 的具体 RVA；升级基线时必须重新逆向确认 `root`、session、worker 和导入槽位地址，并同步更新 `build_lan_runtime.py` 中的常量。
 
 ## 许可与来源

@@ -2,37 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
+using TongaPilot.Core;
 
 namespace TongaPilot;
 
 internal static class MapCatalog
 {
-    public static readonly string[] KnownMaps =
-    {
-        @"Levels/MP/MP_ArcticFjell/MP_ArcticFjell",
-        @"Levels/MP/MP_ArcticFjord/MP_ArcticFjord",
-        @"Levels/MP/MP_Arras/MP_Arras",
-        @"Levels/MP/MP_Devastation/MP_Devastation",
-        @"Levels/MP/MP_Rotterdam/MP_Rotterdam",
-        @"Levels/MP/MP_Escaut/MP_Escaut",
-        @"Levels/MP/MP_Foxhunt/MP_Foxhunt",
-        @"Levels/MP/MP_Halfaya/MP_Halfaya",
-        @"Levels/MP/MP_Amiens/MP_Amiens",
-        @"Live/Bunker/Levels/MP/MP_Bunker/MP_Bunker",
-        @"Live/Cairo/Levels/CMP_Libya/MP_Libya",
-        @"Live/Cairo/Levels/CMP_Norway/MP_Norway",
-        @"Live/Cairo/Levels/CMP_Provence/MP_Provence",
-        @"Live/FactionSwap/MP_Hannut_US/MP_Hannut_US",
-        @"Live/Greece/Crete/Levels/MP/MP_Crete/MP_Crete",
-        @"Live/Pacific/Levels/MP/MP_IwoJima/MP_IwoJima",
-        @"Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle",
-        @"Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
-        @"Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
-        @"Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea",
-        @"Season1/Levels/MP/MP_Hannut/MP_Hannut",
-        @"WeeklyExperiences/Levels/MP/MP_WE_Grind_ArcticFjord/MP_WE_Grind_ArcticFjord",
-        @"WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam"
-    };
+    public static readonly string[] KnownMaps = BattlefieldMapCatalog.SelectableMaps
+        .Select(map => map.LevelPath)
+        .ToArray();
 
     public static readonly string[] KnownModes =
     {
@@ -50,105 +28,6 @@ internal static class MapCatalog
         "SquadConquestTMNT0",
         "Outpost0",
         "Airborne0"
-    };
-
-    // Official Simplified Chinese names from the BFV / EA localization.
-    // Matching by the final path component tolerates the different DLC
-    // prefixes used by BFV and the public TONGA directory.
-    private static readonly Dictionary<string, string> MapNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["MP_ArcticFjell"] = "菲耶尔 652",
-        ["MP_ArcticFjord"] = "纳尔维克",
-        ["MP_Narvik"] = "纳尔维克",
-        ["MP_Arras"] = "阿拉斯",
-        ["MP_Devastation"] = "毁灭",
-        ["MP_Rotterdam"] = "鹿特丹",
-        ["MP_Escaut"] = "钢铁熔炉",
-        ["MP_Escaut_US"] = "钢铁熔炉",
-        ["MP_TwistedSteel"] = "钢铁熔炉",
-        ["MP_Foxhunt"] = "小型飞行场",
-        ["MP_AfricanFox"] = "小型飞行场",
-        ["MP_Aerodrome"] = "小型飞行场",
-        ["MP_Halfaya"] = "岩漠",
-        ["MP_Hamada"] = "岩漠",
-        ["MP_Amiens"] = "亚眠",
-        ["MP_Bunker"] = "地下行动",
-        ["MP_Underground"] = "地下行动",
-        ["MP_Libya"] = "迈尔季营地",
-        ["MP_AlMarj"] = "迈尔季营地",
-        ["MP_Norway"] = "罗弗敦群岛",
-        ["MP_Lofoten"] = "罗弗敦群岛",
-        ["MP_Provence"] = "普罗旺斯",
-        ["MP_Hannut"] = "战车风暴",
-        ["MP_Hannut_US"] = "战车风暴",
-        ["MP_Panzerstorm"] = "战车风暴",
-        ["MP_Crete"] = "水星",
-        ["MP_Mercury"] = "水星",
-        ["MP_Kalamas"] = "玛莉塔",
-        ["MP_Marita"] = "玛莉塔",
-        ["MP_IwoJima"] = "硫磺岛",
-        ["MP_Jungle"] = "所罗门群岛",
-        ["MP_TropicIslands"] = "太平洋风暴",
-        ["MP_WakeIsland"] = "威克岛",
-        ["MP_SandAndSea"] = "艾尔舒丹",
-        ["MP_PacificStorm"] = "太平洋风暴",
-        ["MP_GOps_Chapter2_Arras"] = "阿拉斯",
-        ["MP_WE_Fortress_Devastation"] = "毁灭",
-        ["MP_WE_Fortress_Halfaya"] = "岩漠",
-        ["MP_WE_Grind_ArcticFjord"] = "纳尔维克",
-        ["MP_WE_Grind_Devastation"] = "毁灭",
-        ["MP_WE_Grind_Escaut"] = "钢铁熔炉",
-        ["MP_WE_Grind_Rotterdam"] = "鹿特丹"
-    };
-
-    // Canonical names of the map images embedded from the MARNE/TONGA site
-    // (see Assets/maps/SOURCE.md). The alias table mirrors the site's
-    // normalization for weekly experiences, regional variants and older
-    // internal names used by the public directory.
-    private static readonly Dictionary<string, string> ThumbnailKeys = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["DK_Norway"] = "DK_Norway",
-        ["MP_ArcticFjell"] = "MP_ArcticFjell",
-        ["MP_ArcticFjord"] = "MP_ArcticFjord",
-        ["MP_Narvik"] = "MP_ArcticFjord",
-        ["MP_Arras"] = "MP_Arras",
-        ["MP_GOps_Chapter2_Arras"] = "MP_Arras",
-        ["MP_Devastation"] = "MP_Devastation",
-        ["MP_WE_Fortress_Devastation"] = "MP_Devastation",
-        ["MP_WE_Grind_Devastation"] = "MP_Devastation",
-        ["MP_Escaut"] = "MP_Escaut",
-        ["MP_Escaut_US"] = "MP_Escaut",
-        ["MP_TwistedSteel"] = "MP_Escaut",
-        ["MP_WE_Grind_Escaut"] = "MP_Escaut",
-        ["MP_Foxhunt"] = "MP_Foxhunt",
-        ["MP_AfricanFox"] = "MP_Foxhunt",
-        ["MP_Aerodrome"] = "MP_Foxhunt",
-        ["MP_Halfaya"] = "MP_Halfaya",
-        ["MP_Hamada"] = "MP_Halfaya",
-        ["MP_WE_Fortress_Halfaya"] = "MP_Halfaya",
-        ["MP_Rotterdam"] = "MP_Rotterdam",
-        ["MP_WE_Grind_Rotterdam"] = "MP_Rotterdam",
-        ["MP_Bunker"] = "MP_Bunker",
-        ["MP_Underground"] = "MP_Bunker",
-        ["MP_Libya"] = "MP_Libya",
-        ["MP_AlMarj"] = "MP_Libya",
-        ["MP_Norway"] = "MP_Norway",
-        ["MP_Lofoten"] = "MP_Norway",
-        ["MP_Provence"] = "MP_Provence",
-        ["MP_Hannut"] = "MP_Hannut",
-        ["MP_Hannut_US"] = "MP_Hannut",
-        ["MP_Panzerstorm"] = "MP_Hannut",
-        ["MP_Crete"] = "MP_Crete",
-        ["MP_Mercury"] = "MP_Crete",
-        ["MP_Kalamas"] = "MP_Kalamas",
-        ["MP_Marita"] = "MP_Kalamas",
-        ["MP_IwoJima"] = "MP_IwoJima",
-        ["MP_Jungle"] = "MP_Jungle",
-        ["MP_TropicIslands"] = "MP_TropicIslands",
-        ["MP_PacificStorm"] = "MP_TropicIslands",
-        ["MP_WakeIsland"] = "MP_WakeIsland",
-        ["MP_SandAndSea"] = "MP_SandAndSea",
-        ["MP_WE_Grind_ArcticFjord"] = "MP_ArcticFjord"
     };
 
     private static readonly Dictionary<string, string> ModeNames = new(StringComparer.OrdinalIgnoreCase)
@@ -176,8 +55,8 @@ internal static class MapCatalog
             return Loc.T("未知地图");
 
         var segment = LastSegment(mapPath);
-        if (MapNames.TryGetValue(segment, out var source))
-            return Loc.T(source);
+        if (BattlefieldMapCatalog.TryGetChineseName(mapPath, out var officialSource))
+            return Loc.T(officialSource);
 
         // Keep unknown maps distinguishable instead of hiding them behind a
         // guessed official name. The host form still shows the raw value in
@@ -295,10 +174,11 @@ internal static class MapCatalog
 
     public static MapChoiceItem GetOrAddMapItem(ComboBox combo, string value)
     {
-        var existing = FindMapItem(combo, value);
+        var selectableValue = BattlefieldMapCatalog.ResolveSelection(value) ?? KnownMaps[0];
+        var existing = FindMapItem(combo, selectableValue);
         if (existing is not null)
             return existing;
-        var item = new MapChoiceItem(value);
+        var item = new MapChoiceItem(selectableValue);
         combo.Items.Add(item);
         return item;
     }
@@ -368,10 +248,15 @@ internal static class MapCatalog
     public static string ThumbnailKey(string mapPath)
     {
         var segment = LastSegment(mapPath);
-        return !string.IsNullOrEmpty(segment) &&
-               ThumbnailKeys.TryGetValue(segment, out var key)
-            ? key
-            : string.Empty;
+        if (segment.Equals("DK_Norway", StringComparison.OrdinalIgnoreCase))
+            return "DK_Norway";
+
+        return BattlefieldMapCatalog.FindForDisplay(segment)?.InternalId switch
+        {
+            "MP_Escaut_US" => "MP_Escaut",
+            "MP_Hannut_US" => "MP_Hannut",
+            var id => id ?? string.Empty
+        };
     }
 }
 

@@ -19,7 +19,9 @@ internal static class PageCatalog
         yield return new LanBrowsePage(host);
         yield return new RotationPage(host);
         yield return new ServerSettingsPage(host);
+        yield return new BotBehaviorPage(host);
         yield return new ConsolePage(host);
         yield return new AdminPage(host);
+        yield return new HelpPage(host);
     }
 }

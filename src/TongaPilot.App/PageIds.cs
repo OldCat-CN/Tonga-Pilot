@@ -15,8 +15,10 @@ internal static class PageIds
     public const string LanList = "lan-list";
     public const string Rotation = "rotation";
     public const string ServerSettings = "server-settings";
+    public const string BotBehavior = "bot-behavior";
     public const string Console = "console";
     public const string Admin = "admin";
+    public const string Help = "help";
 
     /// <summary>The settings page is owned by the shell, not the feature page registry.</summary>
     public const string Settings = "settings";

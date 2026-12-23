@@ -16,6 +16,8 @@ public sealed class LauncherSettings
     public const int MaxRconAuthTimeoutSeconds = 60;
 
     public string BfvPath { get; set; } = string.Empty;
+    public string BotServerInstancePath { get; set; } = string.Empty;
+    public string BotPluginRepositoryUrl { get; set; } = BotPluginRepository.DefaultUrl;
     public string TongaDllPath { get; set; } = string.Empty;
     public bool TongaDllPathExplicit { get; set; }
     public string ControlHost { get; set; } = "127.0.0.1";
@@ -35,6 +37,7 @@ public sealed class LauncherSettings
             var settings = json ?? new LauncherSettings();
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
                 settings.RconAuthTimeoutSeconds = RconClient.DefaultAuthenticationTimeoutSeconds;
+            settings.BotPluginRepositoryUrl = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl).Url;
             return settings;
         }
         catch

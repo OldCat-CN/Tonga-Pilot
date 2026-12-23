@@ -4,22 +4,22 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.18.2，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.25.3，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
 - 项目当前没有第三方 NuGet 依赖。优先使用 BCL；确需新增依赖时说明原因，并确认不会破坏两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**（窗口标题、界面标题、消息框标题、程序集 Title/Product/Company、User-Agent、启动日志与 README/AGENTS）；内部标识统一使用 `TongaPilot`：解决方案 `TongaPilot.sln`、项目 `TongaPilot.*`、命名空间 `TongaPilot.Core`/`TongaPilot`、可执行文件 `TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`。旧的 `TongaLauncher.*`/`TongaLan` 标识不再使用；`TongaLauncher.exe` 仅指原版上游启动器，`%LOCALAPPDATA%\TongaLan` 仅作为一次性迁移来源保留。
-- 不要把这当成 TONGA 运行时的替代品：`Tonga.dll`、BFV 和官方服务仍是必需的。0.6.0 起 `runtime/Tonga.dll` 作为静态运行时伴随文件随启动器发布，构建时复制到 exe 同目录。0.10.0 起的随附副本是 Tonga-Admin-V9 加 `tools/TongaLanPatch` LAN 补丁的维护者构建；不要手工修改或自行替换其内容。升级运行时必须以验证过的基线通过补丁工具生成，说明基线、验证结果并同步记录哈希与文档。
+- 不要把这当成 TONGA 运行时的替代品：`Tonga.dll`、BFV 和官方服务仍是必需的。0.6.0 起 `runtime/Tonga.dll` 作为静态运行时伴随文件随启动器发布，构建时复制到 exe 同目录。0.10.0 起的随附副本是 Tonga-Admin-V9 加 `tools/TongaLanPatch` LAN 补丁的维护者构建，0.25.3 按游戏发出的专长重置请求定位装备；不要手工修改或自行替换其内容。升级运行时必须以验证过的基线通过补丁工具生成，说明基线、验证结果并同步记录哈希与文档。
 
 ## 仓库结构
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/TongaPilot.Core/` | 与 UI 无关的配置、公共目录 API、RCON 协议、URI、EAAC 临时改名、DLL 注入、进程/端口发现、单实例和日志，以及 BFV 官方 6 类服务器设置目录（47 个官方项、26 个已对接项、21 个灰显占位项和 5 个 Tonga 扩展项）/文档/profile、运行时结构化设置解析、`ServerSettingsStore`、`RotationText` 等纯逻辑。 |
+| `src/TongaPilot.Core/` | 与 UI 无关的配置、公共目录 API、RCON 协议、URI、EAAC 临时改名、DLL 注入、进程/端口发现、单实例和日志，以及 BFV 官方地图路径/中文名目录、官方 6 类服务器设置目录（47 个官方项、26 个已对接项、21 个灰显占位项和 5 个 Tonga 扩展项）/文档/profile、运行时结构化设置解析、`ServerSettingsStore`、`RotationText` 等纯逻辑。 |
 | `src/TongaPilot.App/` | WinForms 入口和外壳；功能页按 `Pages/Online/`、`Pages/Lan/`、`Pages/Tools/` 拆分，页面逻辑通过 `AppPage` / `ILauncherHost` 与外壳协作。 |
-| `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`，Tonga-Admin-V9 + LAN 补丁）及来源/哈希说明；构建时复制到 exe 同目录。 |
-| `tools/TongaLanPatch/` | 运行时 LAN 补丁的 C 源码、PE 构建脚本、C 桩测试与基线/哈希说明；修改补丁或基线时使用。 |
+| `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`，Tonga-Admin-V9 + LAN 补丁 + 专长重置修复）及来源/哈希说明；构建时复制到 exe 同目录。 |
+| `tools/TongaLanPatch/` | 运行时 LAN 补丁、专长重置修复的 C 源码、PE 构建脚本、C 桩测试与基线/哈希说明；修改补丁或基线时使用。 |
 | `tests/TongaPilot.Tests/` | 自包含控制台测试运行器，只引用 Core；另有显式的本机诊断/注入探针。 |
 | `scripts/` | PowerShell 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `verify.ps1`，说明见 `scripts/README.md`。 |
 | `.github/workflows/` | GitHub Actions 的离线验证和 `vX.Y.Z` 发布构建；分支保护与验证边界见 `doc/CI与合并验证.md`。 |
@@ -40,12 +40,13 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 本地化（0.3.3 起）：当前支持简体中文（默认）和 English，不要求与 TONGA 的语言实现路径相同。语言状态与英文字典位于 `src/TongaPilot.Core/LauncherLocalization.cs` 和 `src/TongaPilot.Core/Localization/en-US*.json`；`en-US.json` 是共享基础，`en-US.lan.json` / `en-US.online.json` 是功能叠加词典，启动时合并加载。语言选择保存在启动器 `%LOCALAPPDATA%\TongaPilot\settings.json` 的 `language` 字段（`zh-CN` / `en-US`），不修改 `Tonga.cfg`。`en-US.tools.json` 用于工具页叠加文案；新增纯 LAN/在线/工具文案优先写入各自叠加词典。
 - 静态控件文案可由 `UiLocalization.Apply` 根据源文案自动翻译；**动态生成的文案必须使用 `Loc.T` / `Loc.F`**，不要在插值字符串里硬编码中文。任何新增或修改的 UI 中文源文案都必须有对应英文条目，并保持 `Control.Tag` 源文案机制不破坏用户输入框/ComboBox 的内容。
 - 界面语言切换应立即生效，不能重建整窗或丢失运行时连接/未保存输入；`MainForm.ApplyLanguage` 统一暂停布局并驱动页面生命周期，动态标签、列标题、列表和状态文本由各页面自己的 `RefreshLanguage` / `CaptureLanguageState` / `RestoreLanguageState` 负责。底部状态栏最右侧保留语言选择器（与设置页下拉框同步）；房间目录状态只显示在“在线房间列表”页的工具栏，不再放在全局状态栏。切换语言时必须保留主机/LAN/轮换下拉框中已选中的内部值，并在布局完成后恢复对应的本地化显示名。
-- 0.7.0 起主窗口不再显示页签：启动页只用按钮进入“设置与诊断”，解锁后由主菜单按钮和右侧工具栏进入各功能页；保留的自绘标签页容器只负责页面切换和门禁，不绘制标签栏。不要恢复页签或将高级页隐藏为不可访问。0.7.1 移除传统标题栏和品牌标题区，顶部只保留透明 HUD 指令轨及内部最小化/最大化/还原/关闭按钮；保留拖动、边缘缩放、工作区约束和 DPI 行为。
+- 0.7.0 起主窗口不再显示页签：启动页只用按钮进入“设置与诊断”，解锁后由主菜单按钮和右侧工具栏进入各功能页；帮助与语言固定放在底部状态栏，保留的自绘标签页容器只负责页面切换和门禁，不绘制标签栏。不要恢复页签或将高级页隐藏为不可访问。0.7.1 移除传统标题栏和品牌标题区，顶部只保留透明 HUD 指令轨及内部最小化/最大化/还原/关闭按钮；保留拖动、边缘缩放、工作区约束和 DPI 行为。
 - 语言切换不能重新扫描 BFV、重算 Tonga.dll 哈希或同步重排所有隐藏页面。`MainForm.ApplyLanguage` 使用 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 批量暂停布局，只立即布局当前页和窗口框架；隐藏页再次可见时必须补做布局（`_deferredLanguagePages` / `UiLocalization.PerformLayoutTree`）。底部状态文本缓存源文案，服务器列表在语言切换时优先原地更新行，只有筛选结果结构变化或仍隐藏时才重建/延迟。
 - 地图与游戏模式下拉框显示 BFV 官方中文名和对应英文名，只允许从固定下拉列表选择，不再支持文本输入；内部仍保存并发送原 TONGA 值。映射集中在 `MapCatalog`，默认值、未知值、目录建议值、语言切换后的显示名和轮换文本解析必须保持互通；轮换文本解析在 `TongaPilot.Core.RotationText`。新增或修改映射时同步补充对应的 `en-US*.json`。固定列表在语言切换后必须用选中项的内部值重新选择并按新语言重绘；不要靠解析已本地化的显示文本反查内部值。
 - 0.17.0 起在线/局域网房间设置页采用左右布局；0.17.1 起调整为左侧约 54%、右侧约 46%，右侧分类按钮使用紧凑宽度：左侧房间参数与操作，右侧嵌入可复用的 `ServerSettingsPanel`（服务器规则，分类切换、保存/应用/重载/恢复默认，未保存保护与运行时回读）。独立“服务器设置”页复用同一面板；面板通过 `ILauncherHost` 读写共享规则 profile，不得绕过规则 profile 写 `Tonga.cfg`。服务器设置页面不再提供“原始文本”分类、原始文本编辑或旧 `ServerSettings.txt` 导入按钮；Core 中的文档/导入 API 可继续用于兼容与测试。
 - 0.18.0 起服务器规则按《战地 5》官方社区游戏分为兵种、配备、其他、规则、载具、武器 6 类，展示 47 个官方项；当前随附 `Tonga.dll` 已对接 26 项，其余 21 项保留灰色不可点击占位。0.18.2 起右侧面板只显示官方项，不再显示 Tonga 扩展区；5 个扩展/主机字段仍保留在目录和 profile 中用于兼容，其中 `Game.DisablePreRound` 由房间设置左侧的“禁用准备阶段”复选框维护。`ServerSettingsCatalog.All` 是包含占位的展示目录，`Supported` 才是可持久化/发送的 31 项；灰显项不得写入 profile、格式化文本、恢复默认或运行时差异统计。`ById` 供 UI 查所有定义，`ByKey`/`ByRuntimeKey` 只保留已对接项。
-- 0.18.1 起主菜单右侧“更多工具”只保留“控制台”和“设置与诊断”；房间控制台不放在主菜单中（由在线房间流程进入），地图轮换和服务器设置仍从在线/局域网房间控制页进入，管理页实现保留但不再显示主菜单入口。不要恢复这四项的主菜单按钮。
+- 0.18.1 起主菜单右侧“更多工具”不包含“房间控制台”“地图轮换”“服务器设置”“管理”：房间控制台由在线房间流程进入，地图轮换和服务器设置仍从在线/局域网房间控制页进入，管理页实现保留但不再显示主菜单入口。当前工具栏提供“Bot 行为”“控制台”“设置与诊断”。不要恢复这四项的主菜单按钮。
+- 0.21.0 起底部状态栏在语言左侧提供“帮助”链接，在启动器版本右侧提供仅图标的 GitHub 仓库链接（两者之间不加分隔线）；帮助页用左侧四个等宽、文字左对齐的按钮切换在线联机、局域网联机、游戏房间设置、人机控制，并按页面按钮与功能展开说明，人机控制列出 20 项行为参数。启动页不再提供帮助按钮或 GitHub 图标。不要恢复可见的“GitHub 仓库”文字、不要给版本和 GitHub 图标加竖线，也不要把帮助页纳入 RCON 门禁。
 - 0.18.2 起服务器规则面板不显示无主机提示、无未保存修改提示和官方对接计数等冗余文案；房间设置左侧保留“禁用准备阶段”，`m_IsSpectator` 的中文标签统一为“主持者观战”（主持者以旁观者身份加入），不要改回含 `(IsSpectator)` 的标签或误写成“允许观战”。
 - 房间名称默认值为 `TongaPilot` 加四位随机十进制数字；只在房间 profile 缺少名称时生成并持久化，之后保持稳定。`Game.DisablePreRound` 的默认值为启用；兵力值/回合时间等百分比滑块按 10% 吸附（服务器规则页保留精确数字输入/微调）。
 - 0.5.0 起 UI 字号、按钮规格、页标题和输入高度集中在 `UiTheme`（`BodyFont`、`PageTitleFont`、`SectionFont`、`TechFont`、`StyleStandardButton`、`StyleLargePrimaryButton` 等）。0.7.1 起统一为 HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角边框和角标；普通按钮使用自绘切角 `UiButton`，窗口控制使用 `UiWindowButton`，切角/角标/刻度/分隔线集中在 `HudWidgets.cs` 与 `LauncherCardPanel.cs`。行内混合控件通过 `UiTheme.CenterFlowChildren` 或 `UiTheme.CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；不要恢复“按钮与行同高”或附加占位图表。新增页面/按钮应复用这些 token，不要在各页面随意写新的字号、硬编码颜色或按钮内边距。带提示的空输入框统一使用 `UiTextBox` 的 `HintText`（原生 cue banner），不要使用 WinForms `TextBox.PlaceholderText`（会在 `WM_PAINT` 中持续自我失效并导致整页闪烁）；所有输入框统一使用自绘切角 HUD 边框的 `UiTextBox`（内部为无边框原生 EDIT，聚焦不默认全选、保留 Ctrl+A，启用文本为白色），数字输入统一使用自绘微调按钮的 `UiNumericUpDown`，不要新建裸 `TextBox`/`NumericUpDown`；所有下拉选择器（固定列表与可编辑输入）统一使用 `HudComboBox`，其切角透明区域由窗口区域裁出，字段和下拉列表文字保留左右内边距，下拉列表滚动条使用深色系统主题；列表统一使用启用原生双缓冲的 `HudListView`，不要直接新建 `ListView`；在线/局域网服务器列表使用其富行子类 `HudRichListView` 与 `ServerListPainter`，不要给普通 ListView 叠自定义 `DrawItem`。地图缩略图以 `Assets/maps` 内嵌资源提供，来源/转码/许可说明记录在 `Assets/maps/SOURCE.md`，地图别名统一走 `MapCatalog.ThumbnailKey`；不要运行时抓取或热链官网图片，缺失地图使用占位牌。可滚动文本框、页面/卡片和列表的滚动条在系统支持时使用深色主题。
@@ -87,7 +88,9 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验 `runtime/Tonga.dll`。不要用普通改动手工替换该文件；确需升级时，必须从验证过的 Tonga-Admin-V9 基线通过 `tools/TongaLanPatch` 可复现构建，并在同一个明确说明来源和验证结果的改动中同步更新脚本、文档和所有哈希记录。
 
-测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 34 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+随附运行时的专长重置另有独立离线测试，复现基线、构建及运行方式见 `tools/TongaLanPatch/README.md`。
+
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 44 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、BFV 地图目录与内部路径/译名、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
 1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；
@@ -99,6 +102,8 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test
 # 设置页布局冒烟必须同时传入两个参数；只传 --ui-smoke-tab=1 不会自动退出。
 src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=1
+# 帮助页布局冒烟。
+src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=2
 ```
 
 以下显式探针会接触真实本机环境，默认不要运行，除非用户明确要求：
@@ -113,7 +118,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 ### 启动页与功能门禁
 
-- 打开时只显示“启动”和“设置与诊断”；“启动游戏”必须经过完整流程，直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示功能页。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
+- 打开时只存在“启动”“设置与诊断”和“帮助”这类外壳工具页；功能页仍必须等“启动游戏”经过完整流程、直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
 - 0.7.1 起用户可见的消息/确认/输入弹窗统一使用 `UiMessageBox` + `HudDialog` 的 HUD 深色样式，不再直接调用原生 `MessageBox.Show`；弹窗文案保持动作导向的短句，具体异常和路径细节写入日志，不在界面堆叠实现细节。删除启动确认属明确需求，其他会切换游戏会话、覆盖文件或立即影响服务器的确认仍保留。
 - 返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。启动器不自动关闭 BFV。
 - 不要在启动前显示主菜单、在线/局域网房间页、控制台、管理等功能入口，也不要绕过解锁条件。不要为了页面截图或调试在提交代码中保留绕过启动/RCON 门禁的常驻入口；临时预览代码必须在验证后移除。
@@ -157,7 +162,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 独立“服务器设置”页是房主页：必须存在在线或局域网房主会话，`ServerSettingsPage.CanEnter` 在导航前校验，入口仅位于在线/局域网房间控制页；非房主不能进入，但仍可在在线/局域网房间设置页右侧的嵌入式面板中编辑本地规则 profile。服务器设置页保存到启动器规则 profile；`应用到主机` 仅在检测到在线/LAN 房主会话且 RCON 已认证时可用，先保存再发送 `serversettings`，发送成功只能表述为“已发送”，不能写成游戏内已生效。主机页/房间页的兵力值、回合时间和禁用准备阶段与规则 profile 通过 `HostSettingsRuleSync` 共用值；不能重新建立独立的 `Tonga.cfg` 持久化来源。服务器规则页只展示 BFV 官方 6 类结构化设置（战地一遗留项已移除）；Tonga 扩展字段保留在规则 profile 中但右侧面板不再显示，其中 `Game.DisablePreRound` 由房间设置左侧复选框维护。官方未实现项保留灰显占位且不参与持久化/发送，原始文本和旧 `ServerSettings.txt` 兼容 API 保留在 Core，但界面不再提供原始文本编辑或导入入口，未知/自定义行仍需在 profile 和发送文本中保留。
 - `%APPDATA%\TONGA\lan-mode.bin` 是启动器为 LAN 运行时模式写入的 312 字节、15 分钟过期会话文件（由 `LanRuntimeMode` 生成，随附运行时只读）。房主停止/断线/退出时清理；不得将其内容写入日志或迁移到启动器数据目录。
 - 启动器自己的数据默认保存在 `%LOCALAPPDATA%\TongaPilot`：`settings.json`、`profiles\room.json`、`profiles\server-settings.json` 和 `logs\launcher.log`；不再探测程序目录写权限，显式便携数据目录仅作为 API/调用方选项保留。首次启动由 `LauncherDataMigration` 从旧程序目录和 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器文件，保留旧文件；旧 `settings.json` 的地图/模式/UseProxy 迁移到房间 profile。不迁移 TONGA 运行时文件、不复制 `Tonga.cfg`/`ServerSettings.txt`。写入使用临时文件后原子替换，UTF-8 无 BOM，保持现有 JSON 格式。
-- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前为 Tonga-Admin-V9 + LAN 补丁构建，记录哈希为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`（9,427,968 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
+- 静态运行时 `Tonga.dll` 保存在 `runtime/Tonga.dll`，由 App 项目复制到输出/发布目录；当前为 Tonga-Admin-V9 + LAN 补丁 + 专长重置修复构建，记录哈希为 `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`（9,430,528 字节）。启动器默认使用启动器目录副本，`%APPDATA%\TONGA\Tonga.dll` 仅作回退；不要自动删除或覆盖旧副本。`api-identity.pem`、`Profiles`、`Tonga.bk` 等运行时身份/状态文件仍留在 AppData，不打包。
 - `rcon_pass` 视为秘密：不要打印到日志、控制台或异常消息，也不要提交任何真实密码、令牌、用户目录内容或本机路径。
 - 不要覆盖原始 `TongaLauncher.exe` 或 `%APPDATA%\TONGA\Tonga.dll` 等用户运行时文件；随附副本的更新只按 `tools/TongaLanPatch` 的基线/哈希流程进行。0.6.1 起启动器不提供 `tonga://` 处理程序注册，也不得自动或手动写入 `HKCU\Software\Classes\tonga`；`tonga://` 只作为房间链接由界面或启动参数解析。
 
@@ -169,7 +174,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - **PR 只在明确要求时创建**：不要每次修改后自动创建、主动建议创建或默认把修改转成 PR。只有用户或项目负责人明确要求创建 PR 时才创建 PR；没有 PR 要求的日常修改仍须按“修改提交与远端同步”一节提交并推送，但不创建 PR。创建 PR 时仍须按本节规则更新本次 PR 的版本号和相关文档。
 - **稳定版只由项目负责人手动发布**：负责人在选定的已合并提交上创建 `vX.Y.Z` tag（必须对应 `<Version>` 为 `X.Y.Z` 的提交）并对外发布。PR 作者和普通合并不得自行打发布 tag、声称版本已发布或改写已发布历史；不是每个 PR 版本都会成为稳定版。
 - 版本号的唯一来源是 `TongaPilot.App.csproj` 的 `<Version>`。`LauncherVersion` 从程序集元数据读取，界面、`User-Agent` 和启动日志都必须使用它或从它派生，不要在代码中硬编码版本号。
-- 更新版本号的 PR 必须同时同步：`README.md` 顶部当前版本与状态、本文件开头的当前版本、相关设计文档页首的“当前版本”、`doc/development/Route-B-实现说明.md` 中的 PR/未发布版本记录。不要改写历史版本记录和已发布 tag。
+- 更新版本号的 PR 必须同时同步：`README.md` 顶部当前版本与状态、本文件开头的当前版本、相关设计文档页首的“当前版本”、`doc/development/版本更新说明.md` 中的 PR/未发布版本记录。不要改写历史版本记录和已发布 tag。
 - 版本号变化后按“构建与测试”重新构建 Debug/Release、运行离线测试、在改动影响 UI 启动路径时运行 `--ui-smoke-test`，并重新生成两个 `dist/` 目录（`dist/` 不入库，稳定版由负责人分发）。PR 描述中写明本次版本号、变更级别和实际验证结果。
 - 稳定版发布时，负责人确认源码与 `dist/` 版本一致、验证记录完整，更新正式发布信息并打 `vX.Y.Z` tag；发布后发现问题要修，走新 PR 并升 PATCH，不在已发布版本上修改内容。
 
@@ -193,3 +198,21 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 每个 PR 按“版本号与发布协同”更新 `TongaPilot.App.csproj` 的 `<Version>` 和相关版本说明；界面版本、`User-Agent` 和启动日志从程序集版本派生，不得各自写死。稳定版 tag 和对外发布由项目负责人手动完成。
 - 发布命令见 README；每次修改源码后都必须重新构建并生成 `dist/` 产物（见“构建与测试”）。发布后应说明实际构建配置、验证范围和未验证项。
 - 完成前运行与改动相关的 Debug 构建、Release 构建和默认离线测试；改动 UI 启动路径时再运行 `--ui-smoke-test`，并报告确切的通过/失败结果。完成修改后按“修改提交与远端同步”提交并推送远端。
+
+## Bot 行为模块
+
+0.20.0 在房间玩家操作旁提供 Bot 新增和单体移除，通过当前插件局内文件桥接按队伍管理，复用已认证本地房主门禁。启动页的“更新 Tonga-Bots”从 MarneBF/Tonga-Bots main 获取源码，三方合并后保留行为命令和启动器桥接，并在同一操作中部署到用户选择的游戏目录。无法安全合并时拒绝替换，安装时保留配置、data 和其他 modlist 条目。首次安装或更新插件代码需重新创建对局。上游快照和许可边界见 bots/SOURCE.md，操作说明见 doc/Bot行为控制.md。
+
+0.20.1 修复 Bot 行为页把上游源码下载错误地绑定到房主会话状态，避免更新操作被定时检查立即取消。网络超时和中断会显示独立提示。
+
+0.20.2 将 Tonga-Bots 更新移至启动页。0.20.3 将按钮命名为“安装或更新人机插件”，自动定位目标实例并检测 plugins、modlist.txt 与 Tonga-Bots 结构，首次安装时补建目录和注册条目。0.20.4 直接下载 main 分支源码 ZIP，依次尝试 GitHub 和 CNB 镜像，以源码 SHA-256 快照追踪上游基线，不请求 GitHub REST API。一次操作完成上游合并与游戏实例部署，并保留配置、data 和其他 modlist 条目。Bot 行为页不再提供单独安装按钮。0.20.5 修复 Bot 数量管理对话框的自绘下拉列表空白问题。0.20.6 修复移除 Bot 后自动人数目标重新平分造成的跨队变化，并限制新增后每队总人数不超过 32。0.20.7 将 Bot 移除改为数量与目标队伍，并将新增和移除的队伍名称统一为同盟国、轴心国。
+
+0.22.0 起启动页显示本机安装清单中的上游提交和远端最新提交，窗口显示后静默检查更新，并提供“检查更新”手动入口；未安装或插件不完整时按钮显示“安装人机插件”，有效已安装时显示“更新人机插件”。联网下载在插件状态卡内显示真实字节进度，随后显示校验、合并和安装阶段；使用 GitHub/CNB 的 Git 引用发现解析提交并下载固定提交归档，不请求 GitHub REST API，提交不可解析时可回退分支归档但必须显示“提交未知”。安装清单写入插件目录，保留旧安装兼容；不要在启动页加入长段解释文本，只保留状态和指导操作的短句。
+
+0.23.0 起“设置与诊断”的“人机仓库”可替换更新源，接受 GitHub/CNB HTTPS 仓库地址和 GitHub `owner/repo` 简写，固定 `main`，保存到 `settings.json` 的 `botPluginRepositoryUrl`。默认官方仓库保留 GitHub/CNB 镜像回退，自定义仓库只使用填写的来源；保存新仓库后清空旧检查结果并立即重新检查，更新进行中禁止更换仓库。地址无效时显示短错误，不保留无效配置。
+
+0.23.1 起缺少 `TongaPilot-install.json` 的旧安装如果源码与随附插件一致，显示随附 `upstream-base.json` 中的提交号；比较忽略 `Shared/Config.lua`、`data`、测试、安装清单和文本换行差异，且只用于显示、不写游戏目录。安装清单存在时优先使用；源码不一致时仍显示“提交未知”。
+
+0.24.0 起状态卡提供危险样式的“卸载”，存在插件目录或 `Tonga-Bots` 登记即可用，检查和插件操作期间禁用。卸载需完全退出 BFV 并确认；把活动插件目录和原始 `modlist.txt` 备份到 `.Tonga-Bots-backups`，移除活动插件目录并删除 `modlist.txt` 中全部 `Tonga-Bots` 行，其他条目和注释不变。备份不自动删除；失败时尝试回滚，回滚也失败时保留备份并报告错误。安装、更新和卸载共享插件操作互斥状态，操作期间禁止启动游戏和更换仓库。
+
+0.25.0 起点击“安装人机插件”或“更新人机插件”仍进入确认框，但确认框对所有状态提供“联网安装/联网更新”与“使用随附版”两个动作；随附版不联网，直接部署启动器随附的集成插件，并明确提示可能落后于最新提交。已是最新时仍可进入确认框重装或修复。随附包与纯上游目录 `Tonga-Bots-base` 均须保留在发布物中；后者是三方合并基线，`upstream-base.json` 哈希不能替代基线文件。

@@ -15,6 +15,10 @@ namespace TongaPilot;
 
 public sealed partial class MainForm : Form, ILauncherHost
 {
+    private static readonly Size ShellClientSize = new(1280, 820);
+    private static readonly Size ShellMinimumSize = new(1040, 680);
+    private static readonly Padding ShellPadding = new(6);
+
     private readonly AppPaths _paths = AppPaths.Default;
     private readonly SingleInstanceGuard _instance;
     private readonly string[] _initialArguments;
@@ -53,7 +57,12 @@ public sealed partial class MainForm : Form, ILauncherHost
     private bool _applyingLanguage;
     private bool _switchingPage;
     private bool _shellInitialized;
-    private Label? _startupLabel;
+    private LauncherLoadingView? _loadingView;
+    private TableLayoutPanel? _shellRoot;
+    private Queue<Action>? _shellBuildSteps;
+    private System.Windows.Forms.Timer? _shellBuildTimer;
+    private TaskCompletionSource<bool>? _shellReadyCompletion;
+    private int _pendingSmokeTabIndex = -1;
     private readonly Queue<TongaLink> _pendingLinks = new();
     private int _botPluginLocalInspectVersion;
     private PagePrewarmer? _prewarmer;
@@ -164,21 +173,14 @@ public sealed partial class MainForm : Form, ILauncherHost
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
 
         // The real shell is built after the window has been shown. Until then
-        // only a lightweight loading surface exists, so Windows receives a
-        // live top-level window (and its icon) before the expensive UI work.
-        // DPI scaling is enabled once the controls exist; see InitializeShell.
+        // only a compact custom-drawn loading surface exists, so Windows
+        // receives a live top-level window (and its icon) before the expensive
+        // UI work. DPI scaling is enabled once the controls exist; see
+        // InitializeShellAsync.
         _initializing = true;
         ConfigureWindow();
-        _startupLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            TextAlign = ContentAlignment.MiddleCenter,
-            Text = Loc.T("正在加载启动器..."),
-            BackColor = LauncherBackdrop.FallbackColor,
-            ForeColor = UiTheme.TextSecondary,
-            Font = UiTheme.SubtitleFont
-        };
-        Controls.Add(_startupLabel);
+        _loadingView = new LauncherLoadingView();
+        Controls.Add(_loadingView);
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
@@ -187,10 +189,43 @@ public sealed partial class MainForm : Form, ILauncherHost
         FormClosing += MainForm_FormClosing;
         DpiChanged += (_, _) =>
         {
+            if (!_shellInitialized)
+            {
+                // WinForms applies its own WM_DPICHANGED bounds after the
+                // DpiChanged event; defer the compact-window metric update so
+                // it wins over that transient suggestion.
+                if (IsHandleCreated && !IsDisposed)
+                {
+                    try { BeginInvoke(new Action(ApplyLoadingWindowMetrics)); }
+                    catch (ObjectDisposedException) { }
+                    catch (InvalidOperationException) { }
+                }
+                return;
+            }
+
             _pages.NotifyDpiChanged();
             UpdateMaximizedBounds();
             SchedulePagePrewarm();
         };
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!_shellInitialized)
+            ApplyLoadingWindowMetrics();
+    }
+
+    private void ApplyLoadingWindowMetrics()
+    {
+        if (_shellInitialized || _closing || IsDisposed)
+            return;
+
+        MinimumSize = Size.Empty;
+        Padding = Padding.Empty;
+        ClientSize = LauncherLoadingView.GetWindowSize(DeviceDpi);
+        if (Visible)
+            CenterToScreen();
     }
 
     /// <summary>
@@ -204,41 +239,68 @@ public sealed partial class MainForm : Form, ILauncherHost
     {
         Text = Loc.T("Tonga-Pilot - 独立启动器");
         FormBorderStyle = FormBorderStyle.None;
-        Padding = new Padding(6);
+        Padding = Padding.Empty;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96F, 96F);
         AutoScaleMode = AutoScaleMode.None;
-        ClientSize = new Size(1280, 820);
-        MinimumSize = new Size(1040, 680);
+        ClientSize = LauncherLoadingView.DesignSize;
+        MinimumSize = Size.Empty;
         BackColor = LauncherBackdrop.FallbackColor;
         Font = UiTheme.BodyFont;
     }
 
-    private void BuildUi()
+    /// <summary>
+    /// Builds the visible shell in small UI-thread steps. The shell root stays
+    /// detached from the compact loading window until every control exists;
+    /// the loading animation therefore keeps receiving paint/timer messages
+    /// while construction is in progress.
+    /// </summary>
+    private void PrepareShellBuildSteps()
     {
-        SuspendLayout();
+        _shellBuildSteps = new Queue<Action>();
+        _shellBuildSteps.Enqueue(BuildShellRoot);
+        _shellBuildSteps.Enqueue(BuildShellTitleBar);
+        _shellBuildSteps.Enqueue(BuildShellSettingsTab);
+        _shellBuildSteps.Enqueue(BuildShellStartTab);
+        _shellBuildSteps.Enqueue(BuildShellPages);
+        _shellBuildSteps.Enqueue(BuildShellTabs);
+        _shellBuildSteps.Enqueue(BuildShellStatusStrip);
+        _shellBuildSteps.Enqueue(FinalizeShellContent);
+        _shellBuildSteps.Enqueue(CompleteShellBuild);
+    }
 
-        var root = new TableLayoutPanel
+    private void BuildShellRoot()
+    {
+        _shellRoot = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 3,
             BackColor = Color.Transparent
         };
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _shellRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+    }
 
+    private void BuildShellTitleBar()
+    {
         // Row 0 is the transparent HUD command rail (no brand/title bar).
-        root.Controls.Add(BuildTitleBar(), 0, 0);
+        _shellRoot!.Controls.Add(BuildTitleBar(), 0, 0);
+    }
 
-        _tabs = new LauncherTabControl
-        {
-            Dock = DockStyle.Fill,
-            ShowTabStrip = false
-        };
+    private void BuildShellSettingsTab()
+    {
         _settingsTab = BuildSettingsTab();
+    }
+
+    private void BuildShellStartTab()
+    {
         _startTab = BuildStartTab();
+    }
+
+    private void BuildShellPages()
+    {
         foreach (var page in PageCatalog.CreateShellPages(this))
         {
             _pages.Add(page);
@@ -247,6 +309,15 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
         foreach (var factory in PageCatalog.CreateFeatureFactories(this))
             _pages.AddDeferred(factory);
+    }
+
+    private void BuildShellTabs()
+    {
+        _tabs = new LauncherTabControl
+        {
+            Dock = DockStyle.Fill,
+            ShowTabStrip = false
+        };
         UiTheme.ApplyToPage(_settingsTab);
         UiTheme.WrapContentInCard(_settingsTab);
         UiTheme.ApplyToPage(_startTab);
@@ -261,13 +332,17 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
         _tabs.SelectedTab = _startTab;
         _tabs.SelectedIndexChanged += (_, _) => OnSelectedPageChanged();
-        root.Controls.Add(_tabs, 0, 1);
+        _shellRoot!.Controls.Add(_tabs, 0, 1);
+    }
 
-        root.Controls.Add(BuildStatusStrip(), 0, 2);
-        Controls.Add(root);
-        // The loading surface was added first; keep it above the half-built
-        // shell until InitializeShell removes it and applies DPI scaling.
-        _startupLabel?.BringToFront();
+    private void BuildShellStatusStrip()
+    {
+        _shellRoot!.Controls.Add(BuildStatusStrip(), 0, 2);
+    }
+
+    private void FinalizeShellContent()
+    {
+        var root = _shellRoot!;
 
         // Localize the visible shell now. Feature pages are localized when
         // they are built later, using the language active at that time.
@@ -288,7 +363,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         // 双缓冲可以同时降低帧耗时并避免逐控件中间帧。
         UiTheme.EnableDoubleBuffering(root);
         _prewarmer = new PagePrewarmer(_tabs, _log, page => _pages.PrewarmView(page));
-        ResumeLayout(true);
     }
 
     /// <summary>
@@ -646,6 +720,12 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     internal void SelectTabForSmokeTest(int index)
     {
+        if (!_shellInitialized)
+        {
+            _pendingSmokeTabIndex = index;
+            return;
+        }
+
         if (_tabs?.PageAt(index) is { } page)
             SelectTab(page);
     }
@@ -666,30 +746,89 @@ public sealed partial class MainForm : Form, ILauncherHost
     }
 
     /// <summary>
-    /// Builds the real shell after the lightweight loading window is already
-    /// visible. The window handle and its icon therefore exist before the
-    /// expensive UI construction, so the taskbar does not stay on Windows'
-    /// generic launch placeholder while the shell initializes.
+    /// Builds the visible shell after the compact loading window is already
+    /// visible. Construction is split across UI-thread timer steps so the
+    /// spinner keeps animating while the expensive controls are created; the
+    /// completed shell is scaled to the final window size exactly once.
     /// </summary>
-    private void InitializeShell()
+    private async Task<bool> InitializeShellAsync()
     {
-        if (_shellInitialized || _closing || IsDisposed)
+        if (_shellInitialized)
+            return true;
+        if (_closing || IsDisposed)
+            return false;
+
+        var completion = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _shellReadyCompletion = completion;
+        _initializing = true;
+        try
+        {
+            PrepareShellBuildSteps();
+            var timer = new System.Windows.Forms.Timer { Interval = 25 };
+            timer.Tick += OnShellBuildTick;
+            _shellBuildTimer = timer;
+            timer.Start();
+        }
+        catch (Exception ex)
+        {
+            FailShellBuild(ex);
+        }
+
+        return await completion.Task;
+    }
+
+    private void OnShellBuildTick(object? sender, EventArgs e)
+    {
+        if (_closing || IsDisposed)
+        {
+            CancelShellBuild();
             return;
+        }
+
+        if (_shellBuildSteps is null || _shellBuildSteps.Count == 0)
+        {
+            StopShellBuildTimer();
+            return;
+        }
+
+        var step = _shellBuildSteps.Dequeue();
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            FailShellBuild(ex);
+            return;
+        }
+
+        if (_shellBuildSteps.Count == 0)
+            StopShellBuildTimer();
+    }
+
+    private void CompleteShellBuild()
+    {
+        if (_closing || IsDisposed || _shellInitialized)
+            return;
+
+        var root = _shellRoot
+            ?? throw new InvalidOperationException("The shell root has not been built.");
 
         _initializing = true;
         try
         {
-            BuildUi();
-            if (_startupLabel is not null)
-            {
-                Controls.Remove(_startupLabel);
-                _startupLabel.Dispose();
-                _startupLabel = null;
-            }
+            // The compact loading window is still the visible surface. Prepare
+            // the completed shell at its 96-DPI design size, lay it out once,
+            // and only then apply the normal per-monitor DPI scaling.
+            SuspendLayout();
+            MinimumSize = ShellMinimumSize;
+            Padding = ShellPadding;
+            ClientSize = ShellClientSize;
+            Controls.Add(root);
+            _loadingView?.BringToFront();
+            ResumeLayout(true);
+            PerformLayout();
 
-            // The shell was constructed at the 96-DPI design size. Apply the
-            // normal WinForms auto-scale once now that every control exists;
-            // this is equivalent to the old pre-show handle creation scaling.
             SuspendLayout();
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
@@ -706,14 +845,68 @@ public sealed partial class MainForm : Form, ILauncherHost
             _initializing = false;
         }
 
+        DisposeLoadingView();
         _shellInitialized = true;
         _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+
+        var smokeIndex = _pendingSmokeTabIndex;
+        _pendingSmokeTabIndex = -1;
+        if (smokeIndex >= 0)
+            SelectTabForSmokeTest(smokeIndex);
 
         // Heavy disk/network work starts only after the shell is on screen and
         // pumping messages.
         _ = DiscoverGamePathAsync();
         RefreshBotPluginLocalState();
         RequestBackdropRefresh();
+
+        var completion = _shellReadyCompletion;
+        _shellReadyCompletion = null;
+        completion?.TrySetResult(true);
+    }
+
+    private void StopShellBuildTimer()
+    {
+        var timer = _shellBuildTimer;
+        _shellBuildTimer = null;
+        if (timer is null)
+            return;
+
+        timer.Stop();
+        timer.Tick -= OnShellBuildTick;
+        timer.Dispose();
+    }
+
+    private void CancelShellBuild()
+    {
+        StopShellBuildTimer();
+        _shellBuildSteps = null;
+        _initializing = false;
+        var completion = _shellReadyCompletion;
+        _shellReadyCompletion = null;
+        completion?.TrySetResult(false);
+    }
+
+    private void FailShellBuild(Exception exception)
+    {
+        StopShellBuildTimer();
+        _shellBuildSteps = null;
+        _initializing = false;
+        _log.Warn("Shell initialization failed: " + exception.Message);
+        var completion = _shellReadyCompletion;
+        _shellReadyCompletion = null;
+        completion?.TrySetException(exception);
+    }
+
+    private void DisposeLoadingView()
+    {
+        var view = _loadingView;
+        _loadingView = null;
+        if (view is null)
+            return;
+
+        Controls.Remove(view);
+        view.Dispose();
     }
 
     private async Task DiscoverGamePathAsync()
@@ -751,15 +944,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_closing || IsDisposed)
             return;
 
-        // Paint the loading surface before the shell is built. Windows already
-        // has the real window and icon at this point.
+        // Make sure the compact window size survived initial DPI handling and
+        // paint the loading surface before the shell starts building.
+        ApplyLoadingWindowMetrics();
         Update();
         _log.Info($"Window shown after {Program.StartupWatch.ElapsedMilliseconds} ms.");
         // Re-assert the icon once the message loop is running so Explorer
         // refreshes any generic launch placeholder it created earlier.
         AppIcon.Apply(this);
-        InitializeShell();
-        if (_closing || IsDisposed)
+        var shellReady = await InitializeShellAsync();
+        if (!shellReady || _closing || IsDisposed)
             return;
 
         _log.Info($"Tonga-Pilot started (independent rewrite {LauncherVersion.Number} HUD, modular pages).");
@@ -1092,7 +1286,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (!_closing && !_pages.ConfirmClose())
+        if (_shellInitialized && !_closing && !_pages.ConfirmClose())
         {
             e.Cancel = true;
             return;
@@ -1101,9 +1295,12 @@ public sealed partial class MainForm : Form, ILauncherHost
         _closing = true;
         ShutdownBackdropRefresh();
         StopFeaturePageBuild();
+        CancelShellBuild();
+        DisposeLoadingView();
         _prewarmer?.Dispose();
         _prewarmer = null;
-        SaveLauncherSettingsFromUi();
+        if (_shellInitialized)
+            SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
         RestoreEaac("Launcher exit", showError: false);

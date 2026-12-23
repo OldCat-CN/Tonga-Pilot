@@ -19,6 +19,33 @@ internal static class AppIcon
             form.Icon = icon;
     }
 
+    /// <summary>
+    /// Loads the embedded launcher icon as a bitmap for custom-drawn HUD
+    /// surfaces such as the compact startup loading view.
+    /// </summary>
+    internal static Bitmap? TryCreateBitmap(int size)
+    {
+        if (size <= 0)
+            return null;
+
+        try
+        {
+            using var resource = typeof(AppIcon).Assembly.GetManifestResourceStream(ResourceName);
+            if (resource is null)
+                return null;
+
+            using var buffer = new MemoryStream();
+            resource.CopyTo(buffer);
+            buffer.Position = 0;
+            using var icon = new Icon(buffer, size, size);
+            return icon.ToBitmap();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private static Icon? TryCreate()
     {
         try

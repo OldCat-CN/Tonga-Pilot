@@ -69,9 +69,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private System.Windows.Forms.Timer? _featurePageBuildTimer;
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
-    private Button _startGameButton = null!;
-    private Button _launchMethodButton = null!;
-    private ToolTip? _launchMethodToolTip;
+    private HudSplitButton _startGameButton = null!;
+    private LaunchMethodMenu? _launchMethodMenu;
     private Button _updateBotsButton = null!;
     private bool _botPluginOperationRunning;
     private Button _returnToStartButton = null!;
@@ -1244,11 +1243,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             UpdateDllHashLabel();
             RefreshStatusTextLabels();
             RefreshStartStatusText();
-            if (_launchMethodButton is { IsDisposed: false })
-            {
-                _launchMethodButton.AccessibleName = Loc.T("选择启动方式");
-                _launchMethodToolTip?.SetToolTip(_launchMethodButton, Loc.T("选择启动方式"));
-            }
+            if (_startGameButton is { IsDisposed: false })
+                _startGameButton.RefreshLocalization();
 
             _botPluginCard?.RefreshLanguage();
 
@@ -1347,10 +1343,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         StopFeaturePageBuild();
         CancelShellBuild();
         CloseLoadingWindow();
+        if (_launchMethodMenu is { IsDisposed: false } launchMenu)
+            launchMenu.Close();
+        _launchMethodMenu = null;
         _prewarmer?.Dispose();
         _prewarmer = null;
-        _launchMethodToolTip?.Dispose();
-        _launchMethodToolTip = null;
         if (_shellInitialized)
             SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);

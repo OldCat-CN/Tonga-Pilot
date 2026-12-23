@@ -195,21 +195,11 @@ public sealed partial class MainForm
             Margin = new Padding(0, 0, 0, 8)
         };
 
-        _startGameButton = new UiButton { Text = "启动游戏", Tag = "启动游戏" };
-        UiTheme.StyleLargePrimaryButton(_startGameButton);
+        _startGameButton = new HudSplitButton { Text = "启动游戏", Tag = "启动游戏" };
         _startGameButton.Margin = new Padding(0, 0, 12, 0);
         _startGameButton.Click += async (_, _) => await StartGameAsync();
+        _startGameButton.DropDownRequested += (_, _) => ShowLaunchMethodMenu();
         launchActions.Controls.Add(_startGameButton);
-
-        _launchMethodButton = new UiButton { Text = "⚙" };
-        UiTheme.StyleCompactIconButton(_launchMethodButton);
-        _launchMethodButton.AccessibleName = Loc.T("选择启动方式");
-        _launchMethodButton.Click += async (_, _) => await ShowLaunchMethodDialogAsync();
-        _launchMethodToolTip = new ToolTip { ShowAlways = true };
-        _launchMethodToolTip.SetToolTip(_launchMethodButton, Loc.T("选择启动方式"));
-        launchActions.Controls.Add(_launchMethodButton);
-        _startGameButton.EnabledChanged += (_, _) => SyncLaunchMethodButtonState();
-        SyncLaunchMethodButtonState();
 
         _startSettingsButton = UiFactory.MakeSmallButton("设置与诊断");
         _startSettingsButton.Margin = new Padding(0, 0, 8, 0);
@@ -1148,13 +1138,6 @@ public sealed partial class MainForm
             _startGameButton.Text = text;
     }
 
-    private void SyncLaunchMethodButtonState()
-    {
-        if (_launchMethodButton is null || _launchMethodButton.IsDisposed)
-            return;
-        _launchMethodButton.Enabled = _startGameButton.Enabled;
-    }
-
     private BfvLaunchMethod GetEffectiveLaunchMethod(string? gamePath)
     {
         var installKind = string.IsNullOrWhiteSpace(gamePath)
@@ -1182,9 +1165,9 @@ public sealed partial class MainForm
         }
     }
 
-    private async Task ShowLaunchMethodDialogAsync()
+    private void ShowLaunchMethodMenu()
     {
-        if (_closing || _botPluginOperationRunning)
+        if (_closing || _botPluginOperationRunning || _launchMethodMenu is { IsDisposed: false })
             return;
 
         var gamePath = GetGamePathForEaac();
@@ -1194,12 +1177,28 @@ public sealed partial class MainForm
         var current = BfvLaunchOptions.ResolveForInstall(
             BfvLaunchOptions.Normalize(_settings.LaunchMethod), installKind);
         var steamAvailable = BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, installKind);
-        var selected = LaunchMethodDialog.Show(this, current, steamAvailable);
-        if (selected is null)
-            return;
+        var menu = new LaunchMethodMenu(
+            _startGameButton.RectangleToScreen(_startGameButton.ClientRectangle),
+            _startGameButton.DeviceDpi,
+            current,
+            steamAvailable);
+        _launchMethodMenu = menu;
+        menu.FormClosed += async (_, _) =>
+        {
+            _launchMethodMenu = null;
+            var selected = menu.SelectedMethod;
+            menu.Dispose();
+            if (_closing || IsDisposed)
+                return;
 
-        SaveLaunchMethod(selected.Value);
-        await StartGameAsync();
+            _startGameButton.Focus();
+            if (selected is null)
+                return;
+
+            SaveLaunchMethod(selected.Value);
+            await StartGameAsync();
+        };
+        menu.Show(this);
     }
 
     private void OpenGitHubRepository()

@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.28.2（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.28.3（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -61,10 +61,11 @@
 - 技术标记 `// TONGA-PILOT // LAUNCH TERMINAL` 和 `TONGA-PILOT` 标题，标题右侧以较小字号显示启动器版本号（如 `v0.8.0`）；
 - `Battlefield V 私有服务器启动器` 副标题；
 - 简短启动指导；
-- 主按钮按状态显示 `启动游戏`（取消等待后启动请求仍在且启动方式一致时显示 `继续等待`）、`设置与诊断`、`安装人机插件` 或 `更新人机插件`，等待期间显示 `取消等待`；人机插件按钮按目标目录中是否存在有效且已启用的插件切换文案；
-- `启动游戏` 右侧的齿轮按钮打开 `HudDialog` 启动方式选择：Steam（默认）和 EA 两个自绘单选项，只读 URI 字段随选择显示 `steam://run/1238810` 或 `origin://launchgame/196216`；确认“启动游戏”后保存到 `settings.json` 的 `launchMethod` 并进入启动流程，关闭对话框不修改选择。主按钮直接按已保存方式启动，不再弹确认框；启动等待、人机插件操作等导致主按钮禁用的期间，齿轮同步禁用；
-- 检测到 EA 版 BFV 时 Steam 单选项禁用并预选 EA（实际启动回退为 EA，不覆盖已保存默认值）；未知渠道保留两个选项。上一次启动请求仍在 3 分钟复用窗口内且方式不同时，按钮不显示`继续等待`并提示切回原方式或等待过期；
-- 启动方式对话框不包含“手动设置”和“加速后自动启动游戏”选项；
+- 启动页主操作是 `HudSplitButton` 分裂按钮：左侧按状态显示 `启动游戏`（取消等待后启动请求仍在且启动方式一致时显示 `继续等待`），右侧窄箭头区域展开启动方式下拉。`设置与诊断`、`安装或更新人机插件` 仍为独立按钮，等待期间显示 `取消等待`；人机插件按钮按目标目录中是否存在有效且已启用的插件切换文案；
+- 右侧箭头打开 `LaunchMethodMenu` HUD 下拉：Steam（默认，`steam://run/1238810`）和 EA（`origin://launchgame/196216`）两个真实可聚焦菜单项，均显示 URI，当前默认项带 `默认` 标记；选择任一菜单项后保存到 `settings.json` 的 `launchMethod` 并立即进入启动流程。左侧主操作直接按已保存方式启动，不再弹确认框；分裂按钮整体随启动等待、人机插件操作等状态一起禁用。点击菜单外、Esc 或失焦会关闭菜单且不会把关闭点击穿透到启动按钮，关闭后焦点回到分裂按钮；Alt+向下、F4、上下方向键和回车可用；
+- 检测到 EA 版 BFV 时 Steam 菜单项禁用并选中 EA（实际启动回退为 EA，不覆盖已保存默认值）；未知渠道保留两个选项。上一次启动请求仍在 3 分钟复用窗口内且方式不同时，左区不显示`继续等待`并提示切回原方式或等待过期；
+- 启动方式下拉不包含“手动设置”和“加速后自动启动游戏”选项；
+- 分裂按钮共用外框、左上/右下切角和青色描边，中间为 1px 分隔线；箭头区宽度由 `UiTheme.SplitArrowWidth` 按 `DeviceDpi` 缩放，右侧使用自绘向下箭头而不是齿轮或 emoji。控件提供名称与无障碍描述，菜单项使用真实 Button 以保留键盘和辅助技术访问；
 - 启动状态卡；
 - 人机插件状态卡：显示 `本机` 与 `最新` 的上游提交短号、`检查更新` 与 `卸载` 按钮、一行状态文本和下载进度条。`卸载` 为危险样式，仅在存在插件目录或 `modlist` 登记且没有检查/安装操作时可用；底部 `BOT PLUGIN` 标题保持技术标记风格，不显示协议或实现说明；
 - `RCON // TCP`、`LAN // UDP 42618`、`RUNTIME // TONGA.DLL` 技术标记。
@@ -284,7 +285,7 @@
 
 - 房间的“新增 Bot”和“移除 Bot”使用同一数量与阵营对话框，默认 1 个、均衡分配，另外两项为同盟国和轴心国。数量限制为 1–32。确认后展示插件回报的排队或实际移除数量，移除结果分别列出两队数量。
 - 所有用户可见的提示、确认和输入框使用 `UiMessageBox` + `HudDialog` 或 `UiPrompt`，不直接调用原生 `MessageBox.Show`。
-- 启动确认框已移除；启动游戏直接进入运行时流程。启动方式选择使用 `HudDialog` + 自绘 `UiRadioButton`，只提供 Steam/EA，不包含手动 URI 或“加速后自动启动游戏”；确认启动会保存选择并直接进入运行时流程。
+- 启动确认框已移除；启动游戏直接进入运行时流程。启动方式选择使用启动页分裂按钮 + owned HUD 下拉（`LaunchMethodMenu`），只提供 Steam/EA，不包含手动 URI 或“加速后自动启动游戏”；选择会保存并直接进入运行时流程。菜单为无边框非模态弹窗，使用真实可聚焦的 Button 条目；外部点击由消息过滤器关闭并吞掉，关闭后焦点回到分裂按钮。
 - 其他会切换游戏会话、覆盖文件或立即影响服务器的操作保留确认。
 - 弹窗文案保持动作导向的短句，异常和路径细节写入日志。
 - `tonga://` 链接流程：公共详情解析 → 失败/房间不存在提示 → 密码输入（可选）→ 加入确认 → 确保运行时 → 发送 `client`。
@@ -375,6 +376,7 @@
 | [GitHubLink.cs](../src/TongaPilot.App/GitHubLink.cs) | 状态栏 GitHub 图标链接（位于版本号右侧，内嵌图标、无可见文字、键盘可访问） |
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
+| [HudSplitButton.cs](../src/TongaPilot.App/HudSplitButton.cs)、[LaunchMethodMenu.cs](../src/TongaPilot.App/LaunchMethodMenu.cs) | 启动页分裂启动按钮和 Steam/EA 启动方式 HUD 下拉菜单 |
 | [HudLoadingView.cs](../src/TongaPilot.App/HudLoadingView.cs) | 懒加载页面的 HUD 加载占位动画（旋转圆弧与加载文案） |
 | [RoomListPager.cs](../src/TongaPilot.App/RoomListPager.cs) | 在线/局域网房间列表共用的每页数量和分页导航条 |
 | [ServerRegionCatalog.cs](../src/TongaPilot.App/ServerRegionCatalog.cs) | 公共目录地区代码/名称的本地化显示映射 |

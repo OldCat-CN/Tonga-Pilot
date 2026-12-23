@@ -203,7 +203,7 @@ internal sealed class UiButton : Button
             return Variant switch
             {
                 UiButtonVariant.Primary =>
-                    (Color.FromArgb(70, 0, 90, 110), UiTheme.Accent, UiTheme.TextPrimary, Color.FromArgb(42, UiTheme.Accent)),
+                    (UiTheme.PrimaryPressed, UiTheme.Accent, UiTheme.TextPrimary, Color.FromArgb(42, UiTheme.Accent)),
                 UiButtonVariant.Danger =>
                     (UiTheme.DangerPressed, UiTheme.DangerBorder, UiTheme.TextPrimary, Color.FromArgb(40, UiTheme.Error)),
                 _ => (UiTheme.SecondaryPressed, UiTheme.SecondaryBorder, UiTheme.TextPrimary, Color.Transparent)
@@ -215,7 +215,7 @@ internal sealed class UiButton : Button
             return Variant switch
             {
                 UiButtonVariant.Primary =>
-                    (Color.FromArgb(82, 0, 161, 185), UiTheme.AccentHover, UiTheme.TextPrimary, Color.FromArgb(78, UiTheme.Accent)),
+                    (UiTheme.PrimaryHover, UiTheme.AccentHover, UiTheme.TextPrimary, Color.FromArgb(78, UiTheme.Accent)),
                 UiButtonVariant.Danger =>
                     (UiTheme.DangerHover, UiTheme.DangerBorder, UiTheme.TextPrimary, Color.FromArgb(55, UiTheme.Error)),
                 _ => (UiTheme.SecondaryHover, UiTheme.AccentBorder, UiTheme.TextPrimary, Color.FromArgb(32, UiTheme.Accent))
@@ -225,7 +225,7 @@ internal sealed class UiButton : Button
         return Variant switch
         {
             UiButtonVariant.Primary =>
-                (Color.FromArgb(48, 0, 166, 191), UiTheme.AccentBorder, UiTheme.TextPrimary, Color.FromArgb(30, UiTheme.Accent)),
+                (UiTheme.PrimarySurface, UiTheme.AccentBorder, UiTheme.TextPrimary, Color.FromArgb(30, UiTheme.Accent)),
             UiButtonVariant.Danger =>
                 (UiTheme.DangerSurface, UiTheme.DangerBorder, UiTheme.TextPrimary, Color.Transparent),
             _ => (UiTheme.SecondarySurface, UiTheme.SecondaryBorder, UiTheme.TextPrimary, Color.Transparent)

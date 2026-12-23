@@ -31,6 +31,9 @@ internal static class UiTheme
     public static readonly Color AccentBorder = Color.FromArgb(92, 234, 255);
     public static readonly Color HoloBlue = Color.FromArgb(66, 145, 255);
     public static readonly Color AccentSoft = Color.FromArgb(34, 0, 157, 186);
+    public static readonly Color PrimarySurface = Color.FromArgb(48, 0, 166, 191);
+    public static readonly Color PrimaryHover = Color.FromArgb(82, 0, 161, 185);
+    public static readonly Color PrimaryPressed = Color.FromArgb(70, 0, 90, 110);
 
     public static readonly Color SecondarySurface = Color.FromArgb(13, 27, 38);
     public static readonly Color SecondaryHover = Color.FromArgb(12, 46, 60);
@@ -70,6 +73,7 @@ internal static class UiTheme
     public const int StandardButtonMinHeight = 32;
     public const int LargeButtonMinWidth = 232;
     public const int LargeButtonMinHeight = 54;
+    public const int SplitArrowWidth = 44;
     public const int CommandRailButtonMinWidth = 250;
     public const int CommandRailButtonMaxWidth = 320;
     public const int CommandRailButtonHeight = 40;
@@ -257,23 +261,6 @@ internal static class UiTheme
         button.Padding = new Padding(26, 13, 26, 13);
         button.MinimumSize = new Size(LargeButtonMinWidth, LargeButtonMinHeight);
         button.Margin = new Padding(0, 0, 12, 0);
-    }
-
-    /// <summary>
-    /// Square secondary button for a single glyph beside a large primary action
-    /// (for example the start page's launch-method picker). It shares the large
-    /// button height so the two controls align on the same row.
-    /// </summary>
-    public static void StyleCompactIconButton(Button button)
-    {
-        StyleButton(button, primary: false, danger: false);
-        button.AutoSize = false;
-        button.AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        button.Font = LargeButtonFont;
-        button.Padding = new Padding(0);
-        button.MinimumSize = new Size(LargeButtonMinHeight, LargeButtonMinHeight);
-        button.Size = new Size(LargeButtonMinHeight, LargeButtonMinHeight);
-        button.Margin = new Padding(0, 0, 8, 0);
     }
 
     private static void StyleButton(Button button, bool primary, bool danger)

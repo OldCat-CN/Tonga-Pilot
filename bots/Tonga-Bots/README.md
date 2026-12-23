@@ -1,4 +1,4 @@
-# Tonga-Bots-pro
+# Tonga-Bots-to-Tonga-Pilot
 
 本项目基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 分支，
 基准提交为 [`f5f27f6421ba2a6d610e51403421359d59c663a8`](https://github.com/MarneBF/Tonga-Bots/commit/f5f27f6421ba2a6d610e51403421359d59c663a8)

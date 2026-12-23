@@ -297,6 +297,7 @@ public sealed partial class MainForm
             LauncherBackdrop.Publish(rendered, size);
             rendered = null;
             Invalidate(true);
+            SchedulePagePrewarm();
         }
         catch (Exception ex)
         {

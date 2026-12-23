@@ -42,6 +42,15 @@ internal abstract class AppPage : IDisposable
     {
     }
 
+    /// <summary>
+    /// Optional first-display warm-up for page-owned visual state that is not
+    /// covered by the shell's hidden layout/handle/cache prewarm. Called on
+    /// the UI thread while the page is still hidden.
+    /// </summary>
+    public virtual void PrewarmVisuals()
+    {
+    }
+
     public virtual void OnDeactivated()
     {
     }

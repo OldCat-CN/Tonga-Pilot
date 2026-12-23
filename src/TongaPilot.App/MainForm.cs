@@ -52,6 +52,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Color _rconStatusColor = UiTheme.TextMuted;
     private bool _applyingLanguage;
     private bool _switchingPage;
+    private PagePrewarmer? _prewarmer;
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
     private Button _startGameButton = null!;
@@ -170,6 +171,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         {
             _pages.NotifyDpiChanged();
             UpdateMaximizedBounds();
+            SchedulePagePrewarm();
         };
     }
 
@@ -254,6 +256,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         // 整窗重合成在拉伸和透明控件较多时开销明显，关闭后配合每个控件的
         // 双缓冲可以同时降低帧耗时并避免逐控件中间帧。
         UiTheme.EnableDoubleBuffering(root);
+        _prewarmer = new PagePrewarmer(_tabs, _log, page => _pages.PrewarmView(page));
         ResumeLayout(true);
     }
 
@@ -305,17 +308,18 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_tabs is null || page is null || ReferenceEquals(_tabs.SelectedTab, page))
             return;
 
+        _prewarmer?.Cancel(page);
         _switchingPage = true;
         SuspendLayout();
         _tabs.SuspendLayout();
-        page.SuspendLayout();
+        UiLocalization.SuspendLayoutTree(page);
         try
         {
             _tabs.SelectedTab = page;
         }
         finally
         {
-            page.ResumeLayout(false);
+            UiLocalization.ResumeLayoutTree(page, false);
             _tabs.ResumeLayout(false);
             ResumeLayout(false);
             _switchingPage = false;
@@ -329,6 +333,26 @@ public sealed partial class MainForm : Form, ILauncherHost
             _tabs.PerformLayout();
             PerformLayout();
         }
+    }
+
+    /// <summary>
+    /// Queues the hidden pages that are currently in the tab container for
+    /// idle warm-up. Called after the window is shown, after the feature pages
+    /// are unlocked, and after a DPI or settled window-size change.
+    /// </summary>
+    private void SchedulePagePrewarm()
+    {
+        if (_prewarmer is null || _tabs is null || _closing || IsDisposed)
+            return;
+
+        var pages = new List<LauncherTabPage>(_tabs.TabCount);
+        for (var i = 0; i < _tabs.TabCount; i++)
+        {
+            if (_tabs.PageAt(i) is { } page)
+                pages.Add(page);
+        }
+
+        _prewarmer.Start(pages, _featureUiShown);
     }
 
     protected override void OnLoad(EventArgs e)
@@ -561,6 +585,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             return;
 
         _ = CheckBotPluginUpdatesAsync(manual: false);
+
+        SchedulePagePrewarm();
 
         if (TongaUri.TryFind(_initialArguments, out TongaLink link) &&
             _pages.Find<ITongaLinkHandler>() is { } linkHandler)
@@ -837,6 +863,8 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _closing = true;
         ShutdownBackdropRefresh();
+        _prewarmer?.Dispose();
+        _prewarmer = null;
         SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();

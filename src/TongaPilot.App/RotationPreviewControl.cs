@@ -99,6 +99,36 @@ internal sealed class RotationPreviewControl : Control
         Invalidate();
     }
 
+    /// <summary>
+    /// Builds the same map tiles that <see cref="OnPaint"/> would request, so
+    /// the first paint of a hidden page does not decode and resize them.
+    /// </summary>
+    internal void PrewarmTiles()
+    {
+        if (!_valid || _entries.Count == 0 || ClientSize.Width <= 0)
+            return;
+
+        var scale = UiScale;
+        var pad = 4f * scale;
+        var nextCardWidth = Math.Max(10f, ClientSize.Width - pad * 2f);
+        var tileHeight = 104f * scale;
+        var tileWidth = Math.Min(nextCardWidth * 0.42f, tileHeight * 16f / 9f);
+        MapThumbnailCache.GetTile(
+            _entries[0].Map,
+            Math.Max(2, (int)Math.Round(tileWidth)),
+            Math.Max(2, (int)Math.Round(tileHeight)));
+
+        var rowTileHeight = 66f * scale;
+        var rowTileWidth = rowTileHeight * 16f / 9f;
+        for (var i = 1; i < _entries.Count; i++)
+        {
+            MapThumbnailCache.GetTile(
+                _entries[i].Map,
+                Math.Max(2, (int)Math.Round(rowTileWidth)),
+                Math.Max(2, (int)Math.Round(rowTileHeight)));
+        }
+    }
+
     private float UiScale => Math.Max(1f, DeviceDpi / 96f);
 
     private void UpdateHeight()

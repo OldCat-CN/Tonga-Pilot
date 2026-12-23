@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.25.5（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.25.6（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -283,6 +283,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。背景缓存于 `OnLoad` 后按最终 DPI 客户区尺寸预热；绘制时只从缓存复制 `Graphics` 当前可见脏区。0.13.1 起，实时拉伸期间先按新客户区比例从旧缓存生成一次低开销预览并复用，停止拖动后由 `MainForm.Chrome.cs` 在后台按最终尺寸重建并替换缓存，避免每个 `WM_SIZE` 都在 UI 线程同步执行高开销的整窗渲染；最终背景生成改用默认合成质量（不再使用会令整窗渐变耗时数百毫秒的 `HighQuality` 合成），预览缓冲区可跨尺寸复用。
 - 0.13.1 起主窗口不启用 `WS_EX_COMPOSITED`。整窗离屏合成会在拉伸时重绘所有子窗口，实测帧耗时显著高于逐控件双缓冲；改为通过 `UiTheme.EnableDoubleBuffering` 为页面、透明布局容器、标签、按钮和自绘控件启用 WinForms 双缓冲（原生输入框、下拉框和列表保留自身绘制路径），并在 `OnResize` 只安排背景缓存刷新。页面切换仍显式使新页面整棵子树失效，功能页解锁/锁定批量暂停布局并整窗失效；0.8.2 修复的 150% DPI 下解锁/切页后控件补画问题继续通过上述失效逻辑覆盖。
 - 0.25.4 起：`LauncherTabPage`、`LauncherTabControl` 的背景直接由 `LauncherBackdrop.PaintRegion` 从背景缓存复制；`LauncherCardPanel` 的填充、边框、角标和刻度缓存到 `CardOverlayCache`，`CachedSurfacePainter` 同时贴出外层卡片外观。透明子控件不再逐级回溯父级透明链到主窗体，切页时每个可见控件只做少量缓存位图拷贝，不再为每个叶子控件重建切角路径。切页经 `MainForm.SelectTab` 批量暂停布局，激活页面后只做一次布局。各页面激活时按需刷新：服务器规则签名未变不重写控件，在线延迟探测延后到首帧之后，轮换预览和 Bot 卡片尺寸未变不重算，房间页只在下拉框因隐藏期间切换语言需要时才重选。不要为每个子控件重画卡片路径或重复解码内嵌地图缩略图。
+- 0.25.6 起首次显示预热：`PagePrewarmer` 在窗口显示后、功能页解锁后、DPI 或窗口尺寸稳定后，以 25 ms 定时器逐页在隐藏状态完成布局、受控创建可见子树句柄、预生成卡片外观与旋转预览/列表缩略图；页面被选中时取消对应预热项。`ControlPrewarm` 按控件自身可见状态跳过隐藏的规则分类和 Bot 分组，不创建尚未显示控件的句柄。`MainForm.SelectTab` 通过 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 暂停整棵页面布局树，恢复后只布局一次；`ConsolePage`/`OnlineRoomPage` 在预热时写入隐藏页的日志积压，避免首次进入时同步追加。预热只在 UI 线程的分散空闲时刻运行，不改变页面可见性，不触发 `OnActivated`。
 - 主窗口背景刷新不随每次 `WM_SIZE` 同步重建：进入拖动/缩放循环时暂停刷新定时器，退出后或普通程序化尺寸变化后使用 120 ms 节流；后台渲染期间尺寸再次变化会丢弃旧结果并重新安排，渲染失败只保留预览缓存等待下一次尺寸变化，不会无限重试。主窗口 `OnMove`、`DpiChanged` 和最大化前更新当前屏幕的 `MaximizedBounds`，不再在每次 `OnResize` 中重复查询屏幕。
 - 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。列表统一使用 `HudListView`（通过 WinForms 自身的双缓冲属性启用原生 `LVS_EX_DOUBLEBUFFER`，避免原生 ListView 在 `HandleCreated` 后重建扩展样式时丢失该位）；使用深色自绘行、缓存的 GDI 资源和每行一次背景填充；列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
 - 服务器富行使用 `HudRichListView`（继承 `HudListView`）。它通过透明的 `SmallImageList` 取得固定行高，并由 `ServerListPainter` 自绘单元格、`MapThumbnailCache` 按地图缓存解码后的内嵌源图并按设备像素缓存地图牌；未知地图绘制占位牌。覆盖 `OnDrawItem`/`OnDrawSubItem` 以避开 `UiTheme.ApplyListView` 的通用 OwnerDraw 处理，表头和填充列仍复用主题绘制。在线行含地图/模式、状态、玩家、延迟和 NAT 列，局域网行含地图/模式、状态、玩家和延迟列；延迟值按 `<50 ms` 绿色、`50–100 ms` 橙色、`>100 ms` 红色显示，无结果用静默的 `—`。地图图来源和版权说明见 [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md)。

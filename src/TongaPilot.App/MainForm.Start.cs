@@ -967,6 +967,11 @@ public sealed partial class MainForm
         // 解锁/锁定会同时改变页面集合、指令轨按钮和状态文本；一次整窗
         // 失效确保这些同步发生的布局变化不会留下遗漏的子窗口表面。
         Invalidate(true);
+
+        if (show)
+            SchedulePagePrewarm();
+        else
+            _prewarmer?.Reset();
     }
 
     private void NotifyFeatureAccessChanged()

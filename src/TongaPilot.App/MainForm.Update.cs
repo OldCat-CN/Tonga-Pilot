@@ -64,7 +64,8 @@ public sealed partial class MainForm
         try
         {
             var client = new LauncherUpdateClient(_launcherUpdateHttp, repository);
-            var manifest = await client.FetchLatestAsync(cancellation.Token).ConfigureAwait(true);
+            var check = await client.FetchLatestAsync(cancellation.Token).ConfigureAwait(true);
+            var manifest = check.Manifest;
             if (checkVersion != _launcherUpdateCheckVersion || _closing || IsDisposed)
                 return;
 
@@ -75,7 +76,11 @@ public sealed partial class MainForm
             _launcherUpdateManifest = manifest;
             _launcherUpdateAsset = asset;
             _launcherUpdateCheckedRepository = repository;
-            _launcherUpdateCard.ApplyCheckResult(manifest, asset, updateAvailable);
+            _launcherUpdateCard.ApplyCheckResult(
+                manifest,
+                asset,
+                updateAvailable,
+                check.ManifestUpdatedAtUtc);
             _log.Info($"Launcher update check: latest {manifest.Version} from {repository.Url}" +
                       $" (available={updateAvailable}, flavor={flavor ?? "unknown"}, " +
                       $"asset={asset?.FileName ?? "none"}).");

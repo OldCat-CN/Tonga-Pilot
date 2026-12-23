@@ -34,6 +34,7 @@
   "更新失败，现有文件未被替换。": "Update failed. The existing files were not replaced.",
   "此版本未提供更新说明。": "This release has no update notes.",
   "v{0} 更新日志": "v{0} release notes",
+  "更新于 {0}": "Updated {0}",
   "Tonga-Pilot 更新": "Tonga-Pilot Update",
   "请先返回启动页，完全退出游戏后再更新启动器。": "Return to the start page and fully exit the game before updating the launcher.",
   "正在启动、清理或操作人机插件，请完成后再更新启动器。": "A launch, cleanup, or bot plugin operation is in progress. Finish it before updating the launcher.",

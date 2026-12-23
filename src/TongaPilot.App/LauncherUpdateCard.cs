@@ -34,6 +34,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     private readonly Label _latestValue = new();
     private readonly Label _sourceLabel = new();
     private readonly Label _notesHeading = new();
+    private readonly Label _updatedLabel = new();
     private readonly Label _detailLabel = new();
     private readonly UiTextBox _notes = new();
     private readonly HudProgressBar _progress = new();
@@ -46,6 +47,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     private LauncherUpdateRepository _repository = LauncherUpdateRepository.Default;
     private LauncherReleaseManifest? _manifest;
     private LauncherReleaseAsset? _asset;
+    private DateTimeOffset? _manifestUpdatedAtUtc;
     private bool _updateAvailable;
     private string? _messageSource;
     private object?[] _messageArgs = Array.Empty<object?>();
@@ -210,14 +212,37 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         sourceRow.Controls.Add(_releaseButton, 1, 0);
         layout.Controls.Add(sourceRow, 0, 2);
 
+        var notesHeadingRow = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0, 12, 0, 5)
+        };
+        notesHeadingRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        notesHeadingRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _notesHeading.AutoSize = true;
         _notesHeading.ForeColor = UiTheme.TextSecondary;
         _notesHeading.Font = UiTheme.BodyFont;
-        _notesHeading.Margin = new Padding(0, 12, 0, 5);
-        layout.Controls.Add(_notesHeading, 0, 3);
+        _notesHeading.Margin = new Padding(0);
+        _notesHeading.Anchor = AnchorStyles.Left;
+        notesHeadingRow.Controls.Add(_notesHeading, 0, 0);
+        _updatedLabel.AutoSize = true;
+        _updatedLabel.ForeColor = UiTheme.TextMuted;
+        _updatedLabel.Font = UiTheme.BodyFont;
+        _updatedLabel.Margin = new Padding(8, 0, 0, 0);
+        _updatedLabel.Anchor = AnchorStyles.Right;
+        _updatedLabel.TextAlign = ContentAlignment.MiddleRight;
+        _updatedLabel.Visible = false;
+        notesHeadingRow.Controls.Add(_updatedLabel, 1, 0);
+        layout.Controls.Add(notesHeadingRow, 0, 3);
 
         _notes.Multiline = true;
         _notes.ReadOnly = true;
+        _notes.DisplayOnly = true;
         _notes.WordWrap = true;
         _notes.ScrollBars = ScrollBars.Vertical;
         _notes.Dock = DockStyle.Fill;
@@ -311,9 +336,11 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _messageArgs = Array.Empty<object?>();
         _messageColor = UiTheme.TextMuted;
         _latestValue.Text = "—";
+        _manifestUpdatedAtUtc = null;
         _notes.Text = Loc.T("检查更新后在此显示版本更新日志。");
         _notesHeading.Tag = "更新日志";
         _notesHeading.Text = Loc.T("更新日志");
+        RefreshUpdatedLabel();
         ApplyState();
     }
 
@@ -329,15 +356,18 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     public void ApplyCheckResult(
         LauncherReleaseManifest manifest,
         LauncherReleaseAsset? asset,
-        bool updateAvailable)
+        bool updateAvailable,
+        DateTimeOffset? manifestUpdatedAtUtc = null)
     {
         _manifest = manifest;
         _asset = asset;
+        _manifestUpdatedAtUtc = manifestUpdatedAtUtc;
         _updateAvailable = updateAvailable && asset is not null;
         _latestValue.Text = "v" + manifest.Version;
         _notesHeading.Tag = null;
         _notesHeading.Text = Loc.F("v{0} 更新日志", manifest.Version.ToString());
         _notes.Text = FormatReleaseNotes(manifest.Notes);
+        RefreshUpdatedLabel();
         _progressActive = false;
         _progressPercent = null;
         if (!updateAvailable)
@@ -449,7 +479,24 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
             _notesHeading.Text = Loc.F("v{0} 更新日志", _manifest.Version.ToString());
             _notes.Text = FormatReleaseNotes(_manifest.Notes);
         }
+        RefreshUpdatedLabel();
         ApplyState();
+    }
+
+    private void RefreshUpdatedLabel()
+    {
+        if (_manifestUpdatedAtUtc is not { } updatedAtUtc)
+        {
+            _updatedLabel.Text = string.Empty;
+            _updatedLabel.Visible = false;
+            return;
+        }
+
+        var local = updatedAtUtc.ToLocalTime();
+        _updatedLabel.Text = Loc.F(
+            "更新于 {0}",
+            local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
+        _updatedLabel.Visible = true;
     }
 
     public void SetIdleLabels()

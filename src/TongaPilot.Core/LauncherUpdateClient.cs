@@ -12,6 +12,15 @@ namespace TongaPilot.Core;
 public sealed record LauncherUpdateDownloadProgress(long BytesReceived, long? TotalBytes);
 
 /// <summary>
+/// Result of reading the latest official release manifest. The timestamp is
+/// the manifest asset's HTTP Last-Modified value, which does not require the
+/// rate-limited GitHub REST API.
+/// </summary>
+public sealed record LauncherUpdateCheckResult(
+    LauncherReleaseManifest Manifest,
+    DateTimeOffset? ManifestUpdatedAtUtc);
+
+/// <summary>
 /// Network client for the manifest and release archive. It deliberately uses
 /// the releases/latest/download asset endpoint instead of the GitHub REST API,
 /// so self-update checks do not consume unauthenticated API quota.
@@ -30,7 +39,7 @@ public sealed class LauncherUpdateClient
 
     public LauncherUpdateRepository Repository => _repository;
 
-    public async Task<LauncherReleaseManifest> FetchLatestAsync(CancellationToken cancellationToken = default)
+    public async Task<LauncherUpdateCheckResult> FetchLatestAsync(CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, _repository.ManifestUrl);
         request.Headers.Accept.ParseAdd("application/json");
@@ -43,6 +52,8 @@ public sealed class LauncherUpdateClient
 
         if (response.Content.Headers.ContentLength is > MaxManifestBytes)
             throw new InvalidDataException("The update manifest response is too large.");
+
+        var updatedAt = response.Content.Headers.LastModified;
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
         using var memory = new MemoryStream();
@@ -57,7 +68,9 @@ public sealed class LauncherUpdateClient
             await memory.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
-        return LauncherReleaseManifest.Parse(Encoding.UTF8.GetString(memory.ToArray()));
+        return new LauncherUpdateCheckResult(
+            LauncherReleaseManifest.Parse(Encoding.UTF8.GetString(memory.ToArray())),
+            updatedAt);
     }
 
     public async Task DownloadAndVerifyAsync(

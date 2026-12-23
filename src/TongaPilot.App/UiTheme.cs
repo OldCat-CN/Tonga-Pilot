@@ -660,6 +660,27 @@ internal static class UiTheme
         try { SetWindowTheme(hWnd, "DarkMode_Explorer", "ScrollBar"); } catch { }
     }
 
+    /// <summary>
+    /// Dark theme for a multiline EDIT window. Passing the "ScrollBar" sub-ID
+    /// list to a native multiline edit makes Windows lose the already-painted
+    /// text on a partial scroll and repaint only the newly exposed strip, so
+    /// text boxes must use the theme without a sub-ID list. The scrollbar is
+    /// still painted dark in this form.
+    /// </summary>
+    internal static void ApplyDarkEditTheme(Control control)
+    {
+        if (control is null || control.IsDisposed || !control.IsHandleCreated)
+            return;
+        ApplyDarkEditTheme(control.Handle);
+    }
+
+    internal static void ApplyDarkEditTheme(IntPtr hWnd)
+    {
+        if (hWnd == IntPtr.Zero)
+            return;
+        try { SetWindowTheme(hWnd, "DarkMode_Explorer", null); } catch { }
+    }
+
     private static void EnableDarkControlTheme(Control control, string theme)
     {
         control.HandleCreated += (_, _) => ApplyDarkControlTheme(control, theme);

@@ -79,18 +79,25 @@ internal static partial class Program
         Directory.CreateDirectory(root);
         try
         {
+            var manifestUpdatedAt = new DateTimeOffset(2026, 12, 23, 17, 12, 20, TimeSpan.Zero);
             var handler = new StubHandler(request =>
             {
                 if (request.RequestUri!.AbsoluteUri == repository.ManifestUrl)
-                    return JsonResponse(json);
+                {
+                    var response = JsonResponse(json);
+                    response.Content.Headers.LastModified = manifestUpdatedAt;
+                    return response;
+                }
                 if (request.RequestUri.AbsoluteUri == repository.AssetUrl(manifest.Tag, asset.FileName))
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
                 return new HttpResponseMessage(HttpStatusCode.NotFound);
             });
             using var client = new HttpClient(handler);
             var updateClient = new LauncherUpdateClient(client, repository);
-            var checkedManifest = await updateClient.FetchLatestAsync();
-            Check(checkedManifest.Version == manifest.Version, "manifest fetch should use the latest-release URL");
+            var check = await updateClient.FetchLatestAsync();
+            Check(check.Manifest.Version == manifest.Version &&
+                  check.ManifestUpdatedAtUtc == manifestUpdatedAt,
+                "manifest fetch should use the latest-release URL and expose the manifest Last-Modified time");
 
             var destination = Path.Combine(root, asset.FileName);
             await updateClient.DownloadAndVerifyAsync(manifest, asset, destination);

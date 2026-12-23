@@ -644,17 +644,23 @@ public sealed partial class MainForm : Form, ILauncherHost
         UiTheme.CenterFlowChildren(versionFlow);
         UiTheme.ApplyToPage(versionFlow);
 
-        // 帮助和语言选择固定在状态栏右侧，帮助位于语言左侧。
-        var languageFlow = new FlowLayoutPanel
+        // 帮助和语言选择固定在状态栏右侧，帮助位于语言左侧。使用单行
+        // TableLayoutPanel 并让每个子控件按垂直居中锚定，避免 FlowLayoutPanel
+        // 的自动边距把短文本推到组合框上方。
+        var languageGroup = new TableLayoutPanel
         {
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            WrapContents = false,
-            FlowDirection = FlowDirection.LeftToRight,
+            ColumnCount = 3,
+            RowCount = 1,
             BackColor = Color.Transparent,
             Anchor = AnchorStyles.Right,
             Margin = new Padding(0)
         };
+        languageGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        languageGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        languageGroup.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        languageGroup.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         var helpLink = new LinkLabel
         {
             Text = "帮助",
@@ -672,8 +678,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             Margin = new Padding(0, 0, 14, 0)
         };
         helpLink.LinkClicked += (_, _) => ShowFeaturePage(PageIds.Help);
-        languageFlow.Controls.Add(helpLink);
-        languageFlow.Controls.Add(new Label
+        UiTheme.CenterRowControl(helpLink, stretchWidth: false);
+        languageGroup.Controls.Add(helpLink, 0, 0);
+        var languageLabel = new Label
         {
             Text = "语言",
             AutoSize = true,
@@ -681,7 +688,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             ForeColor = UiTheme.TextSecondary,
             Font = UiTheme.MonoFont,
             Margin = new Padding(0, 0, 8, 0)
-        });
+        };
+        UiTheme.CenterRowControl(languageLabel, stretchWidth: false);
+        languageGroup.Controls.Add(languageLabel, 1, 0);
         _statusLanguageCombo = new HudComboBox
         {
             Width = 140,
@@ -692,16 +701,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         foreach (var option in LauncherLocalization.SupportedLanguages)
             _statusLanguageCombo.Items.Add(option);
         _statusLanguageCombo.SelectedIndexChanged += (_, _) => OnLanguageSelectionChanged(_statusLanguageCombo);
-        languageFlow.Controls.Add(_statusLanguageCombo);
-        UiTheme.CenterFlowChildren(languageFlow);
-        UiTheme.ApplyToPage(languageFlow);
+        UiTheme.CenterRowControl(_statusLanguageCombo, stretchWidth: false);
+        languageGroup.Controls.Add(_statusLanguageCombo, 2, 0);
+        UiTheme.ApplyToPage(languageGroup);
 
         strip.Controls.Add(_gameStatusLabel, 0, 0);
         strip.Controls.Add(MakeStatusSeparator(), 1, 0);
         strip.Controls.Add(_rconStatusLabel, 2, 0);
         strip.Controls.Add(MakeStatusSeparator(), 3, 0);
         strip.Controls.Add(versionFlow, 4, 0);
-        strip.Controls.Add(languageFlow, 6, 0);
+        strip.Controls.Add(languageGroup, 6, 0);
         _statusStrip = strip;
         return strip;
     }

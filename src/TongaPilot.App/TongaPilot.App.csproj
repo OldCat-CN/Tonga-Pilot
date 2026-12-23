@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
@@ -12,15 +12,21 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
-    <Version>1.1.5</Version>
+    <Version>1.1.6</Version>
     <Authors>Tonga-Pilot</Authors>
     <Product>Tonga-Pilot</Product>
     <AssemblyTitle>Tonga-Pilot</AssemblyTitle>
     <Description>Tonga-Pilot independent launcher shell for the TONGA Battlefield V runtime.</Description>
+    <LauncherUpdateFlavor Condition="'$(LauncherUpdateFlavor)' == '' and '$(SelfContained)' == 'true'">self-contained</LauncherUpdateFlavor>
+    <LauncherUpdateFlavor Condition="'$(LauncherUpdateFlavor)' == ''">framework-dependent</LauncherUpdateFlavor>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\TongaPilot.Core\TongaPilot.Core.csproj" />
+    <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
+      <_Parameter1>LauncherUpdateFlavor</_Parameter1>
+      <_Parameter2>$(LauncherUpdateFlavor)</_Parameter2>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>

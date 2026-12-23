@@ -16,6 +16,12 @@ internal static class Program
     private static void Main(string[] args)
     {
         StartupWatch.Restart();
+        if (LauncherUpdateApplyHost.TryGetPlanPath(args, out var updatePlanPath))
+        {
+            LauncherUpdateApplyHost.Run(updatePlanPath);
+            return;
+        }
+
         ApplicationConfiguration.Initialize();
 
         var paths = AppPaths.Default;

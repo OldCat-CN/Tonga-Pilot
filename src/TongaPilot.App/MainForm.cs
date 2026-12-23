@@ -1126,6 +1126,10 @@ public sealed partial class MainForm : Form, ILauncherHost
             return;
         }
 
+        ShowLauncherUpdateResultIfAny();
+        CleanupLauncherUpdateCache();
+        if (_settings.AutoCheckLauncherUpdates)
+            _ = CheckLauncherUpdatesAsync(manual: false);
         _ = CheckBotPluginUpdatesAsync(manual: false);
 
         SchedulePagePrewarm();
@@ -1344,6 +1348,7 @@ public sealed partial class MainForm : Form, ILauncherHost
                 _startGameButton.RefreshLocalization();
 
             _botPluginCard?.RefreshLanguage();
+            _launcherUpdateCard?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
             // map/mode selections. The shell never touches page controls.
@@ -1384,6 +1389,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         {
             if (!_closing && !TryValidateBotPluginRepository(showError: true))
                 return false;
+            if (!_closing && !TryValidateLauncherUpdateRepository(showError: true))
+                return false;
 
             var previousRepository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
             var repository = previousRepository;
@@ -1400,14 +1407,45 @@ public sealed partial class MainForm : Form, ILauncherHost
                 return false;
             }
 
+            var previousLauncherUpdateRepository =
+                LauncherUpdateRepository.Resolve(_settings.LauncherUpdateRepositoryUrl);
+            var launcherUpdateRepository = previousLauncherUpdateRepository;
+            if (LauncherUpdateRepository.TryParse(_launcherUpdateRepositoryBox.Text,
+                    out var parsedLauncherUpdateRepository) &&
+                parsedLauncherUpdateRepository is not null)
+            {
+                launcherUpdateRepository = parsedLauncherUpdateRepository;
+            }
+            var launcherUpdateRepositoryChanged = !string.Equals(
+                previousLauncherUpdateRepository.Url,
+                launcherUpdateRepository.Url,
+                StringComparison.OrdinalIgnoreCase);
+            if (launcherUpdateRepositoryChanged && _launcherUpdateOperationRunning && !_closing)
+            {
+                UiMessageBox.Show(this,
+                    Loc.T("启动器更新操作进行中，请完成后再更换更新仓库。"),
+                    Loc.T("更新仓库"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+            var autoCheckLauncherUpdates = _launcherUpdateAutoCheck.Checked;
+            var autoCheckLauncherUpdatesChanged =
+                autoCheckLauncherUpdates != _settings.AutoCheckLauncherUpdates;
+
             _settings.BfvPath = _bfvPathBox.Text.Trim();
             _settings.TongaDllPath = _dllPathBox.Text.Trim();
             _settings.BotPluginRepositoryUrl = repository.Url;
+            _settings.LauncherUpdateRepositoryUrl = launcherUpdateRepository.Url;
+            _settings.AutoCheckLauncherUpdates = autoCheckLauncherUpdates;
             _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
             _settings.ControlPort = (int)_controlPortNumeric.Value;
             _settings.RconAuthTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
             if (!_closing && !string.Equals(_botPluginRepositoryBox.Text, repository.Url, StringComparison.Ordinal))
                 _botPluginRepositoryBox.Text = repository.Url;
+            if (!_closing && !string.Equals(_launcherUpdateRepositoryBox.Text,
+                    launcherUpdateRepository.Url, StringComparison.Ordinal))
+            {
+                _launcherUpdateRepositoryBox.Text = launcherUpdateRepository.Url;
+            }
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);
@@ -1417,6 +1455,13 @@ public sealed partial class MainForm : Form, ILauncherHost
                     OnBotPluginRepositoryChanged();
                 else
                     RefreshBotPluginLocalState();
+                if (launcherUpdateRepositoryChanged)
+                    OnLauncherUpdateRepositoryChanged();
+                else if (autoCheckLauncherUpdates && autoCheckLauncherUpdatesChanged &&
+                         !_launcherUpdateOperationRunning)
+                {
+                    _ = CheckLauncherUpdatesAsync(manual: false);
+                }
             }
             return true;
         }
@@ -1429,7 +1474,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (_shellInitialized && !_closing && !_pages.ConfirmClose())
+        if (!_launcherUpdateApplying && _shellInitialized && !_closing && !_pages.ConfirmClose())
         {
             e.Cancel = true;
             return;
@@ -1447,6 +1492,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         _prewarmer = null;
         if (_shellInitialized)
             SaveLauncherSettingsFromUi();
+        DisposeLauncherUpdateResources();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
         _joinedRoom.Clear();

@@ -17,6 +17,9 @@ public sealed partial class MainForm
     private string? _dllHashCacheValue;
     private string? _dllHashCacheError;
     private int _dllHashUpdateVersion;
+    private UiTextBox _launcherUpdateRepositoryBox = null!;
+    private Label _launcherUpdateRepositoryError = null!;
+    private UiCheckBox _launcherUpdateAutoCheck = null!;
 
     private LauncherTabPage BuildSettingsTab()
     {
@@ -50,6 +53,63 @@ public sealed partial class MainForm
         };
         root.Controls.Add(pageTitle, 0, row);
         root.SetColumnSpan(pageTitle, 3);
+        row++;
+
+        var updateTitle = MakeSectionTitle("启动器更新");
+        root.Controls.Add(updateTitle, 0, row);
+        root.SetColumnSpan(updateTitle, 3);
+        row++;
+
+        _launcherUpdateRepositoryBox = new UiTextBox { Dock = DockStyle.Fill };
+        _launcherUpdateRepositoryBox.TextChanged += (_, _) => ClearLauncherUpdateRepositoryError();
+        _launcherUpdateRepositoryBox.Leave += (_, _) => TryValidateLauncherUpdateRepository(showError: true);
+        var resetLauncherUpdateRepositoryButton = UiFactory.MakeSmallButton("恢复默认");
+        resetLauncherUpdateRepositoryButton.Click += (_, _) =>
+        {
+            _launcherUpdateRepositoryBox.Text = LauncherUpdateRepository.DefaultUrl;
+            ClearLauncherUpdateRepositoryError();
+        };
+        AddPathRow(root, row++, "更新仓库", _launcherUpdateRepositoryBox,
+            resetLauncherUpdateRepositoryButton);
+
+        _launcherUpdateRepositoryError = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.Error,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        root.Controls.Add(_launcherUpdateRepositoryError, 1, row);
+        root.SetColumnSpan(_launcherUpdateRepositoryError, 2);
+        row++;
+        var launcherUpdateHint = new Label
+        {
+            Text = "仅支持 GitHub 正式 Release；更新包含可执行文件，请只使用可信仓库。",
+            Tag = "仅支持 GitHub 正式 Release；更新包含可执行文件，请只使用可信仓库。",
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        root.Controls.Add(launcherUpdateHint, 1, row);
+        root.SetColumnSpan(launcherUpdateHint, 2);
+        row++;
+
+        _launcherUpdateAutoCheck = new UiCheckBox
+        {
+            Text = "启动时自动检查更新",
+            Tag = "启动时自动检查更新",
+            AutoSize = true,
+            Checked = true,
+            Margin = new Padding(0, 4, 0, 4)
+        };
+        root.Controls.Add(new Label
+        {
+            Text = "更新检查",
+            Tag = "更新检查",
+            AutoSize = true,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 0, 10, 0)
+        }, 0, row);
+        root.Controls.Add(_launcherUpdateAutoCheck, 1, row);
         row++;
 
         var envTitle = MakeSectionTitle("环境与连接");
@@ -339,6 +399,10 @@ public sealed partial class MainForm
     {
         _botPluginRepositoryBox.Text = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url;
         ClearBotPluginRepositoryError();
+        _launcherUpdateRepositoryBox.Text =
+            LauncherUpdateRepository.Resolve(_settings.LauncherUpdateRepositoryUrl).Url;
+        _launcherUpdateAutoCheck.Checked = _settings.AutoCheckLauncherUpdates;
+        ClearLauncherUpdateRepositoryError();
         _configPathLabel.Text = _paths.ConfigPath;
         _launcherSettingsPathLabel.Text = _paths.LauncherSettingsPath;
         _logPathLabel.Text = _paths.LauncherLogPath;
@@ -393,6 +457,29 @@ public sealed partial class MainForm
             return;
         _botPluginRepositoryError.Tag = null;
         _botPluginRepositoryError.Text = string.Empty;
+    }
+
+    private bool TryValidateLauncherUpdateRepository(bool showError)
+    {
+        if (LauncherUpdateRepository.TryParse(_launcherUpdateRepositoryBox.Text, out _))
+        {
+            ClearLauncherUpdateRepositoryError();
+            return true;
+        }
+        if (!showError)
+            return false;
+        const string source = "请输入有效的 GitHub 仓库地址（owner/repo 或 HTTPS）。";
+        _launcherUpdateRepositoryError.Tag = source;
+        _launcherUpdateRepositoryError.Text = Loc.T(source);
+        return false;
+    }
+
+    private void ClearLauncherUpdateRepositoryError()
+    {
+        if (_launcherUpdateRepositoryError is null || _launcherUpdateRepositoryError.IsDisposed)
+            return;
+        _launcherUpdateRepositoryError.Tag = null;
+        _launcherUpdateRepositoryError.Text = string.Empty;
     }
 
     private void SyncLanguageSelectors()
@@ -789,6 +876,10 @@ public sealed partial class MainForm
             sb.AppendLine("BFV path: " + (_bfvPathBox.Text.Trim().Length == 0 ? "(not set)" : _bfvPathBox.Text.Trim()));
             sb.AppendLine("Bot plugin repository: " +
                           BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url);
+            sb.AppendLine("Launcher update repository: " +
+                          LauncherUpdateRepository.Resolve(_settings.LauncherUpdateRepositoryUrl).Url);
+            sb.AppendLine("Auto check launcher updates: " +
+                          (_settings.AutoCheckLauncherUpdates ? "yes" : "no"));
             var running = BfvLocator.FindRunning();
             sb.AppendLine("Running BFV: " + (running is null
                 ? "no"

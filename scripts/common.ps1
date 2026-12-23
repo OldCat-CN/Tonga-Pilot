@@ -366,6 +366,7 @@ function Get-TongaPilotPublishTargets {
             Name                 = 'Tonga-Pilot'
             SelfContained        = $false
             IncludeNativeLibraries = $false
+            UpdateFlavor         = 'framework-dependent'
         }
     }
     if ($Mode -eq 'Both' -or $Mode -eq 'SelfContained') {
@@ -373,6 +374,7 @@ function Get-TongaPilotPublishTargets {
             Name                 = 'Tonga-Pilot-selfcontained'
             SelfContained        = $true
             IncludeNativeLibraries = $true
+            UpdateFlavor         = 'self-contained'
         }
     }
 
@@ -487,6 +489,7 @@ function Invoke-TongaPilotPublish {
         if ($target.IncludeNativeLibraries) {
             $publishArguments += '-p:IncludeNativeLibrariesForSelfExtract=true'
         }
+        $publishArguments += "-p:LauncherUpdateFlavor=$($target.UpdateFlavor)"
         $publishArguments += @('-o', $distDirectory)
         $publishArguments += $scmArguments
 

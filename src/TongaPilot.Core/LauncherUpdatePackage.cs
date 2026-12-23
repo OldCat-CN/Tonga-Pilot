@@ -1,0 +1,176 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+
+namespace TongaPilot.Core;
+
+public sealed record LauncherUpdateFile(string RelativePath, long Size, string Sha256);
+
+/// <summary>
+/// Safely expands a verified update archive into a staging directory and
+/// returns the exact file list that the helper process must verify again
+/// before replacing installed files.
+/// </summary>
+public static class LauncherUpdatePackage
+{
+    public const string ExecutableName = "TongaPilotLauncher.exe";
+    public const string RuntimeFileName = "Tonga.dll";
+    public const int MaxEntries = 4096;
+    public const long MaxExpandedBytes = 512L * 1024 * 1024;
+
+    public static IReadOnlyList<LauncherUpdateFile> Extract(
+        string archivePath,
+        string destinationDirectory,
+        LauncherReleaseManifest manifest)
+    {
+        if (!File.Exists(archivePath))
+            throw new FileNotFoundException("Update archive not found.", archivePath);
+
+        var destination = Path.GetFullPath(destinationDirectory);
+        Directory.CreateDirectory(destination);
+
+        var files = new List<LauncherUpdateFile>();
+        var totalBytes = 0L;
+        using var archive = ZipFile.OpenRead(archivePath);
+        if (archive.Entries.Count > MaxEntries)
+            throw new InvalidDataException("The update archive contains too many entries.");
+
+        foreach (var entry in archive.Entries)
+        {
+            if (string.IsNullOrEmpty(entry.FullName) || entry.FullName.EndsWith("/", StringComparison.Ordinal))
+                continue;
+
+            var relative = NormalizePath(entry.FullName);
+            if (relative is null)
+                throw new InvalidDataException("The update archive contains an unsafe path.");
+
+            if (IsUserManagedPath(relative))
+                continue;
+
+            if (IsSymbolicLink(entry))
+                throw new InvalidDataException("The update archive contains a symbolic link.");
+
+            if (entry.Length < 0 || totalBytes + entry.Length > MaxExpandedBytes)
+                throw new InvalidDataException("The update archive expands beyond the safe size limit.");
+            totalBytes += entry.Length;
+
+            var target = SafeTargetPath(destination, relative);
+            var parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+            entry.ExtractToFile(target, overwrite: true);
+            files.Add(new LauncherUpdateFile(relative, entry.Length, string.Empty));
+        }
+
+        var executable = files.FirstOrDefault(file =>
+            string.Equals(file.RelativePath, ExecutableName, StringComparison.OrdinalIgnoreCase));
+        if (executable is null)
+            throw new InvalidDataException("The update archive does not contain TongaPilotLauncher.exe.");
+        var runtime = files.FirstOrDefault(file =>
+            string.Equals(file.RelativePath, RuntimeFileName, StringComparison.OrdinalIgnoreCase));
+        if (runtime is null)
+            throw new InvalidDataException("The update archive does not contain Tonga.dll.");
+
+        var result = new List<LauncherUpdateFile>(files.Count);
+        foreach (var file in files)
+        {
+            var path = SafeTargetPath(destination, file.RelativePath);
+            var info = new FileInfo(path);
+            var hash = ComputeSha256(path);
+            result.Add(new LauncherUpdateFile(file.RelativePath, info.Length, hash));
+        }
+
+        var runtimeFile = result.First(file =>
+            string.Equals(file.RelativePath, RuntimeFileName, StringComparison.OrdinalIgnoreCase));
+        if (!string.Equals(runtimeFile.Sha256, manifest.RuntimeSha256, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The update archive Tonga.dll does not match the manifest runtime hash.");
+
+        var executablePath = SafeTargetPath(destination, ExecutableName);
+        var productVersion = FileVersionInfo.GetVersionInfo(executablePath).ProductVersion;
+        if (!LauncherSemanticVersion.TryParse(productVersion, out var executableVersion) ||
+            executableVersion != manifest.Version)
+        {
+            throw new InvalidDataException(
+                "The update archive launcher version does not match the manifest.");
+        }
+
+        return result;
+    }
+
+    public static string ComputeSha256(string path)
+    {
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    public static bool IsSafeRelativePath(string? relative)
+    {
+        if (string.IsNullOrWhiteSpace(relative))
+            return false;
+        if (Path.IsPathRooted(relative) || relative.StartsWith("/", StringComparison.Ordinal) ||
+            relative.StartsWith("\\", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var segments = relative.Replace('\\', '/').Split('/');
+        if (segments.Length == 0)
+            return false;
+        return segments.All(segment =>
+            segment.Length > 0 && segment is not ("." or "..") &&
+            segment.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
+    }
+
+    public static string SafeTargetPath(string rootDirectory, string relativePath)
+    {
+        var root = Path.GetFullPath(rootDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var target = Path.GetFullPath(Path.Combine(root, relativePath.Replace('/', Path.DirectorySeparatorChar)));
+        var prefix = root + Path.DirectorySeparatorChar;
+        if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("A path escapes its staging directory.");
+        return target;
+    }
+
+    private static string? NormalizePath(string value)
+    {
+        if (string.IsNullOrEmpty(value) || value.StartsWith("/", StringComparison.Ordinal) ||
+            value.StartsWith("\\", StringComparison.Ordinal))
+        {
+            return null;
+        }
+        var relative = value.Replace('\\', '/');
+        if (relative.Length == 0 || relative.IndexOf(':') >= 0)
+            return null;
+        var segments = relative.Split('/');
+        if (segments.Any(segment => segment is "" or "." or ".."))
+            return null;
+        return string.Join('/', segments);
+    }
+
+    /// <summary>
+    /// Files that belong to the user or to a separately updatable component.
+    /// The launcher self-updater updates the executable, runtime and bundled
+    /// libraries, but never portable user data or the bot plugin tree (which
+    /// has its own three-way merge updater).
+    /// </summary>
+    public static bool IsUserManagedPath(string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath))
+            return false;
+        var normalized = relativePath.Replace('\\', '/');
+        return normalized is "settings.json" or "launcher.log" or "update-result.json" ||
+               string.Equals(normalized, "bots", StringComparison.OrdinalIgnoreCase) ||
+               normalized.StartsWith("bots/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsSymbolicLink(ZipArchiveEntry entry)
+    {
+        var mode = (entry.ExternalAttributes >> 16) & 0xF000;
+        return mode == 0xA000;
+    }
+}

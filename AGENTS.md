@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.5，开发版本，尚未发布为稳定版；最新 release 版本 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新功能仍在开发中，当前版本尚未提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.6，开发版本，尚未发布为稳定版；最新 release 版本 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，但尚未随 release 发布。
 
 - 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
 - 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。
@@ -47,7 +47,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 功能页只有在“启动游戏”完成流程且本地控制连接认证成功后才可解锁；断开、返回启动页或退出时重新锁定并清理会话。
 - EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。
 - 不自动关闭 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
-- 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态，也不迁移 TONGA 运行时数据；启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。
+- 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态，也不迁移 TONGA 运行时数据；启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序和随附运行时，不修改用户数据、游戏目录、`%APPDATA%\TONGA` 或人机插件目录；禁止自动提权或单独下载运行时。
 - 不注册 `tonga://` 协议处理程序；它只作为房间链接解析。
 - 真实 BFV、EAAC、RCON 或双机局域网验证只能在用户明确要求后使用其本机环境进行；常规自动化必须保持离线、可重复。细节与不变量见 `docs/TONGA运行时接口与行为约束.md`、`docs/局域网运行时模式.md` 等文档。
 

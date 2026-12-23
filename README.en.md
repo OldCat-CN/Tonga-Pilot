@@ -21,7 +21,7 @@
 Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled LAN-patched runtime. The interface uses a dark HUD style and supports Simplified Chinese and English.
 
 > [!NOTE]
-> **Version status**: latest release version `1.0.1` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
+> **Version status**: latest release version `1.0.1` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese). Launcher automatic updates are implemented on the development branch but are not included in the `1.0.1` release yet; offline tests, the official Release manifest check, and a temporary-directory replacement/restart test are complete, while a real end-to-end network update to a newer release remains unverified.
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 
@@ -49,6 +49,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **LAN play**: Create, discover, and join LAN rooms on the same private IPv4 subnet. The host can change live settings, start a map, restart the round, manage players (switch sides/kick), and close the room.
 - **Bot count management**: Add or remove multiple bots at once within a room. Target options are “Balance teams”, “Allies”, or “Axis”. A specific faction only adjusts that team; when adding, each team can have at most 32 players, including human players.
 - **Bot plugin status and updates**: Install, uninstall, and update the bot plugin with one click; custom bot plugin repositories are supported.
+- **Launcher automatic updates**: The right side of the Start page shows release notes from the latest Release; updates are checked on startup and can be checked manually; the settings page configures the update repository and automatic startup checks. Fully exit Battlefield V before updating. After download and verification, the launcher closes, replaces the launcher files and bundled `Tonga.dll`, and restarts automatically; on failure the existing files are kept or restored. Launcher settings/logs, the `bots\` plugin directory, the game directory, and `%APPDATA%\TONGA` are not modified. Offline tests, the official Release manifest check, and a temporary-directory replacement/restart test are complete; a real end-to-end network update to a newer release remains unverified.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Bot behavior tuning**: Provides 20 visual controls that can adjust both teams together or one team at a time; all sliders start at their default midpoint. After updating and installing the integrated plugin and creating a new hosted match, you can confirm and apply changes in-game, read current values, or restore defaults. Only offline testing is complete; in-game results remain unverified. See [Bot Behavior](docs/Bot行为控制.md); the linked document is in Simplified Chinese.
 - **Language support**: Simplified Chinese and English.
@@ -77,7 +78,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - Click a room in the online room list to view details and join or spectate; after joining, you stay on the details page, “Console” appears at the top, and Back or Return to Main Menu asks for confirmation before leaving the room;
    - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page;
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page, install the plugin while not hosting, then create a hosted match again. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
-5. **Finishing and exiting**: From a page other than the Main Menu, use “Back” at the top to return step by step to the Main Menu, then click “Return to Launch Page” at the top of the Main Menu or close the launcher. Both disconnect the launcher and restore the anti-cheat file; the launcher does not force-close a running Battlefield V unless you confirm “Clean Up Background Processes” on the Start page.
+5. **Update the launcher**: The update card on the right side of the Start page checks the latest Release automatically according to the setting; you can also click “Check for updates”. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, closes, replaces the launcher files and bundled `Tonga.dll`, then restarts automatically. The “Launcher Update” section of the settings page changes the GitHub update repository and turns automatic startup checks off. Updating does not modify the game directory, `%APPDATA%\TONGA`, launcher settings/logs, or the `bots\` plugin directory.
+6. **Finishing and exiting**: From a page other than the Main Menu, use “Back” at the top to return step by step to the Main Menu, then click “Return to Launch Page” at the top of the Main Menu or close the launcher. Both disconnect the launcher and restore the anti-cheat file; the launcher does not force-close a running Battlefield V unless you confirm “Clean Up Background Processes” on the Start page.
 
 > [!TIP]
 > **LAN mode tip**: The host and all players must use the same version of Tonga-Pilot and the bundled `Tonga.dll` that supports LAN mode and ships with the launcher. Only the same private IPv4 subnet is supported; allow Private network access when Windows Firewall first prompts. The game still requires EA/Steam sign-in.
@@ -99,7 +101,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [ ] Restrict weapons/vehicles for bots
 - [ ] Fix vehicle list loading
 - [ ] Bot vehicle yielding
-- [ ] Automatic updates (in development)
+- [x] Launcher automatic updates
 - [ ] Mod support
 
 ---
@@ -115,7 +117,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 └── bots\\Tonga-Bots\\       # Bundled Bot plugin; install explicitly to adjust bots in a hosted match
 
 %LOCALAPPDATA%\TongaPilot\   # Launcher-owned data
-├── settings.json            # Global preferences (launch method, bot plugin repository URL, room list page size; no host or RCON passwords)
+├── settings.json            # Global preferences (launch method, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
+├── updates\                 # Launcher update downloads, staging, and result file (managed by the launcher)
 ├── profiles\
 │   ├── room.json            # Room defaults (room name, map, mode, player count, tick rate, etc.; no join password)
 │   └── server-settings.json # 31 editable server rules plus unknown/custom lines (unimplemented official items are display-only)
@@ -130,7 +133,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ```
 
 - **Data locations and migration**: The launcher uses `%LOCALAPPDATA%\TongaPilot` by default. On first launch, it imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`; the old files are kept. Map/mode/proxy options in old settings are migrated to room defaults. TONGA runtime data is not copied to the launcher directory; `Tonga.cfg` host defaults and `ServerSettings.txt` must be imported explicitly in the UI, and join passwords or RCON passwords are not imported.
-- **`Tonga.dll` load priority**: `user-selected path` > `Tonga.dll beside the launcher` > `%APPDATA%\TONGA\Tonga.dll`. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. The current launcher version does not automatically delete or overwrite an old copy.
+- **`Tonga.dll` load priority**: `user-selected path` > `Tonga.dll beside the launcher` > `%APPDATA%\TONGA\Tonga.dll`. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the bundled copy beside the launcher after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
 
 ---
 

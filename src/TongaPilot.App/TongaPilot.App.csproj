@@ -24,11 +24,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="..\..\doc\Bot行为控制.md" Link="%(Filename)%(Extension)">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-      <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
-    </Content>
     <Content Include="..\..\bots\**\*" Exclude="..\..\bots\**\tests\**">
       <Link>bots\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

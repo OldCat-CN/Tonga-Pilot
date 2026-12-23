@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 12 886.40 112.00" width="886.40" height="112.00" role="img" aria-labelledby="title desc">
+  <title id="title">TONGA PILOT</title>
+  <desc id="desc">TONGA // PILOT artistic wordmark in cyan and ember orange, matching the launcher icon.</desc>
+  <metadata>Letterforms are outlined from Chakra Petch Bold (Copyright 2018 The Chakra Petch Project Authors), licensed under the SIL Open Font License 1.1. See tonga-pilot-wordmark.SOURCE.md.</metadata>
+  <defs>
+    <linearGradient id="cyan" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F3FDFF"/>
+      <stop offset="0.48" stop-color="#B9F7FF"/>
+      <stop offset="1" stop-color="#44D8F0"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFC977"/>
+      <stop offset="0.45" stop-color="#FF9A41"/>
+      <stop offset="1" stop-color="#E4551B"/>
+    </linearGradient>
+  </defs>
+  <path d="M24.00 120.00H543.81" stroke="#34D2EA" stroke-width="2.5" stroke-linecap="square"/>
+  <path d="M549.81 120.00H862.40" stroke="#F27C2B" stroke-width="2.5" stroke-linecap="square"/>
+  <g transform="translate(24.00 0) skewX(-6)" stroke="#03101A" stroke-width="7" stroke-linejoin="round" paint-order="stroke">
+    <path d="M26.88 33.8H1.8V20H68.28V33.8H43.2V104H26.88Z" fill="url(#cyan)"/>
+    <path d="M80.68 90.2V33.8L94.48 20H137.68L151.48 33.8V90.2L137.68 104H94.48ZM129.04 90.08 135.16 83.96V40.04L129.04 33.92H103.12L97 40.04V83.96L103.12 90.08Z" fill="url(#cyan)"/>
+    <path d="M169.88 20H184.52L221.96 77H222.2V20H237.92V104H223.28L185.84 47.12H185.6V104H169.88Z" fill="url(#cyan)"/>
+    <path d="M256.32 90.2V33.8L270.12 20H311.88L325.44 33.56V46.4H309.12V39.56L303.48 33.92H278.76L272.64 40.04V83.96L278.76 90.08H303.72L309.6 84.2V71.12H291.6V57.2H325.44V90.2L311.64 104H270.12Z" fill="url(#cyan)"/>
+    <path d="M366.16 20H381.04L411.76 104H395.2L388.36 85.4H358.84L352 104H335.44ZM384.76 71.96 373.6 40.04H373.36L362.56 71.96Z" fill="url(#cyan)"/>
+    <path d="M456.36 20.00L466.36 20.00L448.36 104.00L438.36 104.00Z" fill="url(#orange)"/>
+    <path d="M471.36 20.00L481.36 20.00L463.36 104.00L453.36 104.00Z" fill="url(#orange)"/>
+    <path d="M498.16 20H550.84L563.68 32.96V62.36L550.72 75.44H514.48V104H498.16ZM543.4 61.76 547.6 57.56V37.88L543.4 33.68H514.48V61.76Z" fill="url(#orange)"/>
+    <path d="M580.28 20H596.6V104H580.28Z" fill="url(#orange)"/>
+    <path d="M616.8 20H633.12V90.2H675.12V104H616.8Z" fill="url(#orange)"/>
+    <path d="M686.92 90.2V33.8L700.72 20H743.92L757.72 33.8V90.2L743.92 104H700.72ZM735.28 90.08 741.4 83.96V40.04L735.28 33.92H709.36L703.24 40.04V83.96L709.36 90.08Z" fill="url(#orange)"/>
+    <path d="M795.2 33.8H770.12V20H836.6V33.8H811.52V104H795.2Z" fill="url(#orange)"/>
+  </g>
+</svg>

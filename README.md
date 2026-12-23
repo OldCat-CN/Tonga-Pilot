@@ -1,6 +1,22 @@
-# Tonga-Pilot
+<h1 align="center">
+  <img src="src/TongaPilot.App/Assets/launcher-icon.svg" alt="Tonga-Pilot 项目图标" width="78" height="78"> <img src="src/TongaPilot.App/Assets/tonga-pilot-wordmark.svg" alt="TONGA PILOT" width="600">
+</h1>
 
-面向《战地 5》（Battlefield V）TONGA 运行时的独立开源启动器，适用于 **Windows 10 / 11 x64**。
+<p align="center">
+  面向《战地 5》（Battlefield V）TONGA 运行时的独立开源启动器，适用于 <strong>Windows 10 / 11 x64</strong>
+</p>
+
+<p align="center">
+  <a href="doc/development/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.0.1-blue?style=flat" alt="version 1.0.1"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/issues"><img src="https://img.shields.io/badge/issue-welcome-8b5cf6?style=flat" alt="Issue welcome"></a>
+</p>
+
+<p align="center">
+  简体中文 | <a href="README.en.md">English</a>
+</p>
 
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附的 LAN 补丁版运行时。界面为暗色 HUD 风格，支持简体中文与 English。
 
@@ -194,3 +210,13 @@ TongaPilot.sln
 《战地 5》、`Tonga.dll`、TONGA 官方服务及相关第三方组件各自归属其原有权利人与许可协议，本项目源码许可不自动覆盖上述第三方组件。
 
 启动器仅用于非商业社区使用，《战地 5》相关权利归 Electronic Arts Inc. / DICE 所有。
+
+---
+
+## Star 历史
+
+<p align="center">
+  <a href="https://star-history.com/#OldCat-CN/Tonga-Pilot&amp;Date">
+    <img src="https://api.star-history.com/svg?repos=OldCat-CN/Tonga-Pilot&amp;type=Date" alt="Tonga-Pilot Star 历史" width="800">
+  </a>
+</p>

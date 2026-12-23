@@ -147,7 +147,7 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest().upper()
 
 
-def compile_payload(source: Path, gcc: str, out_obj: Path) -> None:
+def compile_payload(source: Path, gcc: str, out_obj: Path, *, extra_flags=()) -> None:
     command = [
         gcc,
         "-c",
@@ -159,6 +159,7 @@ def compile_payload(source: Path, gcc: str, out_obj: Path) -> None:
         "-fno-stack-protector",
         "-mno-red-zone",
         "-fno-ident",
+        *extra_flags,
         "-o",
         str(out_obj),
         str(source),

@@ -342,7 +342,7 @@ internal sealed class RoomPlayerControl : UserControl
         var hasData = _host.RoomRoster.LastUpdateUtc is not null;
         var level = CurrentLevel() ?? string.Empty;
         var mode = CurrentMode() ?? string.Empty;
-        var factions = MapFactions.ForMap(level, mode);
+        var factions = MapFactions.ForMap(level);
         var team1 = players.Where(player => player.TeamId == 1).ToArray();
         var team2 = players.Where(player => player.TeamId == 2).ToArray();
         var unknown = players.Count - team1.Length - team2.Length;

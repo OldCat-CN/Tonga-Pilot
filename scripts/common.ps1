@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 # 随发布启动器一起分发的静态运行时（Tonga-Admin-V9 + tools/TongaLanPatch 的 LAN 补丁）。
 # 升级 Tonga.dll 时必须使用可复现的补丁构建，并在同一个经审核的改动中同步更新此处、
 # runtime/README.md 和所有记录哈希的文档，并说明来源与验证结果。
-$script:TongaPilotExpectedRuntimeDllSize = 9427968
-$script:TongaPilotExpectedRuntimeDllSha256 = 'F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1'
+$script:TongaPilotExpectedRuntimeDllSize = 9429504
+$script:TongaPilotExpectedRuntimeDllSha256 = '152E0EB061E92D0880971C9479EF3C360CE5D83B44D7B2B2DFA483A9104D2609'
 
 function Get-TongaPilotRoot {
     [CmdletBinding()]

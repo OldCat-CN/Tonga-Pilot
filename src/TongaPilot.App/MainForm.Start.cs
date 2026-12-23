@@ -268,6 +268,7 @@ public sealed partial class MainForm
 
         _botPluginCard = new BotPluginStatusCard();
         _botPluginCard.CheckRequested += async (_, _) => await CheckBotPluginUpdatesAsync(manual: true);
+        _botPluginCard.UninstallRequested += async (_, _) => await UninstallBotPluginAsync();
         hero.Controls.Add(_botPluginCard, 0, row++);
 
         hero.Controls.Add(new Panel { Height = 1, BackColor = Color.Transparent, Dock = DockStyle.Fill }, 0, row++);
@@ -290,7 +291,7 @@ public sealed partial class MainForm
 
     private async Task UpdateBundledBotsAsync()
     {
-        if (_updateBotsButton is null || _botSourceUpdateRunning ||
+        if (_updateBotsButton is null || _botPluginOperationRunning ||
             _startGameButton is { Enabled: false })
             return;
 
@@ -345,6 +346,7 @@ public sealed partial class MainForm
             _botPluginCheckState = BotPluginCheckState.Succeeded;
             _botPluginSuccessSource = null;
             _botPluginCard.SetLocal(true, localCommit);
+            _botPluginCard.SetUninstallAvailable(true);
             _botPluginCard.SetLatest(latest.Commit);
             UpdateBotPluginSummaryStatus();
             return;
@@ -369,7 +371,7 @@ public sealed partial class MainForm
         if (!useBundled && choice != DialogResult.Yes)
             return;
 
-        _botSourceUpdateRunning = true;
+        _botPluginOperationRunning = true;
         var operation = ++_botPluginOperationVersion;
         _botPluginAcceptProgress = false;
         _botPluginSuccessSource = null;
@@ -458,6 +460,7 @@ public sealed partial class MainForm
             _botPluginInspectFailed = refreshed is null;
             _botPluginCard.SetLocal(true,
                 refreshed?.InstallIdentity?.UpstreamCommit ?? identity.UpstreamCommit);
+            _botPluginCard.SetUninstallAvailable(true);
             _botPluginCard.SetProgress(null, false);
             _botPluginCard.SetDetail(null);
             UpdateBotPluginActionLabel(true);
@@ -498,7 +501,7 @@ public sealed partial class MainForm
         {
             _botPluginAcceptProgress = false;
             _botPluginOperationVersion++;
-            _botSourceUpdateRunning = false;
+            _botPluginOperationRunning = false;
             if (!IsDisposed && _updateBotsButton is { IsDisposed: false })
                 _updateBotsButton.Enabled = true;
             if (!IsDisposed && _startGameButton is { IsDisposed: false })
@@ -509,6 +512,105 @@ public sealed partial class MainForm
                 _botPluginCard.SetCheckBusy(false);
                 _botPluginCard.StopProgress();
                 _botPluginCard.SetDetail(null);
+            }
+        }
+    }
+
+    private async Task UninstallBotPluginAsync()
+    {
+        if (_botPluginOperationRunning || _botPluginCheckState == BotPluginCheckState.Checking)
+            return;
+        if (BfvLocator.FindAllRunning().Count > 0)
+        {
+            UiMessageBox.Show(this,
+                Loc.T("请先完全退出 Battlefield V，再卸载人机插件。"),
+                Loc.T("卸载人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+
+        var instance = ResolveBotInstanceDirectory();
+        if (instance is null)
+        {
+            _botPluginCard.SetStatus("未检测到游戏目录", UiTheme.Warning);
+            return;
+        }
+
+        BotPluginTargetInspection inspection;
+        try
+        {
+            inspection = InspectBotPluginTarget(instance);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Bot uninstall preflight failed: " + ex.Message);
+            _botPluginCard.SetStatus("卸载失败，请检查游戏目录", StartErrorColor);
+            return;
+        }
+
+        if (!inspection.PluginDirectoryExists && !inspection.BotEnabled)
+        {
+            RefreshBotPluginLocalState();
+            return;
+        }
+        if (UiMessageBox.Show(this, Loc.F(
+                    "目标游戏目录：{0}\n将备份并移除人机插件，并移除 modlist 登记。继续吗？",
+                    inspection.InstanceDirectory),
+                Loc.T("卸载人机插件"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
+            return;
+
+        _botPluginOperationRunning = true;
+        _botPluginSuccessSource = null;
+        _updateBotsButton.Enabled = false;
+        if (_startGameButton is { IsDisposed: false })
+            _startGameButton.Enabled = false;
+        _botPluginCard.SetOperationBusy(true);
+        _botPluginCard.SetCheckBusy(false);
+        _botPluginCard.SetStatus("正在卸载人机插件…", UiTheme.TextMuted);
+        _botPluginCard.SetDetail(null);
+        _botPluginCard.StopProgress();
+        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
+        try
+        {
+            var result = await Task.Run(
+                () => BotPluginInstaller.Uninstall(instance), cancellation.Token);
+            _log.Info($"Tonga-Bots uninstalled from {instance}. " +
+                $"Backup: {result.BackupDirectory ?? "none"}. Modlist changed: {result.ModListChanged}.");
+            _botPluginOperationRunning = false;
+            if (_closing || IsDisposed)
+                return;
+            try
+            {
+                RefreshBotPluginLocalState();
+            }
+            catch (Exception refreshError)
+            {
+                _log.Warn("Bot plugin was removed but its post-uninstall refresh failed: " +
+                    refreshError.Message);
+            }
+            _botPluginCard.SetStatus("已卸载", StartOkColor);
+        }
+        catch (OperationCanceledException)
+        {
+            if (!_closing && !IsDisposed)
+                _botPluginCard.SetStatus("卸载已取消", StartWarningColor);
+        }
+        catch (Exception ex)
+        {
+            _log.Error("Bot plugin uninstall failed: " + ex.Message);
+            if (!_closing && !IsDisposed)
+                _botPluginCard.SetStatus("卸载失败，请检查游戏目录", StartErrorColor);
+        }
+        finally
+        {
+            _botPluginOperationRunning = false;
+            if (!IsDisposed && _updateBotsButton is { IsDisposed: false })
+                _updateBotsButton.Enabled = true;
+            if (!IsDisposed && _startGameButton is { IsDisposed: false })
+                _startGameButton.Enabled = true;
+            if (!IsDisposed && _botPluginCard is { IsDisposed: false })
+            {
+                _botPluginCard.SetOperationBusy(false);
+                _botPluginCard.SetCheckBusy(false);
             }
         }
     }
@@ -548,7 +650,7 @@ public sealed partial class MainForm
 
     private async Task CheckBotPluginUpdatesAsync(bool manual)
     {
-        if (_closing || _botSourceUpdateRunning || _botPluginCard is null)
+        if (_closing || _botPluginOperationRunning || _botPluginCard is null)
             return;
         if (!manual && _botPluginCheckState == BotPluginCheckState.Checking)
             return;
@@ -622,7 +724,7 @@ public sealed partial class MainForm
     {
         if (IsDisposed || _botPluginCard is { IsDisposed: true })
             return;
-        if (_botSourceUpdateRunning)
+        if (_botPluginOperationRunning)
             return;
         _botPluginSuccessSource = null;
 
@@ -647,12 +749,14 @@ public sealed partial class MainForm
         if (inspection is null)
         {
             _botPluginCard.SetLocal(false, null, unavailable: true);
+            _botPluginCard.SetUninstallAvailable(false);
             UpdateBotPluginActionLabel(false);
         }
         else
         {
             _botPluginCard.SetLocal(inspection.IsInstalled,
                 inspection.InstallIdentity?.UpstreamCommit);
+            _botPluginCard.SetUninstallAvailable(inspection.PluginDirectoryExists || inspection.BotEnabled);
             UpdateBotPluginActionLabel(inspection.IsInstalled);
         }
         UpdateBotPluginSummaryStatus();
@@ -677,7 +781,7 @@ public sealed partial class MainForm
 
     private void OnBotPluginRepositoryChanged()
     {
-        if (_botSourceUpdateRunning)
+        if (_botPluginOperationRunning)
             return;
         CancelBotPluginCheck();
         _botPluginLatestCheck = null;
@@ -777,7 +881,7 @@ public sealed partial class MainForm
 
     private async Task StartGameAsync()
     {
-        if (_botSourceUpdateRunning)
+        if (_botPluginOperationRunning)
             return;
 
         _startGameButton.Enabled = false;

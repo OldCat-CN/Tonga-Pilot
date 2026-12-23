@@ -20,12 +20,14 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     private readonly Label _detailLabel = new();
     private readonly HudProgressBar _progress = new();
     private readonly Button _checkButton = UiFactory.MakeSmallButton("检查更新");
+    private readonly Button _uninstallButton = new UiButton { Text = "卸载", Tag = "卸载" };
     private readonly ToolTip _toolTip = new();
 
     private bool _installed;
     private bool _unavailable;
     private bool _checking;
     private bool _operationBusy;
+    private bool _canUninstall;
     private string? _installedCommit;
     private string? _latestCommit;
     private string _statusSource = "";
@@ -34,6 +36,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     private string? _detailText;
 
     public event EventHandler? CheckRequested;
+    public event EventHandler? UninstallRequested;
 
     public BotPluginStatusCard()
     {
@@ -66,12 +69,13 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
             Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
+            ColumnCount = 3,
             RowCount = 1,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         header.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         header.Controls.Add(new Label
         {
@@ -86,9 +90,17 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         _checkButton.Tag = "检查更新";
         _checkButton.Text = "检查更新";
         _checkButton.Anchor = AnchorStyles.Right;
-        _checkButton.Margin = new Padding(0);
+        _checkButton.Margin = new Padding(0, 0, 8, 0);
         _checkButton.Click += (_, _) => CheckRequested?.Invoke(this, EventArgs.Empty);
         header.Controls.Add(_checkButton, 1, 0);
+        UiTheme.StyleStandardButton(_uninstallButton, danger: true);
+        _uninstallButton.Tag = "卸载";
+        _uninstallButton.Text = "卸载";
+        _uninstallButton.Anchor = AnchorStyles.Right;
+        _uninstallButton.Margin = new Padding(0);
+        _uninstallButton.Enabled = false;
+        _uninstallButton.Click += (_, _) => UninstallRequested?.Invoke(this, EventArgs.Empty);
+        header.Controls.Add(_uninstallButton, 2, 0);
         layout.Controls.Add(header, 0, 0);
 
         var info = new TableLayoutPanel
@@ -164,14 +176,18 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     public void SetCheckBusy(bool checking)
     {
         _checking = checking;
-        _checkButton.Enabled = !_checking && !_operationBusy;
         RefreshDynamicText();
     }
 
     public void SetOperationBusy(bool busy)
     {
         _operationBusy = busy;
-        _checkButton.Enabled = !_checking && !_operationBusy;
+        RefreshDynamicText();
+    }
+
+    public void SetUninstallAvailable(bool available)
+    {
+        _canUninstall = available;
         RefreshDynamicText();
     }
 
@@ -280,6 +296,9 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         _checkButton.Tag = _checking ? "检查中…" : "检查更新";
         _checkButton.Text = Loc.T(_checking ? "检查中…" : "检查更新");
         _checkButton.Enabled = !_checking && !_operationBusy;
+        _uninstallButton.Tag = "卸载";
+        _uninstallButton.Text = Loc.T("卸载");
+        _uninstallButton.Enabled = _canUninstall && !_operationBusy && !_checking;
 
         if (_statusSource.Length == 0)
             return;

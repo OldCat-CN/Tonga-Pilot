@@ -55,7 +55,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private Button _startGameButton = null!;
     private Button _updateBotsButton = null!;
-    private bool _botSourceUpdateRunning;
+    private bool _botPluginOperationRunning;
     private Button _returnToStartButton = null!;
     private Button _returnToMainButton = null!;
     private Button _closeRoomTopButton = null!;
@@ -755,10 +755,10 @@ public sealed partial class MainForm : Form, ILauncherHost
                 repository = parsed;
             var repositoryChanged = !string.Equals(
                 previousRepository.Url, repository.Url, StringComparison.OrdinalIgnoreCase);
-            if (repositoryChanged && _botSourceUpdateRunning && !_closing)
+            if (repositoryChanged && _botPluginOperationRunning && !_closing)
             {
                 UiMessageBox.Show(this,
-                    Loc.T("人机插件更新进行中，请完成后再更换仓库。"),
+                    Loc.T("人机插件操作进行中，请完成后再更换仓库。"),
                     Loc.T("人机仓库"), MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return false;
             }

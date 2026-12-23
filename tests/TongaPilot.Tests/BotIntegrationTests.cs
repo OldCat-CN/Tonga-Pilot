@@ -378,6 +378,53 @@ internal static partial class Program
         }
     }
 
+    private static Task BotPluginUninstallTests()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotBotUninstall-" + Guid.NewGuid().ToString("N"));
+        var source = Path.Combine(root, "bundle");
+        var instance = Path.Combine(root, "instance");
+        var plugins = Path.Combine(instance, "plugins");
+        var target = Path.Combine(plugins, "Tonga-Bots");
+        var modlist = Path.Combine(plugins, "modlist.txt");
+        try
+        {
+            Directory.CreateDirectory(instance);
+            WritePluginFixture(source, "require('LauncherBridge').Install(BotManager)",
+                "function Commands.SaveBehavior() end", includeIntegration: true);
+            BotPluginInstaller.Install(source, instance);
+            WriteFile(target, "Shared/Config.lua", "-- custom admins\n");
+            WriteFile(target, "data/settings.txt", "AttackPressure 70\n");
+            var originalModlist = "Other-Mod\r\n# keep comment\r\nTonga-Bots\r\n\r\nTonga-Bots"u8.ToArray();
+            File.WriteAllBytes(modlist, originalModlist);
+
+            var result = BotPluginInstaller.Uninstall(instance);
+            Check(result.PluginRemoved && result.ModListChanged &&
+                  result.BackupDirectory is not null &&
+                  Directory.Exists(result.BackupDirectory) &&
+                  !Directory.Exists(target),
+                "uninstall removes the active plugin and reports its backup");
+            var backupPlugin = Path.Combine(result.BackupDirectory!, "Plugin");
+            Check(File.ReadAllText(Path.Combine(backupPlugin, "Shared", "Config.lua")) == "-- custom admins\n" &&
+                  File.ReadAllText(Path.Combine(backupPlugin, "data", "settings.txt")) == "AttackPressure 70\n" &&
+                  File.ReadAllBytes(Path.Combine(result.BackupDirectory!, "modlist.txt")).SequenceEqual(originalModlist),
+                "uninstall backs up plugin data and the original modlist");
+            Check(File.ReadAllText(modlist) == "Other-Mod\r\n# keep comment\r\n\r\n",
+                "uninstall removes every Tonga-Bots entry and preserves other modlist lines");
+            var after = BotPluginInstaller.InspectTarget(instance);
+            Check(!after.PluginDirectoryExists && !after.BotEnabled,
+                "uninstall leaves the target unregistered");
+            var rejected = false;
+            try { BotPluginInstaller.Uninstall(instance); }
+            catch (InvalidOperationException) { rejected = true; }
+            Check(rejected, "uninstall refuses a target with no plugin or registration");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+        return Task.CompletedTask;
+    }
+
     private static async Task LegacyBotUpgradeTests()
     {
         var root = Directory.CreateTempSubdirectory("TongaPilotLegacy-").FullName;

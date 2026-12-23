@@ -68,6 +68,7 @@ internal static partial class Program
         await RunAsync("Bot upstream download and update", BotPluginUpdaterTests);
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
+        await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

@@ -6,6 +6,12 @@ namespace TongaPilot.Core;
 
 public sealed record BotPluginInstallResult(string PluginDirectory, string? BackupDirectory);
 
+public sealed record BotPluginUninstallResult(
+    string InstanceDirectory,
+    string? BackupDirectory,
+    bool PluginRemoved,
+    bool ModListChanged);
+
 public sealed record BotPluginInstallIdentity(
     string? UpstreamCommit,
     string? UpstreamSnapshotSha256,
@@ -304,6 +310,93 @@ public static class BotPluginInstaller
             if (Directory.Exists(staging))
                 Directory.Delete(staging, recursive: true);
         }
+    }
+
+    public static BotPluginUninstallResult Uninstall(string instanceDirectory)
+    {
+        var instance = Path.GetFullPath(instanceDirectory);
+        if (!Directory.Exists(instance))
+            throw new DirectoryNotFoundException("The selected game or server instance directory does not exist.");
+        var inspection = InspectTarget(instance);
+        var plugins = Path.Combine(instance, "plugins");
+        var target = Path.Combine(plugins, "Tonga-Bots");
+        var modlist = Path.Combine(plugins, "modlist.txt");
+        var targetExists = Directory.Exists(target);
+        if (!targetExists && !inspection.BotEnabled)
+            throw new InvalidOperationException("The Tonga-Bots plugin is not installed.");
+        if (targetExists)
+            ValidateTreeHasNoReparsePoints(target);
+        if (File.Exists(modlist))
+            RejectReparsePoints(modlist);
+
+        var operationId = Guid.NewGuid().ToString("N");
+        var backupRoot = Path.Combine(instance, ".Tonga-Bots-backups");
+        RejectReparsePoints(backupRoot);
+        var backup = Path.Combine(backupRoot,
+            "Tonga-Bots.uninstall-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss") + "-" + operationId[..8]);
+        var backupPlugin = Path.Combine(backup, "Plugin");
+        var originalModlist = File.Exists(modlist) ? File.ReadAllBytes(modlist) : null;
+        var originalText = originalModlist is null
+            ? ""
+            : new UTF8Encoding(false, true).GetString(originalModlist).TrimStart('\uFEFF');
+        var cleanedText = RemoveModListEntries(originalText);
+        var modlistChanged = false;
+        var oldPluginMoved = false;
+        try
+        {
+            // Uninstall retains a recovery copy just like installation and updates.
+            Directory.CreateDirectory(backup);
+            if (targetExists)
+            {
+                Directory.Move(target, backupPlugin);
+                oldPluginMoved = true;
+            }
+            if (originalModlist is not null)
+                File.WriteAllBytes(Path.Combine(backup, "modlist.txt"), originalModlist);
+            if (originalModlist is not null &&
+                !string.Equals(originalText, cleanedText, StringComparison.Ordinal))
+            {
+                BotBehaviorBridge.AtomicWrite(modlist, cleanedText);
+                modlistChanged = true;
+            }
+            return new(instance, Directory.Exists(backup) ? backup : null, targetExists, modlistChanged);
+        }
+        catch (Exception uninstallError)
+        {
+            try
+            {
+                if (modlistChanged && originalModlist is not null)
+                    File.WriteAllBytes(modlist, originalModlist);
+                if (oldPluginMoved && Directory.Exists(backupPlugin) && !Directory.Exists(target))
+                    Directory.Move(backupPlugin, target);
+            }
+            catch (Exception rollbackError)
+            {
+                throw new AggregateException("Bot plugin uninstall failed and rollback also failed.",
+                    uninstallError, rollbackError);
+            }
+            throw;
+        }
+    }
+
+    private static string RemoveModListEntries(string text)
+    {
+        var result = new StringBuilder(text.Length);
+        var position = 0;
+        while (position < text.Length)
+        {
+            var contentEnd = position;
+            while (contentEnd < text.Length && text[contentEnd] is not ('\r' or '\n'))
+                contentEnd++;
+            var terminatorEnd = contentEnd;
+            if (terminatorEnd < text.Length)
+                terminatorEnd += text[terminatorEnd] == '\r' && terminatorEnd + 1 < text.Length &&
+                                 text[terminatorEnd + 1] == '\n' ? 2 : 1;
+            if (!string.Equals(text[position..contentEnd].Trim(), "Tonga-Bots", StringComparison.OrdinalIgnoreCase))
+                result.Append(text, position, terminatorEnd - position);
+            position = terminatorEnd;
+        }
+        return result.ToString();
     }
 
     private static (string RelativePath, string FullPath)[] GetPluginPayloadFiles(string source)

@@ -17,7 +17,7 @@
 
     ZIP entries are stored at the archive root. Root-level runtime files settings.json and
     launcher.log are excluded. The update-manifest.json notes value comes from -NotesPath. When
-    it is omitted, the script looks for doc\releases\v<version>.md and doc\releases\<version>.md.
+    it is omitted, the script looks for docs\releases\v<version>.md and docs\releases\<version>.md.
     If no notes file is found, notes is empty and a warning is written to the console.
 
     This file is intentionally ASCII-only. Windows PowerShell 5.1 can misread a BOM-less UTF-8
@@ -26,8 +26,8 @@
 
 .PARAMETER NotesPath
     Player-facing update notes in Markdown. Relative paths are resolved against the repository
-    root. When omitted, the script tries doc\releases\v<version>.md and
-    doc\releases\<version>.md.
+    root. When omitted, the script tries docs\releases\v<version>.md and
+    docs\releases\<version>.md.
 
 .PARAMETER OutputDirectory
     Directory for the generated assets. Defaults to dist\release. Relative paths are resolved
@@ -39,7 +39,7 @@
     .\scripts\package-release.ps1
 
 .EXAMPLE
-    .\scripts\package-release.ps1 -NotesPath .\doc\releases\v1.0.1.md
+    .\scripts\package-release.ps1 -NotesPath .\docs\releases\v1.0.1.md
 
 .EXAMPLE
     .\scripts\package-release.ps1 -OutputDirectory .\dist\release-check
@@ -210,8 +210,8 @@ if (-not [string]::IsNullOrWhiteSpace($NotesPath)) {
 }
 else {
     foreach ($candidate in @(
-        (Join-Path $root "doc\releases\v$version.md"),
-        (Join-Path $root "doc\releases\$version.md"))) {
+        (Join-Path $root "docs\releases\v$version.md"),
+        (Join-Path $root "docs\releases\$version.md"))) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             $notesFile = $candidate
             break
@@ -234,7 +234,7 @@ if ($null -ne $notesFile) {
 }
 else {
     Write-Host '  WARNING: No update notes file found; update-manifest.json notes will be empty.' -ForegroundColor Yellow
-    Write-Host '           Pass -NotesPath or create doc\releases\v<version>.md.' -ForegroundColor Yellow
+    Write-Host '           Pass -NotesPath or create docs\releases\v<version>.md.' -ForegroundColor Yellow
 }
 
 Remove-TongaPilotOutputDirectory -Root $root -OutputDirectory $releaseOutput

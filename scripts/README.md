@@ -179,7 +179,7 @@
 .\scripts\verify.ps1 -SkipPublish
 ```
 
-该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。真实环境验证仍需按项目规则在明确授权下单独进行。GitHub Actions 的 `CI` 工作流直接调用该脚本作为 `verify` 必需检查；分支保护和工作流说明见 [CI 与合并验证](../doc/CI与合并验证.md)。
+该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。真实环境验证仍需按项目规则在明确授权下单独进行。GitHub Actions 的 `CI` 工作流直接调用该脚本作为 `verify` 必需检查；分支保护和工作流说明见 [CI 与合并验证](../docs/CI与合并验证.md)。
 
 ### clean.ps1
 
@@ -215,4 +215,4 @@
 - 版本号始终从 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>` 读取，脚本不重复硬编码版本号。
 - Debug/Release 输出仍位于各项目的 `bin\` 目录；脚本不会手工修改 `bin\`、`obj\` 或 `dist\` 中的文件，只通过 `dotnet` 命令生成，或清理上述已知输出目录。
 - 在启动器目录或发布目录中运行过启动器后，可能生成 `settings.json`、`launcher.log` 等运行期文件。打包或提交前应确认这些文件不在发布物中；`verify.ps1` 会在发布版 UI 冒烟后清理它们。
-- 详细手动命令、项目配置、验证边界和常见排错仍见 [编译与构建](../doc/编译与构建.md)。
+- 详细手动命令、项目配置、验证边界和常见排错仍见 [编译与构建](../docs/编译与构建.md)。

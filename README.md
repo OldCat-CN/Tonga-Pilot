@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="doc/development/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.0.1-blue?style=flat" alt="version 1.0.1"></a>
+  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.0.1-blue?style=flat" alt="version 1.0.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附的 LAN 补丁版运行时。界面为暗色 HUD 风格，支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 `1.0.1`（详见 [版本更新说明](doc/development/版本更新说明.md)）。
+> **版本状态**：最新 release 版本 `1.0.1`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -50,7 +50,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **Bot 数量管理**支持在房间内一次新增或移除多个 Bot。目标可选“均衡分配”“同盟国”或“轴心国”。指定阵营只调整该队，新增时每队最多 32 人，包含真人。
 - **Bot 插件状态与更新**：支持一键安装/卸载/更新人机插件，支持自定义人机插件仓库。
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
-- **Bot 行为调节**支持 20 项可视化控制，可同时调节双方或单独调节一队，初始滑块均位于默认中点。更新并安装集成插件、重新创建房主对局后，可在游玩中确认应用，并读取局内值或恢复默认。当前仅完成离线测试，真实对局效果待验证。详见 [Bot 行为控制](doc/Bot行为控制.md)。
+- **Bot 行为调节**支持 20 项可视化控制，可同时调节双方或单独调节一队，初始滑块均位于默认中点。更新并安装集成插件、重新创建房主对局后，可在游玩中确认应用，并读取局内值或恢复默认。当前仅完成离线测试，真实对局效果待验证。详见 [Bot 行为控制](docs/Bot行为控制.md)。
 - **语言支持**：支持简体中文与 English。
 
 ---
@@ -150,12 +150,12 @@ TongaPilot.sln
 ├── scripts/                      # 构建、测试、发布等 PowerShell 脚本
 ├── tests/TongaPilot.Tests/       # 离线自动化测试
 ├── tools/TongaLanPatch/          # 局域网运行时补丁源码与构建工具
-└── doc/                          # 设计文档与开发记录
+└── docs/                          # 设计文档与开发记录
 ```
 
 ### 构建、测试与发布命令
 
-需要 Windows 10 / 11 x64 和 **.NET SDK 8.0 或更高版本**（需包含 Windows 桌面开发组件）。在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行；若 `dotnet` 不在 PATH 中，可给脚本传入 `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'`。完整的环境要求、项目配置、测试与发布细节和常见排错见 [编译与构建](doc/编译与构建.md)，各脚本的参数说明见 [scripts/README.md](scripts/README.md)。
+需要 Windows 10 / 11 x64 和 **.NET SDK 8.0 或更高版本**（需包含 Windows 桌面开发组件）。在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行；若 `dotnet` 不在 PATH 中，可给脚本传入 `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'`。完整的环境要求、项目配置、测试与发布细节和常见排错见 [编译与构建](docs/编译与构建.md)，各脚本的参数说明见 [scripts/README.md](scripts/README.md)。
 
 ```powershell
 # 1. 检查构建环境（只读，可随时运行）
@@ -177,23 +177,24 @@ TongaPilot.sln
 .\scripts\verify.ps1
 ```
 
-脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](doc/编译与构建.md) 的说明手动执行命令。
+脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
-两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版需要本机安装 .NET Desktop Runtime 8 或更高版本，自包含版可直接运行。完整的验证边界见 [CI 与合并验证](doc/CI与合并验证.md) 和 [编译与构建](doc/编译与构建.md)。
+两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版需要本机安装 .NET Desktop Runtime 8 或更高版本，自包含版可直接运行。完整的验证边界见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
 ---
 
 ## 文档索引与参考
 
 - **项目设计与开发文档**：
-  - [整体设计与实现](doc/整体设计与实现.md) — 项目定位、分层架构、启动与协议流程
-  - [UI 设计与实现](doc/UI设计与实现.md) — HUD 主题、窗口结构、交互规则与本地化
-  - [架构与协同开发](doc/架构与协同开发.md) — 页面模块、在线/局域网解耦与版本协同
-  - [CI 与合并验证](doc/CI与合并验证.md) — 自动化检查、分支保护与发布构建
-  - [TONGA 运行时接口与行为约束](doc/TONGA运行时接口与行为约束.md) — 注入时序、控制协议与目录接口
-  - [局域网运行时模式](doc/局域网运行时模式.md) — 局域网补丁、会话文件与验证边界
+  - [整体设计与实现](docs/整体设计与实现.md) — 项目定位、分层架构、启动与协议流程
+  - [UI 设计与实现](docs/UI设计与实现.md) — HUD 主题、窗口结构、交互规则与本地化
+  - [架构与协同开发](docs/架构与协同开发.md) — 页面模块、在线/局域网解耦与版本协同
+  - [CI 与合并验证](docs/CI与合并验证.md) — 自动化检查、分支保护与发布构建
+  - [TONGA 运行时接口与行为约束](docs/TONGA运行时接口与行为约束.md) — 注入时序、控制协议与目录接口
+  - [局域网运行时模式](docs/局域网运行时模式.md) — 局域网补丁、会话文件与验证边界
   - [TongaLanPatch 构建说明](tools/TongaLanPatch/README.md) — V9 基线、补丁构建与哈希
-  - [文档总览](doc/README.md) · [历史开发与验证记录](doc/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)
+  - [版本更新说明](docs/releases/版本更新说明.md) — 已发布 release 版本的更新内容汇总
+  - [文档总览](docs/README.md) · [历史开发与验证记录](docs/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)
 
 ---
 

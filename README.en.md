@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="doc/development/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.0.1-blue?style=flat" alt="version 1.0.1"></a>
+  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.0.1-blue?style=flat" alt="version 1.0.1"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled LAN-patched runtime. The interface uses a dark HUD style and supports Simplified Chinese and English.
 
 > [!NOTE]
-> **Version status**: latest release version `1.0.1` (see [Version history](doc/development/版本更新说明.md); the linked document is in Simplified Chinese).
+> **Version status**: latest release version `1.0.1` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 
@@ -50,7 +50,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Bot count management**: Add or remove multiple bots at once within a room. Target options are “Balance teams”, “Allies”, or “Axis”. A specific faction only adjusts that team; when adding, each team can have at most 32 players, including human players.
 - **Bot plugin status and updates**: Install, uninstall, and update the bot plugin with one click; custom bot plugin repositories are supported.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
-- **Bot behavior tuning**: Provides 20 visual controls that can adjust both teams together or one team at a time; all sliders start at their default midpoint. After updating and installing the integrated plugin and creating a new hosted match, you can confirm and apply changes in-game, read current values, or restore defaults. Only offline testing is complete; in-game results remain unverified. See [Bot Behavior](doc/Bot行为控制.md); the linked document is in Simplified Chinese.
+- **Bot behavior tuning**: Provides 20 visual controls that can adjust both teams together or one team at a time; all sliders start at their default midpoint. After updating and installing the integrated plugin and creating a new hosted match, you can confirm and apply changes in-game, read current values, or restore defaults. Only offline testing is complete; in-game results remain unverified. See [Bot Behavior](docs/Bot行为控制.md); the linked document is in Simplified Chinese.
 - **Language support**: Simplified Chinese and English.
 
 ---
@@ -150,12 +150,12 @@ TongaPilot.sln
 ├── scripts/                      # PowerShell scripts for build, test, publish, and more
 ├── tests/TongaPilot.Tests/       # Offline automated tests
 ├── tools/TongaLanPatch/          # LAN runtime patch source and build tools
-└── doc/                          # Design documents and development records
+└── docs/                          # Design documents and development records
 ```
 
 ### Build, Test, and Publish Commands
 
-Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Windows desktop development components). Run the following from the repository root (the folder containing `TongaPilot.sln`) in PowerShell. If `dotnet` is not on PATH, pass `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'` to the scripts. See [Build and Compilation](doc/编译与构建.md) for full environment requirements, project configuration, test and publish details, and troubleshooting; see [scripts/README.md](scripts/README.md) for script arguments.
+Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Windows desktop development components). Run the following from the repository root (the folder containing `TongaPilot.sln`) in PowerShell. If `dotnet` is not on PATH, pass `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'` to the scripts. See [Build and Compilation](docs/编译与构建.md) for full environment requirements, project configuration, test and publish details, and troubleshooting; see [scripts/README.md](scripts/README.md) for script arguments.
 
 ```powershell
 # 1. Check the build environment (read-only; can be run at any time)
@@ -177,9 +177,9 @@ Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Window
 .\scripts\verify.ps1
 ```
 
-The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](doc/编译与构建.md) to run the commands manually.
+The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](docs/编译与构建.md) to run the commands manually.
 
-Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The framework-dependent build requires the .NET Desktop Runtime 8 or later installed on the PC; the self-contained build runs directly. See [CI and Merge Verification](doc/CI与合并验证.md) and [Build and Compilation](doc/编译与构建.md) for the full verification scope.
+Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The framework-dependent build requires the .NET Desktop Runtime 8 or later installed on the PC; the self-contained build runs directly. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
 
 ---
 
@@ -188,14 +188,15 @@ Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` besi
 The design and development documents below are written in Simplified Chinese.
 
 - **Project design and development documents**:
-  - [Overall Design and Implementation](doc/整体设计与实现.md) — project scope, layered architecture, launch and protocol flow
-  - [UI Design and Implementation](doc/UI设计与实现.md) — HUD theme, window structure, interaction rules, and localization
-  - [Architecture and Collaborative Development](doc/架构与协同开发.md) — page modules, online/LAN separation, and version coordination
-  - [CI and Merge Verification](doc/CI与合并验证.md) — automated checks, branch protection, and release builds
-  - [TONGA Runtime Interface and Behavior Constraints](doc/TONGA运行时接口与行为约束.md) — injection timing, control protocol, and directory API
-  - [LAN Runtime Mode](doc/局域网运行时模式.md) — LAN patch, session file, and verification scope
+  - [Overall Design and Implementation](docs/整体设计与实现.md) — project scope, layered architecture, launch and protocol flow
+  - [UI Design and Implementation](docs/UI设计与实现.md) — HUD theme, window structure, interaction rules, and localization
+  - [Architecture and Collaborative Development](docs/架构与协同开发.md) — page modules, online/LAN separation, and version coordination
+  - [CI and Merge Verification](docs/CI与合并验证.md) — automated checks, branch protection, and release builds
+  - [TONGA Runtime Interface and Behavior Constraints](docs/TONGA运行时接口与行为约束.md) — injection timing, control protocol, and directory API
+  - [LAN Runtime Mode](docs/局域网运行时模式.md) — LAN patch, session file, and verification scope
   - [TongaLanPatch Build Notes](tools/TongaLanPatch/README.md) — V9 baseline, patch build, and hashes
-  - [Documentation Overview](doc/README.md) · [Historical Development and Verification Records](doc/development/README.md) · [Contributor Guidelines (AGENTS.md)](AGENTS.md)
+  - [Release Notes](docs/releases/版本更新说明.md) — summary of released versions
+  - [Documentation Overview](docs/README.md) · [Historical Development and Verification Records](docs/development/README.md) · [Contributor Guidelines (AGENTS.md)](AGENTS.md)
 
 ---
 

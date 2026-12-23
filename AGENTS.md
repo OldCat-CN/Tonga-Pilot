@@ -1,10 +1,10 @@
 # AGENTS.md
 
-本文件供在本仓库工作的 AI/人类协作者使用。开始修改前请先读 `README.md`、`doc/整体设计与实现.md`、`doc/UI设计与实现.md`、`doc/架构与协同开发.md` 和 `doc/TONGA运行时接口与行为约束.md`（LAN 运行时相关改动还须读 `doc/局域网运行时模式.md` 与 `tools/TongaLanPatch/README.md`）；历史的过程记录、版本记录和验证日志在 `doc/development/`。
+本文件供在本仓库工作的 AI/人类协作者使用。开始修改前请先读 `README.md`、`docs/整体设计与实现.md`、`docs/UI设计与实现.md`、`docs/架构与协同开发.md` 和 `docs/TONGA运行时接口与行为约束.md`（LAN 运行时相关改动还须读 `docs/局域网运行时模式.md` 与 `tools/TongaLanPatch/README.md`）；历史的过程记录、版本记录和验证日志在 `docs/development/`。
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.3，开发版本，尚未发布为稳定版；最新稳定版 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。启动器自动更新功能正在开发中，当前版本尚未提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.4，开发版本，尚未发布为稳定版；最新稳定版 1.0.1；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。启动器自动更新功能正在开发中，当前版本尚未提供。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -22,8 +22,8 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 | `tools/TongaLanPatch/` | 运行时 LAN 补丁、专长重置修复的 C 源码、PE 构建脚本、C 桩测试与基线/哈希说明；修改补丁或基线时使用。 |
 | `tests/TongaPilot.Tests/` | 自包含控制台测试运行器，只引用 Core；另有显式的本机诊断/注入探针。 |
 | `scripts/` | PowerShell 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `verify.ps1`，说明见 `scripts/README.md`。 |
-| `.github/workflows/` | GitHub Actions 的离线验证和 `vX.Y.Z` 发布构建；分支保护与验证边界见 `doc/CI与合并验证.md`。 |
-| `doc/` | 当前整体设计与实现文档；历史过程记录、版本实施记录和验证日志在 `doc/development/`。 |
+| `.github/workflows/` | GitHub Actions 的离线验证和 `vX.Y.Z` 发布构建；分支保护与验证边界见 `docs/CI与合并验证.md`。 |
+| `docs/` | 当前整体设计与实现文档；历史过程记录、版本实施记录和验证日志在 `docs/development/`。 |
 | `dist/` | 已发布程序文件；每次修改源码后都要重新生成，不要手工改动。 |
 
 ### 代码组织
@@ -74,7 +74,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 提交前完成与改动相关的构建、测试和差异检查，确认只包含预期修改，不夹带无关文件、本机配置、密钥、`dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
 - 推送到当前分支已配置的上游分支（`git push`）；当前分支没有上游时，按现有分支命名约定推送到 `origin/<当前分支>`。推送前检查远端状态，远端已更新时先同步或变基并解决冲突；推送失败（权限、网络、冲突等）必须处理或明确报告，不能把未推送的本地提交说成已同步。未经用户明确要求，不要推送到 `main` 或其他分支，也不要使用 `--force` 或 `--force-with-lease` 改写远端历史。
 - 提交信息应准确说明本次改动。**提交并推送远端不等于创建 PR**：PR 仍只在用户或项目负责人明确要求时创建，遵循“版本号与发布协同”一节的规则。
-- 合入 `main` 前必须通过 GitHub Actions 的必需检查 `verify`。CI 直接执行 `scripts/verify.ps1`，只做离线构建、测试、UI 冒烟、发布和产物校验；不要用跳过测试的方式规避，也不要把真实 BFV/EAAC/RCON 或双机局域网验证改成常规 CI 步骤。工作流、分支保护和发布构建说明见 `doc/CI与合并验证.md`。
+- 合入 `main` 前必须通过 GitHub Actions 的必需检查 `verify`。CI 直接执行 `scripts/verify.ps1`，只做离线构建、测试、UI 冒烟、发布和产物校验；不要用跳过测试的方式规避，也不要把真实 BFV/EAAC/RCON 或双机局域网验证改成常规 CI 步骤。工作流、分支保护和发布构建说明见 `docs/CI与合并验证.md`。
 
 ## 构建与测试
 
@@ -166,7 +166,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 - 随附 `Tonga.dll` 的 LAN 模式由 `tools/TongaLanPatch` 构建；更新补丁或基线时必须重新确认 `.tglan`、worker 指针修复点和会话布局，并同步 `runtime/Tonga.dll`、`scripts/common.ps1`、C 桩测试与所有哈希文档。
 - LAN host/client 操作在写入 `lan-mode.bin` 前必须确认所选运行时含 `TongaPilot-LAN-runtime-v1` 标记；缺失时显示明确错误，不能静默发送私有端点的 `client` 命令。
-- `lan-mode.bin` 的 host/client 角色、目标匹配和过期语义必须与 `tools/TongaLanPatch/lan_runtime.c` 保持一致；在线模式在文件缺失/无效/角色或目标不匹配时必须调用原始 worker。0.14.0 起 LL1 房间 Offer 为 v2 格式（地图/模式/玩家/状态元数据），只接受当前格式，不兼容旧版 Offer；格式和边界见 `doc/局域网运行时模式.md`。
+- `lan-mode.bin` 的 host/client 角色、目标匹配和过期语义必须与 `tools/TongaLanPatch/lan_runtime.c` 保持一致；在线模式在文件缺失/无效/角色或目标不匹配时必须调用原始 worker。0.14.0 起 LL1 房间 Offer 为 v2 格式（地图/模式/玩家/状态元数据），只接受当前格式，不兼容旧版 Offer；格式和边界见 `docs/局域网运行时模式.md`。
 - 会话 key/IV 由房间 ID 与游戏端口确定性派生，不是秘密密钥交换；LAN 模式仍依赖 EA/Steam、仅支持同一私有 IPv4 子网。没有真实双机验证时不得写成已验证。
 
 ## 配置与数据安全
@@ -191,7 +191,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - **PR 只在明确要求时创建**：不要每次修改后自动创建、主动建议创建或默认把修改转成 PR。只有用户或项目负责人明确要求创建 PR 时才创建 PR；没有 PR 要求的日常修改仍须按“修改提交与远端同步”一节提交并推送，但不创建 PR。创建 PR 时仍须按本节规则更新版本号和相关文档。
 - **release 版本只由项目负责人手动发布**：负责人在选定的已合并提交上创建 `vX.Y.Z` tag（必须对应 `<Version>` 为 `X.Y.Z` 的提交）并对外发布。普通作者和合并不得自行打发布 tag、声称版本已发布或改写已发布历史；不是每个版本都会发布为 release。
 - 版本号的唯一来源是 `TongaPilot.App.csproj` 的 `<Version>`。`LauncherVersion` 从程序集元数据读取，界面、`User-Agent` 和启动日志都必须使用它或从它派生，不要在代码中硬编码版本号。
-- 更新版本号时同步：本文件开头的当前版本、相关设计文档页首的“当前版本”、`doc/development/版本更新说明.md` 的本次记录。README 不要求随每次版本号修改，只在新增功能、现有表述需要修正或发布新的 release 版本时更新（见“README 书写规则”）。不要改写历史版本记录和已发布 tag。
+- 更新版本号时同步：本文件开头的当前版本、相关设计文档页首的“当前版本”、`docs/development/开发版本更新说明.md` 的本次记录。README 不要求随每次版本号修改，只在新增功能、现有表述需要修正或发布新的 release 版本时更新（见“README 书写规则”）。不要改写历史版本记录和已发布 tag。
 - 版本号变化后按“构建与测试”重新构建 Debug/Release、运行离线测试、在改动影响 UI 启动路径时运行 `--ui-smoke-test`，并重新生成两个 `dist/` 目录（`dist/` 不入库，release 版本由负责人分发）。提交说明中写明本次版本号、变更级别和实际验证结果。
 - release 版本发布时，负责人确认源码与 `dist/` 版本一致、验证记录完整，更新正式发布信息并打 `vX.Y.Z` tag；发布后发现问题按新版本号规则递增并在新提交中修复，不在已发布版本上修改内容。
 
@@ -200,18 +200,18 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 `README.md` 面向使用启动器的玩家，不是内部设计文档；内容以“能做什么、怎么用、当前版本有什么、如何从源码生成产物”为主。
 
 - 保持现有章节结构（项目简介与版本状态、使用限制、核心特性、功能支持与验证状态、快速开始、文件布局与数据位置、重要边界、开发者指南、文档索引、开源许可），不要随意增删或重排大章节；优化时以修改文字和必要的条目为主。
-- 核心特性、版本说明和功能表格用玩家能理解的功能与结果描述，突出启动器支持的能力以及版本新增或变化。不要写实现方式、内部协议字段与端口、缓冲区/防抖/双缓冲、测试桩、CI 或代码组织等实现细节；这些放在 `doc/` 或本文件。表述要简洁明了，概述玩家可见的功能和结果，避免冗长。
+- 核心特性、版本说明和功能表格用玩家能理解的功能与结果描述，突出启动器支持的能力以及版本新增或变化。不要写实现方式、内部协议字段与端口、缓冲区/防抖/双缓冲、测试桩、CI 或代码组织等实现细节；这些放在 `docs/` 或本文件。表述要简洁明了，概述玩家可见的功能和结果，避免冗长。
 - **README 不随每次代码提交修改。** 只有新增功能、README 中已有表述需要修正，或发布新的 release 版本时才更新；分页、样式、内部重构、测试和构建脚本等小细节不要写入 README。
 - 版本状态只标注最新 release 版本及状态，不要求随每个开发版本号修改；不得把开发版或未发布版本写成 release 版本，不得把仅离线验证的功能写成真实游戏已验证。验证状态区分「已实现 / 部分实现 / 未实现」和「真实环境已验证 / 仅离线测试 / 待验证」。
 - 快速开始按玩家操作顺序写清前置条件、点击入口、等待/取消/重连限制和退出行为；语言切换、路径设置和数据位置等只说明玩家能看到或需要操作的部分。
 - 文件布局只保留玩家需要知道的程序、配置、日志和随附运行时位置；哈希、基线和补丁实现细节链接到 `runtime/README.md` 等文档，不在 README 展开。
-- 开发者指南保留“从源码编译生成产物”的可执行步骤（环境要求、Debug/Release 构建、测试、两种发布命令及产物位置），具体构建和验证细节链接到 `doc/编译与构建.md`；不要罗列只有维护者使用的诊断探针和 CI 实现细节。
+- 开发者指南保留“从源码编译生成产物”的可执行步骤（环境要求、Debug/Release 构建、测试、两种发布命令及产物位置），具体构建和验证细节链接到 `docs/编译与构建.md`；不要罗列只有维护者使用的诊断探针和 CI 实现细节。
 - 仅当新增功能、README 现有表述需要修正或发布新的 release 版本时更新 README；更新时检查其中的名称、路径、命令和数量是否仍然一致，不确定的内容先查源码或脚本，不臆造功能。不要因版本号、分页等小改动每次提交都修改 README。
 - README 使用简体中文，产品名、程序名、数据目录和命令必须与实际仓库一致（如 `Tonga-Pilot`、`TongaPilotLauncher.exe`、`Tonga.dll`）。
 
 ## 改动与文档同步
 
-- 协议、UA/配置格式、UI 流程、EAAC/注入时序或测试范围改变时，更新 `README.md` 和 `doc/整体设计与实现.md`，涉及 UI 时同时更新 `doc/UI设计与实现.md`，页面/模块边界变化时更新 `doc/架构与协同开发.md`；运行时接口或行为结论变化时更新 `doc/TONGA运行时接口与行为约束.md`。版本过程记录和验证日志放在 `doc/development/`。
+- 协议、UA/配置格式、UI 流程、EAAC/注入时序或测试范围改变时，更新 `README.md` 和 `docs/整体设计与实现.md`，涉及 UI 时同时更新 `docs/UI设计与实现.md`，页面/模块边界变化时更新 `docs/架构与协同开发.md`；运行时接口或行为结论变化时更新 `docs/TONGA运行时接口与行为约束.md`。版本过程记录和验证日志放在 `docs/development/`。
 - 文档必须区分“已自动化测试”“已在真实 BFV/TONGA 验证”和“仅离线测试/待验证”。不要把仅经过 mock 或离线协议测试验证的 Join、Host、`updateserver`、`restartround`、管理命令、地图轮换或服务器设置写成真实环境已验证。
 - 每次修改按“版本号与发布协同”更新 `TongaPilot.App.csproj` 的 `<Version>` 和相关版本说明；界面版本、`User-Agent` 和启动日志从程序集版本派生，不得各自写死。release tag 和对外发布由项目负责人手动完成。
 - 发布命令见 README；每次修改源码后都必须重新构建并生成 `dist/` 产物（见“构建与测试”）。发布后应说明实际构建配置、验证范围和未验证项。
@@ -219,7 +219,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 ## Bot 行为模块
 
-0.20.0 在房间玩家操作旁提供 Bot 新增和单体移除，通过当前插件局内文件桥接按队伍管理，复用已认证本地房主门禁。启动页的“更新 Tonga-Bots”从 MarneBF/Tonga-Bots main 获取源码，三方合并后保留行为命令和启动器桥接，并在同一操作中部署到用户选择的游戏目录。无法安全合并时拒绝替换，安装时保留配置、data 和其他 modlist 条目。首次安装或更新插件代码需重新创建对局。上游快照和许可边界见 bots/SOURCE.md，操作说明见 doc/Bot行为控制.md。
+0.20.0 在房间玩家操作旁提供 Bot 新增和单体移除，通过当前插件局内文件桥接按队伍管理，复用已认证本地房主门禁。启动页的“更新 Tonga-Bots”从 MarneBF/Tonga-Bots main 获取源码，三方合并后保留行为命令和启动器桥接，并在同一操作中部署到用户选择的游戏目录。无法安全合并时拒绝替换，安装时保留配置、data 和其他 modlist 条目。首次安装或更新插件代码需重新创建对局。上游快照和许可边界见 bots/SOURCE.md，操作说明见 docs/Bot行为控制.md。
 
 0.20.1 修复 Bot 行为页把上游源码下载错误地绑定到房主会话状态，避免更新操作被定时检查立即取消。网络超时和中断会显示独立提示。
 

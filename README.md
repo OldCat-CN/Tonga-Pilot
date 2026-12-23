@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.0.1-blue?style=flat" alt="version 1.0.1"></a>
+  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.1.7-blue?style=flat" alt="version 1.1.7"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附的 LAN 补丁版运行时。界面为暗色 HUD 风格，支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 `1.0.1`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。启动器自动更新已在开发分支实现，尚未包含在 `1.0.1` release 中；已完成离线测试、官方 Release 清单检查和临时目录中的替换/重启验证，真实新版本的端到端网络升级仍待验证。
+> **版本状态**：最新 release 版本 `1.1.7`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。启动器自动更新已包含在 `1.1.7` release 中；已完成离线测试、官方 Release 清单检查和临时目录中的替换/重启验证，真实发布版本之间的端到端网络升级仍待验证。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 

@@ -19,6 +19,7 @@ internal sealed class OnlineHostPage : AppPage
     private Button _updateButton = null!;
     private Button _restartButton = null!;
     private Button _saveConfigButton = null!;
+    private bool _languageDirty;
 
     public OnlineHostPage(ILauncherHost host)
         : base(PageIds.OnlineSetup, "在线房间设置", host)
@@ -31,8 +32,13 @@ internal sealed class OnlineHostPage : AppPage
 
     public override void OnActivated()
     {
-        _editor.ClearSelection();
-        _editor.RefreshSelectedValues();
+        if (_languageDirty)
+        {
+            _languageDirty = false;
+            _editor.ClearSelection();
+            _editor.RefreshSelectedValues();
+        }
+
         _serverSettings.OnActivated();
     }
 
@@ -71,12 +77,15 @@ internal sealed class OnlineHostPage : AppPage
     {
         if (state is not MapModeSelection selection)
             return;
+        _languageDirty = false;
         _editor.SelectMapValue(selection.Map);
         _editor.SelectModeValue(selection.Mode);
     }
 
     public override void RefreshLanguage()
     {
+        if (!View.Visible)
+            _languageDirty = true;
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();
         _serverSettings.RefreshLanguage();

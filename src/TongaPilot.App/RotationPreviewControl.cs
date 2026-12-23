@@ -18,6 +18,7 @@ internal sealed class RotationPreviewControl : Control
     private IReadOnlyList<RotationPreviewEntry> _entries = Array.Empty<RotationPreviewEntry>();
     private bool _hasText;
     private bool _valid = true;
+    private bool _initialized;
     private int _invalidLine;
 
     public RotationPreviewControl()
@@ -37,6 +38,10 @@ internal sealed class RotationPreviewControl : Control
 
     public void ShowEmpty()
     {
+        if (_initialized && _valid && !_hasText && _entries.Count == 0)
+            return;
+
+        _initialized = true;
         _entries = Array.Empty<RotationPreviewEntry>();
         _hasText = false;
         _valid = true;
@@ -46,6 +51,10 @@ internal sealed class RotationPreviewControl : Control
 
     public void ShowInvalid(int lineNumber)
     {
+        if (_initialized && !_valid && _invalidLine == lineNumber && _entries.Count == 0)
+            return;
+
+        _initialized = true;
         _entries = Array.Empty<RotationPreviewEntry>();
         _hasText = true;
         _valid = false;
@@ -56,11 +65,33 @@ internal sealed class RotationPreviewControl : Control
 
     public void ShowEntries(IReadOnlyList<RotationPreviewEntry> entries)
     {
-        _entries = entries ?? Array.Empty<RotationPreviewEntry>();
+        var wanted = entries ?? Array.Empty<RotationPreviewEntry>();
+        if (_initialized && _valid && _hasText && EntriesEqual(_entries, wanted))
+            return;
+
+        _initialized = true;
+        _entries = wanted;
         _hasText = _entries.Count > 0;
         _valid = true;
         UpdateHeight();
         Invalidate();
+    }
+
+    private static bool EntriesEqual(
+        IReadOnlyList<RotationPreviewEntry> left,
+        IReadOnlyList<RotationPreviewEntry> right)
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (left.Count != right.Count)
+            return false;
+        for (var i = 0; i < left.Count; i++)
+        {
+            if (!Equals(left[i], right[i]))
+                return false;
+        }
+
+        return true;
     }
 
     public void RefreshLanguage()
@@ -73,14 +104,11 @@ internal sealed class RotationPreviewControl : Control
     private void UpdateHeight()
     {
         var scale = UiScale;
-        if (!_valid || _entries.Count == 0)
-        {
-            Height = Math.Max(1, (int)Math.Round(148f * scale));
-            return;
-        }
-
-        var height = 8f + 24f + 136f + 12f + 24f + _entries.Count * 84f + 8f;
-        Height = Math.Max(1, (int)Math.Round(height * scale));
+        var wanted = !_valid || _entries.Count == 0
+            ? Math.Max(1, (int)Math.Round(148f * scale))
+            : Math.Max(1, (int)Math.Round((8f + 24f + 136f + 12f + 24f + _entries.Count * 84f + 8f) * scale));
+        if (Height != wanted)
+            Height = wanted;
     }
 
     protected override void OnDpiChangedAfterParent(EventArgs e)

@@ -490,10 +490,14 @@ public sealed partial class MainForm
     {
         UpdateNavigationChrome();
         var selected = _tabs.SelectedTab;
-        if (selected is not null && _deferredLanguagePages.Remove(selected))
-            UiLocalization.PerformLayoutTree(selected);
-        else
-            selected?.PerformLayout();
+        if (!_switchingPage)
+        {
+            if (selected is not null && _deferredLanguagePages.Remove(selected))
+                UiLocalization.PerformLayoutTree(selected);
+            else
+                selected?.PerformLayout();
+        }
+
         _pages.NotifySelectedView(selected);
     }
 
@@ -517,6 +521,16 @@ public sealed partial class MainForm
         base.OnPaint(e);
         if (WindowState == FormWindowState.Normal)
         {
+            // Transparent children invoke the form paint for every leaf clip;
+            // only draw the 1px window frame when the clip can touch it.
+            var clip = e.ClipRectangle;
+            var bounds = ClientRectangle;
+            if (clip.Left >= 1 && clip.Top >= 1 &&
+                clip.Right <= bounds.Width - 1 && clip.Bottom <= bounds.Height - 1)
+            {
+                return;
+            }
+
             using var border = new Pen(Color.FromArgb(128, UiTheme.CardBorder), 1f);
             e.Graphics.DrawRectangle(border, 0, 0, Math.Max(0, ClientSize.Width - 1), Math.Max(0, ClientSize.Height - 1));
             using var accent = new Pen(Color.FromArgb(190, UiTheme.Accent), 1f);

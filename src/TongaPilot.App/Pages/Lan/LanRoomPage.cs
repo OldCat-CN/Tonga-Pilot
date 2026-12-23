@@ -32,6 +32,7 @@ internal sealed class LanRoomPage : AppPage
     private object?[] _statusArgs = Array.Empty<object?>();
     private int _loadedRevision = -1;
     private bool _busy;
+    private bool _languageDirty;
 
     public LanRoomPage(ILauncherHost host)
         : base(PageIds.LanRoom, "局域网房间控制", host)
@@ -56,8 +57,13 @@ internal sealed class LanRoomPage : AppPage
     public override void OnActivated()
     {
         ApplySession(rebindWhenRevisionMatches: false);
-        _editor.ClearSelection();
-        _editor.RefreshSelectedValues();
+        if (_languageDirty)
+        {
+            _languageDirty = false;
+            _editor.ClearSelection();
+            _editor.RefreshSelectedValues();
+        }
+
         RefreshStatusText();
         _playerControl.OnActivated();
     }
@@ -100,6 +106,7 @@ internal sealed class LanRoomPage : AppPage
         if (state is not MapModeSelection selection)
             return;
 
+        _languageDirty = false;
         _editor.SelectMapValue(selection.Map);
         _editor.SelectModeValue(selection.Mode);
     }
@@ -112,6 +119,8 @@ internal sealed class LanRoomPage : AppPage
 
     public override void RefreshLanguage()
     {
+        if (!View.Visible)
+            _languageDirty = true;
         ApplySummary();
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();

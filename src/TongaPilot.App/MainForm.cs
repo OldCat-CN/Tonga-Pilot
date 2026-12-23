@@ -51,6 +51,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private object?[] _rconStatusArgs = Array.Empty<object?>();
     private Color _rconStatusColor = UiTheme.TextMuted;
     private bool _applyingLanguage;
+    private bool _switchingPage;
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
     private Button _startGameButton = null!;
@@ -285,13 +286,49 @@ public sealed partial class MainForm : Form, ILauncherHost
             return;
         }
 
-        _tabs.SelectedTab = page.View;
+        SelectTab(page.View);
     }
 
     private void ShowSettingsPage()
     {
         if (_tabs is not null && _tabs.TabPages.Contains(_settingsTab))
-            _tabs.SelectedTab = _settingsTab;
+            SelectTab(_settingsTab);
+    }
+
+    /// <summary>
+    /// Switches pages in one layout batch. Visibility, navigation chrome and
+    /// the page activation all run while the page is layout-suspended, so the
+    /// switch finishes with a single layout pass and one paint.
+    /// </summary>
+    private void SelectTab(LauncherTabPage page)
+    {
+        if (_tabs is null || page is null || ReferenceEquals(_tabs.SelectedTab, page))
+            return;
+
+        _switchingPage = true;
+        SuspendLayout();
+        _tabs.SuspendLayout();
+        page.SuspendLayout();
+        try
+        {
+            _tabs.SelectedTab = page;
+        }
+        finally
+        {
+            page.ResumeLayout(false);
+            _tabs.ResumeLayout(false);
+            ResumeLayout(false);
+            _switchingPage = false;
+
+            // Deferred language layout must run after ResumeLayout: WinForms
+            // does not complete nested layout while a container is suspended.
+            if (_deferredLanguagePages.Remove(page))
+                UiLocalization.PerformLayoutTree(page);
+
+            page.PerformLayout();
+            _tabs.PerformLayout();
+            PerformLayout();
+        }
     }
 
     protected override void OnLoad(EventArgs e)
@@ -472,8 +509,8 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     internal void SelectTabForSmokeTest(int index)
     {
-        if (_tabs is not null && index >= 0 && index < _tabs.TabCount)
-            _tabs.SelectedIndex = index;
+        if (_tabs?.PageAt(index) is { } page)
+            SelectTab(page);
     }
 
     private void BindUiFromSources()

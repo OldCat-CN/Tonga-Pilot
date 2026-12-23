@@ -71,27 +71,31 @@ internal sealed class ServerSettingsPanel : UserControl
         var sharedSignature = _host.ServerSettingsProfile.FormatText();
         if (!_dirty)
         {
-            _profile = _host.ServerSettingsProfile.Clone();
-            _baseProfileSignature = sharedSignature;
-            RefreshControlsFromProfile();
-            SetDirty(false);
-            SetStatus("已载入启动器规则配置。", UiTheme.TextMuted);
+            // Entering the page with an unchanged shared profile used to
+            // clone and rewrite every official control on every activation.
+            if (!string.Equals(sharedSignature, _baseProfileSignature, StringComparison.Ordinal))
+                ReloadFromHost(sharedSignature, "已载入启动器规则配置。");
         }
         else if (!string.Equals(sharedSignature, _baseProfileSignature, StringComparison.Ordinal) &&
                  UiMessageBox.Show(this,
                      Loc.T("规则配置已在其他页面更新。当前有未保存修改，是否重新载入并丢弃这些修改？"),
                      Loc.T("服务器设置"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes)
         {
-            _profile = _host.ServerSettingsProfile.Clone();
-            _baseProfileSignature = sharedSignature;
-            RefreshControlsFromProfile();
-            SetDirty(false);
-            SetStatus("已重新载入启动器规则配置。", UiTheme.TextMuted);
+            ReloadFromHost(sharedSignature, "已重新载入启动器规则配置。");
         }
 
         UpdateApplyAvailability();
         RefreshRuntimeStatus();
         _runtimeTimer.Start();
+    }
+
+    private void ReloadFromHost(string sharedSignature, string statusSource)
+    {
+        _profile = _host.ServerSettingsProfile.Clone();
+        _baseProfileSignature = sharedSignature;
+        RefreshControlsFromProfile();
+        SetDirty(false);
+        SetStatus(statusSource, UiTheme.TextMuted);
     }
 
     public void OnDeactivated()
@@ -111,6 +115,7 @@ internal sealed class ServerSettingsPanel : UserControl
         if (_dirty)
             return;
         _profile = _host.ServerSettingsProfile.Clone();
+        _baseProfileSignature = _host.ServerSettingsProfile.FormatText();
         RefreshControlsFromProfile();
         SetDirty(false);
         UpdateApplyAvailability();
@@ -648,14 +653,18 @@ internal sealed class ServerSettingsPanel : UserControl
                 if (definition.Kind == ServerSettingValueKind.Boolean)
                 {
                     if (_boolChecks.TryGetValue(definition.Key, out var check))
-                        check.Checked = _profile.GetBoolean(definition);
+                    {
+                        var wanted = _profile.GetBoolean(definition);
+                        if (check.Checked != wanted)
+                            check.Checked = wanted;
+                    }
                 }
                 else
                 {
                     var percent = _profile.GetPercent(definition);
-                    if (_ruleSliders.TryGetValue(definition.Key, out var slider))
+                    if (_ruleSliders.TryGetValue(definition.Key, out var slider) && slider.Value != percent)
                         slider.Value = percent;
-                    if (_ruleNumerics.TryGetValue(definition.Key, out var numeric))
+                    if (_ruleNumerics.TryGetValue(definition.Key, out var numeric) && numeric.Value != percent)
                         numeric.Value = percent;
                 }
             }
@@ -933,6 +942,13 @@ internal sealed class ServerSettingsPanel : UserControl
 
     private void SetStatus(string source, Color color, params object?[] args)
     {
+        if (string.Equals(_statusSource, source, StringComparison.Ordinal) &&
+            _statusColor == color &&
+            _statusArgs.SequenceEqual(args))
+        {
+            return;
+        }
+
         _statusSource = source;
         _statusArgs = args;
         _statusColor = color;

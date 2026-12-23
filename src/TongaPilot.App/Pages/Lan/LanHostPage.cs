@@ -27,6 +27,7 @@ internal sealed class LanHostPage : AppPage
     private bool _hostBusy;
     private string _statusSource = "尚未创建局域网房间。";
     private object?[] _statusArgs = Array.Empty<object?>();
+    private bool _languageDirty;
 
     public LanHostPage(ILauncherHost host)
         : base(PageIds.LanSetup, "局域网房间设置", host)
@@ -46,8 +47,13 @@ internal sealed class LanHostPage : AppPage
             return;
         }
 
-        _editor.ClearSelection();
-        _editor.RefreshSelectedValues();
+        if (_languageDirty)
+        {
+            _languageDirty = false;
+            _editor.ClearSelection();
+            _editor.RefreshSelectedValues();
+        }
+
         _serverSettings.OnActivated();
     }
 
@@ -70,12 +76,15 @@ internal sealed class LanHostPage : AppPage
     {
         if (state is not MapModeSelection selection)
             return;
+        _languageDirty = false;
         _editor.SelectMapValue(selection.Map);
         _editor.SelectModeValue(selection.Mode);
     }
 
     public override void RefreshLanguage()
     {
+        if (!View.Visible)
+            _languageDirty = true;
         RefreshStatusText();
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();

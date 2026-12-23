@@ -35,6 +35,7 @@ internal sealed class OnlineRoomPage : AppPage
     private UiTextBox _logOutput = null!;
     private int _loadedRevision = -1;
     private bool _busy;
+    private bool _languageDirty;
     private string _statusSource = "当前没有正在主持的房间。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private Color _statusColor = UiTheme.TextMuted;
@@ -68,8 +69,13 @@ internal sealed class OnlineRoomPage : AppPage
         Volatile.Write(ref _logActive, 1);
         ApplySession();
         _playerControl.OnActivated();
-        _editor.ClearSelection();
-        _editor.RefreshSelectedValues();
+        if (_languageDirty)
+        {
+            _languageDirty = false;
+            _editor.ClearSelection();
+            _editor.RefreshSelectedValues();
+        }
+
         FlushLogLines();
     }
 
@@ -123,12 +129,15 @@ internal sealed class OnlineRoomPage : AppPage
         if (state is not MapModeSelection selection)
             return;
 
+        _languageDirty = false;
         _editor.SelectMapValue(selection.Map);
         _editor.SelectModeValue(selection.Mode);
     }
 
     public override void RefreshLanguage()
     {
+        if (!View.Visible)
+            _languageDirty = true;
         _editor.UpdateMapHint();
         _editor.UpdateModeHint();
         _playerControl.RefreshLanguage();

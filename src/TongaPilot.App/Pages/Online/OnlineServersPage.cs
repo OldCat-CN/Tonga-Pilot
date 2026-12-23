@@ -82,7 +82,37 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     {
         if (_languageDirty)
             RefreshServerListLanguage();
-        QueueVisibleLatencyProbes();
+        ScheduleVisibleLatencyProbes();
+    }
+
+    private void ScheduleVisibleLatencyProbes()
+    {
+        if (_disposed)
+            return;
+
+        try
+        {
+            var root = Host.UiRoot;
+            if (!root.IsHandleCreated)
+            {
+                QueueVisibleLatencyProbes();
+                return;
+            }
+
+            // Queue the probes after the switch frame so page navigation does
+            // not start network work and row updates in the same message.
+            root.BeginInvoke((Action)(() =>
+            {
+                if (!_disposed)
+                    QueueVisibleLatencyProbes();
+            }));
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
     }
 
     public override void RefreshLanguage()

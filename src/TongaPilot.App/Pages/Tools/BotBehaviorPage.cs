@@ -38,6 +38,8 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
     private BotBehaviorSnapshot? _snapshot;
     private bool _binding;
     private bool _disposed;
+    private int _resizedAvailable = int.MinValue;
+    private float _resizedScale = -1f;
     private string _statusSource = "当前为默认草稿。滑块中点为默认值，修改后点击确认应用到当前房主对局。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private string Scope => Scopes[Math.Max(0, _scope.SelectedIndex)];
@@ -326,6 +328,11 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
     {
         var scale = Math.Max(1f, View.DeviceDpi / 96f);
         var available = _cardsPanel.ClientSize.Width - SystemInformation.VerticalScrollBarWidth - (int)(12 * scale);
+        if (available == _resizedAvailable && Math.Abs(scale - _resizedScale) < 0.001f)
+            return;
+
+        _resizedAvailable = available;
+        _resizedScale = scale;
         var columns = available >= 760 * scale ? 2 : 1;
         foreach (var card in _cards.Values)
         {

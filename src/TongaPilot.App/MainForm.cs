@@ -224,6 +224,14 @@ public sealed partial class MainForm : Form, ILauncherHost
             ApplyLoadingWindowMetrics();
     }
 
+    private float GetLoadingUiScale()
+    {
+        var scale = LauncherLoadingView.GetUiScale(DeviceDpi);
+        return LauncherLoadingView.ClampToWorkingArea(
+            scale,
+            Screen.FromHandle(Handle).WorkingArea.Size);
+    }
+
     private void ApplyLoadingWindowMetrics()
     {
         if (_shellInitialized || _closing || IsDisposed)
@@ -231,7 +239,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         MinimumSize = Size.Empty;
         Padding = Padding.Empty;
-        ClientSize = LauncherLoadingView.GetWindowSize(DeviceDpi);
+        ClientSize = LauncherLoadingView.GetWindowSize(GetLoadingUiScale());
         if (Visible)
             CenterToScreen();
     }
@@ -969,8 +977,9 @@ public sealed partial class MainForm : Form, ILauncherHost
         ApplyLoadingWindowMetrics();
         try
         {
+            var loadingScale = GetLoadingUiScale();
             var loadingBounds = new Rectangle(PointToScreen(Point.Empty), ClientSize);
-            _loadingThread = new LauncherLoadingThread(Handle, loadingBounds);
+            _loadingThread = new LauncherLoadingThread(Handle, loadingBounds, loadingScale);
         }
         catch (Exception ex)
         {

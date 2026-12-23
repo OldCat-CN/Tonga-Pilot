@@ -18,7 +18,7 @@ internal sealed class LauncherLoadingWindow : Form
 
     private readonly IntPtr _ownerHandle;
 
-    public LauncherLoadingWindow(IntPtr ownerHandle, Rectangle bounds)
+    public LauncherLoadingWindow(IntPtr ownerHandle, Rectangle bounds, float uiScale)
     {
         _ownerHandle = ownerHandle;
 
@@ -41,7 +41,7 @@ internal sealed class LauncherLoadingWindow : Form
             ControlStyles.Opaque,
             true);
 
-        var view = new LauncherLoadingView { Dock = DockStyle.Fill };
+        var view = new LauncherLoadingView(uiScale) { Dock = DockStyle.Fill };
         Controls.Add(view);
     }
 

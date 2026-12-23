@@ -23,9 +23,13 @@ internal sealed class LauncherLoadingView : Control
     private const string BackgroundResourceName = "TongaPilot.LauncherLoadingBackground.png";
     private const int AnimationCycleMs = 1500;
 
-    // All layout constants below are in 96-DPI design units. OnPaint multiplies
-    // them by the current DPI scale so text, strokes and the icon stay crisp at
-    // 125%/150%/200% scaling.
+    // All layout constants below are in 96-DPI design units. The view scales
+    // geometry AND text with the same explicit UI scale (passed in from the
+    // main window) so 125%/150%/200% rendering keeps the 100% design
+    // proportions. Text uses pixel-unit fonts derived from the UiTheme design
+    // tokens; point-unit fonts are resolved by GDI+ against the system DPI
+    // instead of the window's DeviceDpi, which made splash text render at the
+    // primary monitor's scale on a lower-DPI secondary monitor.
     private const float TitleX = 149f;
     private const float TitleY = 51f;
     private const float IconX = 40f;
@@ -47,14 +51,17 @@ internal sealed class LauncherLoadingView : Control
     private readonly string _subtitle;
     private readonly string _version;
     private readonly Bitmap? _icon;
+    private readonly float _uiScale;
     private Image? _backgroundSource;
     private Bitmap? _backgroundCache;
     private Size _backgroundCacheSize;
+    private ScaledFonts? _fonts;
     private long _animationStart;
     private bool _active;
 
-    public LauncherLoadingView()
+    public LauncherLoadingView(float uiScale)
     {
+        _uiScale = Math.Max(0.1f, float.IsFinite(uiScale) ? uiScale : 1f);
         _loadingText = Loc.T("正在加载启动器...");
         _subtitle = Loc.T("Battlefield V 私有服务器启动器");
         _version = LauncherVersion.Display;
@@ -83,9 +90,29 @@ internal sealed class LauncherLoadingView : Control
         };
     }
 
-    internal static Size GetWindowSize(int deviceDpi)
+    internal static float GetUiScale(int deviceDpi)
+        => Math.Max(1f, deviceDpi / 96f);
+
+    /// <summary>
+    /// Keeps the splash at the DPI scale unless that would leave it larger than
+    /// the monitor's working area. The result is still a uniform scale, so a
+    /// clamped tiny screen keeps the same layout proportions instead of
+    /// clipping or squashing individual elements.
+    /// </summary>
+    internal static float ClampToWorkingArea(float uiScale, Size workingArea)
     {
-        var scale = Math.Max(1f, deviceDpi / 96f);
+        if (workingArea.Width <= 0 || workingArea.Height <= 0)
+            return uiScale;
+
+        var fit = Math.Min(
+            workingArea.Width / (float)DesignSize.Width,
+            workingArea.Height / (float)DesignSize.Height);
+        return fit > 0f && fit < uiScale ? Math.Max(0.1f, fit) : uiScale;
+    }
+
+    internal static Size GetWindowSize(float uiScale)
+    {
+        var scale = Math.Max(0.1f, uiScale);
         return new Size(
             Math.Max(1, (int)Math.Round(DesignSize.Width * scale)),
             Math.Max(1, (int)Math.Round(DesignSize.Height * scale)));
@@ -115,7 +142,7 @@ internal sealed class LauncherLoadingView : Control
         else if (_backgroundSource is not null)
             graphics.DrawImage(_backgroundSource, new Rectangle(0, 0, clientSize.Width, clientSize.Height));
 
-        var scale = Math.Max(1f, DeviceDpi / 96f);
+        var scale = _uiScale;
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
         graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
@@ -170,6 +197,8 @@ internal sealed class LauncherLoadingView : Control
             _animationTimer.Dispose();
             DisposeBackground();
             _icon?.Dispose();
+            _fonts?.Dispose();
+            _fonts = null;
         }
 
         base.Dispose(disposing);
@@ -279,6 +308,7 @@ internal sealed class LauncherLoadingView : Control
     {
         float S(float value) => value * scale;
 
+        var fonts = EnsureFonts();
         using var format = Typographic();
         using var primary = new SolidBrush(UiTheme.TextPrimary);
         using var secondary = new SolidBrush(UiTheme.TextSecondary);
@@ -287,24 +317,24 @@ internal sealed class LauncherLoadingView : Control
 
         graphics.DrawString(
             "// TONGA-PILOT  //  LAUNCH TERMINAL",
-            UiTheme.TechBoldFont,
+            fonts.Tagline,
             accent,
             new PointF(S(39f), S(27f)),
             format);
 
-        graphics.DrawString("TONGA-PILOT", UiTheme.LoadingTitleFont, primary, new PointF(S(TitleX), S(TitleY)), format);
-        var titleSize = graphics.MeasureString("TONGA-PILOT", UiTheme.LoadingTitleFont, new PointF(), format);
-        var versionSize = graphics.MeasureString(_version, UiTheme.DisplaySmallFont, new PointF(), format);
+        graphics.DrawString("TONGA-PILOT", fonts.Title, primary, new PointF(S(TitleX), S(TitleY)), format);
+        var titleSize = graphics.MeasureString("TONGA-PILOT", fonts.Title, new PointF(), format);
+        var versionSize = graphics.MeasureString(_version, fonts.Version, new PointF(), format);
         graphics.DrawString(
             _version,
-            UiTheme.DisplaySmallFont,
+            fonts.Version,
             accent,
             new PointF(
                 S(TitleX) + titleSize.Width + S(10f),
                 S(TitleY) + Math.Max(0f, titleSize.Height - versionSize.Height - S(2f))),
             format);
 
-        graphics.DrawString(_subtitle, UiTheme.SubtitleFont, secondary, new PointF(S(150f), S(93f)), format);
+        graphics.DrawString(_subtitle, fonts.Subtitle, secondary, new PointF(S(150f), S(93f)), format);
 
         using var divider = new Pen(Color.FromArgb(65, 0, 206, 232), Math.Max(1f, S(1f)));
         graphics.DrawLine(divider, S(148f), S(DividerY), S(520f), S(DividerY));
@@ -312,13 +342,61 @@ internal sealed class LauncherLoadingView : Control
         graphics.DrawLine(dividerAccent, S(148f), S(DividerY), S(186f), S(DividerY));
         graphics.DrawLine(dividerAccent, S(520f), S(DividerY - 4f), S(520f), S(DividerY + 4f));
 
-        graphics.DrawString(_loadingText, UiTheme.SubtitleFont, secondary, new PointF(S(StatusX), S(StatusY)), format);
+        graphics.DrawString(_loadingText, fonts.Subtitle, secondary, new PointF(S(StatusX), S(StatusY)), format);
 
-        graphics.DrawString("TONGA // LAUNCH TERMINAL", UiTheme.TechFont, muted, new PointF(S(38f), S(256f)), format);
+        graphics.DrawString("TONGA // LAUNCH TERMINAL", fonts.Footer, muted, new PointF(S(38f), S(256f)), format);
         var runtimeText = "RUNTIME // TONGA.DLL";
-        var runtimeSize = graphics.MeasureString(runtimeText, UiTheme.TechFont, new PointF(), format);
-        graphics.DrawString(runtimeText, UiTheme.TechFont, muted,
+        var runtimeSize = graphics.MeasureString(runtimeText, fonts.Footer, new PointF(), format);
+        graphics.DrawString(runtimeText, fonts.Footer, muted,
             new PointF(S(DesignSize.Width - 38f) - runtimeSize.Width, S(256f)), format);
+    }
+
+    private ScaledFonts EnsureFonts()
+    {
+        // The view's UI scale is fixed for the lifetime of this loading window,
+        // so one font set per view is enough and is disposed with the control.
+        return _fonts ??= new ScaledFonts(_uiScale);
+    }
+
+    /// <summary>
+    /// Pixel-unit fonts at the window's effective UI scale. Point-unit fonts are
+    /// resolved against GDI+'s system/Graphics DPI, so a 100% monitor next to a
+    /// 150% primary displayed splash text 1.5x too large relative to the
+    /// per-monitor geometry. Scaling the pixel em size from the 96-DPI design
+    /// tokens makes text follow the same effective scale as the geometry.
+    /// </summary>
+    private sealed class ScaledFonts : IDisposable
+    {
+        public ScaledFonts(float uiScale)
+        {
+            Tagline = Create(UiTheme.TechBoldFont, uiScale);
+            Title = Create(UiTheme.LoadingTitleFont, uiScale);
+            Version = Create(UiTheme.DisplaySmallFont, uiScale);
+            Subtitle = Create(UiTheme.SubtitleFont, uiScale);
+            Footer = Create(UiTheme.TechFont, uiScale);
+        }
+
+        public Font Tagline { get; }
+        public Font Title { get; }
+        public Font Version { get; }
+        public Font Subtitle { get; }
+        public Font Footer { get; }
+
+        private static Font Create(Font designFont, float uiScale)
+            => new(
+                designFont.FontFamily,
+                designFont.SizeInPoints * (96f / 72f) * uiScale,
+                designFont.Style,
+                GraphicsUnit.Pixel);
+
+        public void Dispose()
+        {
+            Tagline.Dispose();
+            Title.Dispose();
+            Version.Dispose();
+            Subtitle.Dispose();
+            Footer.Dispose();
+        }
     }
 
     private void DrawAnimation(Graphics graphics, float scale)

@@ -21,9 +21,9 @@ internal sealed class LauncherLoadingThread : IDisposable
 
     public Task<bool> Shown => _shown.Task;
 
-    public LauncherLoadingThread(IntPtr ownerHandle, Rectangle bounds)
+    public LauncherLoadingThread(IntPtr ownerHandle, Rectangle bounds, float uiScale)
     {
-        _thread = new Thread(() => Run(ownerHandle, bounds))
+        _thread = new Thread(() => Run(ownerHandle, bounds, uiScale))
         {
             IsBackground = true,
             Name = "TongaPilot loading UI"
@@ -32,7 +32,7 @@ internal sealed class LauncherLoadingThread : IDisposable
         _thread.Start();
     }
 
-    private void Run(IntPtr ownerHandle, Rectangle bounds)
+    private void Run(IntPtr ownerHandle, Rectangle bounds, float uiScale)
     {
         LauncherLoadingWindow? window = null;
         try
@@ -43,7 +43,7 @@ internal sealed class LauncherLoadingThread : IDisposable
                 return;
             }
 
-            window = new LauncherLoadingWindow(ownerHandle, bounds);
+            window = new LauncherLoadingWindow(ownerHandle, bounds, uiScale);
             _window = window;
             window.Shown += (_, _) =>
             {

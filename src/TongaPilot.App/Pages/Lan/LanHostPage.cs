@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Net.Sockets;
 using System.Threading.Tasks;
@@ -25,6 +26,9 @@ internal sealed class LanHostPage : AppPage
     private readonly System.Windows.Forms.Timer _lifecycleTimer = new() { Interval = 2000 };
     private LanDirectoryHost? _directoryHost;
     private bool _hostBusy;
+    private bool _adaptersLoaded;
+    private bool _adapterLoading;
+    private int _adapterLoadVersion;
     private string _statusSource = "尚未创建局域网房间。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private bool _languageDirty;
@@ -55,6 +59,14 @@ internal sealed class LanHostPage : AppPage
         }
 
         _serverSettings.OnActivated();
+        EnsureAdaptersLoaded();
+    }
+
+    private void EnsureAdaptersLoaded()
+    {
+        if (_adaptersLoaded || _adapterLoading)
+            return;
+        _ = ReloadAdaptersAsync();
     }
 
     public override void OnDeactivated()
@@ -106,6 +118,7 @@ internal sealed class LanHostPage : AppPage
 
     public override void Dispose()
     {
+        _adapterLoadVersion++;
         Host.MapOptions.MapSuggested -= OnMapSuggested;
         Host.MapOptions.ModeSuggested -= OnModeSuggested;
         _lifecycleTimer.Stop();
@@ -181,7 +194,6 @@ internal sealed class LanHostPage : AppPage
         root.Controls.Add(BuildRoomCard(), 0, 1);
         root.Controls.Add(BuildServerSettingsCard(), 1, 1);
         View.Controls.Add(root);
-        ReloadAdapters();
         SetStatus("尚未创建局域网房间。");
         UpdateButtons();
     }
@@ -235,7 +247,7 @@ internal sealed class LanHostPage : AppPage
         };
         _adapterCombo.SelectedIndexChanged += (_, _) => UpdateButtons();
         _refreshAdaptersButton = UiFactory.MakeSmallButton("刷新网卡");
-        _refreshAdaptersButton.Click += (_, _) => ReloadAdapters();
+        _refreshAdaptersButton.Click += async (_, _) => await ReloadAdaptersAsync();
         var adapterRow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -316,17 +328,43 @@ internal sealed class LanHostPage : AppPage
         return card;
     }
 
-    private void ReloadAdapters()
+    private async Task ReloadAdaptersAsync()
     {
-        if (_adapterCombo is null)
+        if (_adapterCombo is null || _adapterLoading)
             return;
 
+        _adapterLoading = true;
+        var version = ++_adapterLoadVersion;
         var previous = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
+        var previousStatusSource = _statusSource;
+        var previousStatusArgs = _statusArgs;
+        SetStatus("正在读取局域网网卡...");
+        UpdateButtons();
+
+        IReadOnlyList<LanNetworkAdapter> discovered;
+        try
+        {
+            // Enumerate off the UI thread; the page stays responsive while
+            // NetworkInterface reads adapter state.
+            discovered = await Task.Run(LanNetworkAdapter.Discover);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not enumerate LAN adapters: " + ex.Message);
+            discovered = Array.Empty<LanNetworkAdapter>();
+        }
+
+        if (version != _adapterLoadVersion)
+            return;
+        _adapterLoading = false;
+        if (View.IsDisposed)
+            return;
+
         _adapterCombo.BeginUpdate();
         try
         {
             _adapterCombo.Items.Clear();
-            foreach (var adapter in LanNetworkAdapter.Discover())
+            foreach (var adapter in discovered)
                 _adapterCombo.Items.Add(new LanAdapterItem(adapter));
 
             if (previous is not null)
@@ -351,8 +389,11 @@ internal sealed class LanHostPage : AppPage
             _adapterCombo.EndUpdate();
         }
 
+        _adaptersLoaded = true;
         if (_adapterCombo.Items.Count == 0)
             SetStatus("未找到可用的私有 IPv4 网卡。");
+        else if (_statusSource == "正在读取局域网网卡。")
+            SetStatus(previousStatusSource, previousStatusArgs);
         UpdateButtons();
     }
 
@@ -363,11 +404,11 @@ internal sealed class LanHostPage : AppPage
 
         var running = _directoryHost is not null;
         var hasAdapter = _adapterCombo.SelectedItem is LanAdapterItem;
-        _createButton.Enabled = !_hostBusy && hasAdapter;
+        _createButton.Enabled = !_hostBusy && hasAdapter && !_adapterLoading;
         _stopButton.Enabled = !_hostBusy && running;
         _copyCodeButton.Enabled = !_hostBusy && running;
-        _adapterCombo.Enabled = !_hostBusy && !running;
-        _refreshAdaptersButton.Enabled = !_hostBusy && !running;
+        _adapterCombo.Enabled = !_hostBusy && !running && !_adapterLoading;
+        _refreshAdaptersButton.Enabled = !_hostBusy && !running && !_adapterLoading;
     }
 
     private async Task CreateLanHostAsync()

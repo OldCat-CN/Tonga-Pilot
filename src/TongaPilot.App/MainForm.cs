@@ -299,9 +299,12 @@ public sealed partial class MainForm : Form, ILauncherHost
     }
 
     /// <summary>
-    /// Switches pages in one layout batch. Visibility, navigation chrome and
-    /// the page activation all run while the page is layout-suspended, so the
-    /// switch finishes with a single layout pass and one paint.
+    /// Switches pages in one layout batch. Visibility and navigation chrome run
+    /// while the page is layout-suspended; activation runs only after the batch
+    /// is laid out, so OnActivated can show/hide or retitle controls and let
+    /// WinForms lay them out normally. Activating while the whole tree was
+    /// suspended dropped those nested layout requests and left pages such as
+    /// the online room console stuck at their previous empty-state size.
     /// </summary>
     private void SelectTab(LauncherTabPage page)
     {
@@ -310,12 +313,14 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _prewarmer?.Cancel(page);
         _switchingPage = true;
+        var selected = false;
         SuspendLayout();
         _tabs.SuspendLayout();
         UiLocalization.SuspendLayoutTree(page);
         try
         {
             _tabs.SelectedTab = page;
+            selected = ReferenceEquals(_tabs.SelectedTab, page);
         }
         finally
         {
@@ -332,6 +337,9 @@ public sealed partial class MainForm : Form, ILauncherHost
             page.PerformLayout();
             _tabs.PerformLayout();
             PerformLayout();
+
+            if (selected)
+                _pages.NotifySelectedView(page);
         }
     }
 

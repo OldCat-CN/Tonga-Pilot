@@ -19,6 +19,9 @@ internal sealed class LanBrowsePage : AppPage
         "房间", "地图 / 模式", "状态", "玩家", "延迟"
     };
     private const int LanSubItemCount = 5;
+    private const string AdapterLoadingCaptionSource = "正在读取局域网网卡...";
+    private const string DiscoveryLoadingCaptionSource = "正在发现局域网房间...";
+    private static readonly TimeSpan DiscoveryLoadingGrace = TimeSpan.FromSeconds(1.5);
 
     private ComboBox _adapterCombo = null!;
     private Button _refreshButton = null!;
@@ -30,9 +33,15 @@ internal sealed class LanBrowsePage : AppPage
     private Button _copyCodeButton = null!;
     private Button _backButton = null!;
     private Label _statusLabel = null!;
+    private HudLoadingView _loadingView = null!;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
     private LanDirectoryBrowser? _browser;
     private bool _updatingAdapters;
+    private bool _adaptersLoaded;
+    private bool _adapterLoading;
+    private int _adapterLoadVersion;
+    private string _loadingCaptionSource = AdapterLoadingCaptionSource;
+    private DateTime? _discoveryLoadingStartedUtc;
     private string _statusSource = "选择网卡开始发现。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private string _lastSignature = string.Empty;
@@ -53,12 +62,24 @@ internal sealed class LanBrowsePage : AppPage
 
     public override void OnActivated()
     {
-        if (Host.IsFeatureUiShown && _browser is null)
+        if (!Host.IsFeatureUiShown)
+            return;
+
+        if (!_adaptersLoaded)
+        {
+            ShowLoadingView(AdapterLoadingCaptionSource);
+            if (!_adapterLoading)
+                _ = ReloadAdaptersAsync(startDiscoveryWhenDone: true);
+            return;
+        }
+
+        if (_browser is null)
             StartDiscovery();
     }
 
     public override void OnDeactivated()
     {
+        HideLoadingView();
         if (_browser is not null)
             StopDiscovery("局域网发现已停止。");
     }
@@ -66,7 +87,10 @@ internal sealed class LanBrowsePage : AppPage
     public override void OnFeatureAccessChanged(bool granted)
     {
         if (!granted)
+        {
+            HideLoadingView();
             StopDiscovery(null);
+        }
     }
 
     public override void RefreshLanguage()
@@ -74,6 +98,8 @@ internal sealed class LanBrowsePage : AppPage
         RefreshStatusText();
         UpdateColumnHeaders();
         UpdateListenButtonText();
+        if (_loadingView is not null && !_loadingView.IsDisposed)
+            _loadingView.Caption = Loc.T(_loadingCaptionSource);
         _adapterCombo?.Invalidate();
         if (_list is not null)
         {
@@ -90,6 +116,8 @@ internal sealed class LanBrowsePage : AppPage
 
     public override void Dispose()
     {
+        _adapterLoadVersion++;
+        _loadingView?.Stop();
         _timer.Stop();
         _timer.Dispose();
         StopDiscovery(null);
@@ -166,12 +194,12 @@ internal sealed class LanBrowsePage : AppPage
                 UpdateButtons();
         };
         _refreshButton = UiFactory.MakeSmallButton("刷新网卡");
-        _refreshButton.Click += (_, _) =>
+        _refreshButton.Click += async (_, _) =>
         {
+            if (_adapterLoading)
+                return;
             var wasRunning = _browser is not null;
-            ReloadAdapters();
-            if (wasRunning)
-                StartDiscovery();
+            await ReloadAdaptersAsync(startDiscoveryWhenDone: wasRunning);
         };
         _listenButton = UiFactory.MakeSmallButton("开始发现");
         _listenButton.Click += (_, _) =>
@@ -223,6 +251,17 @@ internal sealed class LanBrowsePage : AppPage
         UiTheme.CenterFlowChildren(manualFlow);
         layout.Controls.Add(manualFlow, 0, 2);
 
+        var listHost = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        listHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        listHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
         _list = new HudRichListView
         {
             Dock = DockStyle.Fill,
@@ -246,7 +285,16 @@ internal sealed class LanBrowsePage : AppPage
         _list.PaintSubItem = e => ServerListPainter.PaintSubItem(e, PresentationOf(e.Item));
         _list.SelectedIndexChanged += (_, _) => UpdateJoinButton();
         _list.DoubleClick += async (_, _) => await JoinSelectedLanRoomAsync();
-        layout.Controls.Add(_list, 0, 3);
+
+        _loadingView = new HudLoadingView
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
+            Visible = false
+        };
+        listHost.Controls.Add(_list, 0, 0);
+        listHost.Controls.Add(_loadingView, 0, 0);
+        layout.Controls.Add(listHost, 0, 3);
 
         var bottom = new TableLayoutPanel
         {
@@ -287,10 +335,34 @@ internal sealed class LanBrowsePage : AppPage
         layout.Controls.Add(bottom, 0, 4);
 
         View.Controls.Add(layout);
-        ReloadAdapters();
         SetStatus("选择网卡开始发现。");
         UpdateJoinButton();
         UpdateListenButtonText();
+        UpdateButtons();
+    }
+
+    private void ShowLoadingView(string captionSource)
+    {
+        if (_loadingView is null || _loadingView.IsDisposed)
+            return;
+        _loadingCaptionSource = captionSource;
+        _loadingView.Caption = Loc.T(captionSource);
+        _loadingView.SetActive(true);
+        _loadingView.Visible = true;
+        _loadingView.BringToFront();
+        if (_list.Visible)
+            _list.Visible = false;
+    }
+
+    private void HideLoadingView()
+    {
+        if (_loadingView is null || _loadingView.IsDisposed)
+            return;
+        _loadingView.SetActive(false);
+        if (_loadingView.Visible)
+            _loadingView.Visible = false;
+        if (_list is not null && !_list.IsDisposed && !_list.Visible)
+            _list.Visible = true;
     }
 
     private void ApplyLanListLayout()
@@ -317,20 +389,44 @@ internal sealed class LanBrowsePage : AppPage
         public string Signature { get; set; }
     }
 
-    private void ReloadAdapters()
+    private async Task ReloadAdaptersAsync(bool startDiscoveryWhenDone)
     {
-        if (_adapterCombo is null)
+        if (_adapterCombo is null || _adapterLoading)
+            return;
+
+        _adapterLoading = true;
+        var version = ++_adapterLoadVersion;
+        var previous = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
+        var wasRunning = _browser is not null;
+        UpdateButtons();
+
+        IReadOnlyList<LanNetworkAdapter> discovered;
+        try
+        {
+            // NetworkInterface enumeration can block on some adapters. Run it
+            // off the UI thread so the page's loading animation keeps moving.
+            discovered = await Task.Run(LanNetworkAdapter.Discover);
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not enumerate LAN adapters: " + ex.Message);
+            discovered = Array.Empty<LanNetworkAdapter>();
+        }
+
+        if (version != _adapterLoadVersion)
+            return;
+        _adapterLoading = false;
+        if (View.IsDisposed)
             return;
 
         _updatingAdapters = true;
         try
         {
-            var previous = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
             _adapterCombo.BeginUpdate();
             try
             {
                 _adapterCombo.Items.Clear();
-                foreach (var adapter in LanNetworkAdapter.Discover())
+                foreach (var adapter in discovered)
                     _adapterCombo.Items.Add(new LanAdapterItem(adapter));
 
                 if (previous is not null)
@@ -363,9 +459,18 @@ internal sealed class LanBrowsePage : AppPage
             _updatingAdapters = false;
         }
 
+        _adaptersLoaded = true;
         if (_adapterCombo.Items.Count == 0)
             SetStatus("未找到可用的私有 IPv4 网卡。");
+        HideLoadingView();
         UpdateButtons();
+        UpdateListenButtonText();
+
+        var shouldStart = View.Visible && Host.IsFeatureUiShown &&
+                          (wasRunning || startDiscoveryWhenDone) &&
+                          _adapterCombo.SelectedItem is LanAdapterItem;
+        if (shouldStart)
+            StartDiscovery();
     }
 
     private void StartDiscovery()
@@ -385,6 +490,7 @@ internal sealed class LanBrowsePage : AppPage
             ClearRoomRows();
             _timer.Start();
             SetStatus("正在发现局域网房间...");
+            BeginDiscoveryLoading();
         }
         catch (Exception ex)
         {
@@ -424,6 +530,7 @@ internal sealed class LanBrowsePage : AppPage
             SetStatus("正在定向查询 {0}...", lookup.Pinned
                 ? LanWire.FormatShareCode(lookup.Host, lookup.RoomId!)
                 : lookup.Host.ToString());
+            BeginDiscoveryLoading();
         }
         catch (Exception ex)
         {
@@ -435,8 +542,17 @@ internal sealed class LanBrowsePage : AppPage
         UpdateButtons();
     }
 
+    private void BeginDiscoveryLoading()
+    {
+        _discoveryLoadingStartedUtc = DateTime.UtcNow;
+        if (View.Visible)
+            ShowLoadingView(DiscoveryLoadingCaptionSource);
+    }
+
     private void StopDiscovery(string? statusSource = null)
     {
+        _discoveryLoadingStartedUtc = null;
+        HideLoadingView();
         _timer.Stop();
         var browser = _browser;
         _browser = null;
@@ -470,6 +586,13 @@ internal sealed class LanBrowsePage : AppPage
         }
 
         var rooms = browser.GetRooms();
+        if (_discoveryLoadingStartedUtc is { } loadingStarted &&
+            (rooms.Count > 0 || DateTime.UtcNow - loadingStarted >= DiscoveryLoadingGrace))
+        {
+            _discoveryLoadingStartedUtc = null;
+            HideLoadingView();
+        }
+
         var selectedKey = SelectedRoomKey();
         var signature = BuildRoomStructureSignature(rooms);
         var structureChanged = !string.Equals(signature, _lastSignature, StringComparison.Ordinal);
@@ -815,10 +938,10 @@ internal sealed class LanBrowsePage : AppPage
 
         var hasAdapter = _adapterCombo.SelectedItem is LanAdapterItem;
         var running = _browser is not null;
-        _listenButton.Enabled = hasAdapter;
-        _manualButton.Enabled = hasAdapter;
-        _adapterCombo.Enabled = !running;
-        _refreshButton.Enabled = !running;
+        _listenButton.Enabled = hasAdapter && !_adapterLoading;
+        _manualButton.Enabled = hasAdapter && !_adapterLoading;
+        _adapterCombo.Enabled = !running && !_adapterLoading;
+        _refreshButton.Enabled = !running && !_adapterLoading;
         UpdateJoinButton();
     }
 

@@ -490,14 +490,20 @@ public sealed partial class MainForm
     private void OnSelectedPageChanged()
     {
         UpdateNavigationChrome();
-        var selected = _tabs.SelectedTab;
-        if (!_switchingPage)
+        if (_switchingPage)
         {
-            if (selected is not null && _deferredLanguagePages.Remove(selected))
-                UiLocalization.PerformLayoutTree(selected);
-            else
-                selected?.PerformLayout();
+            // SelectTab owns the activation of a programmatic switch: it runs
+            // after the suspended layout batch has been resumed and laid out.
+            // Activating inside the suspended batch discarded the nested
+            // AutoSize layouts requested by OnActivated.
+            return;
         }
+
+        var selected = _tabs.SelectedTab;
+        if (selected is not null && _deferredLanguagePages.Remove(selected))
+            UiLocalization.PerformLayoutTree(selected);
+        else
+            selected?.PerformLayout();
 
         _pages.NotifySelectedView(selected);
     }

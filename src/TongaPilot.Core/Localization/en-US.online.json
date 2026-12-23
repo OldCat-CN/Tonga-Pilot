@@ -34,6 +34,7 @@
   "目录: 房间未找到": "Directory: room not found",
   "目录: 未加载": "Directory: not loaded",
   "目录: 正在加载...": "Directory: loading...",
+  "正在加载房间目录...": "Loading room directory...",
   "目录: 正在解析链接...": "Directory: resolving link...",
   "目录: 链接解析失败": "Directory: link resolution failed",
   "目录只加载了一部分：": "The directory was only partially loaded: ",

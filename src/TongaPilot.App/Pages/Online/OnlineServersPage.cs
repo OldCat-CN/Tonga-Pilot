@@ -20,6 +20,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private const int ServerSubItemCount = 6;
     private const int LatencyTimeoutMs = HostLatencyProbe.DefaultTimeoutMs;
     private const int LatencyCacheSeconds = 30;
+    private const string LoadingCaptionSource = "正在加载房间目录...";
     private static readonly string[] ServerColumnHeaderSources =
     {
         "房间", "地图 / 模式", "状态", "玩家", "延迟", "NAT"
@@ -44,9 +45,12 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private Button _spectateButton = null!;
     private Button _copyLinkButton = null!;
     private Button _openLinkButton = null!;
+    private HudLoadingView _loadingView = null!;
     private int _refreshInFlight;
     private bool _languageDirty;
     private bool _updatingServerList;
+    private bool _directoryLoaded;
+    private bool _needsRefresh = true;
     private bool _disposed;
 
     public OnlineServersPage(ILauncherHost host)
@@ -83,6 +87,15 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (_languageDirty)
             RefreshServerListLanguage();
         ScheduleVisibleLatencyProbes();
+        EnsureDirectoryLoaded();
+    }
+
+    private void EnsureDirectoryLoaded()
+    {
+        if (_disposed)
+            return;
+        if (!_directoryLoaded || _needsRefresh)
+            _ = RefreshAsync(userInitiated: false);
     }
 
     private void ScheduleVisibleLatencyProbes()
@@ -119,6 +132,8 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     {
         UpdateServerColumnHeaders();
         RefreshDirectoryStatusText();
+        if (_loadingView is not null && !_loadingView.IsDisposed)
+            _loadingView.Caption = Loc.T(LoadingCaptionSource);
         if (View.Visible && Host.IsFeatureUiShown)
             RefreshServerListLanguage();
         else
@@ -130,6 +145,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     public override void Dispose()
     {
         _disposed = true;
+        _loadingView?.Stop();
         _autoRefreshTimer.Stop();
         _autoRefreshTimer.Dispose();
         _filterTimer.Stop();
@@ -142,14 +158,25 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
     public override void OnFeatureAccessChanged(bool granted)
     {
-        if (granted)
-            _ = RefreshAsync(userInitiated: false);
+        // Loading is lazy: unlock only marks the directory stale. The first
+        // activation shows the page and its loading animation, then refreshes.
+        _needsRefresh = true;
+        if (!granted)
+            HideLoadingView();
     }
 
     private void AutoRefreshTimer_Tick(object? sender, EventArgs e)
     {
         if (!Host.IsFeatureUiShown || !_autoRefreshCheck.Checked)
             return;
+        if (!View.Visible)
+        {
+            // Never rebuild the list while the user is on another page. The
+            // next activation picks the pending refresh up.
+            _needsRefresh = true;
+            return;
+        }
+
         _ = RefreshAsync(userInitiated: false);
     }
 
@@ -173,6 +200,9 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         NotifyBusyChanged();
         _refreshButton.Enabled = false;
+        var showLoading = !_directoryLoaded;
+        if (showLoading)
+            ShowLoadingView();
         SetDirectoryStatus("目录: 正在加载...");
         try
         {
@@ -181,10 +211,20 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 TongaApiClient.DefaultPageSize,
                 Host.Lifetime);
 
+            // The page is already visible with the loading animation while the
+            // directory request runs. Yield once more before building rows so
+            // that animation actually paints before the synchronous list work.
+            if (showLoading)
+                await Task.Yield();
+            if (View.IsDisposed)
+                return;
+
             _servers.Clear();
             _servers.AddRange(result.Servers);
             PublishServerOptions(result.Servers);
             ApplyServerFilter(revealSelection: false);
+            _directoryLoaded = true;
+            _needsRefresh = false;
 
             Host.DirectoryStatus.RoomCount = _servers.Count;
             SetDirectoryStatus("目录: {0} 个房间 / {1} 页{2}", _servers.Count, result.PagesLoaded,
@@ -222,10 +262,34 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             Interlocked.Exchange(ref _refreshInFlight, 0);
             if (!View.IsDisposed)
             {
+                HideLoadingView();
                 _refreshButton.Enabled = true;
                 NotifyBusyChanged();
             }
         }
+    }
+
+    private void ShowLoadingView()
+    {
+        if (_loadingView is null || _loadingView.IsDisposed)
+            return;
+        _loadingView.Caption = Loc.T(LoadingCaptionSource);
+        _loadingView.SetActive(true);
+        _loadingView.Visible = true;
+        _loadingView.BringToFront();
+        if (_serverList.Visible)
+            _serverList.Visible = false;
+    }
+
+    private void HideLoadingView()
+    {
+        if (_loadingView is null || _loadingView.IsDisposed)
+            return;
+        _loadingView.SetActive(false);
+        if (_loadingView.Visible)
+            _loadingView.Visible = false;
+        if (_serverList is not null && !_serverList.IsDisposed && !_serverList.Visible)
+            _serverList.Visible = true;
     }
 
     private void NotifyBusyChanged()
@@ -330,6 +394,17 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         toolbar.Controls.Add(_directoryStatusLabel);
         UiTheme.CenterFlowChildren(toolbar);
 
+        var listHost = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 1,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        };
+        listHost.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        listHost.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
         _serverList = new HudRichListView
         {
             Dock = DockStyle.Fill,
@@ -415,8 +490,17 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         bottom.Controls.Add(detailCard, 0, 0);
         bottom.Controls.Add(buttons, 0, 1);
 
+        _loadingView = new HudLoadingView
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
+            Visible = false
+        };
+        listHost.Controls.Add(_serverList, 0, 0);
+        listHost.Controls.Add(_loadingView, 0, 0);
+
         layout.Controls.Add(toolbar, 0, 0);
-        layout.Controls.Add(_serverList, 0, 1);
+        layout.Controls.Add(listHost, 0, 1);
         layout.Controls.Add(bottom, 0, 2);
         View.Controls.Add(layout);
     }

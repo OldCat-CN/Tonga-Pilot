@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.25.7（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.25.8（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -164,6 +164,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 在线延迟仅异步探测当前可见行，1 秒超时、同一主机 30 秒内复用结果；无结果或无响应显示 `—`，不附加“可能被防火墙/代理屏蔽”的界面提示。NAT 列映射：`0/1` 绿色三格、`2` 橙色两格、`3` 红色一格，其他值显示 `—`；不发起本地 NAT 检测。
 - 列表列宽按当前客户区重新计算，房间列占用剩余宽度；宽度不足时保持最小房间列宽而不是压缩数字列。
 - 列表语言切换优先原位更新行（重建 `ServerRowPresentation` 并刷新子项文本）；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
+- 0.25.8 起目录按需懒加载：功能页解锁只标记待刷新，首次进入本页时先在列表区域显示 `HudLoadingView` 的加载动画，再请求目录并渲染列表；30 秒自动刷新只在页面可见时触发，页面隐藏期间只标记待刷新，下次进入再拉取。加载失败或取消后收起动画并恢复空列表/状态提示，不留下旋转动画。
 
 ### 5.3 在线房间设置
 
@@ -190,6 +191,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 
 - 与在线房间设置共用 `HostSettingsEditor` 控件组，但页面状态独立；UseProxy 选项在此页隐藏，房间默认值来自启动器房间 profile，规则值来自启动器规则 profile。0.17.1 起页面同样采用左侧约 54%、右侧约 46% 的左右布局。
 - 额外字段仅有 `局域网网卡`；不再有独立“局域网显示名称”。唯一服务器名称既作为 TONGA 服务器名，也作为 LL1 局域网目录标签，创建前要求 1–32 个字符且不含控制字符或首尾空格。
+- 0.25.8 起网卡列表不再在页面构造时同步枚举，首次进入页面后在后台线程读取网卡并禁用相关操作，完成后恢复选择；页面隐藏期间完成的读取不会自动开始广播。
 - 操作：`创建局域网对战`、`停止局域网广播`、`复制查房码`、`返回主菜单`。
 - 创建前校验参数、网卡、UseProxy 和运行时 LAN 标记；确认后写入 `lan-mode.bin`（host），启动本地目录广播并发送 RCON `server`。成功后写入中立 `LanRoomSession` 快照并自动进入“局域网房间控制”页；顶部切换为“关闭房间”，不显示“返回启动页”。
 - 未创建房间时页面底部“返回主菜单”只切换页面；创建成功后活动房间由控制页管理。`返回启动页`、断开 RCON、RCON 断线、BFV 退出、关闭启动器或门禁锁定会停止广播并清理 LAN 会话文件。
@@ -214,6 +216,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 列表只在房间集合或顺序变化时重建行；地图/模式/人数、最后发现秒数等显示字段在原地更新，不因周期性握手整表重建。行高、列宽和地图牌按当前 DPI / 可用宽度适配。
 - 手动查询输入框等空输入框使用 `UiTextBox` 的原生 cue banner（`EM_SETCUEBANNER`）显示提示文案，不使用 WinForms `TextBox.PlaceholderText`。后者在 .NET 的 `WM_PAINT` 处理里会反复使自身失效，即使没有房间、发现已停止，也会让整页透明卡片持续重绘并产生明显闪烁。
 - 进入页面时自动发现，离开页面或门禁锁定时停止发现并清空当前结果。
+- 0.25.8 起首次进入页面时先在列表区域显示“正在读取局域网网卡...”加载动画，网卡枚举在后台线程完成后自动开始发现；自动发现或手动查询开始后的首次等待阶段显示“正在发现局域网房间...”动画，发现到房间或超过约 1.5 秒等待窗口后切换为列表和原有状态文字。刷新网卡同样在后台线程读取，期间禁用网卡选择、发现和查询按钮。
 - 手动查询支持主机 IPv4 或完整查房码，并校验是否在所选网卡子网内。
 - 加入前校验运行时 LAN 标记并输入密码；密码确认后不再弹出额外的版本/登录确认框，直接启动或连接运行时、写入 `lan-mode.bin`（client，目标为 `主机IP:端口`）并发送 RCON `client`。运行时补丁跳过 Rendezvous，直接连接私有端点。
 
@@ -283,7 +286,8 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。背景缓存于 `OnLoad` 后按最终 DPI 客户区尺寸预热；绘制时只从缓存复制 `Graphics` 当前可见脏区。0.13.1 起，实时拉伸期间先按新客户区比例从旧缓存生成一次低开销预览并复用，停止拖动后由 `MainForm.Chrome.cs` 在后台按最终尺寸重建并替换缓存，避免每个 `WM_SIZE` 都在 UI 线程同步执行高开销的整窗渲染；最终背景生成改用默认合成质量（不再使用会令整窗渐变耗时数百毫秒的 `HighQuality` 合成），预览缓冲区可跨尺寸复用。
 - 0.13.1 起主窗口不启用 `WS_EX_COMPOSITED`。整窗离屏合成会在拉伸时重绘所有子窗口，实测帧耗时显著高于逐控件双缓冲；改为通过 `UiTheme.EnableDoubleBuffering` 为页面、透明布局容器、标签、按钮和自绘控件启用 WinForms 双缓冲（原生输入框、下拉框和列表保留自身绘制路径），并在 `OnResize` 只安排背景缓存刷新。页面切换仍显式使新页面整棵子树失效，功能页解锁/锁定批量暂停布局并整窗失效；0.8.2 修复的 150% DPI 下解锁/切页后控件补画问题继续通过上述失效逻辑覆盖。
 - 0.25.4 起：`LauncherTabPage`、`LauncherTabControl` 的背景直接由 `LauncherBackdrop.PaintRegion` 从背景缓存复制；`LauncherCardPanel` 的填充、边框、角标和刻度缓存到 `CardOverlayCache`，`CachedSurfacePainter` 同时贴出外层卡片外观。透明子控件不再逐级回溯父级透明链到主窗体，切页时每个可见控件只做少量缓存位图拷贝，不再为每个叶子控件重建切角路径。切页经 `MainForm.SelectTab` 批量暂停布局，激活页面后只做一次布局。各页面激活时按需刷新：服务器规则签名未变不重写控件，在线延迟探测延后到首帧之后，轮换预览和 Bot 卡片尺寸未变不重算，房间页只在下拉框因隐藏期间切换语言需要时才重选。不要为每个子控件重画卡片路径或重复解码内嵌地图缩略图。
-- 0.25.6 起首次显示预热：`PagePrewarmer` 在窗口显示后、功能页解锁后、DPI 或窗口尺寸稳定后，以 25 ms 定时器逐页在隐藏状态完成布局、受控创建可见子树句柄、预生成卡片外观与旋转预览/列表缩略图；页面被选中时取消对应预热项。`ControlPrewarm` 按控件自身可见状态跳过隐藏的规则分类和 Bot 分组，不创建尚未显示控件的句柄。`MainForm.SelectTab` 通过 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 暂停整棵页面布局树，恢复后只布局一次；`ConsolePage`/`OnlineRoomPage` 在预热时写入隐藏页的日志积压，避免首次进入时同步追加。预热只在 UI 线程的分散空闲时刻运行，不改变页面可见性，不触发 `OnActivated`。
+- 0.25.6 起首次显示预热：`PagePrewarmer` 在窗口显示后、功能页解锁后、DPI 或窗口尺寸稳定后，以 25 ms 定时器逐页在隐藏状态完成布局、受控创建可见子树句柄、预生成卡片外观与旋转预览/列表缩略图；页面被选中时取消对应预热项。`ControlPrewarm` 按控件自身可见状态跳过隐藏的规则分类和 Bot 分组，不创建尚未显示控件的句柄。`MainForm.SelectTab` 通过 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 暂停整棵页面布局树，恢复并布局完成后再调用页面激活；`ConsolePage`/`OnlineRoomPage` 在预热时写入隐藏页的日志积压，避免首次进入时同步追加。预热只在 UI 线程的分散空闲时刻运行，不改变页面可见性，不触发 `OnActivated`。
+- 0.25.8 起页面激活移到布局批处理之后：`OnActivated` 中对控件可见性、AutoSize 文案或行结构的修改由 WinForms 正常触发布局，修复在线房间控制台左侧设置区在 0.25.6 后仍停留在空状态高度、状态文字被旧宽度裁切的问题；帮助页和 Bot 行为页在可见状态切换分组时本来就使用正常布局路径，语言切换的隐藏页仍由 `_deferredLanguagePages` 在再次显示时补布局。新增耗时页面使用 `HudLoadingView` 在内容区域显示旋转加载动画，并在页面真正可见后再执行耗时加载或后台枚举；不要在被整页布局暂停期间激活会改变可见子树的页面，也不要依赖外层单次 `PerformLayout` 传播嵌套 AutoSize 表格的变化。
 - 主窗口背景刷新不随每次 `WM_SIZE` 同步重建：进入拖动/缩放循环时暂停刷新定时器，退出后或普通程序化尺寸变化后使用 120 ms 节流；后台渲染期间尺寸再次变化会丢弃旧结果并重新安排，渲染失败只保留预览缓存等待下一次尺寸变化，不会无限重试。主窗口 `OnMove`、`DpiChanged` 和最大化前更新当前屏幕的 `MaximizedBounds`，不再在每次 `OnResize` 中重复查询屏幕。
 - 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。列表统一使用 `HudListView`（通过 WinForms 自身的双缓冲属性启用原生 `LVS_EX_DOUBLEBUFFER`，避免原生 ListView 在 `HandleCreated` 后重建扩展样式时丢失该位）；使用深色自绘行、缓存的 GDI 资源和每行一次背景填充；列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
 - 服务器富行使用 `HudRichListView`（继承 `HudListView`）。它通过透明的 `SmallImageList` 取得固定行高，并由 `ServerListPainter` 自绘单元格、`MapThumbnailCache` 按地图缓存解码后的内嵌源图并按设备像素缓存地图牌；未知地图绘制占位牌。覆盖 `OnDrawItem`/`OnDrawSubItem` 以避开 `UiTheme.ApplyListView` 的通用 OwnerDraw 处理，表头和填充列仍复用主题绘制。在线行含地图/模式、状态、玩家、延迟和 NAT 列，局域网行含地图/模式、状态、玩家和延迟列；延迟值按 `<50 ms` 绿色、`50–100 ms` 橙色、`>100 ms` 红色显示，无结果用静默的 `—`。地图图来源和版权说明见 [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md)。
@@ -355,6 +359,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [GitHubLink.cs](../src/TongaPilot.App/GitHubLink.cs) | 状态栏 GitHub 图标链接（位于版本号右侧，内嵌图标、无可见文字、键盘可访问） |
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
+| [HudLoadingView.cs](../src/TongaPilot.App/HudLoadingView.cs) | 懒加载页面的 HUD 加载占位动画（旋转圆弧与加载文案） |
 | [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
 | [HudRichListView.cs](../src/TongaPilot.App/HudRichListView.cs)、[ServerListPainter.cs](../src/TongaPilot.App/ServerListPainter.cs)、[ServerRowPresentation.cs](../src/TongaPilot.App/ServerRowPresentation.cs)、[MapThumbnailCache.cs](../src/TongaPilot.App/MapThumbnailCache.cs) | 服务器富行列表、单元格/徽标/地图牌绘制、行展示模型和内嵌地图缩略图缓存 |
 | [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md) | 内嵌 BFV 地图缩略图的来源、转码和许可说明 |

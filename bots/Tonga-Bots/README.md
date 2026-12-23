@@ -1,25 +1,8 @@
 # Tonga-Bots-pro
 
-这是用于《战地 V》TONGA 服务器的 Bot 插件修改版，主要改进旗点切换、洞穴和建筑内的脱困，以及小队路线复用。
-
 本项目基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 分支，
 基准提交为 [`f5f27f6421ba2a6d610e51403421359d59c663a8`](https://github.com/MarneBF/Tonga-Bots/commit/f5f27f6421ba2a6d610e51403421359d59c663a8)
 （2026-12-18 UTC，#64）。[插件清单](plugin.json) 沿用上游名称 `Tonga-Bots` 和版本号 `0.1.0`。
-
-## 相对上游的改动
-
-| 场景 | 修改后的行为 |
-| --- | --- |
-| 队伍改派旗点 | 按队伍记录旗点和角色分配的版本。Bot 已在尚未完全控制的旧旗点范围内时，可保留最多 4 秒完成占领。换点时清理旧落脚点、支援点、侧翼路线和巡逻状态，取消旧的常规寻路请求。 |
-| 旗点暂时不可达 | 选点时跳过该 Bot 最近未能找到落脚点的旗点。导航报告当前旗点路线受阻后，常规选点会暂避该旗点最多 12 秒，尝试其他候选目标。 |
-| 路径只走到半途 | 记录路径状态和请求目标。若部分路径的终点距原目标超过 4.5 米，或剩余的陆地路段无法安全直达，Bot 会重新寻路或尝试脱困，避免朝洞壁继续前进。 |
-| 无可用路线 | 普通陆地上的无路径直行限制在 8 米内，并检查导航网格、高差、深水、战斗区域边界及胸部和膝部高度的障碍物。常规寻路请求等待 2.5 秒仍无结果时会取消并重试。 |
-| 洞穴和死路脱困 | 从走过的位置和 8 个方向上距当前位置 8、12、16、20 米的采样点中筛选候选位置。最多依次验证 6 个候选点，单次验证等待上限为 0.65 秒。只有从候选点到目标返回完整路径时，才将其用作临时脱困目标。 |
-| 小队重复走入堵点 | 卡住后重新寻路可触发墙体检查。对已发现的坏路线，清除同队同小队中目标相近的缓存路径，并限频记录拥堵位置。 |
-
-旗点调度和状态管理见 [Director.lua](Server/Objectives/Director.lua)、[Conquest.lua](Server/Objectives/Conquest.lua)
-和 [Objectives/init.lua](Server/Objectives/init.lua)。寻路、脱困与缓存处理见 [Navigator.lua](Server/Movement/Navigator.lua)
-和 [LocalNav.lua](Server/Movement/LocalNav.lua)。
 
 ## 运行时调整 Bot 行为
 

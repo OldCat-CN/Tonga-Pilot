@@ -100,12 +100,28 @@ internal sealed class LauncherLoadingView : Control
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
+        Render(e.Graphics, ClientSize);
+    }
 
-        var clientSize = ClientSize;
+    /// <summary>
+    /// Captures the currently displayed loading frame. The temporary handoff
+    /// window uses this snapshot while the real main window is resized behind
+    /// it, so the loading surface never changes size or position on screen.
+    /// </summary>
+    internal Bitmap CreateSnapshot()
+    {
+        var size = ClientSize;
+        var bitmap = new Bitmap(Math.Max(1, size.Width), Math.Max(1, size.Height), PixelFormat.Format32bppPArgb);
+        using var graphics = Graphics.FromImage(bitmap);
+        Render(graphics, size);
+        return bitmap;
+    }
+
+    private void Render(Graphics graphics, Size clientSize)
+    {
         if (clientSize.Width <= 0 || clientSize.Height <= 0)
             return;
 
-        var graphics = e.Graphics;
         graphics.Clear(UiTheme.WindowFallback);
         EnsureBackgroundCache(clientSize);
         if (_backgroundCache is not null && _backgroundCacheSize == clientSize)

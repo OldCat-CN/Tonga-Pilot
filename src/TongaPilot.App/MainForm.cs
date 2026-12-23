@@ -58,6 +58,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private bool _switchingPage;
     private bool _shellInitialized;
     private LauncherLoadingView? _loadingView;
+    private LauncherLoadingOverlay? _loadingOverlay;
     private TableLayoutPanel? _shellRoot;
     private Queue<Action>? _shellBuildSteps;
     private System.Windows.Forms.Timer? _shellBuildTimer;
@@ -817,15 +818,24 @@ public sealed partial class MainForm : Form, ILauncherHost
         _initializing = true;
         try
         {
-            // The compact loading window is still the visible surface. Prepare
-            // the completed shell at its 96-DPI design size, lay it out once,
-            // and only then apply the normal per-monitor DPI scaling.
+            // Keep the last loading frame in an independent top-level window.
+            // The real window then becomes transparent and can be resized and
+            // laid out without the loading surface changing size or position.
+            ShowLoadingOverlayTransition();
+            Opacity = 0;
+
+            // The loading surface is designed for the compact window. Remove it
+            // before changing the window geometry so it can never be painted at
+            // the final main-window bounds (or anchored to their top-left).
+            DisposeLoadingView();
+
+            // Prepare the completed shell at its 96-DPI design size, lay it out
+            // once, and only then apply the normal per-monitor DPI scaling.
             SuspendLayout();
             MinimumSize = ShellMinimumSize;
             Padding = ShellPadding;
             ClientSize = ShellClientSize;
             Controls.Add(root);
-            _loadingView?.BringToFront();
             ResumeLayout(true);
             PerformLayout();
 
@@ -842,10 +852,17 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
         finally
         {
+            // Paint the completed shell into the still-invisible main window,
+            // then reveal it and remove the independent loading frame. The
+            // old loading surface never becomes visible at the new size. This
+            // also covers the fallback where the overlay could not be created.
+            Invalidate();
+            Update();
+            Opacity = 1;
+            CloseLoadingOverlay();
             _initializing = false;
         }
 
-        DisposeLoadingView();
         _shellInitialized = true;
         _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
 
@@ -863,6 +880,54 @@ public sealed partial class MainForm : Form, ILauncherHost
         var completion = _shellReadyCompletion;
         _shellReadyCompletion = null;
         completion?.TrySetResult(true);
+    }
+
+    /// <summary>
+    /// Moves the visible loading frame into a short-lived, non-activating
+    /// top-level window positioned exactly over the compact main window. It
+    /// remains there while the main window prepares its final size and shell.
+    /// </summary>
+    private void ShowLoadingOverlayTransition()
+    {
+        if (_loadingView is null || !IsHandleCreated || !Visible)
+            return;
+
+        LauncherLoadingOverlay? overlay = null;
+        try
+        {
+            var snapshot = _loadingView.CreateSnapshot();
+            overlay = new LauncherLoadingOverlay(snapshot)
+            {
+                Location = _loadingView.PointToScreen(Point.Empty),
+                Owner = this
+            };
+            overlay.Show();
+            // Force the first frame now: the caller immediately blocks the UI
+            // thread for finalization, so a merely queued WM_PAINT would not be
+            // processed before the overlay is closed.
+            overlay.Invalidate();
+            overlay.Update();
+            _loadingOverlay = overlay;
+        }
+        catch
+        {
+            // Fall back to the normal same-window transition if the temporary
+            // overlay cannot be created.
+            try { overlay?.Close(); } catch { }
+            overlay?.Dispose();
+            _loadingOverlay = null;
+        }
+    }
+
+    private void CloseLoadingOverlay()
+    {
+        var overlay = _loadingOverlay;
+        _loadingOverlay = null;
+        if (overlay is null)
+            return;
+
+        try { overlay.Close(); } catch { }
+        try { overlay.Dispose(); } catch { }
     }
 
     private void StopShellBuildTimer()

@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.28.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.28.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -58,6 +58,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 0.27.2 起顶部导航规则调整：仅“主菜单”顶部显示“返回启动页”；除主菜单和房间控制页外的页面在“返回主菜单”左侧显示“返回”，按访问顺序返回上一页（上一页不可进入时跳过并继续回退）；上一页是主菜单时隐藏“返回主菜单”；房间控制页（在线房间控制台、局域网房间控制，以及显示“关闭房间”的局域网房间设置）以“关闭房间”承担返回上一页，不显示“返回”。导航历史在功能页锁定/解锁和回到主菜单或启动页时清空。
 - 0.27.4 起启动加载界面是紧凑的无边框 HUD 自绘窗口（`LauncherLoadingView`，默认 560×300 逻辑尺寸，按 `DeviceDpi` 缩放）：显示启动器图标、导出的紧凑 BFV 背景、旋转圆弧和扫描进度条；加载期间不显示系统标题栏、不参与缩放，外壳完成后一次性切换到主窗口尺寸和既有一次性 DPI 自动缩放。可见外壳在 `Shown` 后由 UI 线程定时器分步构建（`PrepareShellBuildSteps`/`BuildShell*`/`CompleteShellBuild`，由 `InitializeShellAsync` 等待完成），外壳根在完成前保持未挂接，以便加载动画在构造期间收到绘制消息；关闭时取消构建并安全释放加载视图。背景使用从现有 `launcher-background.png` 派生的 `Assets/launcher-loading-background.png`，不得在构造/显示前同步解码原 1920×1080 大图；不要恢复全尺寸 Label 加载界面、不要在后台线程创建 WinForms 控件，也不要移除 `ShellClientSize`/`ShellMinimumSize`/`ShellPadding` 的最终恢复与 `PerformAutoScale()` 步骤。
 - 0.28.0 起启动页在“启动游戏”右侧提供齿轮按钮，打开 HUD 模态框选择启动方式：Steam（默认，`steam://run/1238810`）或 EA（`origin://launchgame/196216`）；默认值保存在 `settings.json` 的 `launchMethod`（`steam`/`ea`）。对话框中的 URI 字段为只读并随选择更新，确认启动后保存设置并立即进入启动流程，关闭对话框不修改设置；不实现“加速后自动启动”或任意 URI 手动模式，不使用原始 `ShellExecuteA(bfv.exe)` 启动。`BfvLocator.DetectInstallKind` 按 Steam 清单/库路径与 EA 注册表安装路径识别渠道：检测到 EA 安装时禁用 Steam 选项并将实际启动回退为 EA（不覆盖已保存默认值），未知渠道保留两个选项。复用窗口按启动方式匹配；不同方式在窗口内不能复用旧请求。启动方式选择按钮随“启动游戏”按钮一起禁用。启动方式/URI/安装渠道逻辑放在 `BfvLaunchOptions` 与 `BfvLocator`，并需要离线测试覆盖。
+- 0.28.1 起加载窗口的 6px 外壳 padding 不得在加载视图仍可见时应用：`RefreshWindowChromeState` 在 `_loadingView` 非空时必须跳过 padding 更新；等 `CompleteShellBuild` 已制作覆盖快照、隐藏主窗口并移除加载视图后才允许设置 `Padding=ShellPadding`。否则 `Dock=Fill` 的 `LauncherLoadingView` 会从 840×450 内缩为 828×438，覆盖窗口快照也会变成 828×438，启动页出现前最后一刻加载界面看起来缩小。加载阶段窗体 `Padding` 必须保持 0；不要为了修这个而改 40ms 动画定时器（25fps 保留）或把 WinForms 控件创建移到后台线程。
 - 0.27.5 起加载界面到主窗口的切换不能留在同一个正在放大的主窗口内完成：`CompleteShellBuild` 先把当前加载画面做成快照（`LauncherLoadingView.CreateSnapshot`）并显示到独立的无边框顶层窗口 `LauncherLoadingOverlay`（`ShowWithoutActivation`、`WS_EX_NOACTIVATE`、`ShowInTaskbar=false`、Owner 为主窗口），强制其完成首帧绘制后再把主窗口设为 `Opacity=0`，移除主窗口内的加载视图并在不可见状态下完成主窗口尺寸、DPI 缩放、布局与绑定；随后在主窗口仍不可见时 `Invalidate()+Update()` 绘制最终外壳，恢复 `Opacity=1` 并关闭覆盖窗口。不要把加载视图继续留在正在改变尺寸的主窗口里（Windows/DWM 会把旧加载画面拉伸到主窗口左上角），也不要在主窗口尚未绘制完成时恢复可见；主窗口必须保持 `Visible`（用短暂 `Opacity` 切换，不要改成 `Hide()`），避免丢失任务栏入口。覆盖窗口不驻留、不创建长期窗口，关闭后应释放快照。
 - 0.27.1 起 12 个 RCON 功能页改为延迟创建：启动时只创建启动页、设置页、帮助页和外壳，点击“开始游戏”后在 Steam/EA/BFV 启动等待期间由 UI 线程定时器逐页构建；`SetFeatureUi(true)` 前同步补齐全部功能页，初始/转发的 `tonga://` 链接处理需要时也补齐。`PageCatalog.CreateShellPages` 负责外壳/帮助页，`PageCatalog.CreateFeatureFactories` 按原显示顺序登记功能页工厂；`AppPageRegistry` 只保存已创建实例和待建工厂队列。新页面创建时必须完成当前语言本地化、主题/卡片包装、双缓冲和 `BindFromSettings`；不要用后台线程创建 WinForms 控件，也不要在启动时同步构造全部功能页。功能页仍不参与窗体一次性 `PerformAutoScale`，固定尺寸继续按 `DeviceDpi` 调整。
 - 0.17.0 起地图轮换页使用内嵌地图缩略图绘制“下一张地图”和轮转队列预览；解析仍以 `RotationText` 为准，格式无效时只显示错误提示。LAN 房间设置不再有独立“局域网显示名称”，服务器名称同时作为 TONGA 服务器名和局域网目录标签（1–32 字符）。

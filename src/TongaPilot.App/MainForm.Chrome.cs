@@ -220,9 +220,19 @@ public sealed partial class MainForm
             return;
 
         var maximized = WindowState == FormWindowState.Maximized;
-        var wantedPadding = maximized ? Padding.Empty : new Padding(6);
-        if (Padding != wantedPadding)
-            Padding = wantedPadding;
+        // The compact loading view must keep filling the whole client area
+        // until CompleteShellBuild has captured it for the handoff overlay.
+        // Applying the shell's 6px padding while the loading view is still
+        // visible would inset the loader (840x450 -> 828x438) for the final
+        // frames and make the loader appear to shrink just before the start
+        // page. CompleteShellBuild applies the final padding after the loading
+        // view has been removed and the main window is already hidden.
+        if (_loadingView is null)
+        {
+            var wantedPadding = maximized ? Padding.Empty : new Padding(6);
+            if (Padding != wantedPadding)
+                Padding = wantedPadding;
+        }
 
         var kind = maximized ? UiWindowButtonKind.Restore : UiWindowButtonKind.Maximize;
         if (_maximizeWindowButton.Kind != kind)

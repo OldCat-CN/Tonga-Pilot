@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.20.8，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.21.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -40,12 +40,13 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 本地化（0.3.3 起）：当前支持简体中文（默认）和 English，不要求与 TONGA 的语言实现路径相同。语言状态与英文字典位于 `src/TongaPilot.Core/LauncherLocalization.cs` 和 `src/TongaPilot.Core/Localization/en-US*.json`；`en-US.json` 是共享基础，`en-US.lan.json` / `en-US.online.json` 是功能叠加词典，启动时合并加载。语言选择保存在启动器 `%LOCALAPPDATA%\TongaPilot\settings.json` 的 `language` 字段（`zh-CN` / `en-US`），不修改 `Tonga.cfg`。`en-US.tools.json` 用于工具页叠加文案；新增纯 LAN/在线/工具文案优先写入各自叠加词典。
 - 静态控件文案可由 `UiLocalization.Apply` 根据源文案自动翻译；**动态生成的文案必须使用 `Loc.T` / `Loc.F`**，不要在插值字符串里硬编码中文。任何新增或修改的 UI 中文源文案都必须有对应英文条目，并保持 `Control.Tag` 源文案机制不破坏用户输入框/ComboBox 的内容。
 - 界面语言切换应立即生效，不能重建整窗或丢失运行时连接/未保存输入；`MainForm.ApplyLanguage` 统一暂停布局并驱动页面生命周期，动态标签、列标题、列表和状态文本由各页面自己的 `RefreshLanguage` / `CaptureLanguageState` / `RestoreLanguageState` 负责。底部状态栏最右侧保留语言选择器（与设置页下拉框同步）；房间目录状态只显示在“在线房间列表”页的工具栏，不再放在全局状态栏。切换语言时必须保留主机/LAN/轮换下拉框中已选中的内部值，并在布局完成后恢复对应的本地化显示名。
-- 0.7.0 起主窗口不再显示页签：启动页只用按钮进入“设置与诊断”，解锁后由主菜单按钮和右侧工具栏进入各功能页；保留的自绘标签页容器只负责页面切换和门禁，不绘制标签栏。不要恢复页签或将高级页隐藏为不可访问。0.7.1 移除传统标题栏和品牌标题区，顶部只保留透明 HUD 指令轨及内部最小化/最大化/还原/关闭按钮；保留拖动、边缘缩放、工作区约束和 DPI 行为。
+- 0.7.0 起主窗口不再显示页签：启动页只用按钮进入“设置与诊断”“帮助”等外壳工具页，解锁后由主菜单按钮和右侧工具栏进入各功能页；保留的自绘标签页容器只负责页面切换和门禁，不绘制标签栏。不要恢复页签或将高级页隐藏为不可访问。0.7.1 移除传统标题栏和品牌标题区，顶部只保留透明 HUD 指令轨及内部最小化/最大化/还原/关闭按钮；保留拖动、边缘缩放、工作区约束和 DPI 行为。
 - 语言切换不能重新扫描 BFV、重算 Tonga.dll 哈希或同步重排所有隐藏页面。`MainForm.ApplyLanguage` 使用 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 批量暂停布局，只立即布局当前页和窗口框架；隐藏页再次可见时必须补做布局（`_deferredLanguagePages` / `UiLocalization.PerformLayoutTree`）。底部状态文本缓存源文案，服务器列表在语言切换时优先原地更新行，只有筛选结果结构变化或仍隐藏时才重建/延迟。
 - 地图与游戏模式下拉框显示 BFV 官方中文名和对应英文名，只允许从固定下拉列表选择，不再支持文本输入；内部仍保存并发送原 TONGA 值。映射集中在 `MapCatalog`，默认值、未知值、目录建议值、语言切换后的显示名和轮换文本解析必须保持互通；轮换文本解析在 `TongaPilot.Core.RotationText`。新增或修改映射时同步补充对应的 `en-US*.json`。固定列表在语言切换后必须用选中项的内部值重新选择并按新语言重绘；不要靠解析已本地化的显示文本反查内部值。
 - 0.17.0 起在线/局域网房间设置页采用左右布局；0.17.1 起调整为左侧约 54%、右侧约 46%，右侧分类按钮使用紧凑宽度：左侧房间参数与操作，右侧嵌入可复用的 `ServerSettingsPanel`（服务器规则，分类切换、保存/应用/重载/恢复默认，未保存保护与运行时回读）。独立“服务器设置”页复用同一面板；面板通过 `ILauncherHost` 读写共享规则 profile，不得绕过规则 profile 写 `Tonga.cfg`。服务器设置页面不再提供“原始文本”分类、原始文本编辑或旧 `ServerSettings.txt` 导入按钮；Core 中的文档/导入 API 可继续用于兼容与测试。
 - 0.18.0 起服务器规则按《战地 5》官方社区游戏分为兵种、配备、其他、规则、载具、武器 6 类，展示 47 个官方项；当前随附 `Tonga.dll` 已对接 26 项，其余 21 项保留灰色不可点击占位。0.18.2 起右侧面板只显示官方项，不再显示 Tonga 扩展区；5 个扩展/主机字段仍保留在目录和 profile 中用于兼容，其中 `Game.DisablePreRound` 由房间设置左侧的“禁用准备阶段”复选框维护。`ServerSettingsCatalog.All` 是包含占位的展示目录，`Supported` 才是可持久化/发送的 31 项；灰显项不得写入 profile、格式化文本、恢复默认或运行时差异统计。`ById` 供 UI 查所有定义，`ByKey`/`ByRuntimeKey` 只保留已对接项。
-- 0.18.1 起主菜单右侧“更多工具”只保留“控制台”和“设置与诊断”；房间控制台不放在主菜单中（由在线房间流程进入），地图轮换和服务器设置仍从在线/局域网房间控制页进入，管理页实现保留但不再显示主菜单入口。不要恢复这四项的主菜单按钮。
+- 0.18.1 起主菜单右侧“更多工具”不包含“房间控制台”“地图轮换”“服务器设置”“管理”：房间控制台由在线房间流程进入，地图轮换和服务器设置仍从在线/局域网房间控制页进入，管理页实现保留但不再显示主菜单入口。当前工具栏提供“Bot 行为”“控制台”“帮助”“设置与诊断”。不要恢复这四项的主菜单按钮。
+- 0.21.0 起启动页提供“帮助”按钮（主菜单“更多工具”也有入口），帮助页按在线联机、局域网联机、游戏房间设置、人机控制说明玩家操作，启动前即可访问；启动页技术标记行右侧为仅图标的 GitHub 仓库链接。不要恢复可见的“GitHub 仓库”文字或把帮助页纳入 RCON 门禁。
 - 0.18.2 起服务器规则面板不显示无主机提示、无未保存修改提示和官方对接计数等冗余文案；房间设置左侧保留“禁用准备阶段”，`m_IsSpectator` 的中文标签统一为“主持者观战”（主持者以旁观者身份加入），不要改回含 `(IsSpectator)` 的标签或误写成“允许观战”。
 - 房间名称默认值为 `TongaPilot` 加四位随机十进制数字；只在房间 profile 缺少名称时生成并持久化，之后保持稳定。`Game.DisablePreRound` 的默认值为启用；兵力值/回合时间等百分比滑块按 10% 吸附（服务器规则页保留精确数字输入/微调）。
 - 0.5.0 起 UI 字号、按钮规格、页标题和输入高度集中在 `UiTheme`（`BodyFont`、`PageTitleFont`、`SectionFont`、`TechFont`、`StyleStandardButton`、`StyleLargePrimaryButton` 等）。0.7.1 起统一为 HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角边框和角标；普通按钮使用自绘切角 `UiButton`，窗口控制使用 `UiWindowButton`，切角/角标/刻度/分隔线集中在 `HudWidgets.cs` 与 `LauncherCardPanel.cs`。行内混合控件通过 `UiTheme.CenterFlowChildren` 或 `UiTheme.CenterRowControl` 垂直居中，普通按钮高度 32 并保留上下 margin；不要恢复“按钮与行同高”或附加占位图表。新增页面/按钮应复用这些 token，不要在各页面随意写新的字号、硬编码颜色或按钮内边距。带提示的空输入框统一使用 `UiTextBox` 的 `HintText`（原生 cue banner），不要使用 WinForms `TextBox.PlaceholderText`（会在 `WM_PAINT` 中持续自我失效并导致整页闪烁）；所有输入框统一使用自绘切角 HUD 边框的 `UiTextBox`（内部为无边框原生 EDIT，聚焦不默认全选、保留 Ctrl+A，启用文本为白色），数字输入统一使用自绘微调按钮的 `UiNumericUpDown`，不要新建裸 `TextBox`/`NumericUpDown`；所有下拉选择器（固定列表与可编辑输入）统一使用 `HudComboBox`，其切角透明区域由窗口区域裁出，字段和下拉列表文字保留左右内边距，下拉列表滚动条使用深色系统主题；列表统一使用启用原生双缓冲的 `HudListView`，不要直接新建 `ListView`；在线/局域网服务器列表使用其富行子类 `HudRichListView` 与 `ServerListPainter`，不要给普通 ListView 叠自定义 `DrawItem`。地图缩略图以 `Assets/maps` 内嵌资源提供，来源/转码/许可说明记录在 `Assets/maps/SOURCE.md`，地图别名统一走 `MapCatalog.ThumbnailKey`；不要运行时抓取或热链官网图片，缺失地图使用占位牌。可滚动文本框、页面/卡片和列表的滚动条在系统支持时使用深色主题。
@@ -99,6 +100,8 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test
 # 设置页布局冒烟必须同时传入两个参数；只传 --ui-smoke-tab=1 不会自动退出。
 src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=1
+# 帮助页布局冒烟。
+src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test --ui-smoke-tab=2
 ```
 
 以下显式探针会接触真实本机环境，默认不要运行，除非用户明确要求：
@@ -113,7 +116,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 ### 启动页与功能门禁
 
-- 打开时只显示“启动”和“设置与诊断”；“启动游戏”必须经过完整流程，直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示功能页。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
+- 打开时只存在“启动”“设置与诊断”和“帮助”这类外壳工具页；功能页仍必须等“启动游戏”经过完整流程、直到本地 RCON 认证成功才调用 `SetFeatureUi(true)` 显示。0.7.1 起点击“启动游戏”直接进入启动流程，不再弹出启动确认框。
 - 0.7.1 起用户可见的消息/确认/输入弹窗统一使用 `UiMessageBox` + `HudDialog` 的 HUD 深色样式，不再直接调用原生 `MessageBox.Show`；弹窗文案保持动作导向的短句，具体异常和路径细节写入日志，不在界面堆叠实现细节。删除启动确认属明确需求，其他会切换游戏会话、覆盖文件或立即影响服务器的确认仍保留。
 - 返回启动页、手动断开、RCON 断线或关闭启动器时，都要断开/清理 RCON 并隐藏功能页；“返回启动页”和退出还要恢复 EAAC。启动器不自动关闭 BFV。
 - 不要在启动前显示主菜单、在线/局域网房间页、控制台、管理等功能入口，也不要绕过解锁条件。不要为了页面截图或调试在提交代码中保留绕过启动/RCON 门禁的常驻入口；临时预览代码必须在验证后移除。

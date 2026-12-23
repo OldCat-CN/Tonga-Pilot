@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.20.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.21.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -19,8 +19,8 @@
 从上到下：
 
 1. **透明 HUD 指令轨**：包含按状态出现的上下文导航按钮，以及始终显示的内部最小化/最大化（还原）/关闭按钮。指令轨空白区可拖动、双击最大化；窗口边缘支持调整大小。
-2. **页面内容区**：启动前只放“启动”和“设置与诊断”；RCON 认证成功后插入功能页并默认进入“主菜单”。
-3. **底部状态栏**：显示游戏状态、RCON 状态、启动器版本号和最右侧的语言选择器（HUD 自绘下拉框）。目录状态只显示在在线房间列表页工具栏。
+2. **页面内容区**：启动前提供“启动”“设置与诊断”“帮助”这类外壳工具页；RCON 认证成功后插入功能页并默认进入“主菜单”。
+3. **底部状态栏**：显示游戏状态、RCON 状态、启动器版本号和最右侧的语言选择器（HUD 自绘下拉框，与左侧状态项使用同一等宽字号并垂直对齐）。目录状态只显示在在线房间列表页工具栏。
 
 没有全局快捷键、托盘菜单或独立侧边栏；控制台输入框的 Enter，以及对话框的 Enter/Esc，属于标准控件行为。
 
@@ -29,7 +29,7 @@
 | 控件 | 显示条件 | 行为 |
 | --- | --- | --- |
 | `返回主菜单` | 功能页已解锁、当前页不是主菜单，且未显示“关闭房间”或“返回房间控制台” | 只切换页面，不改变 RCON、EAAC 或 BFV 状态 |
-| `返回启动页` | 设置页，或功能页已解锁且未显示“关闭房间”/“返回房间控制台”，且当前页不是局域网房间设置或局域网房间控制 | 已存在房主会话时先确认结束当前房主控制；确认后断开并清理 RCON、尝试恢复 EAAC、隐藏功能页并选中启动页，不关闭 BFV。局域网房间设置和控制页不显示此按钮 |
+| `返回启动页` | 设置页或帮助页，或功能页已解锁且未显示“关闭房间”/“返回房间控制台”，且当前页不是局域网房间设置或局域网房间控制 | 已存在房主会话时先确认结束当前房主控制；确认后断开并清理 RCON、尝试恢复 EAAC、隐藏功能页并选中启动页，不关闭 BFV。局域网房间设置和控制页不显示此按钮 |
 | `关闭房间` | 在线房间控制台已开服，或存在活动局域网房主会话且当前页为局域网房间设置/控制 | 确认后先向 BFV 发送 `consolecmd` 的 `disconnect` 请求返回大厅，再结束启动器侧房主状态并返回主菜单，不关闭 BFV；局域网模式同时停止广播并清理 `lan-mode.bin`。返回大厅命令的真实游戏内效果尚未验证 |
 | `返回房间控制台` | 当前有在线或局域网房主会话且当前页是控制台、地图轮换或服务器设置 | 返回当前房主会话的房间控制页：有局域网房主会话时返回“局域网房间控制”，否则返回在线“房间控制台”；页面入口会再次校验房主会话 |
 | 最小化 / 最大化（还原） / 关闭 | 始终 | 操作系统窗口控制；关闭时清理 RCON、停止局域网活动并尝试恢复 EAAC |
@@ -54,9 +54,9 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 技术标记 `// TONGA-PILOT // LAUNCH TERMINAL` 和 `TONGA-PILOT` 标题，标题右侧以较小字号显示启动器版本号（如 `v0.8.0`）；
 - `Battlefield V 私有服务器启动器` 副标题；
 - 简短启动指导；
-- 主按钮按状态显示 `启动游戏`（取消等待后启动请求仍在时显示 `继续等待`）、`设置与诊断`、等待期间显示 `取消等待`；
+- 主按钮按状态显示 `启动游戏`（取消等待后启动请求仍在时显示 `继续等待`）、`设置与诊断`、`帮助`、`安装或更新人机插件`，等待期间显示 `取消等待`；
 - 启动状态卡；
-- `RCON // TCP`、`LAN // UDP 42618`、`RUNTIME // TONGA.DLL` 技术标记。
+- `RCON // TCP`、`LAN // UDP 42618`、`RUNTIME // TONGA.DLL` 技术标记，以及同一行最右侧的 GitHub 图标链接（仅图标，悬停显示 GitHub 提示，无可见文字）。
 
 启动页不显示页签、长段协议说明、EAAC 说明块或常驻路径信息。EAAC 和协议边界说明在设置页的“协议与边界说明”弹窗中。
 
@@ -92,8 +92,8 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 
 | 界面状态 | 可访问页面 | 默认页面 | 进入条件 |
 | --- | --- | --- | --- |
-| 启动前 / 已锁定 | 启动、设置与诊断 | 启动 | 启动器打开、启动失败、返回启动页、手动断开 RCON、RCON 断线 |
-| 功能页已解锁 | 主菜单、在线房间设置、房间控制台、在线房间列表、局域网房间设置、局域网房间控制、局域网房间列表、地图轮换、服务器设置、控制台、管理、设置与诊断 | 主菜单 | 本地 RCON 认证成功 |
+| 启动前 / 已锁定 | 启动、设置与诊断、帮助 | 启动 | 启动器打开、启动失败、返回启动页、手动断开 RCON、RCON 断线 |
+| 功能页已解锁 | 主菜单、在线房间设置、房间控制台、在线房间列表、局域网房间设置、局域网房间控制、局域网房间列表、地图轮换、服务器设置、控制台、管理、设置与诊断、帮助 | 主菜单 | 本地 RCON 认证成功 |
 
 功能页对象在启动时创建，但在解锁前不加入页面容器。解锁时插入功能页、选中主菜单并自动刷新在线目录；锁定时移除功能页、停止 LAN 活动并选中启动页。在线房间控制台在解锁后还有额外的在线房主会话校验，局域网房间控制另有局域网房主会话校验；未创建并广播房间时不可进入。独立服务器设置页还要求存在在线或局域网房主会话，无房主会话时导航被拒绝并提示。
 
@@ -136,7 +136,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 ### 5.1 主菜单
 
 - 左侧 2×2 命令甲板：`创建在线对战`、`创建局域网对战`、`加入在线对战`、`浏览局域网对战`。
-- 右侧 HUD 工具栏“更多工具”只保留 `控制台` 和 `设置与诊断`。0.18.1 起不再显示 `房间控制台`、`地图轮换`、`服务器设置`、`管理`；房间控制台由在线房间流程进入，地图轮换和服务器设置仍可从在线/局域网房间控制页进入。
+- 右侧 HUD 工具栏“更多工具”当前提供 `Bot 行为`、`控制台`、`帮助`、`设置与诊断`。0.18.1 起不再显示 `房间控制台`、`地图轮换`、`服务器设置`、`管理`；房间控制台由在线房间流程进入，地图轮换和服务器设置仍可从在线/局域网房间控制页进入。
 - 工具按钮高度为 40 逻辑像素，宽度在右侧卡片内按可用宽度缩放（250–320 逻辑像素），使用 `UiTheme` 的按钮规格 token。
 - 主入口只切换页面，不隐式启动游戏、连接 RCON 或重复注入。
 - 0.13.1 起右侧工具栏按钮的宽度范围与高度随当前 DPI 缩放；DPI 变化后立即重新计算，避免 150% 等缩放下按钮过小或文字拥挤。
@@ -247,6 +247,12 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 状态标签显示带时间的成功/失败；失败弹窗并写日志。
 - 不抓取在线玩家列表，不提供 `banlist` 或解除封禁。
 
+### 5.10 帮助
+
+- 启动页“帮助”按钮和主菜单“更多工具”都可进入；帮助属于外壳工具页，不要求 RCON 认证，也不随功能门禁移除。
+- 页面按“在线联机”“局域网联机”“游戏房间设置”“人机控制”四个模块展示玩家常用操作，只描述界面行为和操作顺序，不写协议、文件布局或实现方式。
+- 页面内容较长时自动滚动；语言切换后静态标题、正文和英文词典一起刷新。入口图标为内嵌 GitHub 资源，不依赖发布目录中的额外文件。
+
 ## 6. 对话框与通知
 
 - 房间的“新增 Bot”和“移除 Bot”使用同一数量与阵营对话框，默认 1 个、均衡分配，另外两项为同盟国和轴心国。数量限制为 1–32。确认后展示插件回报的排队或实际移除数量，移除结果分别列出两队数量。
@@ -256,7 +262,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 弹窗文案保持动作导向的短句，异常和路径细节写入日志。
 - `tonga://` 链接流程：公共详情解析 → 失败/房间不存在提示 → 密码输入（可选）→ 加入确认 → 确保运行时 → 发送 `client`。
 - 启动参数或第二实例转发链接时，已有窗口恢复并显示；启动器不注册系统 `tonga://` 关联。
-- 开发验证参数：`--ui-smoke-test` 会创建窗口、约 3.5 秒后关闭且不连接 RCON；设置页冒烟必须同时传入 `--ui-smoke-test --ui-smoke-tab=1`。
+- 开发验证参数：`--ui-smoke-test` 会创建窗口、约 3.5 秒后关闭且不连接 RCON；设置页冒烟传入 `--ui-smoke-test --ui-smoke-tab=1`，帮助页冒烟传入 `--ui-smoke-test --ui-smoke-tab=2`。
 
 ## 7. 主题与布局
 
@@ -281,11 +287,11 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 - 语言切换不重建窗口、不重新扫描 BFV、不重算 DLL 哈希、不断开 RCON、不丢失未保存输入。
 - 静态控件通过 `UiLocalization.Apply` 和 `Control.Tag` 刷新；动态内容使用 `Loc.T` / `Loc.F`。
 - 输入框、ComboBox 用户内容不翻译；地图/模式显示名由 `MapCatalog` 按当前语言解析，内部值保持不变。
-- 英文词典为基础 `en-US.json` + 功能叠加词典 `en-US.lan.json` / `en-US.online.json` / `en-US.tools.json`。
+- 英文词典为基础 `en-US.json` + 功能叠加词典 `en-US.lan.json` / `en-US.online.json` / `en-US.tools.json` / `en-US.bots.json` / `en-US.help.json`。
 
 ## 9. 实现约束与未验证范围
 
-- 启动前只能访问启动和设置；RCON 认证成功后才能显示功能页。
+- 启动前只能访问启动、设置与帮助这类外壳工具页；RCON 认证成功后才能显示功能页。
 - 启动器不自动关闭 BFV；返回/断开/断线/关闭都恢复 EAAC。
 - 启动等待无固定总超时；只控制端口自动发现有 30 秒限时。
 - 控制台只显示日志/摘要；不替代 BFV 引擎控制台。
@@ -332,6 +338,8 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [ServerSettingsPage.cs](../src/TongaPilot.App/Pages/Tools/ServerSettingsPage.cs) | 独立服务器设置页外壳，承载 `ServerSettingsPanel` |
 | [ConsolePage.cs](../src/TongaPilot.App/Pages/Tools/ConsolePage.cs) | 日志/RCON 摘要和控制台命令 |
 | [AdminPage.cs](../src/TongaPilot.App/Pages/Tools/AdminPage.cs) | 玩家管理命令 |
+| [HelpPage.cs](../src/TongaPilot.App/Pages/HelpPage.cs) | 玩家帮助页（四个功能模块的常用操作，启动前也可访问） |
+| [GitHubLink.cs](../src/TongaPilot.App/GitHubLink.cs) | 启动页 GitHub 图标链接（内嵌图标、键盘可访问） |
 | [Loc.cs](../src/TongaPilot.App/Loc.cs)、[UiLocalization.cs](../src/TongaPilot.App/UiLocalization.cs) | 动态/静态本地化与布局暂停/恢复 |
 | [UiTheme.cs](../src/TongaPilot.App/UiTheme.cs)、[UiButton.cs](../src/TongaPilot.App/UiButton.cs)、[HudWidgets.cs](../src/TongaPilot.App/HudWidgets.cs) | HUD 主题、按钮和绘制组件 |
 | [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
@@ -341,7 +349,7 @@ HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透�
 | [LauncherTabControl.cs](../src/TongaPilot.App/LauncherTabControl.cs) | 页面容器，页签条不绘制 |
 | [LauncherBackdrop.cs](../src/TongaPilot.App/LauncherBackdrop.cs) | 全局背景与 HUD 叠加 |
 | [LauncherLocalization.cs](../src/TongaPilot.Core/LauncherLocalization.cs) | 语言规范化、词典合并和翻译 |
-| [en-US.json](../src/TongaPilot.Core/Localization/en-US.json)、[en-US.lan.json](../src/TongaPilot.Core/Localization/en-US.lan.json)、[en-US.online.json](../src/TongaPilot.Core/Localization/en-US.online.json)、[en-US.tools.json](../src/TongaPilot.Core/Localization/en-US.tools.json) | 共享/功能区/工具页英文词典 |
+| [en-US.json](../src/TongaPilot.Core/Localization/en-US.json)、[en-US.lan.json](../src/TongaPilot.Core/Localization/en-US.lan.json)、[en-US.online.json](../src/TongaPilot.Core/Localization/en-US.online.json)、[en-US.tools.json](../src/TongaPilot.Core/Localization/en-US.tools.json)、[en-US.bots.json](../src/TongaPilot.Core/Localization/en-US.bots.json)、[en-US.help.json](../src/TongaPilot.Core/Localization/en-US.help.json) | 共享/功能区/工具页/人机/帮助英文词典 |
 
 ## Bot 行为页
 

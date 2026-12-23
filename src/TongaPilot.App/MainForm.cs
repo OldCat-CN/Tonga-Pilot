@@ -217,6 +217,13 @@ public sealed partial class MainForm : Form, ILauncherHost
         UiTheme.ApplyToPage(_startTab);
         _tabs.TabPages.Add(_startTab);
         _tabs.TabPages.Add(_settingsTab);
+        // Non-feature pages (such as player help) stay available while the
+        // RCON-gated feature pages are locked and return with every language.
+        foreach (var page in _pages.Pages)
+        {
+            if (!page.IsFeaturePage)
+                _tabs.TabPages.Add(page.View);
+        }
         _tabs.SelectedTab = _startTab;
         _tabs.SelectedIndexChanged += (_, _) => OnSelectedPageChanged();
         root.Controls.Add(_tabs, 0, 1);
@@ -248,7 +255,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void ShowFeaturePage(string pageId)
     {
-        if (!_featureUiShown || _tabs is null)
+        if (_tabs is null)
             return;
         if (string.Equals(pageId, PageIds.Settings, StringComparison.Ordinal))
         {
@@ -258,6 +265,10 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         var page = _pages.Find(pageId);
         if (page is null || !_tabs.TabPages.Contains(page.View))
+            return;
+        // Help and settings are shell utilities; only gameplay pages stay
+        // behind the local RCON gate.
+        if (page.IsFeaturePage && !_featureUiShown)
             return;
 
         if (!page.CanEnter(out var blockedReason))
@@ -358,7 +369,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             FlowDirection = FlowDirection.LeftToRight,
             BackColor = Color.Transparent,
             Anchor = AnchorStyles.Right,
-            Margin = new Padding(0, 0, 12, 0)
+            Margin = new Padding(0)
         };
         languageFlow.Controls.Add(new Label
         {
@@ -366,12 +377,14 @@ public sealed partial class MainForm : Form, ILauncherHost
             AutoSize = true,
             BackColor = Color.Transparent,
             ForeColor = UiTheme.TextSecondary,
-            Margin = new Padding(0, 4, 8, 0)
+            Font = UiTheme.MonoFont,
+            Margin = new Padding(0, 0, 8, 0)
         });
         _statusLanguageCombo = new HudComboBox
         {
-            Width = 170,
+            Width = 140,
             DropDownStyle = ComboBoxStyle.DropDownList,
+            Font = UiTheme.MonoFont,
             Margin = new Padding(0, 0, 0, 0)
         };
         foreach (var option in LauncherLocalization.SupportedLanguages)
@@ -400,6 +413,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             BackColor = Color.Transparent,
             ForeColor = color,
             Font = UiTheme.MonoFont,
+            Anchor = AnchorStyles.Left,
             Margin = new Padding(0)
         };
     }
@@ -413,6 +427,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             BackColor = Color.Transparent,
             ForeColor = UiTheme.Separator,
             Font = UiTheme.MonoFont,
+            Anchor = AnchorStyles.Left,
             Margin = new Padding(8, 0, 8, 0)
         };
     }

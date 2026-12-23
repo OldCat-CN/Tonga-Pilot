@@ -183,6 +183,7 @@ internal sealed class MainMenuPage : AppPage
         };
         AddToolButton(tools, "Bot 行为", () => Host.Navigate(PageIds.BotBehavior));
         AddToolButton(tools, "控制台", () => Host.Navigate(PageIds.Console));
+        AddToolButton(tools, "帮助", () => Host.Navigate(PageIds.Help));
         AddToolButton(tools, "设置与诊断", () => Host.Navigate(PageIds.Settings));
         _toolPanel = tools;
         tools.Resize += (_, _) => ResizeToolButtons(tools);

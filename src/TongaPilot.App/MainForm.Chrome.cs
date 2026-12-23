@@ -341,6 +341,7 @@ public sealed partial class MainForm
         var selected = _tabs.SelectedTab;
         var onMainMenu = ReferenceEquals(selected, _mainMenuTab);
         var onSettings = ReferenceEquals(selected, _settingsTab);
+        var onHelp = ReferenceEquals(selected, _pages.Find(PageIds.Help)?.View);
         var onRoomConsole = ReferenceEquals(selected, _pages.Find(PageIds.RoomConsole)?.View);
         var onConsole = ReferenceEquals(selected, _pages.Find(PageIds.Console)?.View);
         var onRotation = ReferenceEquals(selected, _pages.Find(PageIds.Rotation)?.View);
@@ -355,7 +356,7 @@ public sealed partial class MainForm
         var showReturnRoom = (_featureUiShown && hosting && (onConsole || onRotation || onServerSettings || onBotBehavior)) ||
                              (_featureUiShown && lanHosting && (onRotation || onServerSettings || onConsole || onBotBehavior));
         var showReturnMain = _featureUiShown && !onMainMenu && !showCloseRoom && !showReturnRoom;
-        var showReturnStart = (_featureUiShown || onSettings) && !showCloseRoom && !showReturnRoom &&
+        var showReturnStart = (_featureUiShown || onSettings || onHelp) && !showCloseRoom && !showReturnRoom &&
                               !onLanSetup && !onLanRoom;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;

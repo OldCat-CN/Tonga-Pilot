@@ -6,11 +6,21 @@ internal sealed record BotCountChoice(int Count, int TeamId);
 
 internal static class BotManagementDialogs
 {
-    public static DialogResult ShowUpgrade(IWin32Window owner, string instance) =>
-        UiMessageBox.Show(owner, Loc.F(
-            "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n游戏目录：{0}\n\n联网更新会下载并合并最新上游源码。安装随附版会直接使用本启动器附带的集成插件，无需联网。\n\n两种方式都会备份原插件，保留配置、数据和其他插件登记项。安装后请重新开局。",
-            instance), Loc.T("更新人机插件"), MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question,
-            (Loc.T("联网更新"), Loc.T("安装随附版")));
+    public static DialogResult ShowInstall(
+        IWin32Window owner, string instance, bool updating, bool legacyBridge)
+    {
+        var action = updating ? "更新人机插件" : "安装人机插件";
+        var online = updating ? "联网更新" : "联网安装";
+        var body = legacyBridge
+            ? Loc.F(
+                "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
+                instance, Loc.T(online))
+            : Loc.F(
+                "目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
+                instance, Loc.T(online));
+        return UiMessageBox.Show(owner, body, Loc.T(action), MessageBoxButtons.YesNoCancel,
+            MessageBoxIcon.Question, (Loc.T(online), Loc.T("使用随附版")));
+    }
 
     public static BotCountChoice? ShowAdd(IWin32Window owner) =>
         Show(owner, "新增 Bot", "每队上限 32 人，含真人。均衡时优先补充人少的一方。");

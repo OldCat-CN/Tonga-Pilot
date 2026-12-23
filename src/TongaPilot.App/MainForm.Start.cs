@@ -337,37 +337,10 @@ public sealed partial class MainForm
             return;
         }
 
-        var latest = _botPluginLatestCheck;
-        var localCommit = inspection.InstallIdentity?.UpstreamCommit;
-        if (inspection.IsInstalled && inspection.SupportsCountRemoval &&
-            latest is not null &&
-            string.Equals(localCommit, latest.Commit, StringComparison.OrdinalIgnoreCase))
-        {
-            _botPluginCheckState = BotPluginCheckState.Succeeded;
-            _botPluginSuccessSource = null;
-            _botPluginCard.SetLocal(true, localCommit);
-            _botPluginCard.SetUninstallAvailable(true);
-            _botPluginCard.SetLatest(latest.Commit);
-            UpdateBotPluginSummaryStatus();
-            return;
-        }
-
         var legacyBridge = inspection.LauncherBridgePresent && !inspection.SupportsCountRemoval;
-        DialogResult choice;
-        if (legacyBridge)
-        {
-            choice = BotManagementDialogs.ShowUpgrade(this, inspection.InstanceDirectory);
-        }
-        else
-        {
-            var action = inspection.IsInstalled ? "更新人机插件" : "安装人机插件";
-            choice = UiMessageBox.Show(this, Loc.F(
-                    "目标游戏目录：{0}\n将执行：{1}\n配置与数据会保留；完成后请重新创建房主对局。继续吗？",
-                    inspection.InstanceDirectory, Loc.T(action)),
-                Loc.T(action), MessageBoxButtons.YesNo, MessageBoxIcon.Question);
-        }
-
-        var useBundled = legacyBridge && choice == DialogResult.No;
+        var choice = BotManagementDialogs.ShowInstall(
+            this, inspection.InstanceDirectory, inspection.IsInstalled, legacyBridge);
+        var useBundled = choice == DialogResult.No;
         if (!useBundled && choice != DialogResult.Yes)
             return;
 
@@ -380,7 +353,7 @@ public sealed partial class MainForm
             _startGameButton.Enabled = false;
         _botPluginCard.SetOperationBusy(true);
         _botPluginCard.SetCheckBusy(false);
-        _botPluginCard.SetStatus("正在检查更新…", UiTheme.TextMuted);
+        _botPluginCard.SetStatus(useBundled ? "正在安装人机插件…" : "正在检查更新…", UiTheme.TextMuted);
         _botPluginCard.SetDetail(null);
         _botPluginCard.SetProgress(null, false);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

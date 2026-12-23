@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.24.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.25.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -212,3 +212,5 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 0.23.1 起缺少 `TongaPilot-install.json` 的旧安装如果源码与随附插件一致，显示随附 `upstream-base.json` 中的提交号；比较忽略 `Shared/Config.lua`、`data`、测试、安装清单和文本换行差异，且只用于显示、不写游戏目录。安装清单存在时优先使用；源码不一致时仍显示“提交未知”。
 
 0.24.0 起状态卡提供危险样式的“卸载”，存在插件目录或 `Tonga-Bots` 登记即可用，检查和插件操作期间禁用。卸载需完全退出 BFV 并确认；把活动插件目录和原始 `modlist.txt` 备份到 `.Tonga-Bots-backups`，移除活动插件目录并删除 `modlist.txt` 中全部 `Tonga-Bots` 行，其他条目和注释不变。备份不自动删除；失败时尝试回滚，回滚也失败时保留备份并报告错误。安装、更新和卸载共享插件操作互斥状态，操作期间禁止启动游戏和更换仓库。
+
+0.25.0 起点击“安装人机插件”或“更新人机插件”仍进入确认框，但确认框对所有状态提供“联网安装/联网更新”与“使用随附版”两个动作；随附版不联网，直接部署启动器随附的集成插件，并明确提示可能落后于最新提交。已是最新时仍可进入确认框重装或修复。随附包与纯上游目录 `Tonga-Bots-base` 均须保留在发布物中；后者是三方合并基线，`upstream-base.json` 哈希不能替代基线文件。

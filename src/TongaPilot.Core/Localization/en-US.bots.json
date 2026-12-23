@@ -1,11 +1,13 @@
 {
   "联网更新": "Update online",
-  "安装随附版": "Install bundled",
+  "联网安装": "Install online",
+  "使用随附版": "Use bundled",
+  "目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。": "Target game folder: {0}\n{1} downloads and merges the latest upstream source. The bundled option installs the version shipped with the launcher without using the network, but it may be behind the latest commit.\nSettings, data and other mod entries are preserved. Start a new match after it finishes.",
+  "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。": "This older plugin cannot remove bots by count and team.\n\nTarget game folder: {0}\n{1} downloads and merges the latest upstream source. The bundled option installs the version shipped with the launcher without using the network, but it may be behind the latest commit.\nSettings, data and other mod entries are preserved. Start a new match after it finishes.",
   "正在校验并安装随附人机插件…": "Verifying and installing the bundled Bot plugin…",
   "随附版安装失败，请检查启动器文件是否完整及游戏目录写入权限，详情见日志": "Bundled install failed. Check launcher files and game folder permissions. See the log for details.",
   "{0:HH:mm:ss} 人机插件需要更新，未发送移除请求": "{0:HH:mm:ss} Bot plugin update required. No removal request sent.",
-  "当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“安装或更新人机插件”，选择“安装随附版”或“联网更新”，再重新开局。": "This plugin can add bots but cannot remove them by count and team. No removal request was sent.\n\nAfter this match, exit BFV completely. On the Start page, click “Install or update Bot plugin” and choose “Install bundled” or “Update online”. Then start a new match.",
-  "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n游戏目录：{0}\n\n联网更新会下载并合并最新上游源码。安装随附版会直接使用本启动器附带的集成插件，无需联网。\n\n两种方式都会备份原插件，保留配置、数据和其他插件登记项。安装后请重新开局。": "This older plugin cannot remove bots by count and team.\n\nGame folder: {0}\n\nUpdate online downloads and merges the latest upstream code. Install bundled uses the included plugin offline.\n\nBoth options back up the old plugin and preserve settings, data and other mod entries. Start a new match after installation.",
+  "当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“安装或更新人机插件”，选择“使用随附版”或“联网更新”，再重新开局。": "This plugin can add bots but cannot remove them by count and team. No removal request was sent.\n\nAfter this match, exit BFV completely. On the Start page, click “Install or update Bot plugin” and choose “Use bundled” or “Update online”. Then start a new match.",
   "战略与协同": "Strategy and teamwork",
   "战斗与生存": "Combat and survival",
   "支援与载具": "Support and vehicles",
@@ -178,5 +180,5 @@
   "已卸载": "Uninstalled",
   "卸载失败，请检查游戏目录": "Uninstall failed. Check the game folder.",
   "卸载已取消": "Uninstall canceled",
-  "当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“更新人机插件”，选择“安装随附版”或“联网更新”，再重新开局。": "This plugin can add bots but cannot remove them by count and team. No removal request was sent.\n\nAfter this match, exit BFV completely. On the Start page, click “Update bot plugin” and choose “Install bundled” or “Update online”. Then start a new match."
+  "当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“更新人机插件”，选择“使用随附版”或“联网更新”，再重新开局。": "This plugin can add bots but cannot remove them by count and team. No removal request was sent.\n\nAfter this match, exit BFV completely. On the Start page, click “Update bot plugin” and choose “Use bundled” or “Update online”. Then start a new match."
 }

@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.23.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.23.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -208,3 +208,5 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 0.22.0 起启动页显示本机安装清单中的上游提交和远端最新提交，窗口显示后静默检查更新，并提供“检查更新”手动入口；未安装或插件不完整时按钮显示“安装人机插件”，有效已安装时显示“更新人机插件”。联网下载在插件状态卡内显示真实字节进度，随后显示校验、合并和安装阶段；使用 GitHub/CNB 的 Git 引用发现解析提交并下载固定提交归档，不请求 GitHub REST API，提交不可解析时可回退分支归档但必须显示“提交未知”。安装清单写入插件目录，保留旧安装兼容；不要在启动页加入长段解释文本，只保留状态和指导操作的短句。
 
 0.23.0 起“设置与诊断”的“人机仓库”可替换更新源，接受 GitHub/CNB HTTPS 仓库地址和 GitHub `owner/repo` 简写，固定 `main`，保存到 `settings.json` 的 `botPluginRepositoryUrl`。默认官方仓库保留 GitHub/CNB 镜像回退，自定义仓库只使用填写的来源；保存新仓库后清空旧检查结果并立即重新检查，更新进行中禁止更换仓库。地址无效时显示短错误，不保留无效配置。
+
+0.23.1 起缺少 `TongaPilot-install.json` 的旧安装如果源码与随附插件一致，显示随附 `upstream-base.json` 中的提交号；比较忽略 `Shared/Config.lua`、`data`、测试、安装清单和文本换行差异，且只用于显示、不写游戏目录。安装清单存在时优先使用；源码不一致时仍显示“提交未知”。

@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -107,6 +108,87 @@ public static class BotPluginInstaller
 
         return new(instance, Directory.Exists(plugins), modListExists, botEnabled,
             pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), identity);
+    }
+
+    /// <summary>
+    /// Detects whether an older game installation is byte-for-byte the
+    /// launcher's bundled plugin source. Configuration, data, tests and the
+    /// launcher manifest are ignored; text line endings are normalized.
+    /// </summary>
+    public static bool InstalledSourceMatchesBundle(string instanceDirectory, string bundledPluginDirectory)
+    {
+        var instance = Path.GetFullPath(instanceDirectory);
+        var source = Path.GetFullPath(bundledPluginDirectory);
+        var target = Path.Combine(instance, "plugins", "Tonga-Bots");
+        if (!Directory.Exists(target) || !Directory.Exists(source))
+            return false;
+        try
+        {
+            RejectReparsePoints(target);
+            RejectReparsePoints(source);
+            var installed = ReadComparableSource(target);
+            var bundled = ReadComparableSource(source);
+            if (installed.Count == 0 || installed.Count != bundled.Count)
+                return false;
+            foreach (var pair in bundled)
+            {
+                if (!installed.TryGetValue(pair.Key, out var installedHash) ||
+                    !CryptographicOperations.FixedTimeEquals(installedHash, pair.Value))
+                    return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return false;
+        }
+    }
+
+    private static Dictionary<string, byte[]> ReadComparableSource(string pluginDirectory)
+    {
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        long totalBytes = 0;
+        foreach (var path in Directory.EnumerateFiles(pluginDirectory, "*", SearchOption.AllDirectories))
+        {
+            RejectReparsePoints(path);
+            var relative = Path.GetRelativePath(pluginDirectory, path).Replace('\\', '/');
+            if (!IsComparableSource(relative))
+                continue;
+            var length = new FileInfo(path).Length;
+            if (length > 16L * 1024 * 1024 || files.Count >= 2048 ||
+                totalBytes + length > 128L * 1024 * 1024)
+                throw new InvalidDataException("The plugin source is unexpectedly large.");
+            totalBytes += length;
+            files.Add(relative, ComparableHash(relative, File.ReadAllBytes(path)));
+        }
+        return files;
+    }
+
+    private static bool IsComparableSource(string relative) =>
+        relative is "plugin.json" or "README.md" ||
+        relative.StartsWith("Server/", StringComparison.Ordinal) ||
+        relative.StartsWith("Client/", StringComparison.Ordinal) ||
+        (relative.StartsWith("Shared/", StringComparison.Ordinal) &&
+         !string.Equals(relative, "Shared/Config.lua", StringComparison.OrdinalIgnoreCase));
+
+    private static byte[] ComparableHash(string relative, byte[] bytes)
+    {
+        if (relative.EndsWith(".lua", StringComparison.OrdinalIgnoreCase) ||
+            relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
+            relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
+                text = text.Replace("\r\n", "\n", StringComparison.Ordinal)
+                    .Replace('\r', '\n');
+                return SHA256.HashData(Encoding.UTF8.GetBytes(text));
+            }
+            catch (DecoderFallbackException)
+            {
+            }
+        }
+        return SHA256.HashData(bytes);
     }
 
     public static BotPluginInstallResult Install(

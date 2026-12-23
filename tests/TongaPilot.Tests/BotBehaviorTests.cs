@@ -156,6 +156,24 @@ internal static partial class Program
             Check(BotPluginInstaller.InspectTarget(freshInstance).InstallIdentity is null &&
                   BotPluginInstaller.InspectTarget(freshInstance).IsInstalled,
                 "older installations remain valid when no launcher identity exists");
+            Check(BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
+                "an older installation matching the bundled source can recover its version");
+            var freshTarget = Path.Combine(freshInstance, "plugins", "Tonga-Bots");
+            File.AppendAllText(Path.Combine(freshTarget, "Shared", "Config.lua"), "-- custom config\n");
+            Check(BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
+                "version matching ignores the preserved Config.lua");
+            var freshInit = Path.Combine(freshTarget, "Server", "init.lua");
+            var freshInitText = File.ReadAllText(freshInit);
+            File.WriteAllText(freshInit, freshInitText.Replace("\n", "\r\n"));
+            Check(BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
+                "version matching ignores text line-ending differences");
+            File.WriteAllText(Path.Combine(freshTarget, "Server", "Extra.lua"), "-- extra\n");
+            Check(!BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
+                "version matching rejects extra source files");
+            File.Delete(Path.Combine(freshTarget, "Server", "Extra.lua"));
+            File.WriteAllText(freshInit, freshInitText + "\n-- changed\n");
+            Check(!BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
+                "version matching rejects changed source");
             Directory.CreateDirectory(Path.Combine(target, "Server"));
             Directory.CreateDirectory(Path.Combine(target, "Shared"));
             Directory.CreateDirectory(Path.Combine(target, "data"));

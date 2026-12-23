@@ -324,7 +324,7 @@ public sealed partial class MainForm
         BotPluginTargetInspection inspection;
         try
         {
-            inspection = BotPluginInstaller.InspectTarget(instance);
+            inspection = InspectBotPluginTarget(instance);
         }
         catch (Exception ex)
         {
@@ -447,7 +447,7 @@ public sealed partial class MainForm
             BotPluginTargetInspection? refreshed = null;
             try
             {
-                refreshed = BotPluginInstaller.InspectTarget(instance);
+                refreshed = InspectBotPluginTarget(instance);
             }
             catch (Exception ex)
             {
@@ -634,7 +634,7 @@ public sealed partial class MainForm
         {
             try
             {
-                inspection = BotPluginInstaller.InspectTarget(instance);
+                inspection = InspectBotPluginTarget(instance);
             }
             catch (Exception ex)
             {
@@ -656,6 +656,23 @@ public sealed partial class MainForm
             UpdateBotPluginActionLabel(inspection.IsInstalled);
         }
         UpdateBotPluginSummaryStatus();
+    }
+
+    private BotPluginTargetInspection InspectBotPluginTarget(string instance)
+    {
+        var inspection = BotPluginInstaller.InspectTarget(instance);
+        if (!inspection.IsInstalled || !string.IsNullOrWhiteSpace(inspection.InstallIdentity?.UpstreamCommit))
+            return inspection;
+
+        var bundled = Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots");
+        var identity = BotPluginUpdater.ReadBundledIdentity(bundled, LauncherVersion.Number);
+        if (identity?.UpstreamCommit is null ||
+            !BotPluginInstaller.InstalledSourceMatchesBundle(instance, bundled))
+            return inspection;
+
+        _log.Info("Installed Tonga-Bots source matches the bundled plugin; using bundled commit " +
+            identity.UpstreamCommit + " for display.");
+        return inspection with { InstallIdentity = identity };
     }
 
     private void OnBotPluginRepositoryChanged()

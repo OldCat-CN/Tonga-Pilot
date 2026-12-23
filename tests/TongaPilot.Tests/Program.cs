@@ -59,6 +59,7 @@ internal static partial class Program
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
         await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
+        await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
         await RunAsync("map rotation text normalization", RotationTextParsing);
         await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
         await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
@@ -674,6 +675,9 @@ internal static partial class Program
                   "Waiting for BFV initialization; if this takes unusually long, check the Steam/EA launch chain and sign-in state",
                 "long-wait BFV initialization text was not translated");
             Check(LauncherLocalization.T("菲耶尔 652") == "Fjell 652", "official map name was not translated");
+            Check(LauncherLocalization.T("艾尔舒丹") == "Al Sundan" &&
+                  !LauncherLocalization.EnglishTranslations.ContainsKey("阿尔苏丹"),
+                "Al Sundan's official Simplified Chinese name was changed or mistranslated");
             Check(LauncherLocalization.T("下一张地图") == "Next Map" &&
                   LauncherLocalization.F("{0} 项轮转", 3) == "3 rotation item(s)" &&
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
@@ -1561,6 +1565,66 @@ internal static partial class Program
             try { Directory.Delete(root, recursive: true); } catch { }
         }
 
+        return Task.CompletedTask;
+    }
+
+    private static Task BattlefieldMapCatalogTests()
+    {
+        var maps = BattlefieldMapCatalog.SelectableMaps;
+        var expectedPaths = new[]
+        {
+            "Levels/MP/MP_ArcticFjell/MP_ArcticFjell",
+            "Levels/MP/MP_ArcticFjord/MP_ArcticFjord",
+            "Levels/MP/MP_Arras/MP_Arras",
+            "Levels/MP/MP_Devastation/MP_Devastation",
+            "Levels/MP/MP_Rotterdam/MP_Rotterdam",
+            "Levels/MP/MP_Escaut/MP_Escaut",
+            "Live/FactionSwap/MP_Escaut_US/MP_Escaut_US",
+            "Levels/MP/MP_Foxhunt/MP_Foxhunt",
+            "Levels/MP/MP_Halfaya/MP_Halfaya",
+            "Live/Bunker/Levels/MP/MP_Bunker/MP_Bunker",
+            "Live/Cairo/Levels/CMP_Libya/MP_Libya",
+            "Live/Cairo/Levels/CMP_Norway/MP_Norway",
+            "Live/Cairo/Levels/CMP_Provence/MP_Provence",
+            "Live/FactionSwap/MP_Hannut_US/MP_Hannut_US",
+            "Season1/Levels/MP/MP_Hannut/MP_Hannut",
+            "Live/Greece/Crete/Levels/MP/MP_Crete/MP_Crete",
+            "Live/Greece/Kalamas/Levels/MP/MP_Kalamas/MP_Kalamas",
+            "Live/Pacific/Levels/MP/MP_IwoJima/MP_IwoJima",
+            "Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle",
+            "Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
+            "Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
+            "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea"
+        };
+
+        Check(maps.Count == 22, "the selector should contain 20 BFV maps and two US faction-swap variants");
+        Check(maps.Select(map => map.LevelPath).Order(StringComparer.OrdinalIgnoreCase)
+                  .SequenceEqual(expectedPaths.Order(StringComparer.OrdinalIgnoreCase)),
+            "selectable map paths do not match the reviewed BFV catalog");
+        Check(maps.Select(map => map.LevelPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == maps.Count &&
+              maps.Select(map => map.InternalId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == maps.Count,
+            "selectable maps contain duplicated paths or internal ids");
+        Check(maps.All(map => map.LevelPath.EndsWith("/" + map.InternalId, StringComparison.OrdinalIgnoreCase)),
+            "a selectable backend path does not end in its expected BFV internal id");
+        Check(maps.All(map => !string.IsNullOrWhiteSpace(map.ChineseName) &&
+                              LauncherLocalization.EnglishTranslations.ContainsKey(map.ChineseName)),
+            "a selectable BFV map is missing its Simplified Chinese or English display name");
+        Check(BattlefieldMapCatalog.IsSelectablePath(
+                  "Live/Greece/Kalamas/Levels/MP/MP_Kalamas/MP_Kalamas") &&
+              BattlefieldMapCatalog.IsSelectablePath("Live/FactionSwap/MP_Escaut_US/MP_Escaut_US"),
+            "the Marita or Twisted Steel US path is missing from the selector catalog");
+        Check(!BattlefieldMapCatalog.IsSelectablePath("Levels/MP/MP_Amiens/MP_Amiens") &&
+              !BattlefieldMapCatalog.IsSelectablePath(
+                  "WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") &&
+              !BattlefieldMapCatalog.IsSelectablePath("Dakar/Levels/DK_Norway/DK_Norway"),
+            "a BF1, weekly-experience, or unverified directory level became selectable");
+        Check(BattlefieldMapCatalog.TryGetChineseName(
+                  "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea", out var alSundanName) &&
+              alSundanName == "艾尔舒丹" &&
+              BattlefieldMapCatalog.TryGetChineseName(
+                  "Live/FactionSwap/MP_Escaut_US/MP_Escaut_US", out var twistedSteelName) &&
+              twistedSteelName == "钢铁熔炉",
+            "official map names do not match their BFV level paths");
         return Task.CompletedTask;
     }
 

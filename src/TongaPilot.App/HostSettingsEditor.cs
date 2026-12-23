@@ -255,7 +255,7 @@ internal sealed class HostSettingsEditor
 
     public void AddMapChoice(string map)
     {
-        if (!string.IsNullOrWhiteSpace(map) && _mapChoices.Add(map))
+        if (BattlefieldMapCatalog.IsSelectablePath(map) && _mapChoices.Add(map))
             _mapCombo.Items.Add(new MapChoiceItem(map));
     }
 

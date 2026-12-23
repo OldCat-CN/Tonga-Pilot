@@ -29,14 +29,14 @@ internal static class MapFactions
 
     private static readonly HashSet<string> UnitedStatesMaps = new(StringComparer.OrdinalIgnoreCase)
     {
-        "MP_SandAndSea", "MP_Provence", "MP_Libya", "MP_Hannut_US", "MP_Escaut", "MP_Hannut"
+        "MP_SandAndSea", "MP_Provence", "MP_Libya", "MP_Hannut_US", "MP_Escaut_US", "MP_Escaut", "MP_Hannut"
     };
 
     private static readonly HashSet<string> UnitedKingdomMaps = new(StringComparer.OrdinalIgnoreCase)
     {
         "MP_ArcticFjell", "MP_ArcticFjord", "MP_Narvik", "MP_Arras", "MP_Devastation",
         "MP_Rotterdam", "MP_Foxhunt", "MP_AfricanFox", "MP_Aerodrome", "MP_Halfaya",
-        "MP_Hamada", "MP_Amiens", "MP_Norway", "MP_Lofoten", "MP_Crete", "MP_Mercury",
+        "MP_Hamada", "MP_Norway", "MP_Lofoten", "MP_Crete", "MP_Mercury",
         "MP_Kalamas", "MP_Marita", "MP_Bunker", "MP_Underground"
     };
 

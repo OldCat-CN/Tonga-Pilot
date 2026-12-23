@@ -2,37 +2,15 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows.Forms;
+using TongaPilot.Core;
 
 namespace TongaPilot;
 
 internal static class MapCatalog
 {
-    public static readonly string[] KnownMaps =
-    {
-        @"Levels/MP/MP_ArcticFjell/MP_ArcticFjell",
-        @"Levels/MP/MP_ArcticFjord/MP_ArcticFjord",
-        @"Levels/MP/MP_Arras/MP_Arras",
-        @"Levels/MP/MP_Devastation/MP_Devastation",
-        @"Levels/MP/MP_Rotterdam/MP_Rotterdam",
-        @"Levels/MP/MP_Escaut/MP_Escaut",
-        @"Levels/MP/MP_Foxhunt/MP_Foxhunt",
-        @"Levels/MP/MP_Halfaya/MP_Halfaya",
-        @"Levels/MP/MP_Amiens/MP_Amiens",
-        @"Live/Bunker/Levels/MP/MP_Bunker/MP_Bunker",
-        @"Live/Cairo/Levels/CMP_Libya/MP_Libya",
-        @"Live/Cairo/Levels/CMP_Norway/MP_Norway",
-        @"Live/Cairo/Levels/CMP_Provence/MP_Provence",
-        @"Live/FactionSwap/MP_Hannut_US/MP_Hannut_US",
-        @"Live/Greece/Crete/Levels/MP/MP_Crete/MP_Crete",
-        @"Live/Pacific/Levels/MP/MP_IwoJima/MP_IwoJima",
-        @"Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle",
-        @"Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
-        @"Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
-        @"Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea",
-        @"Season1/Levels/MP/MP_Hannut/MP_Hannut",
-        @"WeeklyExperiences/Levels/MP/MP_WE_Grind_ArcticFjord/MP_WE_Grind_ArcticFjord",
-        @"WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam"
-    };
+    public static readonly string[] KnownMaps = BattlefieldMapCatalog.SelectableMaps
+        .Select(map => map.LevelPath)
+        .ToArray();
 
     public static readonly string[] KnownModes =
     {
@@ -55,42 +33,19 @@ internal static class MapCatalog
     // Official Simplified Chinese names from the BFV / EA localization.
     // Matching by the final path component tolerates the different DLC
     // prefixes used by BFV and the public TONGA directory.
-    private static readonly Dictionary<string, string> MapNames = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, string> MapNameAliases = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["MP_ArcticFjell"] = "菲耶尔 652",
-        ["MP_ArcticFjord"] = "纳尔维克",
         ["MP_Narvik"] = "纳尔维克",
-        ["MP_Arras"] = "阿拉斯",
-        ["MP_Devastation"] = "毁灭",
-        ["MP_Rotterdam"] = "鹿特丹",
-        ["MP_Escaut"] = "钢铁熔炉",
-        ["MP_Escaut_US"] = "钢铁熔炉",
         ["MP_TwistedSteel"] = "钢铁熔炉",
-        ["MP_Foxhunt"] = "小型飞行场",
         ["MP_AfricanFox"] = "小型飞行场",
         ["MP_Aerodrome"] = "小型飞行场",
-        ["MP_Halfaya"] = "岩漠",
         ["MP_Hamada"] = "岩漠",
-        ["MP_Amiens"] = "亚眠",
-        ["MP_Bunker"] = "地下行动",
         ["MP_Underground"] = "地下行动",
-        ["MP_Libya"] = "迈尔季营地",
         ["MP_AlMarj"] = "迈尔季营地",
-        ["MP_Norway"] = "罗弗敦群岛",
         ["MP_Lofoten"] = "罗弗敦群岛",
-        ["MP_Provence"] = "普罗旺斯",
-        ["MP_Hannut"] = "战车风暴",
-        ["MP_Hannut_US"] = "战车风暴",
         ["MP_Panzerstorm"] = "战车风暴",
-        ["MP_Crete"] = "水星",
         ["MP_Mercury"] = "水星",
-        ["MP_Kalamas"] = "玛莉塔",
         ["MP_Marita"] = "玛莉塔",
-        ["MP_IwoJima"] = "硫磺岛",
-        ["MP_Jungle"] = "所罗门群岛",
-        ["MP_TropicIslands"] = "太平洋风暴",
-        ["MP_WakeIsland"] = "威克岛",
-        ["MP_SandAndSea"] = "艾尔舒丹",
         ["MP_PacificStorm"] = "太平洋风暴",
         ["MP_GOps_Chapter2_Arras"] = "阿拉斯",
         ["MP_WE_Fortress_Devastation"] = "毁灭",
@@ -176,7 +131,9 @@ internal static class MapCatalog
             return Loc.T("未知地图");
 
         var segment = LastSegment(mapPath);
-        if (MapNames.TryGetValue(segment, out var source))
+        if (BattlefieldMapCatalog.TryGetChineseName(mapPath, out var officialSource))
+            return Loc.T(officialSource);
+        if (MapNameAliases.TryGetValue(segment, out var source))
             return Loc.T(source);
 
         // Keep unknown maps distinguishable instead of hiding them behind a
@@ -295,10 +252,13 @@ internal static class MapCatalog
 
     public static MapChoiceItem GetOrAddMapItem(ComboBox combo, string value)
     {
-        var existing = FindMapItem(combo, value);
+        var selectableValue = BattlefieldMapCatalog.IsSelectablePath(value)
+            ? value
+            : KnownMaps[0];
+        var existing = FindMapItem(combo, selectableValue);
         if (existing is not null)
             return existing;
-        var item = new MapChoiceItem(value);
+        var item = new MapChoiceItem(selectableValue);
         combo.Items.Add(item);
         return item;
     }

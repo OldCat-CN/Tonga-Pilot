@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.25.0，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 0.25.1，PR/开发版本，尚未发布为稳定版；最新稳定版为 0.8.0；原名 Tonga-Lan）。它只是启动器外壳，必须依赖本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 官方启动链以及 TONGA 官方公共目录。
 
 - 仅支持 Windows 10/11 x64；所有项目目标框架为 `net8.0-windows`。
 - App 设置了 `RollForward=LatestMajor`；发布分为框架依赖版和自包含单文件版，两者都发布 win-x64 单文件。
@@ -16,7 +16,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 
 | 路径 | 职责 |
 | --- | --- |
-| `src/TongaPilot.Core/` | 与 UI 无关的配置、公共目录 API、RCON 协议、URI、EAAC 临时改名、DLL 注入、进程/端口发现、单实例和日志，以及 BFV 官方 6 类服务器设置目录（47 个官方项、26 个已对接项、21 个灰显占位项和 5 个 Tonga 扩展项）/文档/profile、运行时结构化设置解析、`ServerSettingsStore`、`RotationText` 等纯逻辑。 |
+| `src/TongaPilot.Core/` | 与 UI 无关的配置、公共目录 API、RCON 协议、URI、EAAC 临时改名、DLL 注入、进程/端口发现、单实例和日志，以及 BFV 官方地图路径/中文名目录、官方 6 类服务器设置目录（47 个官方项、26 个已对接项、21 个灰显占位项和 5 个 Tonga 扩展项）/文档/profile、运行时结构化设置解析、`ServerSettingsStore`、`RotationText` 等纯逻辑。 |
 | `src/TongaPilot.App/` | WinForms 入口和外壳；功能页按 `Pages/Online/`、`Pages/Lan/`、`Pages/Tools/` 拆分，页面逻辑通过 `AppPage` / `ILauncherHost` 与外壳协作。 |
 | `runtime/` | 随启动器发布的静态运行时文件（`Tonga.dll`，Tonga-Admin-V9 + LAN 补丁）及来源/哈希说明；构建时复制到 exe 同目录。 |
 | `tools/TongaLanPatch/` | 运行时 LAN 补丁的 C 源码、PE 构建脚本、C 桩测试与基线/哈希说明；修改补丁或基线时使用。 |
@@ -88,7 +88,7 @@ dotnet publish src\TongaPilot.App\TongaPilot.App.csproj -c Release -r win-x64 `
 
 构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验 `runtime/Tonga.dll`。不要用普通改动手工替换该文件；确需升级时，必须从验证过的 Tonga-Admin-V9 基线通过 `tools/TongaLanPatch` 可复现构建，并在同一个明确说明来源和验证结果的改动中同步更新脚本、文档和所有哈希记录。
 
-测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 43 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
+测试运行器不是 xUnit/NUnit。它在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中依次调用 `RunAsync("名称", 测试方法)`；失败时输出 `FAIL ...` 并返回非零退出码。当前基线是 44 项测试通过（含语言规范化、默认 `zh-CN`、英文字典/叠加词典、`settings.json` 语言字段、启动器数据目录与旧位置迁移、房间默认值/规则 profile 与密码排除、Tonga.dll 解析优先级、服务器列表刷新率映射与延迟主机解析、BFV 地图目录与内部路径/译名、LL1 局域网房间协议/查房码和本机回环目录握手、LAN 运行时会话文件与运行时标记、房间玩家推送解析、认证阶段 RCON greeting 处理器、`PendingLaunchRequest` 启动请求复用窗口、`preround` 语义映射、官方 6 类/47 项与 31 项可编辑目录/单位/极性/格式往返、灰显占位和扩展项、运行时结构化设置解析、Bot 插件提交发现/固定提交下载/进度/身份清单与仓库选择、插件卸载的备份和 modlist 清理、`ServerSettingsStore` 文件读写以及 `RotationText` 轮换文本解析）。新增测试必须：
 
 1. 在 `Main` 中注册，并在同一个类中实现一个 `Task` 测试方法；
 2. 用 `Check(...)` 断言，保持离线、可重复，不访问真实公共 API、BFV、EAAC、RCON 或本机用户配置；

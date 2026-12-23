@@ -85,7 +85,7 @@ internal sealed class RotationPage : AppPage
 
     private void AddMapChoice(string map)
     {
-        if (string.IsNullOrWhiteSpace(map))
+        if (!BattlefieldMapCatalog.IsSelectablePath(map))
             return;
         MapCatalog.GetOrAddMapItem(_mapBox, map);
     }

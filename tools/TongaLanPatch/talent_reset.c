@@ -1,12 +1,8 @@
 /*
- * Resolve the owner of the active BFV specialization tree for V9's confirmed
- * reset. The UI rebuilds trees independently of inventory rows. In particular,
- * the first bind can invalidate the cached row after the last point was set.
- * Never use an old row pointer to decide which equipment to clear.
- *
- * The table layouts below are specific to the BFV build supported by V9.
- * No file access, inventory writes or calls into the game here. The original
- * reset still clears the slots, refreshes the UI and records the change.
+ * BFV's ResetSpecTree action supplies the ID field of the selected tree.
+ * V9's last talent preview can belong to another, still valid loadout.
+ * Use the request to identify the target. Validate it again after BFV
+ * handles the synchronous action. Retain V9's clear, refresh and profile save.
  */
 typedef unsigned char *Object;
 typedef unsigned int Word;
@@ -36,24 +32,32 @@ static int valid_table(Object *table, Word count) {
     return table && count && count <= 65536;
 }
 
-static int contains_tree(Object provider, Object tree) {
+static Word bucket(Id key, Word count) {
+    return (key.a + (key.b & 65535u) + (key.b >> 16)) % count;
+}
+
+static Object requested_tree(Object provider, Object request) {
     Object *table = (Object *)REF(provider, 0x280);
     Word count = U32(provider, 0x288);
-    if (!tree || !valid_table(table, count)) return 0;
+    if (!request || !valid_table(table, count)) return 0;
 
-    /* Check membership before reading any field of a possibly stale tree. */
+    /* Both UI handlers pass &tree->id. Compare addresses before reading it.
+     * Also require the provider's lookup key to match that same field. */
     Word budget = 4096;
     for (Word i = 0; i < count; ++i) {
         for (Object node = table[i]; node && node != table[count]; node = REF(node, 0x180)) {
             if (!budget--) return 0;
-            if (node + 16 == tree) return 1;
+            if (node + 32 != request) continue;
+            Id key = GUID_AT(node, 0);
+            if (!present(key) || bucket(key, count) != i || !same_id(key, GUID_AT(node, 32))) return 0;
+            /* A second provider entry with the same ID is ambiguous. */
+            for (Object other = table[i]; other && other != table[count]; other = REF(other, 0x180)) {
+                if (!budget-- || (other != node && same_id(key, GUID_AT(other, 0)))) return 0;
+            }
+            return node + 16;
         }
     }
     return 0;
-}
-
-static Word bucket(Id key, Word count) {
-    return (key.a + (key.b & 65535u) + (key.b >> 16)) % count;
 }
 
 static Object equipment(Object provider, Object tree) {
@@ -66,12 +70,15 @@ static Object equipment(Object provider, Object tree) {
     Word count = U32(provider, offset + 8);
     if (!present(key) || !valid_table(table, count)) return 0;
 
+    Object model = 0;
     Word budget = 4096;
     for (Object node = table[bucket(key, count)]; node && node != table[count]; node = REF(node, next)) {
         if (!budget--) return 0;
-        if (same_id(GUID_AT(node, 0), key)) return node + 16;
+        if (!same_id(GUID_AT(node, 0), key)) continue;
+        if (model) return 0;
+        model = node + 16;
     }
-    return 0;
+    return model;
 }
 
 /* BFV uses the instance ID for distinct instances, otherwise the asset ID.
@@ -83,7 +90,7 @@ static Object find_row(Object inventory, Object model) {
     Id key = specific ? instance : asset;
     Object *table = (Object *)REF(inventory, 0xe8);
     Word count = U32(inventory, 0xf0);
-    if (!present(key) || !valid_table(table, count)) return 0;
+    if (!present(asset) || !valid_table(table, count)) return 0;
 
     Word budget = 4096;
     Word id = 0;
@@ -92,7 +99,7 @@ static Object find_row(Object inventory, Object model) {
         Id other = GUID_AT(node, 0x10);
         int matches = specific ? same_id(other, key) : !present(other) && same_id(GUID_AT(node, 0), key);
         if (!matches) continue;
-        if (id) return 0;
+        if (id || !same_id(GUID_AT(node, 0), asset)) return 0;
         id = U32(node, 0x20);
         if (id >> 24 != 1) return 0;
     }
@@ -102,34 +109,65 @@ static Object find_row(Object inventory, Object model) {
     Address lo = (Address)REF(inventory, 48), hi = (Address)REF(inventory, 56);
     if (lo < 65536 || (lo & 7) || hi <= lo || hi > 0x7fffffffffffULL ||
         (hi - lo) % 1720 || (hi - lo) / 1720 > 4096) return 0;
+    Object found = 0;
     for (Address row = lo; row < hi; row += 1720) {
         if (U32((Object)row, 0) != id) continue;
         Object item = (Object)row + 8;
         if (U32(item, 40) != id || (U32(item, 44) & 5) != 1) return 0;
-        return item;
+        if (found || !same_id(GUID_AT(item, 8), asset)) return 0;
+        Id owner = GUID_AT(item, 24);
+        if (specific ? !same_id(owner, instance) : present(owner) && !same_id(owner, asset)) return 0;
+        found = item;
     }
-    return 0;
+    return found;
 }
 
-static Object resolve_target(TalentContext *ctx, Object provider, Object manager) {
-    if (!provider || !manager || REF(provider, 32) != manager ||
+typedef void (*Reset)(Object, Object, Word);
+extern void reset_action(Object, Object, Word);
+extern Reset resolve_original(Reset, void *);
+
+static Object current_tree(Object provider, Object request) {
+    if (!provider || provider != *(Object volatile *)0x144667578ULL ||
+        *(Address *)provider != 0x143681738ULL) return 0;
+    return requested_tree(provider, request);
+}
+
+/* BFUIResetSpecTreeEntityData dispatches through the provider's reset action.
+ * One caller is the shared specialization screen and the other is the
+ * weapon/vehicle screen. Both values of the reset mode are valid.
+ * Forward the original request once, even when local handling is inapplicable. */
+Object resolve_talent_reset(Object provider, Object request, Word mode,
+                            TalentContext *ctx, Address caller) {
+    Reset next = resolve_original(reset_action, 0);
+    if (!next || next == reset_action) return 0;
+    Object tree = 0;
+    Id key = {0}, asset = {0}, instance = {0};
+    if (caller == 0x140bf7ef3ULL || caller == 0x140bfb18aULL) {
+        tree = current_tree(provider, request);
+        Object owner = tree ? equipment(provider, tree) : 0;
+        if (owner) {
+            key = GUID_AT(tree, 16);
+            asset = GUID_AT(owner, 16);
+            instance = GUID_AT(owner, 32);
+        }
+    }
+
+    next(provider, request, mode);
+    /* A provider rebuild during the original call invalidates borrowed data. */
+    if (!tree || current_tree(provider, request) != tree ||
+        !same_id(key, GUID_AT(tree, 16))) return 0;
+    Object manager = *(Object volatile *)0x14465c590ULL;
+    if (!manager || REF(provider, 32) != manager ||
         *(Address *)manager != 0x143686e40ULL ||
         *(Address *)(manager + 0x108) != 0x143652988ULL) return 0;
 
-    Object tree = ctx->tree;
-    if (!contains_tree(provider, tree)) return 0;
     Object model = equipment(provider, tree);
-    if (!model) return 0;
+    if (!model || !same_id(asset, GUID_AT(model, 16)) ||
+        !same_id(instance, GUID_AT(model, 32))) return 0;
     Object item = find_row(manager + 0x108, model);
-    if (!item || ctx->tree != tree) return 0;
+    if (!item) return 0;
+    ctx->tree = tree;
     ctx->provider = provider;
     ctx->item = item;
     return item;
-}
-
-/* Use V9's current provider and inventory manager, including on first bind. */
-Object resolve_talent_reset(TalentContext *ctx) {
-    Object provider = *(Object volatile *)0x144667578ULL;
-    Object manager = *(Object volatile *)0x14465c590ULL;
-    return resolve_target(ctx, provider, manager);
 }

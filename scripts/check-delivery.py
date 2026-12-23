@@ -9,7 +9,7 @@ root = Path(__file__).resolve().parents[1]
 project = ET.parse(root / "src" / "TongaPilot.App" / "TongaPilot.App.csproj").getroot()
 version = project.findtext("./PropertyGroup/Version")
 assert version, "App project version is missing"
-expected_runtime = "152E0EB061E92D0880971C9479EF3C360CE5D83B44D7B2B2DFA483A9104D2609"
+expected_runtime = "03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817"
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest().upper()
 report = {}

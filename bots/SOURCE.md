@@ -6,8 +6,8 @@
 
 启动器集成新增 `Server/LauncherBridge.lua`，并由 `Server/init.lua` 安装。它只经 TONGA 当前插件的本机 `data` 目录读写请求，不新增监听端口。桥接支持行为参数读取与应用、按数量和阵营增减 Bot，并兼容旧版查询名单和按 ID 移除。Bot 行为修改沿用 `Commands.SaveBehavior()` 写入插件自身设置。
 
-启动页显示本机安装清单中的上游提交和远端最新提交，打开时自动检查，也可手动检查。联网更新通过 GitHub/CNB 的 Git 引用发现解析 `main` 提交，再下载该提交对应的不可变归档；不请求 GitHub REST API。下载时报告真实字节进度，随后校验 ZIP 路径与插件结构，按纯上游文件内容计算 SHA-256 快照，再与纯上游基线、当前集成源码做三方合并。冲突时保留原文件。成功后将集成版部署至游戏实例，写入包含提交和快照的 `TongaPilot-install.json`，保留既有 `Shared/Config.lua`、`data` 和 modlist 中的其他项目。无法读取提交号时仍可下载分支归档，但安装身份不含提交。
+启动页显示本机安装清单中的上游提交和远端最新提交，打开时自动检查，也可手动检查。“设置与诊断”的人机仓库默认为本仓库，可替换为其他 GitHub/CNB HTTPS 仓库（固定 `main`）；官方默认来源保留 CNB 镜像，自定义仓库只使用填写的来源。联网更新通过配置仓库的 Git 引用发现解析 `main` 提交，再下载该提交对应的不可变归档；不请求 GitHub REST API。下载时报告真实字节进度，随后校验 ZIP 路径与插件结构，按纯上游文件内容计算 SHA-256 快照，再与纯上游基线、当前集成源码做三方合并。冲突时保留原文件。成功后将集成版部署至游戏实例，写入包含提交和快照的 `TongaPilot-install.json`，保留既有 `Shared/Config.lua`、`data` 和 modlist 中的其他项目。无法读取提交号时仍可下载分支归档，但安装身份不含提交。
 
 **许可说明**：本仓库及其 **[GNU GPL v3.0](LICENSE)** 许可不自动授予 Bot 插件源码许可。检查时 MarneBF/Tonga-Bots 与 mkswel/Tonga-Bots-pro 均未提供独立 LICENSE 文件。
 
-`scripts/vendor-bots.py` 是早期开发辅助脚本，直接复制源码会覆盖桥接集成，不应用于升级。运行时更新逻辑由 `BotPluginUpdater` 和 `BotPluginInstaller` 实现，提交发现、固定提交下载、下载进度、分支回退、安装身份清单、合并算法、归档穿越和保留行为桥接均纳入 Core 离线测试。
+`scripts/vendor-bots.py` 是早期开发辅助脚本，直接复制源码会覆盖桥接集成，不应用于升级。运行时更新逻辑由 `BotPluginRepository`、`BotPluginUpdater` 和 `BotPluginInstaller` 实现，仓库地址解析、提交发现、固定提交下载、下载进度、分支回退、安装身份清单、合并算法、归档穿越和保留行为桥接均纳入 Core 离线测试。

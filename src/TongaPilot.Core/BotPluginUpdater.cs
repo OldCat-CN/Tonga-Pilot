@@ -36,36 +36,41 @@ public sealed class BotPluginMergeConflictException(string relativePath)
 /// </summary>
 public sealed class BotPluginUpdater
 {
-    private const string Repository = "https://github.com/MarneBF/Tonga-Bots";
-    private const string Branch = "main";
+    private const string Branch = BotPluginRepository.Branch;
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(7);
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(15);
-    private static readonly Source[] DownloadSources =
-    [
-        new("GitHub",
-            "https://github.com/MarneBF/Tonga-Bots.git/info/refs?service=git-upload-pack",
-            "https://github.com/MarneBF/Tonga-Bots/archive/{0}.zip",
-            "https://github.com/MarneBF/Tonga-Bots/archive/refs/heads/main.zip"),
-        new("CNB",
-            "https://cnb.cool/dm_tomhe/Tonga-Bots.git/info/refs?service=git-upload-pack",
-            "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/{0}.zip",
-            "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/refs/heads/main.zip")
-    ];
     private static readonly HttpClient SharedClient = CreateClient();
     private readonly HttpClient _client;
     private readonly string? _productVersion;
+    private readonly BotPluginRepository _repository;
+    private readonly Source[] _downloadSources;
 
-    public BotPluginUpdater(HttpClient? client = null, string? productVersion = null)
+    public BotPluginUpdater(
+        HttpClient? client = null,
+        string? productVersion = null,
+        string? repositoryUrl = null)
     {
         _client = client ?? SharedClient;
         _productVersion = productVersion;
+        _repository = BotPluginRepository.Resolve(repositoryUrl);
+        _downloadSources = BuildSources(_repository);
     }
 
-    private sealed record Source(string Name, string RefsUrl, string CommitArchiveUrl, string BranchArchiveUrl)
+    private sealed record Source(string Name, BotPluginRepository Repository)
     {
-        public string ArchiveUrl(string? commit) => commit is null
-            ? BranchArchiveUrl
-            : string.Format(CommitArchiveUrl, commit);
+        public string RefsUrl => Repository.RefsUrl;
+        public string ArchiveUrl(string? commit) => Repository.ArchiveUrl(commit);
+    }
+
+    private static Source[] BuildSources(BotPluginRepository repository)
+    {
+        var primary = new Source(repository.Name, repository);
+        if (!repository.IsOfficial)
+            return [primary];
+        var mirror = new Source(
+            BotPluginRepository.OfficialCnbMirror.Name,
+            BotPluginRepository.OfficialCnbMirror);
+        return [primary, mirror];
     }
 
     private sealed record UpstreamMetadata(string? Commit, string? SnapshotSha256);
@@ -77,7 +82,7 @@ public sealed class BotPluginUpdater
     public async Task<BotPluginUpdateCheck> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
         var errors = new List<string>();
-        foreach (var source in DownloadSources)
+        foreach (var source in _downloadSources)
         {
             cancellationToken.ThrowIfCancellationRequested();
             using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -101,7 +106,7 @@ public sealed class BotPluginUpdater
             }
         }
 
-        throw new IOException("Could not read the Tonga-Bots main commit from GitHub or CNB. " +
+        throw new IOException("Could not read the Tonga-Bots main commit from the configured repository. " +
             string.Join(" | ", errors));
     }
 
@@ -216,12 +221,12 @@ public sealed class BotPluginUpdater
             {
                 if (!string.Equals(metadata.Commit, commit, StringComparison.OrdinalIgnoreCase) ||
                     !string.Equals(metadata.SnapshotSha256, latestSnapshot, StringComparison.OrdinalIgnoreCase))
-                    WriteBaseMetadata(metadataPath, commit, latestSnapshot);
+                    WriteBaseMetadata(metadataPath, _repository.Url, commit, latestSnapshot);
                 return new(commit, latestSnapshot, 0, false, downloaded.Source);
             }
 
             ReplaceBundleAndBaseline(bundled, merged, baseline, nextBase, metadataPath,
-                commit, latestSnapshot, work);
+                _repository.Url, commit, latestSnapshot, work);
             return new(commit, latestSnapshot, updated, true, downloaded.Source);
         }
         finally
@@ -240,8 +245,8 @@ public sealed class BotPluginUpdater
     {
         var errors = new List<string>();
         IEnumerable<Source> sources = string.IsNullOrWhiteSpace(preferredSource)
-            ? DownloadSources
-            : DownloadSources.OrderByDescending(x =>
+            ? _downloadSources
+            : _downloadSources.OrderByDescending(x =>
                 string.Equals(x.Name, preferredSource, StringComparison.OrdinalIgnoreCase));
         foreach (var source in sources)
         {
@@ -278,7 +283,7 @@ public sealed class BotPluginUpdater
         }
 
         var target = commit is null ? "branch" : $"commit {commit}";
-        throw new IOException($"Could not fetch a valid Tonga-Bots {target} archive from GitHub or CNB. " +
+        throw new IOException($"Could not fetch a valid Tonga-Bots {target} archive from the configured repository. " +
             string.Join(" | ", errors));
     }
 
@@ -482,7 +487,7 @@ public sealed class BotPluginUpdater
     }
 
     private static void ReplaceBundleAndBaseline(string bundle, string merged, string baseline,
-        string nextBase, string metadataPath, string? commit, string snapshot, string work)
+        string nextBase, string metadataPath, string repositoryUrl, string? commit, string snapshot, string work)
     {
         var oldBundle = Path.Combine(work, "previous-plugin");
         var oldBase = Path.Combine(work, "previous-base");
@@ -501,7 +506,7 @@ public sealed class BotPluginUpdater
             installedBundle = true;
             Directory.Move(nextBase, baseline);
             installedBase = true;
-            WriteBaseMetadata(metadataPath, commit, snapshot);
+            WriteBaseMetadata(metadataPath, repositoryUrl, commit, snapshot);
         }
         catch
         {
@@ -596,11 +601,15 @@ public sealed class BotPluginUpdater
         return new(commit, snapshot);
     }
 
-    private static void WriteBaseMetadata(string metadataPath, string? commit, string snapshot)
+    private static void WriteBaseMetadata(
+        string metadataPath,
+        string repositoryUrl,
+        string? commit,
+        string snapshot)
     {
         var metadata = new Dictionary<string, string>
         {
-            ["repository"] = Repository,
+            ["repository"] = repositoryUrl,
             ["branch"] = Branch,
             ["snapshotSha256"] = snapshot
         };

@@ -387,6 +387,7 @@ public sealed partial class MainForm
         try
         {
             var bundled = Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots");
+            var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
             BotPluginInstallIdentity identity;
             if (!useBundled)
             {
@@ -394,7 +395,8 @@ public sealed partial class MainForm
                 var progress = new Progress<BotPluginUpdateProgress>(value =>
                     ApplyBotPluginProgress(operation, value));
                 var result = await new BotPluginUpdater(
-                    productVersion: LauncherVersion.Number).UpdateBundledAsync(
+                    productVersion: LauncherVersion.Number,
+                    repositoryUrl: repository.Url).UpdateBundledAsync(
                     bundled, null, progress, cancellation.Token);
                 _botPluginAcceptProgress = false;
                 upstreamReady = true;
@@ -413,7 +415,8 @@ public sealed partial class MainForm
                     _botPluginCard.SetLatest(null);
                 }
                 _log.Info($"Bundled Tonga-Bots updated from {result.Source} archive " +
-                    $"({result.Commit ?? "unknown commit"}), snapshot {result.Snapshot}. Files changed: {result.UpdatedFiles}.");
+                    $"({repository.Url}, {result.Commit ?? "unknown commit"}), snapshot {result.Snapshot}. " +
+                    $"Files changed: {result.UpdatedFiles}.");
             }
             else
             {
@@ -568,14 +571,16 @@ public sealed partial class MainForm
 
         try
         {
+            var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
             var result = await new BotPluginUpdater(
-                productVersion: LauncherVersion.Number).CheckForUpdateAsync(cancellation.Token);
+                productVersion: LauncherVersion.Number,
+                repositoryUrl: repository.Url).CheckForUpdateAsync(cancellation.Token);
             if (version != _botPluginCheckVersion || _closing || IsDisposed)
                 return;
             _botPluginLatestCheck = result;
             _botPluginCheckState = BotPluginCheckState.Succeeded;
             _botPluginCard.SetLatest(result.Commit);
-            _log.Info($"Bot plugin update check: main {result.Commit[..8]} from {result.Source}.");
+            _log.Info($"Bot plugin update check: main {result.Commit[..8]} from {result.Source} ({repository.Url}).");
             UpdateBotPluginSummaryStatus();
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -651,6 +656,23 @@ public sealed partial class MainForm
             UpdateBotPluginActionLabel(inspection.IsInstalled);
         }
         UpdateBotPluginSummaryStatus();
+    }
+
+    private void OnBotPluginRepositoryChanged()
+    {
+        if (_botSourceUpdateRunning)
+            return;
+        CancelBotPluginCheck();
+        _botPluginLatestCheck = null;
+        _botPluginCheckState = BotPluginCheckState.NotChecked;
+        _botPluginSuccessSource = null;
+        if (_botPluginCard is { IsDisposed: false })
+            _botPluginCard.SetLatest(null);
+        RefreshBotPluginLocalState();
+        _log.Info("Bot plugin repository changed to " +
+            BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url + ".");
+        if (!_closing)
+            _ = CheckBotPluginUpdatesAsync(manual: true);
     }
 
     private void UpdateBotPluginActionLabel(bool installed)

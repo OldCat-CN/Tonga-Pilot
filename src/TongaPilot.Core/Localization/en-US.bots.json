@@ -167,5 +167,8 @@
   "检查中…": "Checking…",
   "下载进度": "Download progress",
   "完整提交：{0}": "Full commit: {0}",
+  "人机仓库": "Bot repository",
+  "请输入有效的 GitHub 或 CNB 仓库地址": "Enter a valid GitHub or CNB repository address.",
+  "人机插件更新进行中，请完成后再更换仓库。": "A bot plugin update is in progress. Change the repository after it finishes.",
   "当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“更新人机插件”，选择“安装随附版”或“联网更新”，再重新开局。": "This plugin can add bots but cannot remove them by count and team. No removal request was sent.\n\nAfter this match, exit BFV completely. On the Start page, click “Update bot plugin” and choose “Install bundled” or “Update online”. Then start a new match."
 }

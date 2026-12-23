@@ -77,6 +77,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _attachFromSettingsButton = null!;
     private UiTextBox _bfvPathBox = null!;
     private UiTextBox _dllPathBox = null!;
+    private UiTextBox _botPluginRepositoryBox = null!;
+    private Label _botPluginRepositoryError = null!;
     private UiTextBox _controlHostBox = null!;
     private UiNumericUpDown _controlPortNumeric = null!;
     private UiNumericUpDown _rconAuthTimeoutNumeric = null!;
@@ -736,27 +738,55 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
     }
 
-    private void SaveLauncherSettingsFromUi()
+    private bool SaveLauncherSettingsFromUi()
     {
         if (_closing && _bfvPathBox is null)
-            return;
+            return false;
 
         try
         {
+            if (!_closing && !TryValidateBotPluginRepository(showError: true))
+                return false;
+
+            var previousRepository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
+            var repository = previousRepository;
+            if (BotPluginRepository.TryParse(_botPluginRepositoryBox.Text, out var parsed) &&
+                parsed is not null)
+                repository = parsed;
+            var repositoryChanged = !string.Equals(
+                previousRepository.Url, repository.Url, StringComparison.OrdinalIgnoreCase);
+            if (repositoryChanged && _botSourceUpdateRunning && !_closing)
+            {
+                UiMessageBox.Show(this,
+                    Loc.T("人机插件更新进行中，请完成后再更换仓库。"),
+                    Loc.T("人机仓库"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+
             _settings.BfvPath = _bfvPathBox.Text.Trim();
             _settings.TongaDllPath = _dllPathBox.Text.Trim();
+            _settings.BotPluginRepositoryUrl = repository.Url;
             _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
             _settings.ControlPort = (int)_controlPortNumeric.Value;
             _settings.RconAuthTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
+            if (!_closing && !string.Equals(_botPluginRepositoryBox.Text, repository.Url, StringComparison.Ordinal))
+                _botPluginRepositoryBox.Text = repository.Url;
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);
             if (!_closing)
-                RefreshBotPluginLocalState();
+            {
+                if (repositoryChanged)
+                    OnBotPluginRepositoryChanged();
+                else
+                    RefreshBotPluginLocalState();
+            }
+            return true;
         }
         catch (Exception ex)
         {
             _log.Warn("Could not save launcher settings: " + ex.Message);
+            return false;
         }
     }
 

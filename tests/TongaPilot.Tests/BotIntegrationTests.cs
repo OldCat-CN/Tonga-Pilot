@@ -286,6 +286,98 @@ internal static partial class Program
         }
     }
 
+    private static async Task BotPluginRepositoryTests()
+    {
+        Check(BotPluginRepository.TryParse("MarneBF/Tonga-Bots", out var shorthand) &&
+              shorthand is { Url: BotPluginRepository.DefaultUrl, IsOfficial: true, Name: "GitHub" },
+            "GitHub repository shorthand resolves to the official repository");
+        Check(BotPluginRepository.TryParse(
+                  "https://github.com/TestFork/Tonga-Bots.git/", out var github) &&
+              github is { Url: "https://github.com/TestFork/Tonga-Bots", IsOfficial: false },
+            "GitHub HTTPS repositories normalize to a canonical address");
+        Check(BotPluginRepository.TryParse(
+                  "https://cnb.cool/team/sub/Tonga-Bots/", out var cnb) &&
+              github is not null && cnb is not null &&
+              cnb is { Url: "https://cnb.cool/team/sub/Tonga-Bots", Name: "CNB" } &&
+              github.ArchiveUrl("abc") == "https://github.com/TestFork/Tonga-Bots/archive/abc.zip" &&
+              github.ArchiveUrl(null) == "https://github.com/TestFork/Tonga-Bots/archive/refs/heads/main.zip" &&
+              cnb.ArchiveUrl("abc") == "https://cnb.cool/team/sub/Tonga-Bots/-/git/archive/abc.zip" &&
+              cnb.ArchiveUrl(null) == "https://cnb.cool/team/sub/Tonga-Bots/-/git/archive/refs/heads/main.zip",
+            "CNB HTTPS repositories support nested groups and source-specific archive URLs");
+        Check(!BotPluginRepository.TryParse("http://github.com/TestFork/Tonga-Bots", out _) &&
+              !BotPluginRepository.TryParse("https://github.com/TestFork/Tonga-Bots/tree/main", out _) &&
+              !BotPluginRepository.TryParse("https://gitlab.com/TestFork/Tonga-Bots", out _) &&
+              !BotPluginRepository.TryParse("https://github.com/TestFork/Tonga-Bots?tab=readme", out _) &&
+              !BotPluginRepository.TryParse("https://user@github.com/TestFork/Tonga-Bots", out _) &&
+              !BotPluginRepository.TryParse(" ", out _),
+            "unsupported repository addresses are rejected");
+
+        const string commit = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        var requests = new List<string>();
+        using (var client = new HttpClient(new RepositoryRefHandler(commit, requests)))
+        {
+            var updater = new BotPluginUpdater(client,
+                repositoryUrl: "https://github.com/TestFork/Tonga-Bots");
+            var check = await updater.CheckForUpdateAsync();
+            Check(check.Commit == commit && check.Source == "GitHub" &&
+                  requests.Count == 1 &&
+                  requests[0] == "https://github.com/TestFork/Tonga-Bots.git/info/refs?service=git-upload-pack",
+                "custom GitHub repository is the only update source");
+        }
+
+        requests.Clear();
+        using (var client = new HttpClient(new RepositoryRefHandler(commit, requests)))
+        {
+            var updater = new BotPluginUpdater(client,
+                repositoryUrl: "https://cnb.cool/team/Tonga-Bots");
+            var check = await updater.CheckForUpdateAsync();
+            Check(check.Commit == commit && check.Source == "CNB" &&
+                  requests.Count == 1 &&
+                  requests[0] == "https://cnb.cool/team/Tonga-Bots.git/info/refs?service=git-upload-pack",
+                "custom CNB repository is the only update source");
+        }
+
+        var root = Directory.CreateTempSubdirectory("TongaPilotBotRepo-").FullName;
+        try
+        {
+            var settingsPath = Path.Combine(root, "settings.json");
+            var settings = new LauncherSettings
+            {
+                BotPluginRepositoryUrl = "TestFork/Tonga-Bots"
+            };
+            settings.Save(settingsPath);
+            var loaded = LauncherSettings.Load(settingsPath);
+            Check(loaded.BotPluginRepositoryUrl == "https://github.com/TestFork/Tonga-Bots",
+                "launcher settings persist and normalize the bot repository");
+            File.WriteAllText(settingsPath,
+                "{\"botPluginRepositoryUrl\":\"https://gitlab.com/bad/repo\"}",
+                new UTF8Encoding(false));
+            Check(LauncherSettings.Load(settingsPath).BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl,
+                "an unsupported stored repository falls back to the official repository");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    private sealed class RepositoryRefHandler(string commit, List<string> requests) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            requests.Add(request.RequestUri?.ToString() ?? string.Empty);
+            var line = commit + " refs/heads/main\n";
+            var body = "001e# service=git-upload-pack\n0000" +
+                       (line.Length + 4).ToString("x4") + line;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(body, Encoding.ASCII, "text/plain")
+            });
+        }
+    }
+
     private static async Task LegacyBotUpgradeTests()
     {
         var root = Directory.CreateTempSubdirectory("TongaPilotLegacy-").FullName;

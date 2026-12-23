@@ -66,6 +66,7 @@ internal static partial class Program
         await RunAsync("Legacy bot count removal detection and upgrade", LegacyBotUpgradeTests);
         await RunAsync("Bot upstream three-way merge", ThreeWayBotMergeTests);
         await RunAsync("Bot upstream download and update", BotPluginUpdaterTests);
+        await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
 
         Console.WriteLine();

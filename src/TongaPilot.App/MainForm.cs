@@ -57,6 +57,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly Queue<TongaLink> _pendingLinks = new();
     private int _botPluginLocalInspectVersion;
     private PagePrewarmer? _prewarmer;
+    private System.Windows.Forms.Timer? _featurePageBuildTimer;
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
     private Button _startGameButton = null!;
@@ -68,7 +69,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _returnRoomTopButton = null!;
     private LauncherTabControl _tabs = null!;
     private LauncherTabPage _startTab = null!;
-    private LauncherTabPage _mainMenuTab = null!;
+    private LauncherTabPage? _mainMenuTab;
     private LauncherTabPage _settingsTab = null!;
     private Label _startStatusLabel = null!;
     private Button _startSettingsButton = null!;
@@ -235,14 +236,14 @@ public sealed partial class MainForm : Form, ILauncherHost
         };
         _settingsTab = BuildSettingsTab();
         _startTab = BuildStartTab();
-        foreach (var page in PageCatalog.Create(this))
+        foreach (var page in PageCatalog.CreateShellPages(this))
         {
             _pages.Add(page);
             UiTheme.ApplyToPage(page.View);
             UiTheme.WrapContentInCard(page.View);
         }
-        _mainMenuTab = _pages.Find(PageIds.MainMenu)?.View
-            ?? throw new InvalidOperationException("The main menu page is missing.");
+        foreach (var factory in PageCatalog.CreateFeatureFactories(this))
+            _pages.AddDeferred(factory);
         UiTheme.ApplyToPage(_settingsTab);
         UiTheme.WrapContentInCard(_settingsTab);
         UiTheme.ApplyToPage(_startTab);
@@ -265,9 +266,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         // shell until InitializeShell removes it and applies DPI scaling.
         _startupLabel?.BringToFront();
 
-        // Localize every page, including feature pages that are not yet added
-        // to the tab container, so switching language later never needs to
-        // rebuild the window or lose live UI state.
+        // Localize the visible shell now. Feature pages are localized when
+        // they are built later, using the language active at that time.
         UiLocalization.Apply(_startTab);
         UiLocalization.Apply(_settingsTab);
         foreach (var page in _pages.Pages)
@@ -286,6 +286,77 @@ public sealed partial class MainForm : Form, ILauncherHost
         UiTheme.EnableDoubleBuffering(root);
         _prewarmer = new PagePrewarmer(_tabs, _log, page => _pages.PrewarmView(page));
         ResumeLayout(true);
+    }
+
+    /// <summary>
+    /// Finishes one RCON-gated page. This is the same preparation the shell
+    /// used to apply to every page at startup, now applied only when the page
+    /// is actually created during the launch wait or before unlock.
+    /// </summary>
+    private void CompleteFeaturePage(AppPage page)
+    {
+        UiTheme.ApplyToPage(page.View);
+        UiTheme.WrapContentInCard(page.View);
+        UiLocalization.Apply(page.View);
+        page.BindFromSettings();
+        if (string.Equals(page.Id, PageIds.MainMenu, StringComparison.Ordinal))
+            _mainMenuTab = page.View;
+    }
+
+    /// <summary>
+    /// Starts building the RCON-gated feature pages one at a time after the
+    /// user clicks "Start Game". Construction stays on the UI thread (WinForms
+    /// controls are thread-affine) but the timer yields between pages so the
+    /// launch wait remains responsive.
+    /// </summary>
+    private void StartFeaturePageBuild()
+    {
+        if (_closing || IsDisposed || !_pages.HasDeferredPages || _featurePageBuildTimer is not null)
+            return;
+
+        var timer = new System.Windows.Forms.Timer { Interval = 30 };
+        timer.Tick += (_, _) => BuildNextFeaturePage();
+        _featurePageBuildTimer = timer;
+        timer.Start();
+    }
+
+    private void BuildNextFeaturePage()
+    {
+        if (_closing || IsDisposed)
+        {
+            StopFeaturePageBuild();
+            return;
+        }
+
+        var page = _pages.AddNextDeferred();
+        if (page is not null)
+            CompleteFeaturePage(page);
+        if (!_pages.HasDeferredPages)
+            StopFeaturePageBuild();
+    }
+
+    /// <summary>
+    /// Creates every remaining feature page synchronously. Used before the
+    /// feature UI unlocks (or when a startup link needs the online handler),
+    /// so the RCON gate never exposes an incomplete page set.
+    /// </summary>
+    private void EnsureFeaturePagesBuilt()
+    {
+        StopFeaturePageBuild();
+        while (_pages.AddNextDeferred() is { } page)
+            CompleteFeaturePage(page);
+        _mainMenuTab ??= _pages.Find(PageIds.MainMenu)?.View;
+    }
+
+    private void StopFeaturePageBuild()
+    {
+        var timer = _featurePageBuildTimer;
+        _featurePageBuildTimer = null;
+        if (timer is null)
+            return;
+
+        timer.Stop();
+        timer.Dispose();
     }
 
     private void ShowFeaturePage(string pageId)
@@ -712,15 +783,23 @@ public sealed partial class MainForm : Form, ILauncherHost
         SchedulePagePrewarm();
 
         await HandlePendingLinksAsync();
-        if (!_closing && TongaUri.TryFind(_initialArguments, out TongaLink link) &&
-            _pages.Find<ITongaLinkHandler>() is { } linkHandler)
+        if (!_closing && TongaUri.TryFind(_initialArguments, out TongaLink link))
         {
-            await linkHandler.HandleLinkAsync(link);
+            // A link can be handled before the feature UI is unlocked, so the
+            // online-list handler has to exist even when no game start was
+            // requested yet. This is the only startup path allowed to build
+            // the deferred pages eagerly.
+            EnsureFeaturePagesBuilt();
+            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
+                await linkHandler.HandleLinkAsync(link);
         }
     }
 
     private async Task HandlePendingLinksAsync()
     {
+        if (_pendingLinks.Count == 0)
+            return;
+        EnsureFeaturePagesBuilt();
         while (_pendingLinks.Count > 0)
         {
             if (_closing || IsDisposed)
@@ -756,6 +835,7 @@ public sealed partial class MainForm : Form, ILauncherHost
                 return;
             }
 
+            EnsureFeaturePagesBuilt();
             if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
                 _ = linkHandler.HandleLinkAsync(link);
         });
@@ -1006,6 +1086,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _closing = true;
         ShutdownBackdropRefresh();
+        StopFeaturePageBuild();
         _prewarmer?.Dispose();
         _prewarmer = null;
         SaveLauncherSettingsFromUi();

@@ -14,12 +14,38 @@ internal sealed class AppPageRegistry : IDisposable
     private readonly List<AppPage> _pages = new();
     private readonly Dictionary<string, AppPage> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<LauncherTabPage, AppPage> _byView = new();
+    private readonly Queue<Func<AppPage>> _deferred = new();
     private AppPage? _active;
     private bool _disposed;
 
     public IReadOnlyList<AppPage> Pages => _pages;
 
     public IEnumerable<AppPage> FeaturePages => _pages.Where(page => page.IsFeaturePage);
+
+    /// <summary>True while RCON-gated pages are still waiting to be built.</summary>
+    public bool HasDeferredPages => _deferred.Count > 0;
+
+    /// <summary>
+    /// Registers a page factory for later construction. Deferred pages are
+    /// built in registration order by the shell after the start click, so
+    /// startup only pays for the visible shell and utility pages.
+    /// </summary>
+    public void AddDeferred(Func<AppPage> factory)
+    {
+        if (factory is null)
+            throw new ArgumentNullException(nameof(factory));
+        _deferred.Enqueue(factory);
+    }
+
+    /// <summary>Builds one deferred page and registers it; null when none remain.</summary>
+    public AppPage? AddNextDeferred()
+    {
+        if (_deferred.Count == 0)
+            return null;
+        var page = _deferred.Dequeue()();
+        Add(page);
+        return page;
+    }
 
     public void Add(AppPage page)
     {
@@ -101,6 +127,7 @@ internal sealed class AppPageRegistry : IDisposable
 
         _active?.OnDeactivated();
         _active = null;
+        _deferred.Clear();
         foreach (var page in _pages)
         {
             try { page.Dispose(); } catch { }

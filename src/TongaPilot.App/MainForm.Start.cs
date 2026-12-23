@@ -886,7 +886,13 @@ public sealed partial class MainForm
         _startGameButton.Enabled = false;
         try
         {
-            if (await EnsureRuntimeAsync())
+            var runtimeTask = EnsureRuntimeAsync();
+            // The launch request has been issued synchronously up to its first
+            // await. Build the hidden feature pages incrementally while Steam,
+            // EA and BFV are starting instead of at launcher startup.
+            if (!runtimeTask.IsCompleted)
+                StartFeaturePageBuild();
+            if (await runtimeTask)
                 _log.Info("TONGA runtime is ready; feature pages unlocked.");
         }
         finally
@@ -916,6 +922,12 @@ public sealed partial class MainForm
         if (_featureUiShown == show)
             return;
 
+        // The page set must be complete before the gate opens. Normally it was
+        // already built incrementally during the launch wait; this is the
+        // synchronous fallback for a fast attach or an early link handler.
+        EnsureFeaturePagesBuilt();
+        _mainMenuTab ??= _pages.Find(PageIds.MainMenu)?.View
+            ?? throw new InvalidOperationException("The main menu page is missing.");
         var featureViews = _pages.FeaturePages.Select(page => page.View).ToArray();
 
         if (show)
@@ -934,7 +946,7 @@ public sealed partial class MainForm
                         _tabs.TabPages.Insert(i, page);
                 }
 
-                _tabs.SelectedTab = _mainMenuTab;
+                _tabs.SelectedTab = _mainMenuTab!;
                 if (_tabs.TabPages.Contains(_startTab))
                     _tabs.TabPages.Remove(_startTab);
             }

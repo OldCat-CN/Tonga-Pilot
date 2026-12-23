@@ -186,11 +186,6 @@ public sealed partial class MainForm
         _startSettingsButton.Click += (_, _) => ShowSettingsPage();
         launchActions.Controls.Add(_startSettingsButton);
 
-        var helpButton = UiFactory.MakeSmallButton("帮助");
-        helpButton.Margin = new Padding(0, 0, 8, 0);
-        helpButton.Click += (_, _) => ShowFeaturePage(PageIds.Help);
-        launchActions.Controls.Add(helpButton);
-
         _updateBotsButton = UiFactory.MakeSmallButton("安装或更新人机插件");
         _updateBotsButton.Margin = new Padding(0, 0, 8, 0);
         _updateBotsButton.Click += async (_, _) => await UpdateBundledBotsAsync();
@@ -252,33 +247,15 @@ public sealed partial class MainForm
 
         hero.Controls.Add(new Panel { Height = 1, BackColor = Color.Transparent, Dock = DockStyle.Fill }, 0, row++);
 
-        var footer = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 1,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0, 8, 0, 0)
-        };
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        footer.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        footer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        footer.Controls.Add(new Label
+        hero.Controls.Add(new Label
         {
             Text = "RCON // TCP   LAN // UDP 42618   RUNTIME // TONGA.DLL",
             AutoSize = true,
             BackColor = Color.Transparent,
             ForeColor = UiTheme.TextMuted,
             Font = UiTheme.TechFont,
-            Anchor = AnchorStyles.Left,
-            Margin = new Padding(0)
-        }, 0, 0);
-        var githubLink = new GitHubLink { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
-        githubLink.RepositoryClicked += (_, _) => OpenGitHubRepository();
-        footer.Controls.Add(githubLink, 1, 0);
-        hero.Controls.Add(footer, 0, row);
+            Margin = new Padding(0, 8, 0, 0)
+        }, 0, row);
 
         heroCard.Controls.Add(hero);
         root.Controls.Add(heroCard, 1, 0);

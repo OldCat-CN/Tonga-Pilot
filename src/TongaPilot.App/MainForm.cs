@@ -360,7 +360,24 @@ public sealed partial class MainForm : Form, ILauncherHost
             Loc.F("启动器版本: {0}", LauncherVersion.Display),
             UiTheme.TextSecondary);
 
-        // 语言选择放在底部状态栏中“目录”状态的左侧，随状态栏始终可见。
+        var versionFlow = new FlowLayoutPanel
+        {
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            WrapContents = false,
+            FlowDirection = FlowDirection.LeftToRight,
+            BackColor = Color.Transparent,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0)
+        };
+        versionFlow.Controls.Add(_launcherVersionLabel);
+        var githubLink = new GitHubLink { Margin = new Padding(6, 0, 0, 0) };
+        githubLink.RepositoryClicked += (_, _) => OpenGitHubRepository();
+        versionFlow.Controls.Add(githubLink);
+        UiTheme.CenterFlowChildren(versionFlow);
+        UiTheme.ApplyToPage(versionFlow);
+
+        // 帮助和语言选择固定在状态栏右侧，帮助位于语言左侧。
         var languageFlow = new FlowLayoutPanel
         {
             AutoSize = true,
@@ -371,6 +388,24 @@ public sealed partial class MainForm : Form, ILauncherHost
             Anchor = AnchorStyles.Right,
             Margin = new Padding(0)
         };
+        var helpLink = new LinkLabel
+        {
+            Text = "帮助",
+            AutoSize = true,
+            BackColor = Color.Transparent,
+            ForeColor = UiTheme.TextSecondary,
+            LinkColor = UiTheme.Accent,
+            ActiveLinkColor = UiTheme.AccentHover,
+            VisitedLinkColor = UiTheme.Accent,
+            LinkBehavior = LinkBehavior.HoverUnderline,
+            Font = UiTheme.MonoFont,
+            UseMnemonic = false,
+            Cursor = Cursors.Hand,
+            TabStop = true,
+            Margin = new Padding(0, 0, 14, 0)
+        };
+        helpLink.LinkClicked += (_, _) => ShowFeaturePage(PageIds.Help);
+        languageFlow.Controls.Add(helpLink);
         languageFlow.Controls.Add(new Label
         {
             Text = "语言",
@@ -398,7 +433,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         strip.Controls.Add(MakeStatusSeparator(), 1, 0);
         strip.Controls.Add(_rconStatusLabel, 2, 0);
         strip.Controls.Add(MakeStatusSeparator(), 3, 0);
-        strip.Controls.Add(_launcherVersionLabel, 4, 0);
+        strip.Controls.Add(versionFlow, 4, 0);
         strip.Controls.Add(languageFlow, 6, 0);
         _statusStrip = strip;
         return strip;

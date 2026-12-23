@@ -7,9 +7,15 @@ namespace TongaPilot;
 
 internal static class Program
 {
+    // Measured from the process entry point so startup logs can show how long
+    // the launcher takes to reach the message loop and the real shell.
+    internal static readonly System.Diagnostics.Stopwatch StartupWatch =
+        System.Diagnostics.Stopwatch.StartNew();
+
     [STAThread]
     private static void Main(string[] args)
     {
+        StartupWatch.Restart();
         ApplicationConfiguration.Initialize();
 
         var paths = AppPaths.Default;

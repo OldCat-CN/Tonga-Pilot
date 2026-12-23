@@ -82,6 +82,7 @@
   "先启动游戏，再进入在线或局域网模式。": "Start the game first, then choose an online or LAN match.",
   "关闭": "Close",
   "准备就绪。点击“启动游戏”。": "Ready. Click “Start Game”.",
+  "正在加载启动器...": "Loading launcher...",
   "切换队伍": "Switch Team",
   "切换队伍玩家“{0}”？": "Switch player “{0}” to the other team?",
   "创建前将设置写入 Tonga.cfg": "Save settings to Tonga.cfg before creating",

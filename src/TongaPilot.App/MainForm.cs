@@ -52,6 +52,10 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Color _rconStatusColor = UiTheme.TextMuted;
     private bool _applyingLanguage;
     private bool _switchingPage;
+    private bool _shellInitialized;
+    private Label? _startupLabel;
+    private readonly Queue<TongaLink> _pendingLinks = new();
+    private int _botPluginLocalInspectVersion;
     private PagePrewarmer? _prewarmer;
     private readonly HashSet<Control> _deferredLanguagePages = new();
 
@@ -129,11 +133,10 @@ public sealed partial class MainForm : Form, ILauncherHost
             _configLoadErrors.Add(ex.Message);
         }
 
-        LauncherDataMigration.ImportLegacyIfNeeded(_paths);
         _settings = LauncherSettings.Load(_paths.LauncherSettingsPath);
         _settings.Language = LauncherLocalization.NormalizeLanguage(_settings.Language);
         LauncherLocalization.SetLanguage(_settings.Language);
-        _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath) ?? BfvLocator.FindInstalled();
+        _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath);
         if (!_settings.TongaDllPathExplicit &&
             IsSamePath(_settings.TongaDllPath, _paths.InstalledRuntimeDllPath) &&
             File.Exists(_paths.LauncherRuntimeDllPath))
@@ -156,11 +159,22 @@ public sealed partial class MainForm : Form, ILauncherHost
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
 
+        // The real shell is built after the window has been shown. Until then
+        // only a lightweight loading surface exists, so Windows receives a
+        // live top-level window (and its icon) before the expensive UI work.
+        // DPI scaling is enabled once the controls exist; see InitializeShell.
         _initializing = true;
-        BuildUi();
-        BindUiFromSources();
-        _initializing = false;
-        RefreshBotPluginLocalState();
+        ConfigureWindow();
+        _startupLabel = new Label
+        {
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleCenter,
+            Text = Loc.T("正在加载启动器..."),
+            BackColor = LauncherBackdrop.FallbackColor,
+            ForeColor = UiTheme.TextSecondary,
+            Font = UiTheme.SubtitleFont
+        };
+        Controls.Add(_startupLabel);
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
@@ -175,19 +189,30 @@ public sealed partial class MainForm : Form, ILauncherHost
         };
     }
 
-    private void BuildUi()
+    /// <summary>
+    /// Creates only the lightweight window frame used while the real shell is
+    /// being built. DPI scaling is intentionally deferred until the controls
+    /// exist: AutoScaleMode.None keeps the 96-DPI layout valid while the tree
+    /// is constructed, then InitializeShell applies the normal per-monitor
+    /// auto-scale once to the whole form and its children.
+    /// </summary>
+    private void ConfigureWindow()
     {
-        SuspendLayout();
-        Text = "Tonga-Pilot - 独立启动器";
+        Text = Loc.T("Tonga-Pilot - 独立启动器");
         FormBorderStyle = FormBorderStyle.None;
         Padding = new Padding(6);
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleMode = AutoScaleMode.None;
         ClientSize = new Size(1280, 820);
         MinimumSize = new Size(1040, 680);
         BackColor = LauncherBackdrop.FallbackColor;
         Font = UiTheme.BodyFont;
+    }
+
+    private void BuildUi()
+    {
+        SuspendLayout();
 
         var root = new TableLayoutPanel
         {
@@ -236,6 +261,9 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         root.Controls.Add(BuildStatusStrip(), 0, 2);
         Controls.Add(root);
+        // The loading surface was added first; keep it above the half-built
+        // shell until InitializeShell removes it and applies DPI scaling.
+        _startupLabel?.BringToFront();
 
         // Localize every page, including feature pages that are not yet added
         // to the tab container, so switching language later never needs to
@@ -361,14 +389,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
 
         _prewarmer.Start(pages, _featureUiShown);
-    }
-
-    protected override void OnLoad(EventArgs e)
-    {
-        base.OnLoad(e);
-
-        // Load 发生在句柄创建和 PerMonitorV2 尺寸调整之后，此时才是最终客户区尺寸。
-        LauncherBackdrop.WarmUp(ClientSize);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -560,8 +580,103 @@ public sealed partial class MainForm : Form, ILauncherHost
         UpdateStatusLabels();
     }
 
+    /// <summary>
+    /// Builds the real shell after the lightweight loading window is already
+    /// visible. The window handle and its icon therefore exist before the
+    /// expensive UI construction, so the taskbar does not stay on Windows'
+    /// generic launch placeholder while the shell initializes.
+    /// </summary>
+    private void InitializeShell()
+    {
+        if (_shellInitialized || _closing || IsDisposed)
+            return;
+
+        _initializing = true;
+        try
+        {
+            BuildUi();
+            if (_startupLabel is not null)
+            {
+                Controls.Remove(_startupLabel);
+                _startupLabel.Dispose();
+                _startupLabel = null;
+            }
+
+            // The shell was constructed at the 96-DPI design size. Apply the
+            // normal WinForms auto-scale once now that every control exists;
+            // this is equivalent to the old pre-show handle creation scaling.
+            SuspendLayout();
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
+            PerformAutoScale();
+            ResumeLayout(true);
+            PerformLayout();
+            if (WindowState == FormWindowState.Normal)
+                CenterToScreen();
+
+            BindUiFromSources();
+        }
+        finally
+        {
+            _initializing = false;
+        }
+
+        _shellInitialized = true;
+        _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+
+        // Heavy disk/network work starts only after the shell is on screen and
+        // pumping messages.
+        _ = DiscoverGamePathAsync();
+        RefreshBotPluginLocalState();
+        RequestBackdropRefresh();
+    }
+
+    private async Task DiscoverGamePathAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_gamePath) || _closing)
+            return;
+
+        string? found;
+        try
+        {
+            found = await Task.Run(() => BfvLocator.FindInstalled());
+        }
+        catch (Exception ex)
+        {
+            if (!_closing)
+                _log.Warn("Automatic BFV discovery failed: " + ex.Message);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(found) || _closing || IsDisposed ||
+            !string.IsNullOrWhiteSpace(_gamePath))
+        {
+            return;
+        }
+
+        _gamePath = found;
+        _settings.BfvPath = found;
+        if (_bfvPathBox is { IsDisposed: false } && string.IsNullOrWhiteSpace(_bfvPathBox.Text))
+            _bfvPathBox.Text = found;
+        UpdateStatusLabels();
+    }
+
     private async void MainForm_Shown(object? sender, EventArgs e)
     {
+        if (_closing || IsDisposed)
+            return;
+
+        // Paint the loading surface before the shell is built. Windows already
+        // has the real window and icon at this point.
+        Update();
+        _log.Info($"Window shown after {Program.StartupWatch.ElapsedMilliseconds} ms.");
+        // Re-assert the icon once the message loop is running so Explorer
+        // refreshes any generic launch placeholder it created earlier.
+        AppIcon.Apply(this);
+        InitializeShell();
+        if (_closing || IsDisposed)
+            return;
+
         _log.Info($"Tonga-Pilot started (independent rewrite {LauncherVersion.Number} HUD, modular pages).");
         _log.Info($"UI scale: DeviceDpi={DeviceDpi}, ClientSize={ClientSize}.");
         _log.Info($"Runtime: {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
@@ -596,10 +711,23 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         SchedulePagePrewarm();
 
-        if (TongaUri.TryFind(_initialArguments, out TongaLink link) &&
+        await HandlePendingLinksAsync();
+        if (!_closing && TongaUri.TryFind(_initialArguments, out TongaLink link) &&
             _pages.Find<ITongaLinkHandler>() is { } linkHandler)
         {
             await linkHandler.HandleLinkAsync(link);
+        }
+    }
+
+    private async Task HandlePendingLinksAsync()
+    {
+        while (_pendingLinks.Count > 0)
+        {
+            if (_closing || IsDisposed)
+                return;
+            var link = _pendingLinks.Dequeue();
+            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
+                await linkHandler.HandleLinkAsync(link);
         }
     }
 
@@ -608,6 +736,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_closing)
             return;
 
+        var hasLink = TongaUri.TryFind(arguments, out TongaLink link);
         PostToUi(() =>
         {
             if (_closing)
@@ -618,11 +747,17 @@ public sealed partial class MainForm : Form, ILauncherHost
             Activate();
             BringToFront();
 
-            if (TongaUri.TryFind(arguments, out TongaLink link) &&
-                _pages.Find<ITongaLinkHandler>() is { } linkHandler)
+            if (!hasLink)
+                return;
+
+            if (!_shellInitialized)
             {
-                _ = linkHandler.HandleLinkAsync(link);
+                _pendingLinks.Enqueue(link);
+                return;
             }
+
+            if (_pages.Find<ITongaLinkHandler>() is { } linkHandler)
+                _ = linkHandler.HandleLinkAsync(link);
         });
     }
 

@@ -707,26 +707,28 @@ public sealed partial class MainForm
         if (_botPluginOperationRunning)
             return;
         _botPluginSuccessSource = null;
+        var version = ++_botPluginLocalInspectVersion;
+        _ = RefreshBotPluginLocalStateAsync(version);
+    }
 
-        var instance = ResolveBotInstanceDirectory();
-        BotPluginTargetInspection? inspection = null;
-        _botPluginTargetMissing = instance is null;
-        _botPluginInspectFailed = false;
-        if (instance is not null)
+    private async Task RefreshBotPluginLocalStateAsync(int version)
+    {
+        var state = await Task.Run(InspectBotPluginLocalState);
+        if (version != _botPluginLocalInspectVersion || _closing || IsDisposed ||
+            _botPluginOperationRunning)
         {
-            try
-            {
-                inspection = InspectBotPluginTarget(instance);
-            }
-            catch (Exception ex)
-            {
-                _botPluginInspectFailed = true;
-                _log.Warn("Bot plugin local inspection failed: " + ex.Message);
-            }
+            return;
         }
+        if (_botPluginCard is null || _botPluginCard.IsDisposed)
+            return;
 
-        _botPluginInspection = inspection;
-        if (inspection is null)
+        _botPluginTargetMissing = state.Instance is null;
+        _botPluginInspectFailed = state.Failed;
+        if (state.Failed)
+            _log.Warn("Bot plugin local inspection failed: " + state.Error);
+
+        _botPluginInspection = state.Inspection;
+        if (state.Inspection is null)
         {
             _botPluginCard.SetLocal(false, null, unavailable: true);
             _botPluginCard.SetUninstallAvailable(false);
@@ -734,12 +736,29 @@ public sealed partial class MainForm
         }
         else
         {
-            _botPluginCard.SetLocal(inspection.IsInstalled,
-                inspection.InstallIdentity?.UpstreamCommit);
-            _botPluginCard.SetUninstallAvailable(inspection.PluginDirectoryExists || inspection.BotEnabled);
-            UpdateBotPluginActionLabel(inspection.IsInstalled);
+            _botPluginCard.SetLocal(state.Inspection.IsInstalled,
+                state.Inspection.InstallIdentity?.UpstreamCommit);
+            _botPluginCard.SetUninstallAvailable(
+                state.Inspection.PluginDirectoryExists || state.Inspection.BotEnabled);
+            UpdateBotPluginActionLabel(state.Inspection.IsInstalled);
         }
         UpdateBotPluginSummaryStatus();
+    }
+
+    private (string? Instance, BotPluginTargetInspection? Inspection, bool Failed, string? Error)
+        InspectBotPluginLocalState()
+    {
+        var instance = ResolveBotInstanceDirectory();
+        if (instance is null)
+            return (null, null, false, null);
+        try
+        {
+            return (instance, InspectBotPluginTarget(instance), false, null);
+        }
+        catch (Exception ex)
+        {
+            return (instance, null, true, ex.Message);
+        }
     }
 
     private BotPluginTargetInspection InspectBotPluginTarget(string instance)

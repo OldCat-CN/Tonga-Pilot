@@ -16,6 +16,7 @@ public sealed partial class MainForm
     private long _dllHashCacheLength;
     private string? _dllHashCacheValue;
     private string? _dllHashCacheError;
+    private int _dllHashUpdateVersion;
 
     private LauncherTabPage BuildSettingsTab()
     {
@@ -430,6 +431,7 @@ public sealed partial class MainForm
         if (_dllHashLabel is null || _dllPathBox is null)
             return;
 
+        var version = ++_dllHashUpdateVersion;
         var path = _dllPathBox.Text.Trim();
         var source = DescribeDllSource(path);
         if (string.IsNullOrEmpty(path))
@@ -464,6 +466,9 @@ public sealed partial class MainForm
         }
         catch (Exception ex)
         {
+            _dllHashCachePath = null;
+            _dllHashCacheValue = null;
+            _dllHashCacheError = ex.Message;
             _dllHashLabel.Text = source + "  |  " + Loc.F("SHA-256: 无法读取文件 ({0})", ex.Message);
             _dllHashLabel.ForeColor = UiTheme.Error;
             return;
@@ -473,30 +478,58 @@ public sealed partial class MainForm
             _dllHashCacheLength != length ||
             _dllHashCacheWriteTimeUtc != writeTime)
         {
-            _dllHashCachePath = path;
-            _dllHashCacheLength = length;
-            _dllHashCacheWriteTimeUtc = writeTime;
+            // Hashing the shipped runtime is several megabytes of disk I/O;
+            // never do it on the UI thread during startup or language changes.
+            _dllHashLabel.Text = source + "  |  SHA-256: …";
+            _dllHashLabel.ForeColor = UiTheme.TextMuted;
+            _ = UpdateDllHashAsync(version, path, source, writeTime, length);
+            return;
+        }
+
+        ApplyDllHashLabel(source, _dllHashCacheValue, _dllHashCacheError);
+    }
+
+    private async Task UpdateDllHashAsync(int version, string path, string source, DateTime writeTime, long length)
+    {
+        var result = await Task.Run(() =>
+        {
             try
             {
-                using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                _dllHashCacheValue = Convert.ToHexString(SHA256.HashData(stream));
-                _dllHashCacheError = null;
+                using var stream = File.Open(path, FileMode.Open, FileAccess.Read,
+                    FileShare.ReadWrite | FileShare.Delete);
+                return (Hash: Convert.ToHexString(SHA256.HashData(stream)), Error: (string?)null);
             }
             catch (Exception ex)
             {
-                _dllHashCacheValue = null;
-                _dllHashCacheError = ex.Message;
+                return (Hash: (string?)null, Error: (string?)ex.Message);
             }
-        }
+        });
 
-        if (_dllHashCacheError is not null)
+        if (version != _dllHashUpdateVersion || _closing || IsDisposed)
+            return;
+
+        _dllHashCachePath = path;
+        _dllHashCacheLength = length;
+        _dllHashCacheWriteTimeUtc = writeTime;
+        _dllHashCacheValue = result.Hash;
+        _dllHashCacheError = result.Error;
+        if (_dllHashLabel is { IsDisposed: false })
+            ApplyDllHashLabel(source, result.Hash, result.Error);
+    }
+
+    private void ApplyDllHashLabel(string source, string? value, string? error)
+    {
+        if (_dllHashLabel is null || _dllHashLabel.IsDisposed)
+            return;
+
+        if (error is not null)
         {
-            _dllHashLabel.Text = source + "  |  " + Loc.F("SHA-256: 无法读取文件 ({0})", _dllHashCacheError);
+            _dllHashLabel.Text = source + "  |  " + Loc.F("SHA-256: 无法读取文件 ({0})", error);
             _dllHashLabel.ForeColor = UiTheme.Error;
         }
         else
         {
-            _dllHashLabel.Text = source + "  |  SHA-256: " + _dllHashCacheValue;
+            _dllHashLabel.Text = source + "  |  SHA-256: " + value;
             _dllHashLabel.ForeColor = UiTheme.TextMuted;
         }
     }

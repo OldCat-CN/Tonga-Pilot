@@ -42,27 +42,6 @@ internal static class LauncherBackdrop
     }
 
     /// <summary>
-    /// 预热：在窗口显示前解码图片并生成当前窗口大小的缓存，避免首次绘制时卡顿、闪烁。
-    /// </summary>
-    internal static void WarmUp(Size size)
-    {
-        if (size.Width <= 0 || size.Height <= 0)
-            return;
-
-        var rendered = Render(size);
-        lock (Sync)
-        {
-            if (_cache is not null && _cacheSize == size)
-            {
-                rendered.Dispose();
-                return;
-            }
-
-            ReplaceCacheLocked(rendered, size);
-        }
-    }
-
-    /// <summary>
     /// 按指定尺寸生成背景缓存。该方法只读取不可变的源图并在独立位图上绘制，
     /// 不接触当前缓存，可安全地交给后台线程执行。
     /// </summary>

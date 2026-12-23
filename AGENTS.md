@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.0，开发版本，尚未发布为稳定版；最新 release 版本 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.1.7，已发布为最新 release 版本；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
 
 - 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
 - 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。
@@ -65,6 +65,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 - 完整验证与发布入口是 `scripts/verify.ps1`，覆盖构建、离线测试、UI 冒烟、发布和产物校验。
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
+- 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
@@ -72,8 +73,8 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 ## 版本与发布
 
 - 版本号固定为三位 `MAJOR.MINOR.DEV`，唯一来源是 `src/TongaPilot.App/TongaPilot.App.csproj` 的 `<Version>`。
-- `MAJOR`：仅在存在不兼容变更（配置格式、数据目录、协议或运行时要求）时升级；`MINOR`：每次 release 发布后的第一次修改升级并将 `DEV` 归零；`DEV`：每次仓库修改递增。
-- 每次修改都必须更新版本号，包括纯文档、测试或脚本修改；版本号以当前分支和最新远端版本为准，禁止重复使用同一版本号。
+- `MAJOR`：仅在存在不兼容变更（配置格式、数据目录、协议或运行时要求）时升级；`MINOR`：每次 release 发布后的第一次修改升级并将 `DEV` 归零；`DEV`：每次代码、测试、脚本或项目配置修改递增。
+- 涉及代码、测试、脚本或项目配置的修改必须更新版本号；仅修改文档、README、注释等文本且不改变行为时不更新版本号。版本号以当前分支和最新远端版本为准，禁止重复使用同一版本号。
 - 版本号变化时同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
 - README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”和“真实环境已验证 / 仅离线测试 / 待验证”。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
@@ -85,7 +86,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 推送到当前分支的上游；推送前检查远端状态，必要时同步或变基。不要未经用户明确要求推送到 `main` 或其他分支，也不要使用 `--force` 或 `--force-with-lease` 改写远端历史。
 - 每个提交都必须带已验证签名（GitHub 显示 `Verified`）。无法签名时先停止并报告用户需要完成的步骤，不要用未签名提交或绕过规则。
 - PR 只在用户或项目负责人明确要求时创建；提交并推送不等于创建 PR。
-- 提交前检查 diff，确认只包含预期修改；提交信息写明本次版本号、变更级别和实际验证结果。
+- 提交前检查 diff，确认只包含预期修改；涉及代码、测试、脚本或项目配置的修改，提交信息写明本次版本号、变更级别和实际验证结果；仅文本修改无需版本号和验证结果。
 - 合入 `main` 前必须通过 GitHub Actions 必需检查 `verify`；工作流和分支保护见 `docs/CI与合并验证.md`。
 
 ## 文档与 README

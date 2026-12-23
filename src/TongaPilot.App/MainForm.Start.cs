@@ -905,8 +905,11 @@ public sealed partial class MainForm
         }
     }
 
-    private void ReturnToMainMenu()
+    private async Task ReturnToMainMenuAsync()
     {
+        if (_joinedRoom.Current is not null && !await ConfirmLeaveJoinedRoomAsync())
+            return;
+
         ShowFeaturePage(PageIds.MainMenu);
     }
 
@@ -966,6 +969,7 @@ public sealed partial class MainForm
             _featureUiShown = false;
             _navigationHistory.Clear();
             _roomSession.Clear();
+            _joinedRoom.Clear();
             _roomRoster.Clear();
             _runtimeSettings = null;
             NotifyFeatureAccessChanged();

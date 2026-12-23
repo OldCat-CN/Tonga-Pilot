@@ -36,6 +36,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly MapModeOptions _mapOptions = new();
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
+    private readonly JoinedRoomSession _joinedRoom = new();
     private readonly LanRoomSession _lanSession = new();
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
@@ -78,6 +79,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _backButton = null!;
     private Button _closeRoomTopButton = null!;
     private Button _returnRoomTopButton = null!;
+    private Button _openConsoleButton = null!;
     private readonly Stack<LauncherTabPage> _navigationHistory = new();
     private bool _navigatingBack;
     private LauncherTabControl _tabs = null!;
@@ -185,6 +187,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
+        _joinedRoom.Changed += (_, _) => UpdateNavigationChrome();
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
@@ -1352,6 +1355,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             SaveLauncherSettingsFromUi();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
+        _joinedRoom.Clear();
         RestoreEaac("Launcher exit", showError: false);
         try { _instance.ArgumentsReceived -= OnForwardedArguments; } catch { }
         try { _lifetime.Cancel(); } catch { }
@@ -1384,11 +1388,14 @@ public sealed partial class MainForm : Form, ILauncherHost
     MapModeOptions ILauncherHost.MapOptions => _mapOptions;
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
+    JoinedRoomSession ILauncherHost.JoinedRoom => _joinedRoom;
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
     RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
+
+    Task ILauncherHost.LeaveJoinedRoomAsync() => LeaveJoinedRoomAsync();
 
     async Task ILauncherHost.SendRconAsync(JsonObject command, CancellationToken cancellationToken)
     {

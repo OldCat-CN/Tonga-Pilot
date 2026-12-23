@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 0.28.3（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 0.29.0（PR/开发版本，尚未发布为稳定版；最新稳定版 0.8.0）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -18,7 +18,7 @@
 
 完整外壳构建前先显示紧凑的 HUD 加载界面（0.28.2 起由独立 STA UI 线程承载）：`MainForm` 启动时保持 `Opacity=0`，但仍以带图标的真实窗口显示在任务栏中，避免 Windows 约 5 秒无消息响应时显示通用启动占位图标；`Shown` 后由主 UI 线程定时器分步构建可见外壳（启动页、设置页、帮助页和窗口框架），外壳控件根在完成前不挂接到窗口。`Shown` 同时创建 `LauncherLoadingThread`，在专用 STA 线程上运行带独立消息循环的 `LauncherLoadingWindow`；窗口内是 560×300（96 DPI 逻辑尺寸，按当前 `DeviceDpi` 缩放）的 `LauncherLoadingView`，显示启动器图标、从 `launcher-background.png` 派生的紧凑背景、旋转圆弧和扫描进度条。加载窗口使用主窗口紧凑客户区的屏幕位置与尺寸（150% DPI 下主窗口紧凑客户区和加载窗口均为 840×450），通过原生 owner 关联主窗口、不激活、不显示在任务栏，主窗口最小化时随之隐藏、恢复时重新显示（WinForms 显示时会把加载线程的 parking window 设为原生 owner，需在加载窗口 `OnShown` 重新断言主窗口 owner）；40ms 动画定时器在加载线程自有消息循环中运行，不受主 UI 线程的外壳构建阻塞。外壳按 96 DPI 设计尺寸创建，完成后统一执行一次 WinForms DPI 自动缩放（`AutoScaleMode.Dpi` + `PerformAutoScale()`）并居中；`CompleteShellBuild` 先在主窗口仍不可见（`Opacity=0`）时完成布局和绘制，再恢复 `Opacity=1` 并关闭加载线程。加载线程启动失败或 2 秒超时时关闭加载窗口后继续构建；外壳初始化失败或窗口关闭时也必须关闭加载线程，初始化失败时恢复主窗口可见，避免留下不可见的任务栏窗口。`Tonga.dll` SHA-256、BFV 自动查找、人机插件本地检查和窗口背景缓存在完整窗口显示后执行；启动页和设置页在 150% DPI 下与 0.26.0 布局一致。动画仍为 40ms（25fps）；不要在加载线程上创建主窗口/功能页控件，不要把加载窗口放回主窗口，也不要恢复 0.27.5 的覆盖窗口/快照或 0.28.1 的 padding 规避。
 
-12 个 RCON 功能页采用延迟创建：启动时只登记页面工厂，不构造页面；点击“开始游戏”并在启动等待（Steam/EA/BFV）期间由 UI 线程定时器逐页构建，`SetFeatureUi(true)` 解锁前同步补齐，处理初始或转发的 `tonga://` 链接需要在线列表处理器时也会补齐。晚期创建的功能页在创建时按当前语言本地化、应用主题/卡片包装并执行 `BindFromSettings`；它们仍不参与窗体一次性 `PerformAutoScale`，固定宽度继续按 `DeviceDpi` 调整。不要在启动时同步构造全部功能页，也不要用后台线程创建功能页 WinForms 控件（加载窗口的专用 STA 线程是唯一例外）。
+13 个 RCON 功能页采用延迟创建：启动时只登记页面工厂，不构造页面；点击“开始游戏”并在启动等待（Steam/EA/BFV）期间由 UI 线程定时器逐页构建，`SetFeatureUi(true)` 解锁前同步补齐，处理初始或转发的 `tonga://` 链接需要在线列表处理器时也会补齐。晚期创建的功能页在创建时按当前语言本地化、应用主题/卡片包装并执行 `BindFromSettings`；它们仍不参与窗体一次性 `PerformAutoScale`，固定宽度继续按 `DeviceDpi` 调整。不要在启动时同步构造全部功能页，也不要用后台线程创建功能页 WinForms 控件（加载窗口的专用 STA 线程是唯一例外）。
 
 从上到下：
 
@@ -32,14 +32,15 @@
 
 | 控件 | 显示条件 | 行为 |
 | --- | --- | --- |
-| `返回` | 当前不在主菜单或房间控制页，未显示“关闭房间”，且存在上一页（导航历史） | 按访问顺序返回上一页；上一页已从页面容器移除或门禁校验不通过时跳过并继续回退。只切换页面，不改变 RCON、EAAC 或 BFV 状态 |
-| `返回主菜单` | 功能页已解锁、当前页不是主菜单，未显示“关闭房间”或“返回房间控制台”，且上一页不是主菜单 | 只切换页面，不改变 RCON、EAAC 或 BFV 状态；上一页是主菜单时隐藏，避免与“返回”重复 |
+| `返回` | 当前不在主菜单或房间控制页，未显示“关闭房间”，且存在上一页（导航历史） | 按访问顺序返回上一页；上一页已从页面容器移除或门禁校验不通过时跳过并继续回退。加入房间后从在线房间详情页返回会先确认退出房间，取消时保留导航历史和当前页；其他页面只切换页面，不改变 RCON、EAAC 或 BFV 状态 |
+| `返回主菜单` | 功能页已解锁、当前页不是主菜单，未显示“关闭房间”或“返回房间控制台”，且上一页不是主菜单 | 加入房间时先确认退出房间，再切换到主菜单；其他情况只切换页面，不改变 RCON、EAAC 或 BFV 状态；上一页是主菜单时隐藏，避免与“返回”重复 |
 | `返回启动页` | 仅在功能页已解锁且当前页是主菜单 | 已存在房主会话时先确认结束当前房主控制；确认后断开并清理 RCON、尝试恢复 EAAC、隐藏功能页并选中启动页，不关闭 BFV。其他页面不显示此按钮 |
 | `关闭房间` | 在线房间控制台已开服，或存在活动局域网房主会话且当前页为局域网房间设置/控制 | 确认后先向 BFV 发送 `consolecmd` 的 `disconnect` 请求返回大厅，再结束启动器侧房主状态并返回主菜单，不关闭 BFV；局域网模式同时停止广播并清理 `lan-mode.bin`。返回大厅命令的真实游戏内效果尚未验证。这些页面同时承担“返回上一页”，不显示顶部“返回” |
 | `返回房间控制台` | 当前有在线或局域网房主会话且当前页是控制台、地图轮换或服务器设置 | 返回当前房主会话的房间控制页：有局域网房主会话时返回“局域网房间控制”，否则返回在线“房间控制台”；页面入口会再次校验房主会话 |
+| `控制台` | 已加入在线房间且处于“游戏中/观战中”状态，当前页不是控制台 | 打开通用控制台页；不退出房间，也不清除加入会话。按钮位于“返回主菜单”右侧 |
 | 最小化 / 最大化（还原） / 关闭 | 始终 | 操作系统窗口控制；关闭时清理 RCON、停止局域网活动并尝试恢复 EAAC |
 
-顶部按钮从左到右依次为：`关闭房间`、`返回`、`返回房间控制台`、`返回主菜单`、`返回启动页`，按上述条件显示。导航历史记录页面切换前的上一页（包括设置与帮助页）；功能页锁定/解锁以及回到主菜单或启动页时清空。HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透明背景。`打开 TONGA 链接...` 和 `刷新目录` 只保留在在线房间列表页的页面内工具栏，不再显示在顶部指令轨，也不在主菜单上方显示。
+顶部按钮从左到右依次为：`关闭房间`、`返回`、`返回房间控制台`、`返回主菜单`、`控制台`、`返回启动页`，按上述条件显示。导航历史记录页面切换前的上一页（包括设置与帮助页）；功能页锁定/解锁以及回到主菜单或启动页时清空。HUD 指令轨始终保留；没有上下文按钮时只显示窗口控制和透明背景。`打开 TONGA 链接...` 和 `刷新目录` 只保留在在线房间列表页的页面内工具栏，不再显示在顶部指令轨，也不在主菜单上方显示。
 
 ### 2.3 状态栏
 
@@ -110,7 +111,7 @@
 | 界面状态 | 可访问页面 | 默认页面 | 进入条件 |
 | --- | --- | --- | --- |
 | 启动前 / 已锁定 | 启动、设置与诊断、帮助 | 启动 | 启动器打开、启动失败、返回启动页、手动断开 RCON、RCON 断线 |
-| 功能页已解锁 | 主菜单、在线房间设置、房间控制台、在线房间列表、局域网房间设置、局域网房间控制、局域网房间列表、地图轮换、服务器设置、控制台、管理、设置与诊断、帮助 | 主菜单 | 本地 RCON 认证成功 |
+| 功能页已解锁 | 主菜单、在线房间设置、房间控制台、在线房间列表、在线房间详情、局域网房间设置、局域网房间控制、局域网房间列表、地图轮换、服务器设置、控制台、管理、设置与诊断、帮助 | 主菜单 | 本地 RCON 认证成功；在线房间详情还需要列表选择的目标房间 |
 
 功能页对象在启动时创建，但在解锁前不加入页面容器。解锁时插入功能页、选中主菜单并自动刷新在线目录；锁定时移除功能页、停止 LAN 活动并选中启动页。在线房间控制台在解锁后还有额外的在线房主会话校验，局域网房间控制另有局域网房主会话校验；未创建并广播房间时不可进入。独立服务器设置页还要求存在在线或局域网房主会话，无房主会话时导航被拒绝并提示。
 
@@ -161,23 +162,35 @@
 
 ### 5.2 在线房间列表
 
-- 工具栏：`刷新目录`、`自动刷新（30 秒）`、房间数量、目录状态。其下为结构化筛选区，包含名称、房间号文本框，地区、地图、模式、状态下拉框，以及右侧的`搜索`按钮。
+- 工具栏：`刷新目录`、`打开 TONGA 链接...`、`自动刷新（30 秒）`、房间数量、目录状态。其下为结构化筛选区，包含名称、房间号文本框，地区、地图、模式、状态下拉框，以及右侧的`搜索`按钮。
 - 列表列：房间（地图缩略图、名称、地区/房间号）、地图 / 模式（模式与刷新率 30/60/144 Hz）、状态（可加入/已满、密码、Mod、需相同Mod、代理等徽标）、玩家（人数及 Bot/旁观）、延迟（可见行主机的近似 ICMP 延迟，无响应显示 `—`）、NAT（目录 `natType` 驱动的信号格）。表头不可排序，保留 API 返回顺序。
 - 地图缩略图使用 `Assets/maps` 中内嵌的 BFV 地图图，`MapCatalog.ThumbnailKey` 统一处理 weekly、美军变体和历史内部名；未知/自定义地图显示字母占位牌。地图图、名称和模式仍由 `MapCatalog` 的当前语言解析。
 - 0.27.0 起筛选为结构化条件：名称按房间名称子串匹配，房间号按房间 ID 文本子串匹配，均不区分大小写；地区下拉按当前目录出现的地区生成，地图下拉按当前目录的地图内部值生成（显示官方/本地化名称），模式下拉按当前目录模式生成，状态下拉提供 `全部`、`可加入`、`已满`、`有密码`、`Mod`、`需相同Mod`、`代理`。各条件之间为“且”关系。
 - 筛选只在点击`搜索`或文本框按 Enter 时应用一次，并保存为已应用条件快照、回到第 1 页；切换页面、每页数量、刷新目录和使用自动刷新时继续使用该快照，不读取尚未提交的下拉框/文本框草稿。目录刷新重建下拉选项时保留当前选中值（即使该值暂时不在目录中），新增选项不改变已应用筛选。
 - 地区代码/名称由 `ServerRegionCatalog` 映射为本地化显示（如 `OC`→`大洋洲`、`Asia`→`亚洲`、`EU`→`欧洲`），列表副标题、详情和地区筛选统一使用该显示名；未知地区保留原值。英文模式使用对应英文地区名。
-- 支持双击加入、按钮加入、旁观、复制 `tonga://` 链接、打开链接输入框；密码房间先输入密码，再加入确认。
+- 0.29.0 起单击房间行（或选中后按 Enter）进入“在线房间详情”；列表底部不再提供内联详情、加入、旁观和复制链接按钮。`打开 TONGA 链接...` 留在工具栏；`复制链接`移到详情页右上。密码房间在详情页参战/观战时先输入密码，再加入确认。
 - 目录分页、去重和部分失败由 `TongaApiClient` 处理；手动刷新部分失败时提示，自动刷新只更新状态和日志。
 - 新目录的地图和模式通过 `MapModeOptions` 发布，不直接访问主机页控件；地图建议仅接受 BFV 地图目录中的精确关卡路径。
 - 目录刷新和自动刷新优先原地更新行：显示顺序和房间 ID 不变时只改写变化的单元格；集合或顺序变化时重建列表，并在非筛选场景尽量保留顶部可见房间，避免 30 秒刷新把列表跳回顶部。
-- 列表使用 `HudRichListView`（继承 `HudListView`）和 `ServerListPainter` 自绘富行：行高 64 逻辑像素并随 DPI 缩放，行首 16:9 地图牌，主/次两行文字，状态徽标、玩家计数、延迟文字和 NAT 信号格；缓存 GDI 画刷/画笔、按 DPI 缓存地图牌，只在可见行绘制。自定义绘制覆盖 `OnDrawItem`/`OnDrawSubItem`，避免与 `UiTheme` 通用 OwnerDraw 重复绘制；保留原生 ListView 的选择、键盘、双击、滚动和表头。
+- 列表使用 `HudRichListView`（继承 `HudListView`）和 `ServerListPainter` 自绘富行：行高 64 逻辑像素并随 DPI 缩放，行首 16:9 地图牌，主/次两行文字，状态徽标、玩家计数、延迟文字和 NAT 信号格；缓存 GDI 画刷/画笔、按 DPI 缓存地图牌，只在可见行绘制。自定义绘制覆盖 `OnDrawItem`/`OnDrawSubItem`，避免与 `UiTheme` 通用 OwnerDraw 重复绘制；保留原生 ListView 的选择、键盘、单击/Enter 详情入口、滚动和表头。
 - 在线延迟仅异步探测当前可见行，1 秒超时、同一主机 30 秒内复用结果；无结果或无响应显示 `—`，不附加“可能被防火墙/代理屏蔽”的界面提示。NAT 列映射：`0/1` 绿色三格、`2` 橙色两格、`3` 红色一格，其他值显示 `—`；不发起本地 NAT 检测。
 - 列表列宽按当前客户区重新计算，房间列占用剩余宽度；宽度不足时保持最小房间列宽而不是压缩数字列。
 - 列表语言切换优先原位更新行（重建 `ServerRowPresentation` 并刷新子项文本）；非空筛选时也优先复用同序行，仅筛选结果结构变化时重建；隐藏时延迟到再次显示再刷新。
 - 0.25.8 起目录按需懒加载：功能页解锁只标记待刷新，首次进入本页时先在列表区域显示 `HudLoadingView` 的加载动画，再请求目录并渲染列表；30 秒自动刷新只在页面可见时触发，页面隐藏期间只标记待刷新，下次进入再拉取。加载失败或取消后收起动画并恢复空列表/状态提示，不留下旋转动画。
-- 0.26.0 起列表底部使用共用 `RoomListPager` 分页：每页 10/20/50 个房间（默认 20，可在页面修改并保存到启动器 `settings.json` 的 `roomListPageSize`），提供首页、上一页、下一页、末页按钮和“第 X / Y 页 · 共 N 个房间”提示。点击搜索应用新筛选或切换每页数量后回到第 1 页；目录刷新和分页使用已应用条件，目录刷新保留当前页并钳制到有效页。列表只创建当前页行，延迟探测、详情和选择都只针对当前页。
+- 0.26.0 起列表底部使用共用 `RoomListPager` 分页：每页 10/20/50 个房间（默认 20，可在页面修改并保存到启动器 `settings.json` 的 `roomListPageSize`），提供首页、上一页、下一页、末页按钮和“第 X / Y 页 · 共 N 个房间”提示。点击搜索应用新筛选或切换每页数量后回到第 1 页；目录刷新和分页使用已应用条件，目录刷新保留当前页并钳制到有效页。列表只创建当前页行，延迟探测和行状态只针对当前页；进入详情时复制当前行的房间快照作为初始数据。
 - 0.27.0 起 `RoomListPager` 的每页数量下拉框宽度按 `DeviceDpi` 重新计算，筛选输入框和下拉框也按 `DeviceDpi` 设置宽度；功能页在加入页面容器前按 96 DPI 构造，不参与窗体的一次性 `PerformAutoScale`，因此不能依赖 96 DPI 下固定的“20”宽度，否则 125%/150% DPI 会把两位数字裁成一位。
+
+### 5.2.1 在线房间详情
+
+- 0.29.0 起新增独立功能页 `OnlineRoomDetailPage`，由 `OnlineRoomDetailContext` 传递列表选中的房间快照；`CanEnter` 在目标为空时拒绝进入。
+- 页面采用与房间创建页相同的左右布局：左侧显示地图缩略图、房间名称、状态徽标和只读的公共目录参数（房间号、密码状态、地图、模式、人数、兵力值、回合时间、刷新率、禁用准备阶段、主持者观战、代理、Mod、地区）；右侧为六个规则分类和公共目录玩家名单。玩家名单只显示姓名和队伍，按两个阵营分列并保留滚动；公共接口没有击杀、阵亡、延迟或 Bot 标记，页面不得显示或伪造这些字段。
+- 数据来自 `TongaApiClient.GetServerAsync` 的公开详情响应；顶层 `settings`/`playerList` 缺失时回退到 `details` 中的同名字段。规则映射使用独立的 `PublicRoomSettingsCatalog`，不经过 RCON 运行时映射：公共 HUD 字段直接使用布尔值，`scales` 以倍率换算百分比。缺失项显示“目录未公开”；密码只显示已设置/未设置，不显示内容；主持者观战没有公共字段，不推断。
+- 初始显示列表快照，随后异步刷新详情；刷新失败保留快照并显示短提示，远程返回 404 时视为房间下线并禁用参战/观战。页面刷新使用页面级取消令牌，离开页面或功能页锁定后取消旧请求。
+- 未加入时底部显示“参战”“观战”；加入开始时通过 `JoinedRoomSession` 进入“正在加入”，命令发送成功后进入“游戏中”或“观战中”，页面保持不跳转，底部只显示“退出房间”。加入成功确认目前只是发送 `client` 命令成功，尚没有运行时入房确认信号；真实环境需要验证后再决定是否收紧状态。
+- `JoinedRoomSession` 与 `HostRoomSession` 分离且只存内存，防止加入会话开放房主控制台、服务器设置等入口。功能页锁定、RCON 断线和窗口关闭清理该会话。
+- 加入后顶部在原导航按钮右侧增加“控制台”（位于“返回主菜单”右侧），进入现有通用控制台页；控制台不退出房间，从控制台返回详情页不算离开。当前页就是控制台时隐藏该按钮。
+- 在详情页点击“返回”、或任意加入状态点击“返回主菜单”时，先弹出退出确认；取消时不得改动导航历史。退出按钮与其他退出入口复用本地 `consolecmd` 的 `disconnect`，返回 `error` 时回退 `disconnect 1`，然后清理加入会话和房间名单缓存；返回列表或主菜单的目标由触发入口决定，底部“退出房间”则留在详情页。客户端模式下该命令的退房效果尚未实机验证。
+- 复制链接位于详情页右上；点击房间的详情加载、语言切换和公共玩家名单刷新不写入 room/server-settings profile，不记录完整玩家名单和密码。
 
 ### 5.3 在线房间设置
 
@@ -286,7 +299,7 @@
 - 房间的“新增 Bot”和“移除 Bot”使用同一数量与阵营对话框，默认 1 个、均衡分配，另外两项为同盟国和轴心国。数量限制为 1–32。确认后展示插件回报的排队或实际移除数量，移除结果分别列出两队数量。
 - 所有用户可见的提示、确认和输入框使用 `UiMessageBox` + `HudDialog` 或 `UiPrompt`，不直接调用原生 `MessageBox.Show`。
 - 启动确认框已移除；启动游戏直接进入运行时流程。启动方式选择使用启动页分裂按钮 + owned HUD 下拉（`LaunchMethodMenu`），只提供 Steam/EA，不包含手动 URI 或“加速后自动启动游戏”；选择会保存并直接进入运行时流程。菜单为无边框非模态弹窗，使用真实可聚焦的 Button 条目；外部点击由消息过滤器关闭并吞掉，关闭后焦点回到分裂按钮。
-- 其他会切换游戏会话、覆盖文件或立即影响服务器的操作保留确认。
+- 其他会切换游戏会话、覆盖文件或立即影响服务器的操作保留确认。加入在线房间后，从详情页返回或从任意加入状态返回主菜单、以及点击详情页“退出房间”均使用 HUD 退出确认；确认文案说明 BFV 不会被关闭。
 - 弹窗文案保持动作导向的短句，异常和路径细节写入日志。
 - `tonga://` 链接流程：公共详情解析 → 失败/房间不存在提示 → 密码输入（可选）→ 加入确认 → 确保运行时 → 发送 `client`。
 - 启动参数或第二实例转发链接时，已有窗口恢复并显示；启动器不注册系统 `tonga://` 关联。
@@ -340,7 +353,7 @@
 | 文件 | UI 职责 |
 | --- | --- |
 | [Program.cs](../src/TongaPilot.App/Program.cs) | WinForms 入口、单实例、未处理异常、冒烟参数 |
-| [MainForm.cs](../src/TongaPilot.App/MainForm.cs) | 主窗口、`ILauncherHost`、页面注册表、状态缓存、语言布局、关闭清理 |
+| [MainForm.cs](../src/TongaPilot.App/MainForm.cs) | 主窗口、`ILauncherHost`、页面注册表、状态缓存、语言布局、加入会话与关闭清理 |
 | [MainForm.Chrome.cs](../src/TongaPilot.App/MainForm.Chrome.cs) | HUD 指令轨、窗口控制、拖动/缩放、上下文导航、拉伸期背景刷新调度 |
 | [LauncherLoadingView.cs](../src/TongaPilot.App/LauncherLoadingView.cs) | 紧凑加载界面的图标、背景和加载动画自绘 |
 | [LauncherLoadingThread.cs](../src/TongaPilot.App/LauncherLoadingThread.cs) | 创建加载专用 STA UI 线程和消息循环，提供首帧完成信号与关闭协调 |
@@ -354,7 +367,9 @@
 | [ILauncherHost.cs](../src/TongaPilot.App/ILauncherHost.cs)、[PageIds.cs](../src/TongaPilot.App/PageIds.cs)、[PageContracts.cs](../src/TongaPilot.App/PageContracts.cs) | 页面共享接口、页面 id、链接/目录契约 |
 | [MapModeOptions.cs](../src/TongaPilot.App/MapModeOptions.cs)、[DirectoryStatus.cs](../src/TongaPilot.App/DirectoryStatus.cs) | 在线/LAN 中立的地图模式建议和目录状态 |
 | [MainMenuPage.cs](../src/TongaPilot.App/Pages/MainMenuPage.cs) | 主菜单命令甲板和工具栏 |
-| [OnlineServersPage.cs](../src/TongaPilot.App/Pages/Online/OnlineServersPage.cs) | 在线列表、目录、筛选、加入/旁观、链接、自动刷新 |
+| [OnlineServersPage.cs](../src/TongaPilot.App/Pages/Online/OnlineServersPage.cs) | 在线列表、目录、筛选、单击进入详情、链接、自动刷新 |
+| [OnlineRoomDetailPage.cs](../src/TongaPilot.App/Pages/Online/OnlineRoomDetailPage.cs)、[OnlineRoomDetailContext.cs](../src/TongaPilot.App/OnlineRoomDetailContext.cs) | 只读在线房间详情、公共规则/玩家名单、参战/观战与退出状态 |
+| [OnlineRoomJoinFlow.cs](../src/TongaPilot.App/OnlineRoomJoinFlow.cs)、[JoinedRoomSession.cs](../src/TongaPilot.App/JoinedRoomSession.cs) | 共享在线加入命令流程和与房主分离的加入会话 |
 | [OnlineHostPage.cs](../src/TongaPilot.App/Pages/Online/OnlineHostPage.cs) | 在线主机设置和主机命令 |
 | [OnlineRoomPage.cs](../src/TongaPilot.App/Pages/Online/OnlineRoomPage.cs) | 房主房间控制台（设置/操作/日志，进入前校验房主会话） |
 | [HostRoomSession.cs](../src/TongaPilot.App/HostRoomSession.cs) | 仅内存的在线房主设置快照 |
@@ -380,7 +395,7 @@
 | [HudLoadingView.cs](../src/TongaPilot.App/HudLoadingView.cs) | 懒加载页面的 HUD 加载占位动画（旋转圆弧与加载文案） |
 | [RoomListPager.cs](../src/TongaPilot.App/RoomListPager.cs) | 在线/局域网房间列表共用的每页数量和分页导航条 |
 | [ServerRegionCatalog.cs](../src/TongaPilot.App/ServerRegionCatalog.cs) | 公共目录地区代码/名称的本地化显示映射 |
-| [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表 |
+| [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs)、[HudBadge.cs](../src/TongaPilot.App/HudBadge.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表、只读状态徽标 |
 | [HudRichListView.cs](../src/TongaPilot.App/HudRichListView.cs)、[ServerListPainter.cs](../src/TongaPilot.App/ServerListPainter.cs)、[ServerRowPresentation.cs](../src/TongaPilot.App/ServerRowPresentation.cs)、[MapThumbnailCache.cs](../src/TongaPilot.App/MapThumbnailCache.cs) | 服务器富行列表、单元格/徽标/地图牌绘制、行展示模型和内嵌地图缩略图缓存 |
 | [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md) | 内嵌 BFV 地图缩略图的来源、转码和许可说明 |
 | [UiMessageBox.cs](../src/TongaPilot.App/UiMessageBox.cs)、[UiPrompt.cs](../src/TongaPilot.App/UiPrompt.cs)、[HudDialog.cs](../src/TongaPilot.App/HudDialog.cs) | HUD 弹窗和输入框 |

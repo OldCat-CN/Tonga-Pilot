@@ -121,13 +121,16 @@ public sealed partial class MainForm
 
         _returnToMainButton = MakeTopButton("返回主菜单");
         _returnToMainButton.Visible = false;
-        _returnToMainButton.Click += (_, _) => ReturnToMainMenu();
+        _returnToMainButton.Click += async (_, _) => await ReturnToMainMenuAsync();
         _returnToStartButton = MakeTopButton("返回启动页");
         _returnToStartButton.Visible = false;
         _returnToStartButton.Click += async (_, _) => await ReturnToStartAsync();
         _backButton = MakeTopButton("返回");
         _backButton.Visible = false;
-        _backButton.Click += (_, _) => ReturnToPreviousPage();
+        _backButton.Click += async (_, _) => await ReturnToPreviousPageAsync();
+        _openConsoleButton = MakeTopButton("控制台");
+        _openConsoleButton.Visible = false;
+        _openConsoleButton.Click += (_, _) => ShowFeaturePage(PageIds.Console);
         _closeRoomTopButton = MakeTopButton("关闭房间");
         _closeRoomTopButton.Visible = false;
         _closeRoomTopButton.Click += async (_, _) => await CloseHostedRoomAsync();
@@ -139,6 +142,7 @@ public sealed partial class MainForm
         bar.Controls.Add(_backButton);
         bar.Controls.Add(_returnRoomTopButton);
         bar.Controls.Add(_returnToMainButton);
+        bar.Controls.Add(_openConsoleButton);
         bar.Controls.Add(_returnToStartButton);
         _actionBar = bar;
         return bar;
@@ -353,6 +357,7 @@ public sealed partial class MainForm
         var onLanSetup = ReferenceEquals(selected, _pages.Find(PageIds.LanSetup)?.View);
         var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
+        var joined = _joinedRoom.Current;
         var lanHosting = _lanSession.Current is not null;
         var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
@@ -368,9 +373,13 @@ public sealed partial class MainForm
         // button would be redundant.
         var showReturnStart = _featureUiShown && onMainMenu;
         var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
+        var showOpenConsole = _featureUiShown &&
+                             joined?.State == JoinedRoomState.InRoom &&
+                             !onConsole;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
         _backButton.Visible = showBack;
+        _openConsoleButton.Visible = showOpenConsole;
         _closeRoomTopButton.Visible = showCloseRoom;
         _returnRoomTopButton.Visible = showReturnRoom;
         // The transparent HUD rail and its window buttons always stay in place;
@@ -378,12 +387,21 @@ public sealed partial class MainForm
         // refresh and tonga:// link entry live on the online room list page.
     }
 
-    private void ReturnToPreviousPage()
+    private async Task ReturnToPreviousPageAsync()
     {
         if (_tabs is null)
             return;
 
         var current = _tabs.SelectedTab;
+        var previous = _navigationHistory.Count > 0 ? _navigationHistory.Peek() : null;
+        var returningToRoomDetail = previous is not null &&
+                                    ReferenceEquals(previous, _pages.Find(PageIds.OnlineRoomDetail)?.View);
+        if (_joinedRoom.Current is not null &&
+            !returningToRoomDetail &&
+            !await ConfirmLeaveJoinedRoomAsync())
+        {
+            return;
+        }
         while (_navigationHistory.Count > 0)
         {
             var target = _navigationHistory.Pop();
@@ -423,6 +441,34 @@ public sealed partial class MainForm
             ShowFeaturePage(PageIds.LanRoom);
         else
             ShowFeaturePage(PageIds.RoomConsole);
+    }
+
+    private async Task<bool> ConfirmLeaveJoinedRoomAsync()
+    {
+        if (_joinedRoom.Current is null)
+            return true;
+
+        if (UiMessageBox.Show(this,
+                Loc.T("确定要退出当前房间吗？\n\nBFV 不会被关闭。"),
+                Loc.T("退出房间"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+        {
+            return false;
+        }
+
+        await LeaveJoinedRoomAsync();
+        return true;
+    }
+
+    private async Task LeaveJoinedRoomAsync()
+    {
+        if (_joinedRoom.Current is null)
+            return;
+
+        _joinedRoom.BeginLeaving();
+        await TryReturnGameToLobbyAsync();
+        _joinedRoom.Clear();
+        _roomRoster.Clear();
+        _log.Info("Joined room session closed.");
     }
 
     private async Task CloseHostedRoomAsync()

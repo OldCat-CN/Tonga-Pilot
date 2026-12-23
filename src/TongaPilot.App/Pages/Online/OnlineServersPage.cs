@@ -28,6 +28,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     };
 
     private readonly List<ServerInfo> _servers = new();
+    private readonly OnlineRoomDetailContext _detailContext;
     private readonly System.Windows.Forms.Timer _autoRefreshTimer = new() { Interval = 30000 };
     private readonly System.Windows.Forms.Timer _latencyTimer = new() { Interval = 1000 };
     private readonly HostLatencyProbe _latencyProbe = new();
@@ -46,12 +47,8 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private CheckBox _autoRefreshCheck = null!;
     private Button _refreshButton = null!;
     private HudRichListView _serverList = null!;
-    private Label _detailLabel = null!;
     private Label _countLabel = null!;
     private Label _directoryStatusLabel = null!;
-    private Button _joinButton = null!;
-    private Button _spectateButton = null!;
-    private Button _copyLinkButton = null!;
     private Button _openLinkButton = null!;
     private HudLoadingView _loadingView = null!;
     private RoomListPager _pager = null!;
@@ -63,9 +60,10 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private bool _needsRefresh = true;
     private bool _disposed;
 
-    public OnlineServersPage(ILauncherHost host)
+    public OnlineServersPage(ILauncherHost host, OnlineRoomDetailContext detailContext)
         : base(PageIds.OnlineList, "在线房间列表", host)
     {
+        _detailContext = detailContext ?? throw new ArgumentNullException(nameof(detailContext));
         BuildUi();
         _autoRefreshTimer.Tick += AutoRefreshTimer_Tick;
         _latencyTimer.Tick += LatencyTimer_Tick;
@@ -379,6 +377,8 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
         _refreshButton = UiFactory.MakeSmallButton("刷新目录");
         _refreshButton.Click += async (_, _) => await RefreshAsync(userInitiated: true);
+        _openLinkButton = UiFactory.MakeSmallButton("打开 TONGA 链接...");
+        _openLinkButton.Click += async (_, _) => await OpenLinkPromptAsync();
 
         _autoRefreshCheck = new UiCheckBox
         {
@@ -408,6 +408,7 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
 
         toolbar.Controls.Add(_refreshButton);
+        toolbar.Controls.Add(_openLinkButton);
         toolbar.Controls.Add(_autoRefreshCheck);
         toolbar.Controls.Add(_countLabel);
         toolbar.Controls.Add(_directoryStatusLabel);
@@ -448,12 +449,8 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         }
         _serverList.PaintItem = e => ServerListPainter.PaintItem(e, PresentationOf(e.Item));
         _serverList.PaintSubItem = e => ServerListPainter.PaintSubItem(e, PresentationOf(e.Item));
-        _serverList.SelectedIndexChanged += (_, _) =>
-        {
-            if (!_updatingServerList)
-                UpdateSelectedServerUi();
-        };
-        _serverList.DoubleClick += async (_, _) => await JoinSelectedServerAsync(false);
+        _serverList.MouseClick += ServerList_MouseClick;
+        _serverList.KeyDown += ServerList_KeyDown;
 
         _pager = new RoomListPager
         {
@@ -471,59 +468,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             Dock = DockStyle.Fill,
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 1,
             Padding = new Padding(0, 8, 0, 0)
         };
         bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        bottom.RowStyles.Add(new RowStyle(SizeType.Absolute, 64));
-        bottom.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-
-        var detailCard = new LauncherCardPanel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(8, 5, 8, 5),
-            Margin = new Padding(0, 0, 0, 4),
-            CardColor = UiTheme.PanelSurface,
-            BorderColor = UiTheme.CardBorder
-        };
-        _detailLabel = new Label
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = false,
-            Text = "选择一个房间查看详情。双击房间即可加入。",
-            ForeColor = UiTheme.TextSecondary,
-            BackColor = Color.Transparent,
-            BorderStyle = BorderStyle.None,
-            TextAlign = ContentAlignment.MiddleLeft
-        };
-        detailCard.Controls.Add(_detailLabel);
-
-        var buttons = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            Padding = new Padding(0, 2, 0, 0)
-        };
-        _joinButton = UiFactory.MakeSmallButton("加入选定房间");
-        _joinButton.Click += async (_, _) => await JoinSelectedServerAsync(false);
-        _spectateButton = UiFactory.MakeSmallButton("以旁观者加入");
-        _spectateButton.Click += async (_, _) => await JoinSelectedServerAsync(true);
-        _copyLinkButton = UiFactory.MakeSmallButton("复制 tonga:// 链接");
-        _copyLinkButton.Click += (_, _) => CopySelectedLink();
-        _openLinkButton = UiFactory.MakeSmallButton("打开 TONGA 链接...");
-        _openLinkButton.Click += async (_, _) => await OpenLinkPromptAsync();
-        _joinButton.Enabled = false;
-        _spectateButton.Enabled = false;
-        _copyLinkButton.Enabled = false;
-        buttons.Controls.Add(_joinButton);
-        buttons.Controls.Add(_spectateButton);
-        buttons.Controls.Add(_copyLinkButton);
-        buttons.Controls.Add(_openLinkButton);
-
         bottom.Controls.Add(_pager, 0, 0);
-        bottom.Controls.Add(detailCard, 0, 1);
-        bottom.Controls.Add(buttons, 0, 2);
 
         _loadingView = new HudLoadingView
         {
@@ -970,7 +919,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         }
 
         _languageDirty = false;
-        UpdateSelectedServerUi();
         QueueVisibleLatencyProbes();
     }
 
@@ -1278,7 +1226,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (!Host.IsFeatureUiShown || _servers.Count == 0)
         {
             _languageDirty = false;
-            UpdateSelectedServerUi();
             return;
         }
 
@@ -1307,7 +1254,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         _serverList.Invalidate();
         _languageDirty = false;
-        UpdateSelectedServerUi();
     }
 
     private static int EndpointPort(ServerInfo server) => server.EndpointPort;
@@ -1322,104 +1268,40 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         }
     }
 
-    private void UpdateSelectedServerUi()
+    private void ServerList_MouseClick(object? sender, MouseEventArgs e)
     {
-        if (_detailLabel is null)
+        if (e.Button != MouseButtons.Left || _updatingServerList)
             return;
 
-        var server = SelectedServer;
-        if (server is null)
-        {
-            _detailLabel.Text = Loc.T("选择一个房间查看详情。双击房间即可加入。");
-            _joinButton.Enabled = false;
-            _spectateButton.Enabled = false;
-            _copyLinkButton.Enabled = false;
-            return;
-        }
-
-        _joinButton.Enabled = true;
-        _spectateButton.Enabled = true;
-        _copyLinkButton.Enabled = true;
-        var location = ServerRegionCatalog.DisplayName(ServerRegionCatalog.ServerLocation(server));
-        var refreshRateText = ServerRefreshRate.GetDisplayHertz(server.TickRate) is int hertz
-            ? Loc.F("{0} Hz", hertz)
-            : ServerLatencyPresentation.Missing;
-        _detailLabel.Text = Loc.F(
-            "房间 #{0} — {1}\n地图: {2} ({3})  |  模式: {4}  |  人数: {5}/{6}  |  旁观: {7}  |  Bot: {8}  |  刷新率: {9}  |  密码: {10}  |  地区: {11}  |  Mod: {12}  |  地址: {13}:{14}",
-            server.Id, server.Name,
-            MapCatalog.DisplayName(server.MapName), server.MapName, MapCatalog.ModeDisplayName(server.GameMode),
-            server.CurrentPlayers, server.MaxPlayers, server.CurrentSpectators,
-            server.BotCount, refreshRateText, Loc.T(server.Password ? "是" : "否"),
-            location, Loc.T(server.IsModded ? "是" : "否"),
-            server.EndpointIp, server.EndpointPort);
+        var hit = _serverList.HitTest(e.Location);
+        if (hit.Item?.Tag is ServerRowItem row)
+            OpenRoomDetail(row.Server);
     }
 
-    private async Task JoinSelectedServerAsync(bool spectator)
+    private void ServerList_KeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.KeyCode != Keys.Enter || _updatingServerList)
+            return;
+
         var server = SelectedServer;
         if (server is null)
             return;
 
-        var password = string.Empty;
-        if (server.Password)
-        {
-            var prompt = UiPrompt.Text(View, Loc.T("服务器密码"),
-                Loc.F("房间 #{0} 需要密码。请输入服务器密码：", server.Id), password: true);
-            if (prompt is null)
-                return;
-            password = prompt;
-        }
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        OpenRoomDetail(server);
+    }
 
-        if (UiMessageBox.Show(View,
-                (spectator ? Loc.T("以旁观者加入房间？") : Loc.T("加入房间？")) +
-                $"\n\n#{server.Id} {server.Name}",
-                Loc.T("确认加入"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        await JoinServerAsync(server, spectator, password);
+    private void OpenRoomDetail(ServerInfo server)
+    {
+        _detailContext.Select(server);
+        Host.Navigate(PageIds.OnlineRoomDetail);
     }
 
     private async Task JoinServerAsync(ServerInfo server, bool spectator, string password)
     {
-        var target = server;
-        if (string.IsNullOrWhiteSpace(target.EndpointIp) || target.EndpointPort <= 0)
-        {
-            try
-            {
-                target = await Host.Api.GetServerAsync(server.Id, Host.Lifetime) ?? server;
-            }
-            catch (Exception ex)
-            {
-                Host.Log.Warn($"Could not refresh room #{server.Id} details: {ex.Message}");
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(target.EndpointIp) || target.EndpointPort <= 0)
-        {
-            UiMessageBox.Show(View, Loc.F("房间 #{0} 当前不可用。", server.Id),
-                "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        try
-        {
-            var command = RconCommands.Client(target.EndpointIp, target.EndpointPort, spectator, password);
-            await Host.SendRconAsync(command, Host.Lifetime);
-            Host.Log.Info($"Join command sent for room #{target.Id} ({target.EndpointIp}:{target.EndpointPort}), " +
-                          $"spectator={spectator}.");
+        if (await OnlineRoomJoinFlow.JoinAsync(Host, View, server, spectator, password))
             Host.Navigate(PageIds.Console);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the join command: " + ex.Message);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
     }
 
     public async Task HandleLinkAsync(TongaLink link)
@@ -1505,21 +1387,4 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         await HandleLinkAsync(link);
     }
 
-    private void CopySelectedLink()
-    {
-        var server = SelectedServer;
-        if (server is null)
-            return;
-
-        var link = TongaUri.Format(server.Id);
-        try
-        {
-            Clipboard.SetText(link);
-            Host.Log.Info($"Copied tonga:// link for room #{server.Id}.");
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Clipboard access failed: " + ex.Message);
-        }
-    }
 }

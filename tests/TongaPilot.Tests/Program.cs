@@ -46,6 +46,7 @@ internal static partial class Program
         await RunAsync("API paging and de-duplication", ApiPaging);
         await RunAsync("API second-page partial result", ApiPartial);
         await RunAsync("API detail endpoint", ApiDetail);
+        await RunAsync("public room detail projection", PublicRoomDetailProjection);
         await RunAsync("API first-page failure", ApiFailure);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
         await RunAsync("RCON auth, greeting, console and keepalive", RconHappyPath);
@@ -1223,6 +1224,65 @@ internal static partial class Program
         var server = await api.GetServerAsync(7);
         Check(server is not null && server.Id == 7 && server.EndpointPort == 25200, "detail endpoint was not parsed");
         Check(await api.GetServerAsync(8) is null, "404 detail should return null");
+    }
+
+    private static async Task PublicRoomDetailProjection()
+    {
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/7"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":7,\"name\":\"Detail\",\"settings\":{" +
+                    "\"misc\":{\"hud\":true,\"friendly fire\":false,\"disable pre-round\":true}," +
+                    "\"scales\":{\"ticket count\":1,\"round time limit\":0,\"bullet damage\":1.5}," +
+                    "\"weapons\":{\"class gadgets\":true,\"smg\":false}," +
+                    "\"vehicles\":{\"land vehicles\":true}," +
+                    "\"kits\":{\"assault\":true}}," +
+                    "\"playerList\":[{\"name\":\"Alpha\",\"team\":1},{\"name\":\"Bravo\",\"team\":2}]}}");
+            }
+
+            if (request.RequestUri!.AbsolutePath.EndsWith("/9"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":9,\"name\":\"Nested\",\"details\":{" +
+                    "\"settings\":{\"misc\":{\"hud\":true}}," +
+                    "\"playerList\":[{\"name\":\"NestedPlayer\",\"team\":2}]}}}");
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+        var server = await api.GetServerAsync(7);
+        Check(server is not null && server.EffectiveSettings is not null, "public detail settings were not parsed");
+        Check(server!.EffectivePlayerList.Count == 2, "public player list was not parsed");
+        Check(server.EffectivePlayerList[0].Name == "Alpha" && server.EffectivePlayerList[0].Team == 1,
+            "player name/team was not retained");
+
+        var settings = server.EffectiveSettings!;
+        var hud = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "hud");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, hud, out var hudEnabled) && hudEnabled,
+            "public HUD boolean must be read without runtime inversion");
+        var friendlyFire = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "friendly fire");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, friendlyFire, out var friendlyEnabled) && !friendlyEnabled,
+            "public boolean false value was lost");
+        var tickets = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "ticket count");
+        Check(PublicRoomSettingsCatalog.TryGetPercent(settings, tickets, out var ticketPercent) && ticketPercent == 100,
+            "public factor scale was not converted to percent");
+        var damage = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "bullet damage");
+        Check(PublicRoomSettingsCatalog.TryGetPercent(settings, damage, out var damagePercent) && damagePercent == 150,
+            "fractional public scale was not rounded to percent");
+        Check(settings.TryGetBoolean("misc", "disable pre-round", out var preRound) && preRound,
+            "public disable pre-round field was not read");
+        Check(PublicRoomSettingsCatalog.All.Count == 30, "public room rule catalog count changed");
+
+        var nested = await api.GetServerAsync(9);
+        Check(nested is not null && nested.EffectiveSettings is not null && nested.EffectivePlayerList.Count == 1,
+            "nested details fallback was not parsed");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(nested!.EffectiveSettings, hud, out var nestedHud) && nestedHud,
+            "nested settings fallback value was wrong");
     }
 
     private static async Task ApiFailure()

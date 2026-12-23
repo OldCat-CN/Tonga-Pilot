@@ -99,7 +99,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [ ] Restrict weapons/vehicles for bots
 - [ ] Fix vehicle list loading
 - [ ] Bot vehicle yielding
-- [ ] Automatic updates
+- [ ] Automatic updates (in development)
 - [ ] Mod support
 
 ---

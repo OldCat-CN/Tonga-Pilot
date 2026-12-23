@@ -239,8 +239,12 @@ internal sealed class HelpPage : AppPage
     private void AddTopicButton(FlowLayoutPanel buttons, HelpTopic topic, string label)
     {
         var button = UiFactory.MakeSmallButton(label);
+        button.AutoSize = false;
         button.Width = 160;
         button.Height = 36;
+        button.MinimumSize = new Size(160, 36);
+        button.TextAlign = ContentAlignment.MiddleLeft;
+        button.Padding = new Padding(16, 0, 16, 0);
         button.Margin = new Padding(0, 0, 0, 6);
         button.Click += (_, _) => ShowTopic(topic);
         _topicButtons[topic] = button;
@@ -255,6 +259,13 @@ internal sealed class HelpPage : AppPage
         _activeTopic = topic;
         foreach (var pair in _topicPanels)
             pair.Value.Visible = pair.Key == topic;
+
+        // Topic panels are prepared while hidden, often after an English
+        // translation changed their wrapped label heights. Lay the selected
+        // panel out explicitly before measuring the scroll range so a card's
+        // last line never overlaps its bottom border.
+        UiLocalization.PerformLayoutTree(_topicPanels[topic]);
+        _contentHost.PerformLayout();
         _contentHost.AutoScrollPosition = Point.Empty;
 
         foreach (var pair in _topicButtons)
@@ -414,7 +425,7 @@ internal sealed class HelpPage : AppPage
     {
         var card = new LauncherCardPanel
         {
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             Padding = new Padding(16, 13, 16, 13),
@@ -428,13 +439,14 @@ internal sealed class HelpPage : AppPage
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             ColumnCount = 1,
-            RowCount = 2,
+            RowCount = 3,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 18));
         layout.Controls.Add(new Label
         {
             Text = title,
@@ -444,6 +456,13 @@ internal sealed class HelpPage : AppPage
             Font = UiTheme.SectionFont,
             Margin = new Padding(0, 0, 0, 6)
         }, 0, 0);
+        layout.Controls.Add(new Panel
+        {
+            Dock = DockStyle.Fill,
+            Height = 18,
+            BackColor = Color.Transparent,
+            Margin = new Padding(0)
+        }, 0, 2);
         card.Controls.Add(layout);
         return card;
     }

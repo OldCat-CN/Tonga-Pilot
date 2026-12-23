@@ -37,7 +37,7 @@
 | `0x34` | u32 | 合成 server id |
 | `0x38` | char[256] | UTF-8 NUL 结尾目标；host 为服务器名，client 为 `IP:端口` |
 
-启动器端使用 `src/TongaPilot.Core/LanRuntimeMode.cs` 构造该文件；设计说明见 [局域网运行时模式](../../doc/局域网运行时模式.md)。
+启动器端使用 `src/TongaPilot.Core/LanRuntimeMode.cs` 构造该文件；设计说明见 [局域网运行时模式](../../docs/局域网运行时模式.md)。
 
 ## 逆向依据
 

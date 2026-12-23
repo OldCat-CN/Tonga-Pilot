@@ -12,7 +12,7 @@ namespace TongaPilot.Core;
 /// Coordinates the launcher with the LAN runtime patch in Tonga.dll. The runtime
 /// reads a short-lived session file from the TONGA data directory when a host
 /// or client network worker starts. This type only handles the launcher side of
-/// that private contract; see doc/局域网运行时模式.md.
+/// that private contract; see docs/局域网运行时模式.md.
 /// </summary>
 public static class LanRuntimeMode
 {

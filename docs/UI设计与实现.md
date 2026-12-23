@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 1.0.1（release 版本）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 1.1.7（release 版本）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -59,7 +59,7 @@
 
 ### 3.1 启动页
 
-启动页是居中的单张 HUD 启动卡，包含：
+启动页采用两列布局：左栏约占 62%，放置 HUD 启动主卡；右栏约占 38%，放置启动器更新卡。左栏包含：
 
 - 技术标记 `// TONGA-PILOT // LAUNCH TERMINAL` 和 `TONGA-PILOT` 标题，标题右侧以较小字号显示启动器版本号（如 `v0.8.0`）；
 - `Battlefield V 私有服务器启动器` 副标题；
@@ -72,12 +72,17 @@
 - 启动状态卡；
 - 0.31.0 起启动状态卡在启动长时间无进展（90 秒警告）、启动或连接失败、取消等待，或检测到 BFV 已运行但未准备好时，按需显示一条由细线分隔的故障处理行：左侧提示“多次启动失败时可尝试清理；会结束 BFV / EA 后台进程。”，右侧为危险样式的“清理后台进程”按钮。正常就绪状态不显示该行；等待、人机插件操作和清理进行中禁用按钮；已认证连接时隐藏。确认框说明会中断当前对局/主机房间/EA 下载、正在等待时会取消等待并恢复 EAAC，以及不会结束 Steam 或 EAAC 服务。执行时先停止等待、恢复 EAAC、断开 RCON/关闭功能页并清除待复用启动请求，然后结束 BFV 与 EA 桌面端后台进程、停止 `EABackgroundService`；清理成功显示结果并重新启用启动按钮，失败保留提示行并显示“清理未完成”，不自动重启游戏；
 - 人机插件状态卡：显示 `本机` 与 `最新` 的上游提交短号、`检查更新` 与 `卸载` 按钮、一行状态文本和下载进度条。`卸载` 为危险样式，仅在存在插件目录或 `modlist` 登记且没有检查/安装操作时可用；底部 `BOT PLUGIN` 标题保持技术标记风格，不显示协议或实现说明；
+- 右栏启动器更新卡：`// UPDATE FEED` 技术标记、`启动器更新` 标题和 `检查更新` 按钮；`当前` / `最新` 版本、右对齐状态徽标；来源仓库与 `打开发布页`；`vX.Y.Z 更新日志` 标题、右侧的清单更新时间和可滚动的只读日志框（仅展示，不可编辑、不进入 Tab 顺序，保留选择/复制和滚动）；进度条、状态消息，以及 `立即更新` / `取消下载` 按钮。清单更新时间取自 `update-manifest.json` 响应的 `Last-Modified`（本地时间显示，不调用 GitHub REST API），缺失时隐藏。更新日志为空时显示明确提示，更新检查失败或没有适配包时仍保留可见日志和发布页入口，不阻断启动；
 - `RCON // TCP`、`LAN // UDP 42618`、`RUNTIME // TONGA.DLL` 技术标记。
 - 启动页不再单独放置帮助按钮或 GitHub 图标；两者固定位于底部状态栏。
 
 人机插件状态卡只在自身区域内呈现状态和操作，不占用启动状态卡。窗口显示后静默检查远端 `main` 提交，不弹窗、不阻塞启动、不自动下载；`检查更新` 按钮可随时重新检查，检查期间显示 `检查中…`。检查失败保留本机信息并显示 `检查失败`；本机有效且与最新提交一致时显示 `已是最新`；存在差异或缺少旧版启动器桥接时显示 `发现更新`/`可更新`；未检测到有效插件时显示 `未安装`。旧安装缺少启动器清单时，若源码与随附插件一致则使用随附提交显示；源码不一致时才显示 `提交未知`，不从远端最新提交反推。版本匹配忽略保留的 `Shared/Config.lua`、`data`、测试文件、启动器清单和文本换行差异，不修改游戏目录。`卸载` 需完全退出 BFV 并确认；执行时显示 `正在卸载人机插件…`，成功后显示 `已卸载` 并恢复为“安装人机插件”，失败时保留原状态并显示短错误。
 
 点击“安装人机插件”或“更新人机插件”后，安装/更新确认框提供 `联网安装`/`联网更新` 与 `使用随附版` 两个操作；随附版直接部署启动器附带的集成插件，不下载，并提示可能落后于最新提交。即使检查结果为 `已是最新`，点击按钮仍可进入该确认框以重装或修复。旧版只支持单个 ID 移除的插件会在确认文字顶部显示版本提示。更新下载期间，状态卡在固定位置显示进度条、来源和 `正在从 ... 下载…`；已知长度时进度按实际压缩包字节计算并显示百分比与 MB，长度未知时使用不定长进度和已下载字节。下载完成后依次显示 `正在校验更新包…`、`正在合并更新…`、`正在安装人机插件…`，不使用虚假的整体百分比。安装或更新成功后显示简短的重新开局指导（`安装完成 · 请重新创建房主对局` / `更新完成 · 请重新创建房主对局`）。安装、更新或卸载期间禁用启动游戏和插件操作按钮，检查期间同时禁用更新与卸载；关闭启动器会取消在途检查或更新。等待 BFV 启动、注入或 RCON 认证期间点击 `安装人机插件`/`更新人机插件` 会提示等待当前流程完成，不再静默返回。
+
+启动页两列布局在 1280×820 与 1040×680 逻辑尺寸下保持完整：更新卡的长文本换行、来源标签超宽时省略，避免整页横向滚动。
+
+启动页右栏的更新卡不使用模态框：窗口显示后按设置静默检查（默认开启），也可点击 `检查更新` 手动检查；状态包括待检查、检查中、已是最新、有新版本、无可用更新包、检查失败、下载中、校验中、展开中、重启中和更新失败。检查失败保留上一次可用结果或日志；只有严格存在更新的版本且当前安装 flavor 有对应资产时才显示 `立即更新`。下载期间显示实际字节进度并可 `取消下载`；校验、展开和重启阶段不显示虚假百分比。下载、展开或应用更新期间禁用启动游戏、人机插件卡、更新检查和更新仓库修改；关闭窗口会取消尚未提交的下载。设置页顶部提供“启动器更新”区段（更新仓库、恢复默认、启动时自动检查更新），保存有效的新仓库会清空旧结果并立即检查。
 
 启动页不显示页签、长段协议说明、EAAC 说明块或常驻路径信息。EAAC 和协议边界说明在设置页的“协议与边界说明”弹窗中。
 
@@ -120,12 +125,14 @@
 
 ## 4. 设置与诊断页
 
-设置页在启动前和功能页解锁后都可访问，分为“环境与连接”“操作”“协议边界与说明”。
+设置页在启动前和功能页解锁后都可访问，分为“启动器更新”“环境与连接”“操作”“协议边界与说明”。
 
 ### 4.1 环境与连接
 
 | 控件 | 行为 |
 | --- | --- |
+| `更新仓库` + `恢复默认` | 启动器自动更新源。仅支持 GitHub HTTPS 仓库或 `owner/repo` 简写，固定读取最新正式 Release 的 `update-manifest.json`；保存前校验，错误显示在该行下方。恢复默认指向官方仓库。保存新仓库后清空旧结果并立即检查；更新操作进行中禁止更换 |
+| `启动时自动检查更新` | 默认开启；关闭后仍可在启动页手动检查。保存后立即生效 |
 | `bfv.exe 路径` + `自动查找` + `浏览...` | 自动发现或手动选择游戏可执行文件 |
 | `Tonga.dll 路径` + `使用默认版本` + `浏览...` | 按优先级解析 DLL；显示来源和 SHA-256；手动选择记录为显式选择 |
 | `人机仓库` + `恢复默认` | 人机插件更新源。支持 GitHub/CNB HTTPS 仓库地址及 `owner/repo` 简写，固定使用 `main` 分支；保存前校验地址，无效时在该行下方显示简短错误。默认恢复为 MarneBF/Tonga-Bots，保存新仓库后清除旧检查结果并立即重新检查更新。人机插件操作进行中禁止更换仓库 |
@@ -307,7 +314,7 @@
 - 弹窗文案保持动作导向的短句，异常和路径细节写入日志。
 - `tonga://` 链接流程：公共详情解析 → 失败/房间不存在提示 → 密码输入（可选）→ 加入确认 → 确保运行时 → 发送 `client`。
 - 启动参数或第二实例转发链接时，已有窗口恢复并显示；启动器不注册系统 `tonga://` 关联。
-- 开发验证参数：`--ui-smoke-test` 会创建窗口、约 3.5 秒后关闭且不连接 RCON；设置页冒烟传入 `--ui-smoke-test --ui-smoke-tab=1`，帮助页冒烟传入 `--ui-smoke-test --ui-smoke-tab=2`。
+- 开发验证参数：`--ui-smoke-test` 会创建窗口并等待外壳就绪，随后依次显示启动页、设置页和帮助页再自动关闭，不连接 RCON；它不依赖固定启动计时器，外壳未就绪不会提前以成功退出。`--ui-smoke-page=start|settings|help`（与 `--ui-smoke-test` 一起使用）可以只检查指定外壳页（多个用逗号分隔）。冒烟模式跳过后台的游戏路径扫描、Bot 插件本地检查和联网更新检查。
 
 ## 7. 主题与布局
 
@@ -321,9 +328,9 @@
 - 0.25.8 起页面激活移到布局批处理之后：`OnActivated` 中对控件可见性、AutoSize 文案或行结构的修改由 WinForms 正常触发布局，修复在线房间控制台左侧设置区在 0.25.6 后仍停留在空状态高度、状态文字被旧宽度裁切的问题；帮助页和 Bot 行为页在可见状态切换分组时本来就使用正常布局路径，语言切换的隐藏页仍由 `_deferredLanguagePages` 在再次显示时补布局。新增耗时页面使用 `HudLoadingView` 在内容区域显示旋转加载动画，并在页面真正可见后再执行耗时加载或后台枚举；不要在被整页布局暂停期间激活会改变可见子树的页面，也不要依赖外层单次 `PerformLayout` 传播嵌套 AutoSize 表格的变化。
 - 主窗口背景刷新不随每次 `WM_SIZE` 同步重建：进入拖动/缩放循环时暂停刷新定时器，退出后或普通程序化尺寸变化后使用 120 ms 节流；后台渲染期间尺寸再次变化会丢弃旧结果并重新安排，渲染失败只保留预览缓存等待下一次尺寸变化，不会无限重试。主窗口 `OnMove`、`DpiChanged` 和最大化前更新当前屏幕的 `MaximizedBounds`，不再在每次 `OnResize` 中重复查询屏幕。
 - 页面统一由 `UiTheme.ApplyToPage` / `WrapContentInCard` 应用主题和 HUD 卡片；长页面自动滚动。列表统一使用 `HudListView`（通过 WinForms 自身的双缓冲属性启用原生 `LVS_EX_DOUBLEBUFFER`，避免原生 ListView 在 `HandleCreated` 后重建扩展样式时丢失该位）；使用深色自绘行、缓存的 GDI 资源和每行一次背景填充；列头末尾附加自适应宽度的空填充列，覆盖原未绘制白条（随控件宽度、滚动条和列宽变化重新计算，不引入横向滚动条）。
-- 服务器富行使用 `HudRichListView`（继承 `HudListView`）。它通过透明的 `SmallImageList` 取得固定行高，并由 `ServerListPainter` 自绘单元格、`MapThumbnailCache` 按地图缓存解码后的内嵌源图并按设备像素缓存地图牌；未知地图绘制占位牌。覆盖 `OnDrawItem`/`OnDrawSubItem` 以避开 `UiTheme.ApplyListView` 的通用 OwnerDraw 处理，表头和填充列仍复用主题绘制。在线行含地图/模式、状态、玩家、延迟和 NAT 列，局域网行含地图/模式、状态、玩家和延迟列；延迟值按 `<50 ms` 绿色、`50–100 ms` 橙色、`>100 ms` 红色显示，无结果用静默的 `—`。地图图来源和版权说明见 [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md)。
+- 服务器富行使用 `HudRichListView`（继承 `HudListView`）。它通过透明的 `SmallImageList` 取得固定行高，并由 `ServerListPainter` 自绘单元格、`MapThumbnailCache` 按地图缓存解码后的内嵌源图并按设备像素缓存地图牌；未知地图绘制占位牌。覆盖 `OnDrawItem`/`OnDrawSubItem` 以避开 `UiTheme.ApplyListView` 的通用 OwnerDraw 处理，表头和填充列仍复用主题绘制。在线行含地图/模式、状态、玩家、延迟和 NAT 列，局域网行含地图/模式、状态、玩家和延迟列；延迟值按 `<50 ms` 绿色、`50–100 ms` 橙色、`>100 ms` 红色显示，无结果用静默的 `—`。
 - 行内混合控件通过 `UiTheme.CenterFlowChildren` / `CenterRowControl` 垂直居中；普通按钮高度 32 并保留上下 margin。
-- 输入框、下拉框、数字框启用状态文字为纯白色。**所有输入框**（单行、密码、多行、只读日志/编辑器及弹窗输入）统一使用 `UiTextBox`：外层绘制 HUD 深色切角板、1px 边框和焦点/悬停状态，内部托管无边框原生 EDIT 以保留输入、输入法、选择、cue banner 和滚动行为；0.13.1 起切角透明区域通过绘制透明父级背景实现，不再为每个输入框创建和随大小变化重建 Win32 窗口区域。聚焦时不会默认全选整段文本（`Ctrl+A` 仍可用），多行滚动条使用深色系统主题，并在主题应用后重新写入 HUD 文字/背景色，避免系统主题把文字重置为黑色。**数字输入**统一使用 `UiNumericUpDown`：自绘切角字段和上下三角微调按钮，保留键入、上下键、PageUp/PageDown、滚轮步进、范围钳制、Enter 提交和 Esc 还原，且不默认全选；同样不再使用窗口区域，而是绘制父级透明背景。**所有下拉选择器**（语言、局域网网卡、地图/模式、地图轮换）统一使用 `HudComboBox`，当前全部为固定列表（`DropDownList`），不再提供可编辑或自动补全输入；保留原生下拉列表和键盘行为，用与页面一致的深色切角字段、青色边框/箭头替换原生外观；固定列表字段文本左侧留 12 逻辑像素内边距，字段文本从选中项绘制以便语言切换后立即重绘，下拉列表滚动条使用深色系统主题。`HudComboBox` 仍用窗口区域裁出透明切角，但只在尺寸/DPI 切角实际变化时更新，并关闭 `SetWindowRgn` 的同步重绘标志、改由后续失效消息合并绘制；禁用状态字段底色使用 `InputDisabled`，聚焦时使用 `InputSurfaceFocus`。可滚动的页面/卡片、`HudListView` 与文本框滚动条也统一使用深色系统主题（系统支持时）。
+- 输入框、下拉框、数字框启用状态文字为纯白色。**所有输入框**（单行、密码、多行、只读日志/编辑器及弹窗输入）统一使用 `UiTextBox`：外层绘制 HUD 深色切角板、1px 边框和焦点/悬停状态，内部托管无边框原生 EDIT 以保留输入、输入法、选择、cue banner 和滚动行为；0.13.1 起切角透明区域通过绘制透明父级背景实现，不再为每个输入框创建和随大小变化重建 Win32 窗口区域。聚焦时不会默认全选整段文本（`Ctrl+A` 仍可用），多行滚动条使用深色系统主题，并在主题应用后重新写入 HUD 文字/背景色，避免系统主题把文字重置为黑色。多行 EDIT 的深色主题必须使用不带 `ScrollBar` 子 ID 的 `SetWindowTheme("DarkMode_Explorer", null)`（`UiTheme.ApplyDarkEditTheme`）：带该子 ID 时 Windows 在部分滚动后会丢掉已平移的文字、只重画新露出的区域；不带子 ID 时滚动条仍为深色且重绘正常。`UiTextBox.DisplayOnly` 用于只读展示框（例如启动器更新日志）：强制原生只读、移出 Tab 顺序、不显示输入态高亮/底色，鼠标选择、复制和滚动仍可用。**数字输入**统一使用 `UiNumericUpDown`：自绘切角字段和上下三角微调按钮，保留键入、上下键、PageUp/PageDown、滚轮步进、范围钳制、Enter 提交和 Esc 还原，且不默认全选；同样不再使用窗口区域，而是绘制父级透明背景。**所有下拉选择器**（语言、局域网网卡、地图/模式、地图轮换）统一使用 `HudComboBox`，当前全部为固定列表（`DropDownList`），不再提供可编辑或自动补全输入；保留原生下拉列表和键盘行为，用与页面一致的深色切角字段、青色边框/箭头替换原生外观；固定列表字段文本左侧留 12 逻辑像素内边距，字段文本从选中项绘制以便语言切换后立即重绘，下拉列表滚动条使用深色系统主题。`HudComboBox` 仍用窗口区域裁出透明切角，但只在尺寸/DPI 切角实际变化时更新，并关闭 `SetWindowRgn` 的同步重绘标志、改由后续失效消息合并绘制；禁用状态字段底色使用 `InputDisabled`，聚焦时使用 `InputSurfaceFocus`。可滚动的页面/卡片、`HudListView` 与文本框滚动条也统一使用深色系统主题（系统支持时）。
 - 带提示的空输入框统一使用 `UiTextBox` + `HintText`（原生 cue banner），不要恢复 WinForms `PlaceholderText`；提示文案仍由 `UiLocalization` 按源文案翻译。
 - 窗口拖动、双击最大化、边缘缩放和工作区约束保留。
 - 启动器使用统一的 HUD 风格 TP + V 图标：`ApplicationIcon` 把 `Assets/launcher-icon.ico` 写入可执行文件；主窗口和 `HudDialog` 通过 `AppIcon` 从内嵌 ICO 资源设置 `Form.Icon`，任务栏和窗口切换界面使用同一图标。ICO 含 16–48 px 简化字形、64–128 px 完整字形与 256 px 图像；同目录保留 `launcher-icon.svg` / `launcher-icon-small.svg` 源文件。
@@ -335,39 +342,43 @@
 - 语言切换不重建窗口、不重新扫描 BFV、不重算 DLL 哈希、不断开 RCON、不丢失未保存输入。
 - 静态控件通过 `UiLocalization.Apply` 和 `Control.Tag` 刷新；动态内容使用 `Loc.T` / `Loc.F`。
 - 输入框、ComboBox 用户内容不翻译；地图/模式显示名由 `MapCatalog` 按当前语言解析，内部值保持不变。
-- 英文词典为基础 `en-US.json` + 功能叠加词典 `en-US.lan.json` / `en-US.online.json` / `en-US.tools.json` / `en-US.bots.json` / `en-US.help.json`。
+- 英文词典为基础 `en-US.json` + 功能叠加词典 `en-US.lan.json` / `en-US.online.json` / `en-US.tools.json` / `en-US.bots.json` / `en-US.help.json` / `en-US.update.json`。
 
 ## 9. 实现约束与未验证范围
 
 - 启动前只能访问启动、设置与帮助这类外壳工具页；RCON 认证成功后才能显示功能页。
 - 除用户在启动页确认“清理后台进程”外，启动器不自动关闭 BFV；返回/断开/断线/关闭都恢复 EAAC。
+- 启动器自动更新卡片、设置页更新仓库/自动检查、启动页日志和助手更新流程已实现；未知安装 flavor 或旧版本（缺少 flavor 元数据）不显示 `立即更新`。更新只替换安装目录中的发布程序和随附 `Tonga.dll`，不覆盖设置、日志、`bots/` 人机插件目录、游戏目录或 `%APPDATA%\TONGA`。清单检查、下载校验、包安全展开、计划序列化和替换/回滚有离线测试，官方最新 release 清单检查可在本机网络验证；真实新版本发布后的端到端在线升级和替换后启动崩溃回滚仍待验证。
 - 启动等待无固定总超时；只控制端口自动发现有 30 秒限时。
 - 控制台只显示日志/摘要；不替代 BFV 引擎控制台。
 - 管理页仍没有玩家列表；在线和局域网房主控制页只展示运行时主动推送的玩家，不等同于可随时查询的完整名单。服务器设置只使用结构化表单（官方 6 类/47 项，其中 21 项灰显；面板显示 26 个已对接官方项，规则 profile 另保留 5 个隐藏扩展字段），原始文本和旧文件导入 API 仅保留在 Core；真实的运行时结构化消息可能只覆盖部分字段，未验证前的差异仅作提示。
 - 在线列表表头不可排序，筛选不持久化；复制链接没有可见成功提示。
 - 在线和局域网房间控制的玩家列表依赖运行时推送，初始队伍只在收到 `switchteam` 推送后才显示；换边和踢出命令的真实游戏内效果尚未验证。队伍标记按 `m_Level` / `m_Mode` 映射，若当前运行时未推送这些字段或地图不在映射表内，只显示中性的同盟国/轴心国，不保证具体阵营。
-- 局域网房间列表的玩家数来自房主启动器从 RCON 推送观察到的名单，可能不完整或延迟；最大人数来自房主设置。v2 LL1 Offer 不与旧启动器兼容，旧版无法发现新版房主。地图缩略图素材的再分发边界见 [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md)。
+- 局域网房间列表的玩家数来自房主启动器从 RCON 推送观察到的名单，可能不完整或延迟；最大人数来自房主设置。v2 LL1 Offer 不与旧启动器兼容，旧版无法发现新版房主。
 - 真实 BFV 游戏内的 Join、Host、`updateserver`、`restartround`、`consolecmd`、管理命令、地图轮换和服务器设置效果未在本版本重新验证。
 - “关闭房间”会尝试 `consolecmd` `disconnect` 和 `disconnect 1` 两种形式，但返回大厅效果尚未在真实 BFV 中验证；如果当前游戏版本不接受这些命令，启动器侧房间仍会关闭。
 - 局域网运行时模式未完成真实双机 BFV 进图验证；路由/TUN、绕过 EA/Steam 的完全离线模式、跨子网、IPv6 和私有中继不在当前范围。
-- UI 冒烟测试只验证窗口启动/渲染/关闭和初始页面布局，不替代真实 BFV/RCON 交互验证。
+- UI 冒烟测试只验证窗口启动/渲染/关闭以及启动页、设置页、帮助页的切换布局，不替代真实 BFV/RCON 交互验证。
 
 ## 10. UI 源码索引
 
 | 文件 | UI 职责 |
 | --- | --- |
-| [Program.cs](../src/TongaPilot.App/Program.cs) | WinForms 入口、单实例、未处理异常、冒烟参数 |
+| [Program.cs](../src/TongaPilot.App/Program.cs) | WinForms 入口、单实例、未处理异常、冒烟参数和 `--apply-update` 助手入口 |
 | [MainForm.cs](../src/TongaPilot.App/MainForm.cs) | 主窗口、`ILauncherHost`、页面注册表、状态缓存、语言布局、加入会话与关闭清理 |
 | [MainForm.Chrome.cs](../src/TongaPilot.App/MainForm.Chrome.cs) | HUD 指令轨、窗口控制、拖动/缩放、上下文导航、拉伸期背景刷新调度 |
 | [LauncherLoadingView.cs](../src/TongaPilot.App/LauncherLoadingView.cs) | 紧凑加载界面的图标、背景和加载动画自绘 |
 | [LauncherLoadingThread.cs](../src/TongaPilot.App/LauncherLoadingThread.cs) | 创建加载专用 STA UI 线程和消息循环，提供首帧完成信号与关闭协调 |
 | [LauncherLoadingWindow.cs](../src/TongaPilot.App/LauncherLoadingWindow.cs) | 承载加载视图的无边框、不激活、不占任务栏的加载窗口，owner 关联主窗口 |
-| [MainForm.Start.cs](../src/TongaPilot.App/MainForm.Start.cs) | 启动页、状态卡故障清理入口、门禁、功能页插入/移除、EAAC 恢复 |
+| [MainForm.Start.cs](../src/TongaPilot.App/MainForm.Start.cs) | 启动页两列布局、状态卡故障清理入口、门禁、功能页插入/移除、EAAC 恢复 |
+| [MainForm.Update.cs](../src/TongaPilot.App/MainForm.Update.cs) | 启动器更新检查、下载/校验/暂存、助手启动、更新结果读取与操作门禁 |
+| [LauncherUpdateCard.cs](../src/TongaPilot.App/LauncherUpdateCard.cs) | 启动页更新卡片、版本/日志/进度/状态与更新动作 |
+| [LauncherUpdateApplyHost.cs](../src/TongaPilot.App/LauncherUpdateApplyHost.cs) | 更新助手等待旧进程、应用计划、写结果并重新启动安装目录启动器 |
 | [StartupCleanupDialog.cs](../src/TongaPilot.App/StartupCleanupDialog.cs) | “清理后台进程”HUD 确认框 |
-| [LauncherVersion.cs](../src/TongaPilot.App/LauncherVersion.cs) | 从程序集元数据读取启动器版本号，供启动页和状态栏共用 |
+| [LauncherVersion.cs](../src/TongaPilot.App/LauncherVersion.cs) | 从程序集元数据读取启动器版本号和发布 flavor，供启动页、状态栏和更新流程共用 |
 | [AppIcon.cs](../src/TongaPilot.App/AppIcon.cs) | 从内嵌 ICO 资源加载图标，设置主窗口和 HUD 弹窗的窗口图标 |
 | [MainForm.Runtime.cs](../src/TongaPilot.App/MainForm.Runtime.cs) | 启动/附加、路径确认、等待/注入、端口发现、RCON |
-| [MainForm.Settings.cs](../src/TongaPilot.App/MainForm.Settings.cs) | 设置字段、语言选择、DLL 哈希缓存、诊断、路径/日志打开 |
+| [MainForm.Settings.cs](../src/TongaPilot.App/MainForm.Settings.cs) | 设置字段、启动器更新仓库/自动检查、语言选择、DLL 哈希缓存、诊断、路径/日志打开 |
 | [AppPage.cs](../src/TongaPilot.App/AppPage.cs)、[AppPageRegistry.cs](../src/TongaPilot.App/AppPageRegistry.cs)、[PageCatalog.cs](../src/TongaPilot.App/PageCatalog.cs) | 页面契约、生命周期/注册表、页面组装 |
 | [ILauncherHost.cs](../src/TongaPilot.App/ILauncherHost.cs)、[PageIds.cs](../src/TongaPilot.App/PageIds.cs)、[PageContracts.cs](../src/TongaPilot.App/PageContracts.cs) | 页面共享接口、页面 id、链接/目录契约 |
 | [MapModeOptions.cs](../src/TongaPilot.App/MapModeOptions.cs)、[DirectoryStatus.cs](../src/TongaPilot.App/DirectoryStatus.cs) | 在线/LAN 中立的地图模式建议和目录状态 |
@@ -402,12 +413,11 @@
 | [ServerRegionCatalog.cs](../src/TongaPilot.App/ServerRegionCatalog.cs) | 公共目录地区代码/名称的本地化显示映射 |
 | [UiTextBox.cs](../src/TongaPilot.App/UiTextBox.cs)、[UiNumericUpDown.cs](../src/TongaPilot.App/UiNumericUpDown.cs)、[HudComboBox.cs](../src/TongaPilot.App/HudComboBox.cs)、[HudListView.cs](../src/TongaPilot.App/HudListView.cs)、[HudBadge.cs](../src/TongaPilot.App/HudBadge.cs) | HUD 切角输入框（原生 EDIT 子控件、cue banner）、HUD 数字输入/微调按钮、HUD 自绘下拉框、原生双缓冲列表、只读状态徽标 |
 | [HudRichListView.cs](../src/TongaPilot.App/HudRichListView.cs)、[ServerListPainter.cs](../src/TongaPilot.App/ServerListPainter.cs)、[ServerRowPresentation.cs](../src/TongaPilot.App/ServerRowPresentation.cs)、[MapThumbnailCache.cs](../src/TongaPilot.App/MapThumbnailCache.cs) | 服务器富行列表、单元格/徽标/地图牌绘制、行展示模型和内嵌地图缩略图缓存 |
-| [Assets/maps/SOURCE.md](../src/TongaPilot.App/Assets/maps/SOURCE.md) | 内嵌 BFV 地图缩略图的来源、转码和许可说明 |
 | [UiMessageBox.cs](../src/TongaPilot.App/UiMessageBox.cs)、[UiPrompt.cs](../src/TongaPilot.App/UiPrompt.cs)、[HudDialog.cs](../src/TongaPilot.App/HudDialog.cs) | HUD 弹窗和输入框 |
 | [LauncherTabControl.cs](../src/TongaPilot.App/LauncherTabControl.cs) | 页面容器，页签条不绘制 |
 | [LauncherBackdrop.cs](../src/TongaPilot.App/LauncherBackdrop.cs) | 全局背景与 HUD 叠加 |
 | [LauncherLocalization.cs](../src/TongaPilot.Core/LauncherLocalization.cs) | 语言规范化、词典合并和翻译 |
-| [en-US.json](../src/TongaPilot.Core/Localization/en-US.json)、[en-US.lan.json](../src/TongaPilot.Core/Localization/en-US.lan.json)、[en-US.online.json](../src/TongaPilot.Core/Localization/en-US.online.json)、[en-US.tools.json](../src/TongaPilot.Core/Localization/en-US.tools.json)、[en-US.bots.json](../src/TongaPilot.Core/Localization/en-US.bots.json)、[en-US.help.json](../src/TongaPilot.Core/Localization/en-US.help.json) | 共享/功能区/工具页/人机/帮助英文词典 |
+| [en-US.json](../src/TongaPilot.Core/Localization/en-US.json)、[en-US.lan.json](../src/TongaPilot.Core/Localization/en-US.lan.json)、[en-US.online.json](../src/TongaPilot.Core/Localization/en-US.online.json)、[en-US.tools.json](../src/TongaPilot.Core/Localization/en-US.tools.json)、[en-US.bots.json](../src/TongaPilot.Core/Localization/en-US.bots.json)、[en-US.help.json](../src/TongaPilot.Core/Localization/en-US.help.json)、[en-US.update.json](../src/TongaPilot.Core/Localization/en-US.update.json) | 共享/功能区/工具页/人机/帮助/启动器更新英文词典 |
 
 ## Bot 行为页
 

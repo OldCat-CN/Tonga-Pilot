@@ -13,9 +13,17 @@
       <stop offset="0.45" stop-color="#FF9A41"/>
       <stop offset="1" stop-color="#E4551B"/>
     </linearGradient>
+    <linearGradient id="underline" gradientUnits="userSpaceOnUse" x1="24" y1="120" x2="862.4" y2="120">
+      <stop offset="0" stop-color="#34D2EA"/>
+      <stop offset="0.34" stop-color="#34D2EA"/>
+      <stop offset="0.44" stop-color="#8FE9F2"/>
+      <stop offset="0.50" stop-color="#FFE9C4"/>
+      <stop offset="0.56" stop-color="#FFB15C"/>
+      <stop offset="0.66" stop-color="#F58A33"/>
+      <stop offset="1" stop-color="#F27C2B"/>
+    </linearGradient>
   </defs>
-  <path d="M24.00 120.00H543.81" stroke="#34D2EA" stroke-width="2.5" stroke-linecap="square"/>
-  <path d="M549.81 120.00H862.40" stroke="#F27C2B" stroke-width="2.5" stroke-linecap="square"/>
+  <path d="M24.00 120.00H862.40" stroke="url(#underline)" stroke-width="2.5" stroke-linecap="square"/>
   <g transform="translate(24.00 0) skewX(-6)" stroke="#03101A" stroke-width="7" stroke-linejoin="round" paint-order="stroke">
     <path d="M26.88 33.8H1.8V20H68.28V33.8H43.2V104H26.88Z" fill="url(#cyan)"/>
     <path d="M80.68 90.2V33.8L94.48 20H137.68L151.48 33.8V90.2L137.68 104H94.48ZM129.04 90.08 135.16 83.96V40.04L129.04 33.92H103.12L97 40.04V83.96L103.12 90.08Z" fill="url(#cyan)"/>

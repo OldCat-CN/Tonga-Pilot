@@ -75,6 +75,12 @@ internal static partial class Program
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
+        await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
+        await RunAsync("launcher update manifest validation", LauncherUpdateManifestValidation);
+        await RunAsync("launcher update client download", LauncherUpdateClientDownload);
+        await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
+        await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
+        await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

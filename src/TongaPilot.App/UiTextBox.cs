@@ -19,6 +19,7 @@ internal sealed class UiTextBox : UserControl
     private readonly InnerTextBox _edit;
     private string _hintText = string.Empty;
     private bool _hovered;
+    private bool _displayOnly;
 
     public UiTextBox()
     {
@@ -113,6 +114,28 @@ internal sealed class UiTextBox : UserControl
     {
         get => _edit.ReadOnly;
         set => _edit.ReadOnly = value;
+    }
+
+    /// <summary>
+    /// Marks a multiline text box as a read-only display surface: it forces
+    /// native read-only input, leaves the Tab order, and keeps the plate in
+    /// its normal surface/border colors so it does not look like an input.
+    /// Mouse selection, copying and scrolling remain available.
+    /// </summary>
+    public bool DisplayOnly
+    {
+        get => _displayOnly;
+        set
+        {
+            if (_displayOnly == value)
+                return;
+            _displayOnly = value;
+            if (value)
+                _edit.ReadOnly = true;
+            _edit.TabStop = !value;
+            RefreshEditColors();
+            Invalidate();
+        }
     }
 
     public bool AcceptsReturn
@@ -335,7 +358,7 @@ internal sealed class UiTextBox : UserControl
     /// </summary>
     private void RefreshEditColors()
     {
-        _edit.BackColor = _edit.Focused
+        _edit.BackColor = _edit.Focused && !_displayOnly
             ? UiTheme.InputSurfaceFocus
             : (Enabled ? UiTheme.InputSurface : UiTheme.InputDisabled);
         _edit.ForeColor = Enabled ? ForeColor : UiTheme.DisabledText;
@@ -360,14 +383,14 @@ internal sealed class UiTextBox : UserControl
     {
         if (!Enabled)
             return UiTheme.InputDisabled;
-        return _edit.Focused ? UiTheme.InputSurfaceFocus : UiTheme.InputSurface;
+        return _edit.Focused && !_displayOnly ? UiTheme.InputSurfaceFocus : UiTheme.InputSurface;
     }
 
     private Color GetBorderColor()
     {
         if (!Enabled)
             return UiTheme.DisabledText;
-        return _edit.Focused || _hovered ? UiTheme.AccentBorder : UiTheme.InputBorder;
+        return !_displayOnly && (_edit.Focused || _hovered) ? UiTheme.AccentBorder : UiTheme.InputBorder;
     }
 
     /// <summary>
@@ -399,17 +422,20 @@ internal sealed class UiTextBox : UserControl
             if (!Multiline || ScrollBars == ScrollBars.None)
                 return;
 
-            // Applying the Explorer scrollbar theme to a freshly created EDIT
-            // window is undone by the control's own theme update. Re-apply it
-            // after the handle is live, then restore the HUD edit colors; the
-            // two-step order is what keeps white text and dark scrollbars.
+            // Applying the Explorer theme to a freshly created EDIT window is
+            // undone by the control's own theme update. Re-apply it after the
+            // handle is live, then restore the HUD edit colors; the two-step
+            // order is what keeps white text and dark scrollbars. Multiline
+            // edits deliberately use the no-sub-ID form: the "ScrollBar"
+            // sub-ID variant drops the shifted text on partial scrolls and
+            // only paints the newly exposed strip.
             try
             {
                 BeginInvoke((Action)(() =>
                 {
                     if (IsDisposed || !IsHandleCreated)
                         return;
-                    UiTheme.ApplyDarkScrollBarTheme(this);
+                    UiTheme.ApplyDarkEditTheme(this);
                     _owner.RefreshEditColors();
                 }));
             }

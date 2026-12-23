@@ -85,20 +85,19 @@ public sealed partial class MainForm
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            ColumnCount = 3,
+            ColumnCount = 2,
             RowCount = 1,
             BackColor = Color.Transparent,
             Padding = new Padding(18, 12, 18, 14)
         };
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 780));
-        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 62));
+        root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 38));
         root.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         var heroCard = new LauncherCardPanel
         {
             Dock = DockStyle.Fill,
-            Margin = new Padding(0),
+            Margin = new Padding(0, 0, 6, 0),
             Padding = new Padding(30, 26, 30, 24),
             CardColor = Color.FromArgb(178, 2, 9, 16),
             BorderColor = UiTheme.CardBorder
@@ -181,7 +180,7 @@ public sealed partial class MainForm
             BackColor = Color.Transparent,
             ForeColor = UiTheme.TextPrimary,
             Font = UiTheme.SubtitleFont,
-            MaximumSize = new Size(640, 0),
+            MaximumSize = new Size(520, 0),
             Margin = new Padding(0, 0, 0, 18)
         }, 0, row++);
 
@@ -259,7 +258,7 @@ public sealed partial class MainForm
             BackColor = Color.Transparent,
             ForeColor = UiTheme.TextPrimary,
             Font = UiTheme.BodyFont,
-            MaximumSize = new Size(610, 0),
+            MaximumSize = new Size(520, 0),
             Text = "准备就绪。点击“启动游戏”。",
             Margin = new Padding(0, 0, 0, 0)
         };
@@ -294,7 +293,7 @@ public sealed partial class MainForm
             BackColor = Color.Transparent,
             ForeColor = UiTheme.TextMuted,
             Font = UiTheme.BodyFont,
-            MaximumSize = new Size(520, 0),
+            MaximumSize = new Size(460, 0),
             Margin = new Padding(0, 5, 12, 0),
             UseMnemonic = false
         }, 0, 1);
@@ -328,7 +327,14 @@ public sealed partial class MainForm
         }, 0, row);
 
         heroCard.Controls.Add(hero);
-        root.Controls.Add(heroCard, 1, 0);
+        root.Controls.Add(heroCard, 0, 0);
+
+        _launcherUpdateCard = new LauncherUpdateCard
+        {
+            Margin = new Padding(6, 0, 0, 0)
+        };
+        InitializeLauncherUpdateCard();
+        root.Controls.Add(_launcherUpdateCard, 1, 0);
         page.Controls.Add(root);
         return page;
     }
@@ -924,7 +930,7 @@ public sealed partial class MainForm
 
     private async Task StartGameAsync()
     {
-        if (_botPluginOperationRunning || _backgroundCleanupRunning)
+        if (_botPluginOperationRunning || _backgroundCleanupRunning || _launcherUpdateOperationRunning)
             return;
 
         _startGameButton.Enabled = false;
@@ -1211,8 +1217,11 @@ public sealed partial class MainForm
 
     private async Task CleanupBackgroundProcessesAsync()
     {
-        if (_closing || IsDisposed || _backgroundCleanupRunning || _botPluginOperationRunning)
+        if (_closing || IsDisposed || _backgroundCleanupRunning || _botPluginOperationRunning ||
+            _launcherUpdateOperationRunning)
+        {
             return;
+        }
         if (_launchWaitCts is null && !_startGameButton.Enabled)
         {
             UiMessageBox.Show(this,

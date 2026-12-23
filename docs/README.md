@@ -1,6 +1,6 @@
 # 文档目录说明
 
-`doc/` 根目录只保留面向当前代码的**整体设计与实现文档**。历史过程资料、版本实施过程和验证记录统一放在 [development/](development/README.md)。
+`docs/` 根目录只保留面向当前代码的**整体设计与实现文档**。历史过程资料、版本实施过程和验证记录统一放在 [development/](development/README.md)。
 
 ## 当前设计文档
 
@@ -37,5 +37,6 @@
 
 - 项目总说明：[README.md](../README.md)
 - AGENTS 协作规范：[AGENTS.md](../AGENTS.md)
+- 玩家向版本更新说明：[releases/版本更新说明.md](releases/版本更新说明.md)（发布说明汇总；各版本的完整发布说明在 `releases/` 下，供 GitHub Release 和 `update-manifest.json` 使用）
 - 运行时伴随文件说明：[runtime/README.md](../runtime/README.md)
 - 运行时 LAN 补丁构建说明：[tools/TongaLanPatch/README.md](../tools/TongaLanPatch/README.md)

@@ -336,9 +336,7 @@ function Invoke-TongaPilotUiSmokeFile {
     Write-TongaPilotStep "${prefix}UI smoke test"
 
     Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test') -TimeoutSeconds $TimeoutSeconds
-    Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test', '--ui-smoke-tab=1') -TimeoutSeconds $TimeoutSeconds
-    Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test', '--ui-smoke-tab=2') -TimeoutSeconds $TimeoutSeconds
-    Write-TongaPilotSuccess "${prefix}UI smoke tests passed"
+    Write-TongaPilotSuccess "${prefix}UI smoke test passed"
 }
 
 function Invoke-TongaPilotUiSmoke {
@@ -368,6 +366,7 @@ function Get-TongaPilotPublishTargets {
             Name                 = 'Tonga-Pilot'
             SelfContained        = $false
             IncludeNativeLibraries = $false
+            UpdateFlavor         = 'framework-dependent'
         }
     }
     if ($Mode -eq 'Both' -or $Mode -eq 'SelfContained') {
@@ -375,6 +374,7 @@ function Get-TongaPilotPublishTargets {
             Name                 = 'Tonga-Pilot-selfcontained'
             SelfContained        = $true
             IncludeNativeLibraries = $true
+            UpdateFlavor         = 'self-contained'
         }
     }
 
@@ -489,6 +489,7 @@ function Invoke-TongaPilotPublish {
         if ($target.IncludeNativeLibraries) {
             $publishArguments += '-p:IncludeNativeLibrariesForSelfExtract=true'
         }
+        $publishArguments += "-p:LauncherUpdateFlavor=$($target.UpdateFlavor)"
         $publishArguments += @('-o', $distDirectory)
         $publishArguments += $scmArguments
 

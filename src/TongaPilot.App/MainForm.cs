@@ -63,7 +63,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Queue<Action>? _shellBuildSteps;
     private System.Windows.Forms.Timer? _shellBuildTimer;
     private TaskCompletionSource<bool>? _shellReadyCompletion;
-    private int _pendingSmokeTabIndex = -1;
+    private bool _uiSmokeTest;
+    private IReadOnlyList<string> _uiSmokePageIds = Array.Empty<string>();
     private readonly Queue<TongaLink> _pendingLinks = new();
     private int _botPluginLocalInspectVersion;
     private PagePrewarmer? _prewarmer;
@@ -743,16 +744,82 @@ public sealed partial class MainForm : Form, ILauncherHost
         };
     }
 
-    internal void SelectTabForSmokeTest(int index)
+    /// <summary>
+    /// Enables the automatic UI smoke flow. The flow waits for the real shell
+    /// (no fixed startup timer), shows the requested shell pages in order and
+    /// closes. The default sequence covers the start, settings and help pages.
+    /// </summary>
+    internal void EnableUiSmokeTest(string[] arguments)
     {
-        if (!_shellInitialized)
+        _uiSmokeTest = true;
+        var ids = new List<string>();
+        foreach (var argument in arguments)
         {
-            _pendingSmokeTabIndex = index;
-            return;
+            if (!argument.StartsWith("--ui-smoke-page=", StringComparison.OrdinalIgnoreCase))
+                continue;
+            ids.AddRange(argument["--ui-smoke-page=".Length..].Split(
+                ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        }
+        _uiSmokePageIds = ids;
+    }
+
+    private IReadOnlyList<LauncherTabPage> ResolveUiSmokePages()
+    {
+        if (_uiSmokePageIds.Count == 0)
+        {
+            return new[]
+            {
+                _startTab,
+                _settingsTab,
+                _pages.Find(PageIds.Help)?.View
+                    ?? throw new InvalidOperationException("The help page is not available.")
+            };
         }
 
-        if (_tabs?.PageAt(index) is { } page)
-            SelectTab(page);
+        var pages = new List<LauncherTabPage>(_uiSmokePageIds.Count);
+        foreach (var id in _uiSmokePageIds)
+        {
+            LauncherTabPage? page = id.ToLowerInvariant() switch
+            {
+                "start" => _startTab,
+                PageIds.Settings => _settingsTab,
+                PageIds.Help => _pages.Find(PageIds.Help)?.View,
+                _ => null
+            };
+            pages.Add(page ?? throw new InvalidOperationException(
+                $"Unknown UI smoke page '{id}'. Use start, settings or help."));
+        }
+        return pages;
+    }
+
+    private async Task RunUiSmokeSequenceAsync()
+    {
+        try
+        {
+            var pages = ResolveUiSmokePages();
+            _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
+            foreach (var page in pages)
+            {
+                SelectTab(page);
+                if (!ReferenceEquals(_tabs.SelectedTab, page))
+                    throw new InvalidOperationException($"UI smoke test could not select page '{page.Text}'.");
+
+                Invalidate();
+                Update();
+                await Task.Delay(150);
+            }
+            _log.Info("UI smoke test: shell pages checked.");
+        }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            _log.Warn("UI smoke test failed: " + ex);
+        }
+        finally
+        {
+            if (!IsDisposed)
+                Close();
+        }
     }
 
     private void BindUiFromSources()
@@ -882,15 +949,14 @@ public sealed partial class MainForm : Form, ILauncherHost
         _shellInitialized = true;
         _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
 
-        var smokeIndex = _pendingSmokeTabIndex;
-        _pendingSmokeTabIndex = -1;
-        if (smokeIndex >= 0)
-            SelectTabForSmokeTest(smokeIndex);
-
         // Heavy disk/network work starts only after the shell is on screen and
-        // pumping messages.
-        _ = DiscoverGamePathAsync();
-        RefreshBotPluginLocalState();
+        // pumping messages. UI smoke only needs the shell and its pages, so it
+        // skips the game/plugin scans and the network update check.
+        if (!_uiSmokeTest)
+        {
+            _ = DiscoverGamePathAsync();
+            RefreshBotPluginLocalState();
+        }
         RequestBackdropRefresh();
 
         var completion = _shellReadyCompletion;
@@ -1054,6 +1120,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (_closing)
             return;
 
+        if (_uiSmokeTest)
+        {
+            await RunUiSmokeSequenceAsync();
+            return;
+        }
+
+        ShowLauncherUpdateResultIfAny();
+        CleanupLauncherUpdateCache();
+        if (_settings.AutoCheckLauncherUpdates)
+            _ = CheckLauncherUpdatesAsync(manual: false);
         _ = CheckBotPluginUpdatesAsync(manual: false);
 
         SchedulePagePrewarm();
@@ -1272,6 +1348,7 @@ public sealed partial class MainForm : Form, ILauncherHost
                 _startGameButton.RefreshLocalization();
 
             _botPluginCard?.RefreshLanguage();
+            _launcherUpdateCard?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
             // map/mode selections. The shell never touches page controls.
@@ -1312,6 +1389,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         {
             if (!_closing && !TryValidateBotPluginRepository(showError: true))
                 return false;
+            if (!_closing && !TryValidateLauncherUpdateRepository(showError: true))
+                return false;
 
             var previousRepository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
             var repository = previousRepository;
@@ -1328,14 +1407,45 @@ public sealed partial class MainForm : Form, ILauncherHost
                 return false;
             }
 
+            var previousLauncherUpdateRepository =
+                LauncherUpdateRepository.Resolve(_settings.LauncherUpdateRepositoryUrl);
+            var launcherUpdateRepository = previousLauncherUpdateRepository;
+            if (LauncherUpdateRepository.TryParse(_launcherUpdateRepositoryBox.Text,
+                    out var parsedLauncherUpdateRepository) &&
+                parsedLauncherUpdateRepository is not null)
+            {
+                launcherUpdateRepository = parsedLauncherUpdateRepository;
+            }
+            var launcherUpdateRepositoryChanged = !string.Equals(
+                previousLauncherUpdateRepository.Url,
+                launcherUpdateRepository.Url,
+                StringComparison.OrdinalIgnoreCase);
+            if (launcherUpdateRepositoryChanged && _launcherUpdateOperationRunning && !_closing)
+            {
+                UiMessageBox.Show(this,
+                    Loc.T("启动器更新操作进行中，请完成后再更换更新仓库。"),
+                    Loc.T("更新仓库"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return false;
+            }
+            var autoCheckLauncherUpdates = _launcherUpdateAutoCheck.Checked;
+            var autoCheckLauncherUpdatesChanged =
+                autoCheckLauncherUpdates != _settings.AutoCheckLauncherUpdates;
+
             _settings.BfvPath = _bfvPathBox.Text.Trim();
             _settings.TongaDllPath = _dllPathBox.Text.Trim();
             _settings.BotPluginRepositoryUrl = repository.Url;
+            _settings.LauncherUpdateRepositoryUrl = launcherUpdateRepository.Url;
+            _settings.AutoCheckLauncherUpdates = autoCheckLauncherUpdates;
             _settings.ControlHost = string.IsNullOrWhiteSpace(_controlHostBox.Text) ? "127.0.0.1" : _controlHostBox.Text.Trim();
             _settings.ControlPort = (int)_controlPortNumeric.Value;
             _settings.RconAuthTimeoutSeconds = (int)_rconAuthTimeoutNumeric.Value;
             if (!_closing && !string.Equals(_botPluginRepositoryBox.Text, repository.Url, StringComparison.Ordinal))
                 _botPluginRepositoryBox.Text = repository.Url;
+            if (!_closing && !string.Equals(_launcherUpdateRepositoryBox.Text,
+                    launcherUpdateRepository.Url, StringComparison.Ordinal))
+            {
+                _launcherUpdateRepositoryBox.Text = launcherUpdateRepository.Url;
+            }
             _pages.SaveToSettings();
             _settings.MaxPages = Math.Clamp(_settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
             _settings.Save(_paths.LauncherSettingsPath);
@@ -1345,6 +1455,13 @@ public sealed partial class MainForm : Form, ILauncherHost
                     OnBotPluginRepositoryChanged();
                 else
                     RefreshBotPluginLocalState();
+                if (launcherUpdateRepositoryChanged)
+                    OnLauncherUpdateRepositoryChanged();
+                else if (autoCheckLauncherUpdates && autoCheckLauncherUpdatesChanged &&
+                         !_launcherUpdateOperationRunning)
+                {
+                    _ = CheckLauncherUpdatesAsync(manual: false);
+                }
             }
             return true;
         }
@@ -1357,7 +1474,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (_shellInitialized && !_closing && !_pages.ConfirmClose())
+        if (!_launcherUpdateApplying && _shellInitialized && !_closing && !_pages.ConfirmClose())
         {
             e.Cancel = true;
             return;
@@ -1375,6 +1492,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         _prewarmer = null;
         if (_shellInitialized)
             SaveLauncherSettingsFromUi();
+        DisposeLauncherUpdateResources();
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
         _joinedRoom.Clear();

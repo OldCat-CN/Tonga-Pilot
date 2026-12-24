@@ -98,6 +98,12 @@ internal sealed class StartPageCanvas : Control
         stateRoot.Visible = false;
         Controls.Add(stateRoot);
         _notes.Parent?.Controls.Remove(_notes);
+        // The original card layout used Dock=Fill. Leaving that on a child of
+        // this canvas lets the WinForms layout engine stretch the editor over
+        // the whole page during an interactive resize; the canvas positions it
+        // explicitly from CanvasNotesBounds instead.
+        _notes.Dock = DockStyle.None;
+        _notes.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         Controls.Add(_notes);
         _notes.Visible = true;
         _notes.TabStop = false;
@@ -505,7 +511,20 @@ internal sealed class StartPageCanvas : Control
         var notesBounds = _launcherUpdateCard.CanvasNotesBounds;
         _notes.Visible = notesBounds.Width > 2f && notesBounds.Height > 2f;
         if (_notes.Visible)
-            _notes.Bounds = Rectangle.Round(notesBounds);
+        {
+            var target = Rectangle.Round(notesBounds);
+            if (UiInteractiveResize.IsActive && _notes.Width > 2 && _notes.Height > 2)
+            {
+                // Keep the native overlay's size fixed while dragging; moving
+                // it does not require the EDIT to reflow or repaint its plate.
+                // The final bounds are applied from UiInteractiveResize.Ended.
+                _notes.Location = target.Location;
+            }
+            else
+            {
+                _notes.Bounds = target;
+            }
+        }
 
         if (_focusedAction is { } focused && !IsEnabled(focused))
             _focusedAction = FirstEnabledAction();

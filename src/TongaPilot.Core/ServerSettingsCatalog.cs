@@ -221,12 +221,17 @@ public static class ServerSettingsCatalog
 
     private static readonly ServerSettingDefinition[] Definitions =
     {
-        // Official Classes (BFV order: Assault, Medic, Support, Recon).
-        Bool("SyncedBFSettings.Kit3Enabled", Classes, "突击兵", "kits", "assault", true),
-        Bool("SyncedBFSettings.Kit4Enabled", Classes, "医疗兵", "kits", "medic", true),
-        Bool("SyncedBFSettings.Kit2Enabled", Classes, "支援兵", "kits", "support", true),
-        Bool("SyncedBFSettings.Kit1Enabled", Classes, "侦察兵", "kits", "scouts", true,
-            availability: ServerSettingAvailability.MappingUnverified),
+        // Preserve profile IDs from earlier releases. BFV build 3635338 uses
+        // Kit1=Assault, Kit2=Medic, Kit3=Support, Kit4=Recon. V9's legacy JSON
+        // labels use BF1 names for those offsets, so its aliases also differ.
+        Bool("SyncedBFSettings.Kit3Enabled", Classes, "突击兵", "kits", "scouts", true,
+            rawKey: "SyncedBFSettings.Kit1Enabled"),
+        Bool("SyncedBFSettings.Kit4Enabled", Classes, "医疗兵", "kits", "support", true,
+            rawKey: "SyncedBFSettings.Kit2Enabled"),
+        Bool("SyncedBFSettings.Kit2Enabled", Classes, "支援兵", "kits", "assault", true,
+            rawKey: "SyncedBFSettings.Kit3Enabled"),
+        Bool("SyncedBFSettings.Kit1Enabled", Classes, "侦察兵", "kits", "medic", true,
+            rawKey: "SyncedBFSettings.Kit4Enabled"),
 
         // Official Gadgets: BFV exposes individual gadget toggles and a master
         // switch. Legacy TONGA only reported the master switch; official-category

@@ -47,7 +47,7 @@ class ResetTests(unittest.TestCase):
 
     def setUp(self):
         cpu = self.cpu = Uc(UC_ARCH_X86, UC_MODE_64)
-        cpu.mem_map(BASE, 0x910000)
+        cpu.mem_map(BASE, struct.unpack_from("<I", self.image, self.pe.opt + 56)[0])
         for section in self.pe.sections:
             start = section["ptr"]
             cpu.mem_write(BASE + section["va"], self.image[start:start + section["size"]])

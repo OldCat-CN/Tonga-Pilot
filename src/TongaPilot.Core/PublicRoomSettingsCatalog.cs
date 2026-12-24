@@ -28,10 +28,12 @@ public static class PublicRoomSettingsCatalog
 {
     private static readonly PublicRoomRuleDefinition[] Definitions =
     {
-        new(ServerSettingGroup.Classes, "突击兵", "kits", "assault", PublicRoomRuleKind.Boolean),
-        new(ServerSettingGroup.Classes, "医疗兵", "kits", "medic", PublicRoomRuleKind.Boolean),
-        new(ServerSettingGroup.Classes, "支援兵", "kits", "support", PublicRoomRuleKind.Boolean),
-        new(ServerSettingGroup.Classes, "侦察兵", "kits", "scouts", PublicRoomRuleKind.Boolean),
+        // V9 publishes BF1 labels for BFV Kit1..Kit4. Interpret by the
+        // underlying offsets, matching the local legacy readback aliases.
+        new(ServerSettingGroup.Classes, "突击兵", "kits", "scouts", PublicRoomRuleKind.Boolean),
+        new(ServerSettingGroup.Classes, "医疗兵", "kits", "support", PublicRoomRuleKind.Boolean),
+        new(ServerSettingGroup.Classes, "支援兵", "kits", "assault", PublicRoomRuleKind.Boolean),
+        new(ServerSettingGroup.Classes, "侦察兵", "kits", "medic", PublicRoomRuleKind.Boolean),
 
         new(ServerSettingGroup.Gadgets, "兵种配备（总开关）", "weapons", "class gadgets", PublicRoomRuleKind.Boolean),
 

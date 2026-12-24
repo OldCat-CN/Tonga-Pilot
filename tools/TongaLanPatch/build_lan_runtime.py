@@ -72,6 +72,9 @@ class Coff:
             at = 20 + i * 40
             raw, _, _, size, ptr, rel, _, nr, _, _ = struct.unpack_from("<8sIIIIIIHHI", self.data, at)
             name = raw.rstrip(b"\0").decode()
+            if name.startswith("/") and name[1:].isdigit():
+                pos = strings + int(name[1:])
+                name = self.data[pos:self.data.index(b"\0", pos)].decode()
             relocations = [struct.unpack_from("<IIH", self.data, rel + j * 10) for j in range(nr)]
             self.sections[i + 1] = {
                 "name": name,

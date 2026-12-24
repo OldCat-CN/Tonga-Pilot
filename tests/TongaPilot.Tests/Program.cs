@@ -63,6 +63,7 @@ internal static partial class Program
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
+        await RunAsync("BFV kit mapping and existing profile compatibility", ServerSettingsKitMapping);
         await RunAsync("server rules editor has one control per value", ServerRulesEditorSurfaces);
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
         await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
@@ -2085,8 +2086,7 @@ internal static partial class Program
               ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue("weapons/self-loading rifles", out var legacySemiAuto) &&
               legacySemiAuto.Key == "SyncedBFSettings.EnableSemiAutoRifle",
             "legacy TONGA runtime fields must remain available as compatibility aliases");
-        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
-              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].IsMappingUnverified &&
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"].IsMappingUnverified,
             "known mapping-uncertain fields must be marked");
         Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].Source == ServerSettingSource.TongaExtension &&
@@ -2247,6 +2247,60 @@ internal static partial class Program
             try { Directory.Delete(root, true); } catch { }
         }
 
+        return Task.CompletedTask;
+    }
+
+    private static Task ServerSettingsKitMapping()
+    {
+        var profileKeys = new[] { "Kit3Enabled", "Kit4Enabled", "Kit2Enabled", "Kit1Enabled" };
+        var nativeKeys = new[] { "Kit1Enabled", "Kit2Enabled", "Kit3Enabled", "Kit4Enabled" };
+        var gameSettings = new[] { "Assault", "Medic", "Support", "Scout" };
+        var legacyFields = new[] { "scouts", "support", "assault", "medic" };
+        for (var disabled = 0; disabled < 4; disabled++)
+        {
+            var profile = ServerSettingsProfile.CreateDefault();
+            // Existing JSON profiles retain their earlier UI meaning.
+            profile.Values["SyncedBFSettings." + profileKeys[disabled]] = "0";
+            profile.Normalize();
+            var text = profile.FormatRuntimeText();
+            var imported = ServerSettingsProfile.FromDocument(ServerSettingsDocument.Parse(profile.FormatText()));
+            var legacy = new JsonObject();
+            var official = new JsonObject();
+            for (var i = 0; i < 4; i++)
+            {
+                var definition = ServerSettingsCatalog.ByKey["SyncedBFSettings." + profileKeys[i]];
+                var value = i != disabled;
+                var rawKey = "SyncedBFSettings." + nativeKeys[i];
+                Check(definition.RawKey == rawKey && ServerSettingsCatalog.ByRawKey[rawKey] == definition,
+                    "kit native raw key must match BFV's index");
+                Check(!definition.IsMappingUnverified && definition.LegacyRuntimeKey == "kits/" + legacyFields[i],
+                    "kit legacy aliases must follow V9 offsets");
+                var publicDefinition = PublicRoomSettingsCatalog.All.Single(item =>
+                    item.Group == ServerSettingGroup.Classes && item.Label == definition.Label);
+                Check(publicDefinition.GroupKey == "kits" && publicDefinition.FieldKey == legacyFields[i],
+                    "public V9 kit fields must use the same native class mapping");
+                Check(text.Split('\n').Contains(rawKey + (value ? " 1" : " 0")) &&
+                      text.Split('\n').Contains("GameSettings.Generic_Enable" + gameSettings[i] + "Kit" + (value ? " 1" : " 0")),
+                    "kit raw and GameSettings lines must select the same class");
+                Check(profile.GetBoolean(definition) == value && imported.GetBoolean(definition) == value,
+                    "existing profile meaning and raw document round-trip must agree");
+                legacy[legacyFields[i]] = value;
+                official["Generic_Enable" + gameSettings[i] + "Kit"] = value;
+            }
+            Check(RuntimeSettingsSnapshot.TryCreate(new RconMessage(new JsonObject
+                { ["settings"] = new JsonObject { ["kits"] = legacy } }), out var legacySnapshot),
+                "legacy kit snapshot must parse");
+            Check(RuntimeSettingsSnapshot.TryCreate(new RconMessage(new JsonObject
+                { ["settings"] = new JsonObject { ["official"] = new JsonObject { ["classes"] = official } } }), out var snapshot),
+                "official kit snapshot must parse");
+            for (var i = 0; i < 4; i++)
+            {
+                var definition = ServerSettingsCatalog.ByKey["SyncedBFSettings." + profileKeys[i]];
+                Check(legacySnapshot.TryGetBoolean(definition, out var oldValue) && oldValue == (i != disabled) &&
+                      snapshot.TryGetBoolean(definition, out var newValue) && oldValue == newValue,
+                    "legacy and official kit snapshots must agree with BFV");
+            }
+        }
         return Task.CompletedTask;
     }
 

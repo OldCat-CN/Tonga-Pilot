@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复和 GameSettings 写入/回读钩子的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读和装备禁用部署修复的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。
 
 ## 基线
 
@@ -10,8 +10,9 @@
 - LAN 阶段的输出也是专长修复的输入，取自 0.25.1 提交 `b8ff473` 的 `runtime/Tonga.dll`，9,427,968 字节，SHA-256 为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`。
 - 两阶段（LAN + 专长重置）的中间输出为 **9,430,528** 字节，SHA-256：
   `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`。
-- 追加 GameSettings 写入与官方分类 `mainsettings` 回读钩子后的最终输出为 **9,434,624** 字节，SHA-256：
+- 追加 GameSettings 写入与官方分类 `mainsettings` 回读钩子后的第三阶段输出为 **9,434,624** 字节，SHA-256：
   `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。
+- 1.3.2 部署与名单修复的最终输出为 **9,437,184** 字节，SHA-256 为 `0BBA5F4C1D1C41C1B49054F36C561B72EC779C26CDCA5393B4B7798D3420A7EA`。
 
 ## LAN 补丁行为
 
@@ -113,6 +114,25 @@ gcc -O2 -mno-red-zone -fno-stack-protector -fno-ident `
 
 GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName`/`SettingType` 为准；本目录的 49 个镜像节点均已与该资产清单核对。最终输出按启动器官方分类返回 47 个官方字段；构建工具会校验基础哈希、两个设置调用点与 `mainsettings` 序列化调用点的原始字节、最终 PE 布局和全部调用目标回读。
 
+## 1.3.2 装备禁用与部署请求
+
+第四阶段以第三阶段输出为输入，使用 Clang 18.1.8 的 `x86_64-w64-windows-gnu` 目标编译 `restrictions_runtime.c`，向 `.tglan` 追加代码与只读字符串。构建脚本校验完整输入哈希、PE 布局、装备注册 CALL 的原目标、REL32 重定位和允许变更的字节范围。COFF 读取器同时支持短节名与字符串表长节名。
+
+```text
+python -B tools/TongaLanPatch/build_restrictions_runtime.py --base Tonga-V9-LAN-reset-GameSettings.dll --output runtime/Tonga.dll --compiler <path-to-clang.exe>
+python -B tools/TongaLanPatch/test_restrictions_runtime.py
+python -B tools/TongaLanPatch/test_talent_reset.py
+```
+
+测试使用 Unicorn 2.1.4，仅作为开发机离线测试依赖，不加入启动器或发布包。
+
+- 装备注册 CALL 位于运行时 RVA `0x2941C0`。新 wrapper 先保留原注册，再校验四个 BFV 函数入口和五个调用点，注册装备限制、步兵构造、载具构造、名单状态四个钩子。V9 继续统一启用钩子，原有专长注册与跳转保持不变。
+- 只在确认的部署构造路径启用禁用品移除，并在三个原生移除检查中把禁止结果 1 转为移除结果 2。服务器限制函数在其他位置的结果保持原样，库存和存档流程保持不变。
+- 名单钩子在原生调度完成后，对禁用品收紧可选择输出。覆盖武器、道具、兵种和陆空载具 kit。界面绑定、原生刷新、其他载具类别及不同客户端的限制见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
+- 新增 27 项离线测试通过，原有专长重置 27 项继续通过。两次独立构建的最终文件大小和哈希一致。
+
+最终 `.tglan` 虚拟大小为 `0x2609`，原始大小为 `0x2800`，`SizeOfImage` 为 `0x911000`。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。
+
 ## 离线桩测试
 
 `test_lan_runtime.c` 直接链接 `lan_runtime.c`，用伪造的运行时 root/session 验证：
@@ -135,7 +155,7 @@ tools\TongaLanPatch\test_lan_runtime.exe
 ## 离线验证范围
 
 - 离线验证覆盖：基线哈希校验、输出 PE 结构、`.tglan` 节、两个 LAN `lea` 目标、两个设置执行 `lea` 目标、无新增绝对重定位、C 桩的 host/client/回退/过期/目标匹配逻辑，以及 GameSettings 降序树、bool/int/float 写入和回退逻辑；`.tglan` 虚拟/原始节大小、`SizeOfCode`、`SizeOfImage`、两个设置调用点和 `mainsettings` 序列化调用目标会由 `build_gamesettings_runtime.py` 回读。
-- `.tglan` 代码未生成 `.pdata`/`.xdata`；专长重置会调用游戏原有处理函数，若发生跨帧异常展开可能缺少栈展开信息。
+- `.tglan` 代码未生成 `.pdata`/`.xdata`。专长重置及部署修复会调用游戏原有处理函数，跨帧异常展开缺少该部分栈展开信息。
 - 该补丁依赖 V9 的具体 RVA 和 BFV GameSettings 树地址；升级基线或 BFV 版本时必须重新逆向确认 `root`、session、worker、导入槽位、GameSettings 树/节点布局与字符串排序，并同步更新 `build_lan_runtime.py`、`build_talent_reset.py` 和 `build_gamesettings_runtime.py` 中的常量。GameSettings 节点名和类型同时以 `Gameplay/GameRemixerDatabase` 的资产清单核对。
 
 ## 许可与来源

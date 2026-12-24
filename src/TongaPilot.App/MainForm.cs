@@ -1354,6 +1354,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
             _botPluginCard?.RefreshLanguage();
             _launcherUpdateCard?.RefreshLanguage();
+            _startPageCanvas?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
             // map/mode selections. The shell never touches page controls.

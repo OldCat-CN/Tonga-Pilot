@@ -328,7 +328,7 @@ internal static class ControlPrewarm
         }
     }
 
-    private static bool IsOwnVisible(Control control)
+    internal static bool IsOwnVisible(Control control)
     {
         if (GetStateTarget is not { } target || VisibleStateArgs is null)
             return false;

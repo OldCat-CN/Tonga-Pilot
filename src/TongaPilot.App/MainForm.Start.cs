@@ -26,6 +26,7 @@ public sealed partial class MainForm
     }
 
     private BotPluginStatusCard _botPluginCard = null!;
+    private StartPageCanvas _startPageCanvas = null!;
     private BotPluginCheckState _botPluginCheckState;
     private BotPluginTargetInspection? _botPluginInspection;
     private BotPluginUpdateCheck? _botPluginLatestCheck;
@@ -335,7 +336,31 @@ public sealed partial class MainForm
         };
         InitializeLauncherUpdateCard();
         root.Controls.Add(_launcherUpdateCard, 1, 0);
-        page.Controls.Add(root);
+
+        // The visible start page is one custom-painted control. The original
+        // layout tree remains only as a hidden state holder so existing shell
+        // code can keep updating button/card properties; the multiline notes
+        // editor is moved into the canvas as the controlled native overlay.
+        page.AutoScroll = false;
+        root.Visible = false;
+        var canvas = new StartPageCanvas(
+            _startGameButton,
+            _startSettingsButton,
+            _updateBotsButton,
+            _cancelWaitButton,
+            _startStatusLabel,
+            _startupCleanupSection,
+            _cleanupProcessesButton,
+            _botPluginCard,
+            _launcherUpdateCard,
+            _launcherUpdateCard.NotesBox,
+            root)
+        {
+            Dock = DockStyle.Fill
+        };
+        page.Controls.Add(canvas);
+        canvas.BringToFront();
+        _startPageCanvas = canvas;
         return page;
     }
 
@@ -1408,9 +1433,12 @@ public sealed partial class MainForm
             : BfvLocator.DetectInstallKind(gamePath);
         var current = GetEffectiveLaunchMethod(gamePath);
         var steamAvailable = BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, installKind);
+        var anchor = _startPageCanvas is { IsDisposed: false }
+            ? _startPageCanvas.SplitButtonScreenBounds
+            : _startGameButton.RectangleToScreen(_startGameButton.ClientRectangle);
         var menu = new LaunchMethodMenu(
-            _startGameButton.RectangleToScreen(_startGameButton.ClientRectangle),
-            _startGameButton.DeviceDpi,
+            anchor,
+            _startPageCanvas is { IsDisposed: false } ? _startPageCanvas.DeviceDpi : _startGameButton.DeviceDpi,
             current,
             steamAvailable,
             _settings.CustomLaunchUri);
@@ -1424,7 +1452,10 @@ public sealed partial class MainForm
             if (_closing || IsDisposed)
                 return;
 
-            _startGameButton.Focus();
+            if (_startPageCanvas is { IsDisposed: false })
+                _startPageCanvas.FocusStartPrimary();
+            else
+                _startGameButton.Focus();
             if (BfvLaunchOptions.IsValidCustomUri(customUri) &&
                 !string.Equals(_settings.CustomLaunchUri, customUri, StringComparison.Ordinal))
             {

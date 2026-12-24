@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
 using System.Text;
@@ -57,11 +58,50 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     private long? _downloadTotal;
     private int? _progressPercent;
     private bool _progressActive;
+    private readonly List<StartPageButton> _canvasButtons = new();
+    private RectangleF _canvasContent;
+    private RectangleF _canvasHeader;
+    private RectangleF _canvasCheckButton;
+    private RectangleF _canvasVersionRow;
+    private RectangleF _canvasSourceRow;
+    private RectangleF _canvasReleaseButton;
+    private RectangleF _canvasNotesHeading;
+    private RectangleF _canvasUpdatedLabel;
+    private RectangleF _canvasNotesNotice;
+    private RectangleF _canvasProgress;
+    private RectangleF _canvasDetail;
+    private RectangleF _canvasUpdateButton;
+    private RectangleF _canvasCancelButton;
+    private RectangleF _canvasFooter;
+    private float _canvasScale = 1f;
 
     public event EventHandler? CheckRequested;
     public event EventHandler? UpdateRequested;
     public event EventHandler? CancelRequested;
     public event EventHandler? OpenReleaseRequested;
+    internal event EventHandler? StateChanged;
+
+    internal UiTextBox NotesBox => _notes;
+
+    internal RectangleF CanvasNotesBounds { get; private set; }
+
+    internal IReadOnlyList<StartPageButton> CanvasButtons => _canvasButtons;
+
+    internal bool CanvasNeedsAnimation => _progressActive && _progressPercent is null;
+
+    internal void PerformCanvasAction(StartPageAction action)
+    {
+        var button = action switch
+        {
+            StartPageAction.UpdateCheck => _checkButton,
+            StartPageAction.UpdateRelease => _releaseButton,
+            StartPageAction.UpdateNow => _updateButton,
+            StartPageAction.UpdateCancel => _cancelButton,
+            _ => null
+        };
+        if (button is UiButton uiButton)
+            uiButton.PerformCanvasAction();
+    }
 
     public LauncherUpdateCard()
     {
@@ -329,6 +369,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _repository = repository ?? LauncherUpdateRepository.Default;
         _sourceLabel.Text = _repository.Name + " · " + _repository.OwnerRepository;
         RefreshSourceLabel();
+        NotifyCanvasStateChanged();
     }
 
     public void ResetForRepository(LauncherUpdateRepository repository)
@@ -525,6 +566,396 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         ApplyState();
     }
 
+    internal void LayoutCanvas(RectangleF cardBounds, float scale)
+    {
+        _canvasScale = scale;
+        _canvasButtons.Clear();
+        // Use the logical design padding rather than the autoscaled Padding
+        // property: the canvas already scales every coordinate by DeviceDpi.
+        var padLeft = 19f * scale;
+        var padTop = 18f * scale;
+        var padRight = 19f * scale;
+        var padBottom = 16f * scale;
+        _canvasContent = new RectangleF(
+            cardBounds.Left + padLeft,
+            cardBounds.Top + padTop,
+            Math.Max(0f, cardBounds.Width - padLeft - padRight),
+            Math.Max(0f, cardBounds.Height - padTop - padBottom));
+        var content = _canvasContent;
+        CanvasNotesBounds = RectangleF.Empty;
+        if (content.Width <= 2f || content.Height <= 2f)
+            return;
+
+        var techSize = TextRenderer.MeasureText(Loc.T("// UPDATE FEED"), UiTheme.TechBoldFont);
+        var sectionSize = TextRenderer.MeasureText(Loc.T("启动器更新"), UiTheme.SectionFont);
+        var checkSize = StartPagePainting.MeasureStandardButton(_checkButton.Text, scale);
+        var headerHeight = Math.Max(techSize.Height + (int)Math.Round(4f * scale) + sectionSize.Height, checkSize.Height);
+        _canvasHeader = new RectangleF(content.Left, content.Top, content.Width, headerHeight);
+        _canvasCheckButton = new RectangleF(
+            content.Right - checkSize.Width,
+            content.Top + 2f * scale,
+            checkSize.Width,
+            checkSize.Height);
+        _canvasButtons.Add(new StartPageButton(
+            StartPageAction.UpdateCheck,
+            _canvasCheckButton,
+            Enabled && _checkButton.Enabled));
+
+        var versionTop = content.Top + headerHeight + 13f * scale;
+        var versionHeight = Math.Max(
+            Math.Max(
+                TextRenderer.MeasureText(_currentValue.Text, UiTheme.MonoValueFont).Height,
+                TextRenderer.MeasureText(_latestValue.Text, UiTheme.MonoValueFont).Height),
+            Math.Max(
+                TextRenderer.MeasureText(Loc.T("当前"), UiTheme.BodyFont).Height,
+                TextRenderer.MeasureText(_stateBadge.Text, UiTheme.BodyFont).Height));
+        _canvasVersionRow = new RectangleF(content.Left, versionTop, content.Width, versionHeight);
+
+        var sourceTop = _canvasVersionRow.Bottom + 10f * scale;
+        var releaseSize = StartPagePainting.MeasureStandardButton(_releaseButton.Text, scale);
+        var sourceHeight = Math.Max(
+            (int)Math.Round(20f * scale),
+            TextRenderer.MeasureText(_sourceLabel.Text, UiTheme.TechFont).Height);
+        if (ControlPrewarm.IsOwnVisible(_releaseButton))
+        {
+            _canvasReleaseButton = new RectangleF(
+                content.Right - releaseSize.Width,
+                sourceTop,
+                releaseSize.Width,
+                releaseSize.Height);
+            sourceHeight = Math.Max(sourceHeight, releaseSize.Height);
+            _canvasButtons.Add(new StartPageButton(
+                StartPageAction.UpdateRelease,
+                _canvasReleaseButton,
+                Enabled && _releaseButton.Enabled));
+        }
+        else
+        {
+            _canvasReleaseButton = RectangleF.Empty;
+        }
+        _canvasSourceRow = new RectangleF(content.Left, sourceTop, content.Width, sourceHeight);
+
+        var notesHeadingTop = _canvasSourceRow.Bottom + 12f * scale;
+        var headingSize = TextRenderer.MeasureText(_notesHeading.Text, UiTheme.BodyFont);
+        var updatedSize = ControlPrewarm.IsOwnVisible(_updatedLabel)
+            ? TextRenderer.MeasureText(_updatedLabel.Text, UiTheme.BodyFont)
+            : Size.Empty;
+        var notesHeadingHeight = Math.Max(headingSize.Height, updatedSize.Height);
+        _canvasNotesHeading = new RectangleF(
+            content.Left,
+            notesHeadingTop,
+            Math.Max(0f, content.Width - (updatedSize.Width > 0 ? updatedSize.Width + 8f * scale : 0f)),
+            notesHeadingHeight);
+        _canvasUpdatedLabel = ControlPrewarm.IsOwnVisible(_updatedLabel)
+            ? new RectangleF(
+                content.Right - updatedSize.Width,
+                notesHeadingTop,
+                updatedSize.Width,
+                notesHeadingHeight)
+            : RectangleF.Empty;
+
+        var afterHeading = notesHeadingTop + notesHeadingHeight + 5f * scale;
+        if (ControlPrewarm.IsOwnVisible(_notesNotice) && !string.IsNullOrEmpty(_notesNotice.Text))
+        {
+            var noticeWidth = (int)Math.Round(Math.Min(content.Width, 320f * scale));
+            var noticeSize = StartPagePainting.MeasureWrapped(_notesNotice.Text, UiTheme.BodyFont, noticeWidth);
+            _canvasNotesNotice = new RectangleF(content.Left, afterHeading, noticeWidth, noticeSize.Height);
+            afterHeading += noticeSize.Height + 5f * scale;
+        }
+        else
+        {
+            _canvasNotesNotice = RectangleF.Empty;
+        }
+
+        var detailText = _detailLabel.Text;
+        var detailWidth = (int)Math.Round(Math.Min(content.Width, 280f * scale));
+        var detailSize = string.IsNullOrEmpty(detailText)
+            ? Size.Empty
+            : StartPagePainting.MeasureWrapped(
+                detailText,
+                UiTheme.BodyFont,
+                detailWidth);
+
+        var updateSize = ControlPrewarm.IsOwnVisible(_updateButton)
+            ? StartPagePainting.MeasureStandardButton(_updateButton.Text, scale)
+            : Size.Empty;
+        var cancelSize = ControlPrewarm.IsOwnVisible(_cancelButton)
+            ? StartPagePainting.MeasureStandardButton(_cancelButton.Text, scale)
+            : Size.Empty;
+        var actionHeight = Math.Max(updateSize.Height, cancelSize.Height);
+        var footerText = Loc.T("更新前请完全退出 Battlefield V；更新完成后启动器会自动重启。");
+        var footerSize = StartPagePainting.MeasureWrapped(footerText, UiTheme.BodyFont, (int)Math.Round(content.Width));
+
+        var footerTop = content.Bottom - footerSize.Height;
+        _canvasFooter = new RectangleF(content.Left, footerTop, content.Width, footerSize.Height);
+        var cursorBottom = footerTop - 8f * scale;
+
+        if (actionHeight > 0)
+        {
+            var actionsTop = cursorBottom - actionHeight;
+            var x = content.Left;
+            if (updateSize.Height > 0)
+            {
+                _canvasUpdateButton = new RectangleF(
+                    x,
+                    actionsTop + (actionHeight - updateSize.Height) / 2f,
+                    updateSize.Width,
+                    updateSize.Height);
+                x += updateSize.Width + 8f * scale;
+                _canvasButtons.Add(new StartPageButton(
+                    StartPageAction.UpdateNow,
+                    _canvasUpdateButton,
+                    Enabled && _updateButton.Enabled));
+            }
+            else
+            {
+                _canvasUpdateButton = RectangleF.Empty;
+            }
+
+            if (cancelSize.Height > 0)
+            {
+                _canvasCancelButton = new RectangleF(
+                    x,
+                    actionsTop + (actionHeight - cancelSize.Height) / 2f,
+                    cancelSize.Width,
+                    cancelSize.Height);
+                _canvasButtons.Add(new StartPageButton(
+                    StartPageAction.UpdateCancel,
+                    _canvasCancelButton,
+                    Enabled && _cancelButton.Enabled));
+            }
+            else
+            {
+                _canvasCancelButton = RectangleF.Empty;
+            }
+
+            cursorBottom = actionsTop - 8f * scale;
+        }
+        else
+        {
+            _canvasUpdateButton = RectangleF.Empty;
+            _canvasCancelButton = RectangleF.Empty;
+        }
+
+        cursorBottom -= detailSize.Height;
+        _canvasDetail = detailSize.Height > 0
+            ? new RectangleF(content.Left, cursorBottom, detailWidth, detailSize.Height)
+            : RectangleF.Empty;
+        cursorBottom -= 4f * scale;
+        cursorBottom -= 9f * scale;
+        _canvasProgress = new RectangleF(content.Left, cursorBottom, content.Width, 9f * scale);
+        cursorBottom -= 10f * scale;
+
+        CanvasNotesBounds = new RectangleF(
+            content.Left,
+            afterHeading,
+            content.Width,
+            Math.Max(0f, cursorBottom - afterHeading));
+    }
+
+    internal void DrawCanvas(
+        Graphics graphics,
+        StartPageAction? hovered,
+        StartPageAction? pressed,
+        StartPageAction? focused)
+    {
+        var content = _canvasContent;
+        if (content.Width <= 2f || content.Height <= 2f)
+            return;
+
+        var scale = _canvasScale;
+        var header = _canvasHeader;
+        var techHeight = TextRenderer.MeasureText(Loc.T("// UPDATE FEED"), UiTheme.TechBoldFont).Height;
+        DrawSingleLine(
+            graphics,
+            Loc.T("// UPDATE FEED"),
+            UiTheme.TechBoldFont,
+            new RectangleF(header.Left, header.Top, header.Width, techHeight),
+            UiTheme.Accent);
+        DrawSingleLine(
+            graphics,
+            Loc.T("启动器更新"),
+            UiTheme.SectionFont,
+            new RectangleF(
+                header.Left,
+                header.Top + techHeight + 4f * scale,
+                header.Width,
+                Math.Max(0f, header.Height - techHeight - 4f * scale)),
+            UiTheme.TextPrimary);
+
+        StartPagePainting.DrawStandardButton(
+            graphics,
+            _canvasCheckButton,
+            _checkButton.Text,
+            _checkButton is UiButton uiCheck ? uiCheck.Variant : UiButtonVariant.Secondary,
+            Enabled && _checkButton.Enabled,
+            hovered == StartPageAction.UpdateCheck,
+            pressed == StartPageAction.UpdateCheck,
+            focused == StartPageAction.UpdateCheck,
+            scale);
+
+        var version = _canvasVersionRow;
+        var textY = version.Top + (version.Height - TextRenderer.MeasureText("X", UiTheme.BodyFont).Height) / 2f;
+        var x = version.Left;
+        x = DrawInline(graphics, Loc.T("当前"), UiTheme.BodyFont, UiTheme.TextMuted, x, textY);
+        x = DrawInline(graphics, _currentValue.Text, UiTheme.MonoValueFont, UiTheme.TextPrimary, x, version.Top);
+        x = DrawInline(graphics, "→", UiTheme.MonoFont, UiTheme.TextMuted, x, textY);
+        x = DrawInline(graphics, Loc.T("最新"), UiTheme.BodyFont, UiTheme.TextMuted, x, textY);
+        DrawInline(graphics, _latestValue.Text, UiTheme.MonoValueFont, UiTheme.TextPrimary, x, version.Top);
+        var badgeSize = TextRenderer.MeasureText(_stateBadge.Text, UiTheme.BodyFont);
+        DrawSingleLine(
+            graphics,
+            _stateBadge.Text,
+            UiTheme.BodyFont,
+            new RectangleF(
+                version.Right - badgeSize.Width,
+                version.Top + (version.Height - badgeSize.Height) / 2f,
+                badgeSize.Width,
+                badgeSize.Height),
+            _stateBadge.ForeColor,
+            TextFormatFlags.Right);
+
+        var sourceRight = _canvasReleaseButton.Width > 0f
+            ? _canvasReleaseButton.Left - 8f * scale
+            : _canvasSourceRow.Right;
+        DrawSingleLine(
+            graphics,
+            _sourceLabel.Text,
+            UiTheme.TechFont,
+            new RectangleF(_canvasSourceRow.Left, _canvasSourceRow.Top, Math.Max(0f, sourceRight - _canvasSourceRow.Left), _canvasSourceRow.Height),
+            UiTheme.TextMuted,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+        if (ControlPrewarm.IsOwnVisible(_releaseButton))
+        {
+            StartPagePainting.DrawStandardButton(
+                graphics,
+                _canvasReleaseButton,
+                _releaseButton.Text,
+                _releaseButton is UiButton uiRelease ? uiRelease.Variant : UiButtonVariant.Secondary,
+                Enabled && _releaseButton.Enabled,
+                hovered == StartPageAction.UpdateRelease,
+                pressed == StartPageAction.UpdateRelease,
+                focused == StartPageAction.UpdateRelease,
+                scale);
+        }
+
+        DrawSingleLine(
+            graphics,
+            _notesHeading.Text,
+            UiTheme.BodyFont,
+            Rectangle.Round(_canvasNotesHeading),
+            UiTheme.TextSecondary);
+        if (ControlPrewarm.IsOwnVisible(_updatedLabel))
+        {
+            DrawSingleLine(
+                graphics,
+                _updatedLabel.Text,
+                UiTheme.BodyFont,
+                Rectangle.Round(_canvasUpdatedLabel),
+                UiTheme.TextMuted,
+                TextFormatFlags.Right);
+        }
+
+        if (ControlPrewarm.IsOwnVisible(_notesNotice) && !string.IsNullOrEmpty(_notesNotice.Text))
+        {
+            StartPagePainting.DrawWrapped(
+                graphics,
+                _notesNotice.Text,
+                UiTheme.BodyFont,
+                Rectangle.Round(_canvasNotesNotice),
+                UiTheme.Warning);
+        }
+
+        StartPagePainting.DrawProgress(graphics, _canvasProgress, _progressPercent, _progressActive, scale);
+        if (!string.IsNullOrEmpty(_detailLabel.Text))
+        {
+            StartPagePainting.DrawWrapped(
+                graphics,
+                _detailLabel.Text,
+                UiTheme.BodyFont,
+                Rectangle.Round(_canvasDetail),
+                _detailLabel.ForeColor);
+        }
+
+        if (ControlPrewarm.IsOwnVisible(_updateButton))
+        {
+            StartPagePainting.DrawStandardButton(
+                graphics,
+                _canvasUpdateButton,
+                _updateButton.Text,
+                _updateButton is UiButton uiUpdate ? uiUpdate.Variant : UiButtonVariant.Primary,
+                Enabled && _updateButton.Enabled,
+                hovered == StartPageAction.UpdateNow,
+                pressed == StartPageAction.UpdateNow,
+                focused == StartPageAction.UpdateNow,
+                scale);
+        }
+        if (ControlPrewarm.IsOwnVisible(_cancelButton))
+        {
+            StartPagePainting.DrawStandardButton(
+                graphics,
+                _canvasCancelButton,
+                _cancelButton.Text,
+                _cancelButton is UiButton uiCancel ? uiCancel.Variant : UiButtonVariant.Secondary,
+                Enabled && _cancelButton.Enabled,
+                hovered == StartPageAction.UpdateCancel,
+                pressed == StartPageAction.UpdateCancel,
+                focused == StartPageAction.UpdateCancel,
+                scale);
+        }
+
+        StartPagePainting.DrawWrapped(
+            graphics,
+            Loc.T("更新前请完全退出 Battlefield V；更新完成后启动器会自动重启。"),
+            UiTheme.BodyFont,
+            Rectangle.Round(_canvasFooter),
+            UiTheme.TextMuted);
+    }
+
+    private static void DrawSingleLine(
+        Graphics graphics,
+        string? text,
+        Font font,
+        RectangleF bounds,
+        Color color,
+        TextFormatFlags extra = 0)
+    {
+        if (string.IsNullOrEmpty(text) || bounds.Width <= 0f || bounds.Height <= 0f)
+            return;
+        TextRenderer.DrawText(
+            graphics,
+            text,
+            font,
+            Rectangle.Round(bounds),
+            color,
+            TextFormatFlags.VerticalCenter |
+            TextFormatFlags.SingleLine |
+            TextFormatFlags.NoPrefix |
+            TextFormatFlags.EndEllipsis |
+            extra);
+    }
+
+    private static float DrawInline(
+        Graphics graphics,
+        string? text,
+        Font font,
+        Color color,
+        float x,
+        float y)
+    {
+        if (string.IsNullOrEmpty(text))
+            return x;
+        var size = TextRenderer.MeasureText(text, font);
+        TextRenderer.DrawText(
+            graphics,
+            text,
+            font,
+            new Rectangle((int)Math.Round(x), (int)Math.Round(y), size.Width, size.Height),
+            color,
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
+        return x + size.Width;
+    }
+
     private static Label Caption(string source) => new()
     {
         Text = source,
@@ -545,6 +976,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     private void RefreshSourceLabel()
     {
         _sourceLabel.Text = _repository.Name + " · " + _repository.OwnerRepository;
+        NotifyCanvasStateChanged();
     }
 
     private void ApplyState()
@@ -620,7 +1052,10 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
             _detailLabel.Text = string.Empty;
         }
         _detailLabel.ForeColor = _messageColor;
+        NotifyCanvasStateChanged();
     }
+
+    private void NotifyCanvasStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 
     private static string FormatReleaseNotes(string markdown)
     {

@@ -30,8 +30,6 @@ internal sealed class HudDialog : Form
 
     public HudDialog(IWin32Window? owner, string title, Size clientSize, Color? accent = null)
     {
-        if (owner is Control ownerControl)
-            UiFonts.SetActiveDpi(ownerControl.DeviceDpi);
         _accent = accent ?? UiTheme.Accent;
         AppIcon.Apply(this);
         Text = title;
@@ -55,6 +53,12 @@ internal sealed class HudDialog : Form
         {
             UiFonts.SetActiveDpi(DeviceDpi);
             UiFonts.ApplyToTree(this);
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try { BeginInvoke(new Action(RefreshUiFontsForCurrentDpi)); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+            }
         };
         Activated += (_, _) =>
         {
@@ -139,6 +143,14 @@ internal sealed class HudDialog : Form
             if (DialogResult == DialogResult.None)
                 DialogResult = DefaultCloseResult;
         };
+    }
+
+    private void RefreshUiFontsForCurrentDpi()
+    {
+        if (IsDisposed)
+            return;
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
     }
 
     protected override void OnHandleCreated(EventArgs e)

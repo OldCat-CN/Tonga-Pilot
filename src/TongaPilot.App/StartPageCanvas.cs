@@ -155,6 +155,10 @@ internal sealed class StartPageCanvas : Control
     {
         base.OnDpiChangedAfterParent(e);
         UiFonts.SetActiveDpi(DeviceDpi);
+        // Refresh the native notes editor and the hidden state tree here as
+        // well; do not rely on the form-level DPI handler running before this
+        // child event or on WinForms' own font rescale.
+        UiFonts.ApplyToTree(this);
         Relayout();
         Invalidate();
     }
@@ -162,6 +166,7 @@ internal sealed class StartPageCanvas : Control
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        UiFonts.ApplyToTree(this);
         Relayout();
     }
 

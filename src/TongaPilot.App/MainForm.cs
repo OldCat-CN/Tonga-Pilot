@@ -225,7 +225,25 @@ public sealed partial class MainForm : Form, ILauncherHost
             _pages.NotifyDpiChanged();
             UpdateMaximizedBounds();
             SchedulePagePrewarm();
+            // WinForms may rescale native child fonts while processing
+            // WM_DPICHANGED. Re-apply once the current message and that
+            // rescale have finished so the update-notes EDIT and other native
+            // controls never retain a font scaled to the wrong DPI.
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try { BeginInvoke(new Action(RefreshUiFontsForCurrentDpi)); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+            }
         };
+    }
+
+    private void RefreshUiFontsForCurrentDpi()
+    {
+        if (_closing || IsDisposed)
+            return;
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
     }
 
     protected override void OnHandleCreated(EventArgs e)

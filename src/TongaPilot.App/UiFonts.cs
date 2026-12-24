@@ -66,6 +66,13 @@ internal static class UiFonts
         internal UiFontKind Kind { get; }
     }
 
+    private sealed class ControlFontState
+    {
+        internal UiFontKind Role;
+        internal bool HasRole;
+        internal bool Hooked;
+    }
+
     private static readonly Font[] DesignFonts =
     {
         new(UiTheme.FontFamilyName, 9.5F, FontStyle.Regular, GraphicsUnit.Point),
@@ -84,6 +91,11 @@ internal static class UiFonts
 
     private static readonly Dictionary<int, UiFontSet> Cache = new();
     private static readonly ConditionalWeakTable<Font, FontTag> Tags = new();
+    // WinForms rescales a control's Font when a window moves to another DPI
+    // monitor. The scaled font is a new, untagged object, so remember the
+    // design role per control; a later ApplyToTree can then restore the role
+    // from the active pixel set instead of losing the native control's font.
+    private static readonly ConditionalWeakTable<Control, ControlFontState> ControlFonts = new();
 
     [ThreadStatic]
     private static int _activeDpi;
@@ -179,7 +191,39 @@ internal static class UiFonts
         if (control.IsDisposed)
             return;
 
-        if (TryGetKind(control.Font, active, out var kind))
+        if (!ControlFonts.TryGetValue(control, out var state))
+        {
+            state = new ControlFontState();
+            ControlFonts.Add(control, state);
+        }
+
+        if (!state.Hooked)
+        {
+            state.Hooked = true;
+            control.FontChanged += OnControlFontChanged;
+        }
+
+        UiFontKind? resolved = null;
+        if (TryGetExactKind(control.Font, out var exact))
+        {
+            state.Role = exact;
+            state.HasRole = true;
+            resolved = exact;
+        }
+        else if (state.HasRole)
+        {
+            // WinForms may have rescaled a native child's font during a
+            // monitor move; keep the role recorded before that rescale.
+            resolved = state.Role;
+        }
+        else if (TryGuessKind(control.Font, active, out var guessed))
+        {
+            state.Role = guessed;
+            state.HasRole = true;
+            resolved = guessed;
+        }
+
+        if (resolved is { } kind)
         {
             var target = active[kind];
             if (!ReferenceEquals(control.Font, target))
@@ -190,7 +234,25 @@ internal static class UiFonts
             ApplyToControlRecursive(child, active);
     }
 
-    private static bool TryGetKind(Font font, UiFontSet active, out UiFontKind kind)
+    private static void OnControlFontChanged(object? sender, EventArgs e)
+    {
+        if (sender is not Control control || control.IsDisposed)
+            return;
+
+        if (!TryGetExactKind(control.Font, out var kind))
+            return;
+
+        if (!ControlFonts.TryGetValue(control, out var state))
+        {
+            state = new ControlFontState();
+            ControlFonts.Add(control, state);
+        }
+
+        state.Role = kind;
+        state.HasRole = true;
+    }
+
+    private static bool TryGetExactKind(Font font, out UiFontKind kind)
     {
         if (Tags.TryGetValue(font, out var tag))
         {
@@ -198,9 +260,15 @@ internal static class UiFonts
             return true;
         }
 
-        // Fallback for a font instance that was recreated by WinForms or from
-        // a design token rather than the cached set. Match the active set so a
-        // DPI change can still recover the role after a layout rescale.
+        kind = default;
+        return false;
+    }
+
+    private static bool TryGuessKind(Font font, UiFontSet active, out UiFontKind kind)
+    {
+        // Fallback for a font instance that was recreated from a design token
+        // rather than the cached set. Match the active set so a first-time
+        // application can still recover the role.
         for (var i = 0; i < DesignFonts.Length; i++)
         {
             var candidate = active[(UiFontKind)i];

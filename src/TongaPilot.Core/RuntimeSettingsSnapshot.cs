@@ -36,12 +36,12 @@ public sealed class RuntimeSettingsSnapshot
     public bool HasValues => _values.Count > 0;
 
     public static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot)
-        => TryCreate(message, out snapshot, roundPercent: true);
+        => TryCreate(message, out snapshot, confirmation: false);
 
     internal static bool TryCreateForConfirmation(RconMessage message, out RuntimeSettingsSnapshot snapshot)
-        => TryCreate(message, out snapshot, roundPercent: false);
+        => TryCreate(message, out snapshot, confirmation: true);
 
-    private static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot, bool roundPercent)
+    private static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot, bool confirmation)
     {
         snapshot = null!;
         if (message is null)
@@ -54,6 +54,7 @@ public sealed class RuntimeSettingsSnapshot
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var legacyValues = new Dictionary<string, string>(StringComparer.Ordinal);
         var unknown = new List<string>();
+        var roundPercent = !confirmation;
 
         foreach (var groupPair in settings)
         {
@@ -115,9 +116,11 @@ public sealed class RuntimeSettingsSnapshot
             }
         }
 
+        // Legacy fields are useful for display on older runtimes. They cannot
+        // confirm a missing BFV node, especially when disabling equipment.
         foreach (var legacyPair in legacyValues)
         {
-            if (!values.ContainsKey(legacyPair.Key))
+            if (!confirmation && !values.ContainsKey(legacyPair.Key))
                 values[legacyPair.Key] = legacyPair.Value;
         }
 

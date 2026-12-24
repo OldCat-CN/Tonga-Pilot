@@ -117,6 +117,8 @@ class RestrictionTests(unittest.TestCase):
         for address in (REGISTER, RESOLVE, LOOKUP, SET_BOOL, *self.stubs):
             self.code(address)
             self.cpu.hook_add(UC_HOOK_CODE, self.on_call, begin=address, end=address)
+        # Equipment registration remains independent on an unknown rule layout.
+        self.map(0x1409E3BA0)
         for address, prefix in zip(TARGETS, PREFIXES):
             self.code(address, bytes.fromhex(prefix))
         for caller, target in ((0x140AA4DEB, TARGETS[0]), (0x140AA4E70, TARGETS[0]),

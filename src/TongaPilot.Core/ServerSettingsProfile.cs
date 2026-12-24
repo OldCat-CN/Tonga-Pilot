@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace TongaPilot.Core;
 
@@ -108,6 +109,29 @@ public sealed class ServerSettingsProfile
     public ServerSettingsDocument ToDocument() => ServerSettingsDocument.FromProfile(this);
 
     public string FormatText() => ToDocument().Format();
+
+    // The host protocol uses integer percentages so JSON number formatting
+    // cannot change the unit. Only catalogued settings can reach initialization.
+    internal JsonObject CreateHostGameSettings()
+    {
+        var result = new JsonObject();
+        foreach (var definition in ServerSettingsCatalog.Supported)
+        {
+            foreach (var key in ServerSettingsCatalog.GameSettingKeysFor(definition))
+            {
+                if (result.ContainsKey(key)) continue; // Shared grenade setting.
+                var raw = GetRaw(definition);
+                if (definition.Kind == ServerSettingValueKind.Boolean &&
+                    ServerSettingsCatalog.TryParseBoolean(definition, raw, out var enabled))
+                    result.Add(key, enabled);
+                else if (ServerSettingsCatalog.TryParsePercent(definition, raw, out var percent))
+                    result.Add(key, percent);
+                else
+                    throw new InvalidDataException($"Invalid server rule {definition.Key}.");
+            }
+        }
+        return result;
+    }
 
     /// <summary>
     /// TONGA transport text: the legacy SyncedBFSettings/Game lines used for the

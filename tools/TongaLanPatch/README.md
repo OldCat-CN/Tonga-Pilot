@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读和装备禁用部署修复的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读和装备禁用部署修复的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定。
 
 ## 基线
 
@@ -13,7 +13,8 @@
 - 追加 GameSettings 写入与官方分类 `mainsettings` 回读钩子后的第三阶段输出为 **9,434,624** 字节，SHA-256：
   `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。
 - 1.3.2 部署与名单修复的最终输出为 **9,437,184** 字节，SHA-256 为 `0BBA5F4C1D1C41C1B49054F36C561B72EC779C26CDCA5393B4B7798D3420A7EA`。
-- 当前 1.3.6 从同一个第三阶段输入重新构建，输出为 **9,437,696** 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。
+- 第四阶段 1.3.6 从同一个第三阶段输入重新构建，输出为 **9,437,696** 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。
+- 第五阶段 1.3.8 使用上述第四阶段输出，生成 **9,443,840** 字节，SHA-256 为 `982158C4C79BC52CE16F268598FFB59379813EBC127566D20F5941D7027427A8`。
 
 ## LAN 补丁行为
 
@@ -120,10 +121,12 @@ GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName
 第四阶段以第三阶段输出为输入，使用 Clang 18.1.8 的 `x86_64-w64-windows-gnu` 目标编译 `restrictions_runtime.c`，向 `.tglan` 追加代码与只读字符串。构建脚本校验完整输入哈希、PE 布局、装备注册 CALL 的原目标、REL32 重定位和允许变更的字节范围。COFF 读取器同时支持短节名与字符串表长节名。
 
 ```text
-python -B tools/TongaLanPatch/build_restrictions_runtime.py --base Tonga-V9-LAN-reset-GameSettings.dll --output runtime/Tonga.dll --compiler <path-to-clang.exe>
+python -B tools/TongaLanPatch/build_restrictions_runtime.py --base Tonga-V9-LAN-reset-GameSettings.dll --output Tonga-1.3.6.dll --compiler <path-to-clang.exe>
+python -B tools/TongaLanPatch/build_host_rules.py --base Tonga-1.3.6.dll --output runtime/Tonga.dll --compiler <path-to-clang.exe>
 python -B tools/TongaLanPatch/test_restrictions_runtime.py
 python -B tools/TongaLanPatch/test_restrictions_native.py --game-snapshot <verified-offline-BFV-snapshot>
 python -B tools/TongaLanPatch/test_restrictions_install.py --game-snapshot <verified-offline-BFV-snapshot>
+python -B tools/TongaLanPatch/test_host_rules.py --game-snapshot <verified-offline-BFV-snapshot>
 python -B tools/TongaLanPatch/test_talent_reset.py
 ```
 
@@ -134,7 +137,17 @@ python -B tools/TongaLanPatch/test_talent_reset.py
 - 具体武器和道具使用 `UnlockAssetBase` 的真实 ClassId 范围，分类条目独立解析 class GUID。名单钩子在原生调度完成后将两个布尔输出设为 false，保留拥有和已装备状态。这两个输出与管理员锁定界面的具体绑定没有确认，不能表述为完整原生禁选接入。混合分类保留允许选项，未知数据保留原生状态。分类枚举上限、刷新、载具类别及不同客户端的限制见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
 - 40 项补丁测试、10 项原生快照测试、独立 MinHook 注册启用测试和原有 27 项专长测试通过。快照测试使用外部提供且哈希匹配的 BFV 3635338 文件，不随仓库分发，也不读取真实进程。安装测试模拟 Windows API，执行运行时现有的注册器、MinHook、队列启用、中继和原函数查找。
 
-最终 `.tglan` 虚拟大小为 `0x2809`，原始大小为 `0x2A00`，`SizeOfImage` 为 `0x911000`。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。
+第四阶段 `.tglan` 虚拟大小为 `0x2809`，原始大小为 `0x2A00`，`SizeOfImage` 为 `0x911000`。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。
+
+## 1.3.8 房主规则
+
+第五阶段通过 `build_host_rules.py` 编译 [host_rules.c](host_rules.c)。使用与第四阶段相同的 Clang 版本和目标，限制变更范围为新增代码、只读表、相关 PE 大小和五处调用。快照在 `.tgstate` 尾部预留 128 字节零初始化空间，代码节权限保持不变。第三阶段的写入和第五阶段的回读共用 [gamesettings_lookup.h](gamesettings_lookup.h)。
+
+- 本地开房、加入及规则更新分支的 JSON 复制调用分别位于 RVA `0x1B487`、`0x1B442`、`0x1B4E4`。只接收 `m_TPRulesV1` 中 49 个已知字段。布尔值正向，四种倍率接收 0–300 的整数百分比后除以 100，时限接收 0–500。快照只保存数值，临界区只复制定长数据。加入、旧版开房或不完整的快照清空状态。局内更新不能单独创建房主状态。
+- 保留 RVA `0x2941C0` 的原有注册链，验证 BFV 3635338 的三个入口和五处调用。服务器初始化与刷新调用 `0x1409E3BA0` 前，服务器在 `0x1409D9DA0` 完成设置导入后，按阶段取出快照。客户端调用点转交原流程。每次请求对每个适用阶段最多消费一次，局内更新可刷新接收与刷新阶段，不能重新开启已完成的初始化阶段。
+- 仅当当前设置容器的类型和对应值树吻合时，调用原生覆盖函数 `0x1409DE9C0`。来源标签为 `Tonga-Pilot`。游戏按名称查找内部记录，复制来源说明，按类型写入绝对值，然后由原生流程完成绑定和消息发送。此处没有对 EA 服务发出管理员请求。若用户选择旧的随附运行时，只有原有兼容文本生效。
+- RVA `0x277382` 调用的是 JSON 复制函数。第五阶段在复制前生成官方分类，缺失的布尔值和不一致的陆上、水上运输开关不产生统一回读。手榴弹仍同步输出到两个分类。
+- [test_host_rules.py](test_host_rules.py) 使用外部快照执行原生设置覆盖、查表及同步字段绑定。JSON、字符串存储、分配器、设置资产与输入批次使用测试数据。测试不包含游戏渲染和网络复制。
 
 ## 离线桩测试
 

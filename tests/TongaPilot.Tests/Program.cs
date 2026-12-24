@@ -60,6 +60,7 @@ internal static partial class Program
         await RunAsync("RCON auth-phase greeting handler", RconAuthMessageHandler);
         await RunAsync("host start saves before server and then confirms rules", HostStartOrdering);
         await RunAsync("host start preserves preparation and post-send failure phases", HostStartFailures);
+        await RunAsync("Host native rule snapshot", HostNativeRuleSnapshot);
         await RunAsync("RCON complete server rules readback confirmation", ServerRulesReadbackConfirmation);
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);

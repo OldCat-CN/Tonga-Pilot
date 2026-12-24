@@ -72,6 +72,53 @@ internal static partial class Program
         }
     }
 
+    private static async Task HostNativeRuleSnapshot()
+    {
+        var host = CreateHostStartSettings();
+        var profile = ServerSettingsProfile.CreateDefault();
+        profile.ExtraLines.Add("GameSettings.Unknown 1");
+        var melee = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMeleeWeapons"];
+        var transport = ServerSettingsCatalog.ByKey["Official.Vehicles.Transport"];
+        var snapshots = new List<JsonObject>();
+        foreach (var enabled in new[] { false, true })
+        {
+            profile.SetBoolean(melee, enabled);
+            profile.SetBoolean(transport, enabled);
+            profile.SetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], enabled);
+            await HostStartSequence.RunAsync(host, profile, _ => { }, (_, _) => Task.CompletedTask,
+                (command, _) =>
+                {
+                    var rules = (JsonObject)command["m_TPRulesV1"]!;
+                    snapshots.Add(rules);
+                    Check(rules.Count == 49 && !rules.ContainsKey("GameSettings.Unknown"), "invalid host setting set");
+                    Check((bool)rules["GameSettings.Generic_EnableMeleeWeapons"]! == enabled &&
+                          (bool)rules["GameSettings.EnableHUD"]! == enabled, "wrong polarity");
+                    Check((bool)rules["GameSettings.Vehicle_AllowTransportLand"]! == enabled &&
+                          (bool)rules["GameSettings.Vehicle_AllowTransportSea"]! == enabled &&
+                          (bool)rules["GameSettings.Vehicle_AllowCombatLand"]! &&
+                          (bool)rules["GameSettings.Vehicle_AllowCombatAir"]!, "vehicle categories crossed");
+                    Check((int)rules["GameSettings.Generic_TicketCountScale"]! == 180 &&
+                          (int)rules["GameSettings.Generic_RoundTimeLimit"]! == 250, "wrong wire unit");
+                    var prepared = HostSettingsRuleSync.PrepareForHost(host, profile);
+                    foreach (var definition in ServerSettingsCatalog.Supported)
+                    foreach (var key in ServerSettingsCatalog.GameSettingKeysFor(definition))
+                        Check(definition.Kind == ServerSettingValueKind.Boolean
+                            ? (bool)rules[key]! == prepared.GetBoolean(definition)
+                            : (int)rules[key]! == prepared.GetPercent(definition), "missing or wrong " + key);
+                    return Task.CompletedTask;
+                });
+        }
+        Check(!(bool)snapshots[0]["GameSettings.Generic_EnableMeleeWeapons"]!, "map change mutated prior snapshot");
+        profile.Values[melee.Key] = "invalid";
+        try
+        {
+            await HostStartSequence.RunAsync(host, profile, _ => Check(false, "invalid snapshot saved"),
+                (_, _) => Task.CompletedTask, (_, _) => throw new Exception("invalid snapshot sent"));
+            Check(false, "invalid host rule was ignored");
+        }
+        catch (InvalidDataException) { }
+    }
+
     private static async Task HostStartFailures()
     {
         foreach (var failure in new[] { "save", "send-server", "send-rules", "missing", "different", "cancel", "lan", "invalid-host" })
@@ -174,6 +221,7 @@ internal static partial class Program
         await RunServerRulesScenario("match");
         await RunServerRulesScenario("snapshot");
         await RunServerRulesScenario("missing");
+        await RunServerRulesScenario("legacy-melee");
         await RunServerRulesScenario("settings-only");
         await RunServerRulesScenario("greeting-only");
         await RunServerRulesScenario("disconnect");
@@ -217,6 +265,10 @@ internal static partial class Program
                 if ((string?)frame["command"] == "server") Interlocked.Increment(ref mapCommands);
                 if ((string?)frame["command"] != "serversettings") continue;
                 Check((string?)frame["m_Value"] == expected.FormatRuntimeText(), "sent rules changed for " + scenario);
+                Check(frame["m_TPRulesV1"] is JsonObject snapshot && snapshot.Count == 49 &&
+                      (bool)snapshot["GameSettings.Generic_EnableMeleeWeapons"]! ==
+                      expected.GetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMeleeWeapons"]),
+                      "runtime update and host request disagree");
                 rulesSeen.TrySetResult();
                 await releaseReply.Task.WaitAsync(deadline.Token);
                 if (scenario == "disconnect") return;
@@ -225,6 +277,11 @@ internal static partial class Program
                 var reply = BuildServerRulesReadback(expected, scenario == "settings-only" ? "settings" : "mainsettings");
                 if (scenario == "missing")
                     ((JsonObject)reply["settings"]!).Remove("official");
+                if (scenario == "legacy-melee")
+                {
+                    ((JsonObject)reply["settings"]!["official"]!["weapons"]!).Remove("Generic_EnableMeleeWeapons");
+                    reply["settings"]!["weapons"]!["melee"] = true;
+                }
                 if (scenario == "different")
                 {
                     var group = (JsonObject)reply["settings"]!;
@@ -294,7 +351,7 @@ internal static partial class Program
         if (scenario == "non-finite")
             Check(failure is ServerRulesConfirmationException invalid &&
                   invalid.MissingKeys.Contains(ServerSettingsCatalog.TicketCountScaleKey), "non-finite value confirmed");
-        if (scenario is "missing" or "greeting-only" or "settings-only")
+        if (scenario is "missing" or "legacy-melee" or "greeting-only" or "settings-only")
             Check(failure is ServerRulesConfirmationException missing && missing.MissingKeys.Count > 0,
                 "missing readback was not reported");
         if (scenario == "disconnect") Check(failure is RconConnectionException, "disconnect was not distinguished");

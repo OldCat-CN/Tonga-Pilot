@@ -4,11 +4,11 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Tonga.dll` | 9,437,696 字节 | `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301` |
+| `Tonga.dll` | 9,443,840 字节 | `982158C4C79BC52CE16F268598FFB59379813EBC127566D20F5941D7027427A8` |
 
-1.3.6 从已校验的 GameSettings 运行时通过 `build_restrictions_runtime.py` 重新生成部署请求过滤和原生名单状态钩子。输入为 9,434,624 字节、SHA-256 `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。步兵过滤覆盖四条已确认的网络提交路径，保留载具与乘员回退过滤。名单按通用 unlock 基类解析具体武器和道具，并补充分类条目判断，同时收紧有效性与可选择输出。服务器验证、库存存档及早期补丁阶段保持不变。具体覆盖范围和边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
+1.3.8 使用 [build_host_rules.py](../tools/TongaLanPatch/build_host_rules.py) 在 1.3.6 的已校验装备运行时上生成。输入为 9,437,696 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。普通房主的设置随开房请求送达，在服务器原生初始化、设置接收及刷新绑定时应用。缺失或不一致的值不再被当成已禁用。装备过滤沿用第四阶段，具体边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
 
-- 来源由 [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 基线开始，大小为 9,426,944 字节，SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。依次叠加本仓库 LAN 补丁、`build_talent_reset.py` 专长目标修复、`build_gamesettings_runtime.py` GameSettings 写入与回读，以及 `build_restrictions_runtime.py` 部署限制修复。
+- 来源由 [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 基线开始，大小为 9,426,944 字节，SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。依次叠加本仓库 LAN 补丁、`build_talent_reset.py` 专长目标修复、`build_gamesettings_runtime.py` GameSettings 写入与回读、`build_restrictions_runtime.py` 部署限制修复和 `build_host_rules.py` 房主规则接入。
 - 补丁内容：新增 `.tglan` 代码节，在 host/client 网络线程入口读取 `%APPDATA%\TONGA\lan-mode.bin`，写入会话密钥/IV 与合成服务器 ID，并跳过 TONGA Rendezvous；未知、过期或不匹配的会话文件会让运行时原样调用原始线程。GameSettings 钩子把 `GameSettings.<SettingName>` 行写入 BFV 的 GameSettings 树，并在 `mainsettings` 的 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类中读取全部 47 个官方设置，其他行交回原路径。构建和验证命令见 `tools/TongaLanPatch/README.md`。
 - 0.25.3 从游戏的专长重置请求取得本次装备，避免使用上一件装备的预览缓存。1.2.7 起接入 GameSettings 树写入，1.2.9 起接入 `mainsettings` 回读，1.2.11 起按官方分类回读全部官方设置；LAN 入口、局域网会话格式和配装存档格式不变。构建与测试说明见 [构建说明](../tools/TongaLanPatch/README.md)。
 - 发布时由 `TongaPilot.App.csproj` 复制到 `TongaPilotLauncher.exe` 同目录。启动器默认优先使用这份伴随文件；找不到时才回退到 `%APPDATA%\TONGA\Tonga.dll` 或用户手动选择的路径。在线模式下未提供有效 `lan-mode.bin` 时，运行时仍走原版 Rendezvous 流程。

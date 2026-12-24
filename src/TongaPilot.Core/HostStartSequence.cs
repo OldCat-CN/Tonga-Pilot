@@ -3,9 +3,8 @@ using System.Text.Json.Nodes;
 namespace TongaPilot.Core;
 
 /// <summary>
-/// Captures and saves the rules before starting a room. The existing runtime
-/// requires server to be sent before serversettings. This sequence cannot
-/// guarantee that rules execute before level initialization.
+/// Send a typed snapshot with the server command for native initialization.
+/// The compatibility executor still requires an existing room.
 /// </summary>
 public static class HostStartSequence
 {
@@ -28,6 +27,7 @@ public static class HostStartSequence
         var command = RconCommands.Server(host);
         var prepared = HostSettingsRuleSync.PrepareForHost(host, rules);
         prepared.Normalize();
+        command["m_TPRulesV1"] = prepared.CreateHostGameSettings();
         cancellationToken.ThrowIfCancellationRequested();
         saveRules(prepared.Clone());
         cancellationToken.ThrowIfCancellationRequested();

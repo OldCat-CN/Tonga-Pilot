@@ -222,7 +222,9 @@ public sealed class RconClient : IAsyncDisposable
             MessageReceived += Observe;
             try
             {
-                await SendAsync(RconCommands.ServerSettings(expected.FormatRuntimeText()), linked.Token).ConfigureAwait(false);
+                var request = RconCommands.ServerSettings(expected.FormatRuntimeText());
+                request["m_TPRulesV1"] = expected.CreateHostGameSettings();
+                await SendAsync(request, linked.Token).ConfigureAwait(false);
                 try
                 {
                     await confirmed.Task.WaitAsync(timeout, linked.Token).ConfigureAwait(false);

@@ -10,16 +10,29 @@ import struct
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8
+from unicorn.x86_const import UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8, UC_X86_REG_XMM1
 from test_restrictions_install import Installation, RUNTIME, SNAPSHOT_SHA256
 
 BASE, BOOL, FLOAT = 0x180000000, 0x1446690E0, 0x1446690A8
 MELEE, ASSAULT = "Generic_EnableMeleeWeapons", "Generic_EnableAssaultKit"
 LAND, SEA = "Vehicle_AllowTransportLand", "Vehicle_AllowTransportSea"
 INIT, REFRESH, CLIENT = 0x140E319EE, 0x140E3E432, 0x140AEE4A6
+INITIAL_EXPORT, REFRESH_EXPORT, CLIENT_EXPORT = 0x140E31C1E, 0x140E3DF58, 0x140AF2133
+STREAM_BOUNDARIES = (0x140570F50, 0x1423E7305, 0x140582640, 0x140585A10,
+                     0x140588130, 0x140588830, 0x140583190)
 
 
 class Host(Installation):
+    def allocate(self, size):
+        if not hasattr(self, "fixture_end"):
+            self.fixture_end = self.heap + 0x200000
+            self.cpu.mem_map(self.heap, self.fixture_end - self.heap)
+            self.mapped.update(range(self.heap, self.fixture_end, 4096))
+        start = self.heap
+        self.heap += (max(size, 64) + 15) & ~15
+        assert self.heap <= self.fixture_end
+        return start
+
     def entry(self, call):
         return BASE + call + 5 + self.get(BASE + call + 1, "<i")
 
@@ -68,13 +81,26 @@ class Host(Installation):
                 self.put(x, buf)
             cpu.mem_write(buf, bytes(cpu.mem_read(y, z - y)) + b"\0")
             self.put(x + 8, buf + z - y)
+        elif address == 0x140570F50:
+            buf = self.allocate(y + 4)
+            self.put(buf, y, "<I")
+            self.put(x, buf + 4)
+        elif address == 0x1423E7305:
+            cpu.mem_write(x, bytes(z))
+        elif address == 0x140588130:
+            self.exported.append(y & 255)
+        elif address == 0x140588830:
+            bits = cpu.reg_read(UC_X86_REG_XMM1) & 0xFFFFFFFF
+            self.exported.append(struct.unpack("<f", struct.pack("<I", bits))[0])
         cpu.reg_write(UC_X86_REG_RAX, result)
 
     def prepare(self):
         self.verify()
         self.items, self.records, self.locations = {}, {}, {}
+        self.exported = []
         for addr in (BASE + 0x12AE0, BASE + 0xA660, 0x141365800, 0x141365820, 0x1423E72F3,
-                     0x1423E72FF, 0x140566F40, 0x140569690, 0x14054B340, 0x14054B490):
+                     0x1423E72FF, 0x140566F40, 0x140569690, 0x14054B340, 0x14054B490,
+                     *STREAM_BOUNDARIES):
             self.cpu.mem_write(addr, b"\xc3")
             self.cpu.hook_add(UC_HOOK_CODE, self.stub, begin=addr, end=addr)
         self.container, self.synced, self.binder, assets = (self.allocate(4096) for _ in range(4))
@@ -149,6 +175,9 @@ class Host(Installation):
 
     def run(self):
         self.prepare()
+        self.check_export()
+        self.send(False, "client")
+        self.put(self.locations[MELEE], 0, "<B")
         self.send(True, "serversettings")
         assert self.receive(True) == 0 and self.bind(REFRESH) == 0
         self.send(True)
@@ -202,6 +231,57 @@ class Host(Installation):
         values = self.readback()
         assert len(values) == 5 and transport not in values and ("weapons", MELEE) not in values
         print("PASS host initialization, 49 overrides, native binding, client isolation, reset, strict readback")
+
+    def export(self, caller):
+        # Execute the native serializer and getters with a synthetic layout
+        # and capture typed values at the bit-stream boundary.
+        layout = self.allocate(32)
+        entries = self.allocate(4 + 8 * len(self.fields)) + 4
+        self.put(layout, entries)
+        self.put(layout + 8, 32 * len(self.fields), "<I")
+        self.put(entries - 4, len(self.fields), "<I")
+        for i, (key, kind) in enumerate(self.fields):
+            descriptor = self.allocate(64)
+            self.put(entries + 8 * i, descriptor)
+            self.put(descriptor + 0x18, self.string(key))
+            self.put(descriptor + 0x20, 1 if kind in ("PERCENT", "FACTOR") else 3, "<I")
+        self.exported.clear()
+        self.call(0x1409E3850, layout, 0, self.allocate(8), stop=caller)
+        assert len(self.exported) == len(self.fields)
+        return dict(zip((key for key, _ in self.fields), self.exported))
+
+    def check_export(self):
+        restrictions = (ASSAULT, "Generic_EnableBuildTools", "Vehicle_AllowCombatAir")
+        for key, kind in self.fields:
+            if kind not in ("PERCENT", "FACTOR"):
+                self.put(self.locations[key], 1, "<B")
+        self.send(True, disabled=(MELEE,))
+        assert self.export(CLIENT_EXPORT)[MELEE] == 1
+        batch = self.export(INITIAL_EXPORT)
+        assert batch[MELEE] == 0 and all(batch[key] == 1 for key in restrictions)
+        assert batch["Vehicle_AllowCombatLand"] == batch[LAND] == batch[SEA] == 1
+        assert batch["Generic_RoundTimeLimit"] == 450
+        assert abs(batch["Generic_SetBulletDamageScale"] - 1.8) < 0.00001
+        assert self.bind() == 0
+        self.send(True, "serversettings", disabled=restrictions)
+        assert self.export(CLIENT_EXPORT)[MELEE] == 0
+        batch = self.export(REFRESH_EXPORT)
+        assert batch[MELEE] == 1 and all(batch[key] == 0 for key in restrictions)
+        assert self.bind(REFRESH) == 1
+        self.put(self.locations[MELEE], 0, "<B")
+        assert self.export(REFRESH_EXPORT)[MELEE] == 0
+        self.send(False)
+        self.send(False, "client")
+        for caller in (INITIAL_EXPORT, REFRESH_EXPORT):
+            assert self.export(caller)["Vehicle_AllowCombatLand"] == 1
+        self.send(False)
+        self.send(True, "serversettings")
+        assert self.export(INITIAL_EXPORT)[MELEE] == 1
+        self.put(self.locations[MELEE], 0, "<B")
+        self.send(True, "serversettings")
+        assert self.export(INITIAL_EXPORT)[MELEE] == 0
+        assert self.export(REFRESH_EXPORT)[MELEE] == 1
+        print("PASS native serialization before binding, refresh, client isolation and replacement")
 
 
 if __name__ == "__main__":

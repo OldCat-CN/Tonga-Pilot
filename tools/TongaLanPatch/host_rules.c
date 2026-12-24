@@ -6,6 +6,7 @@ typedef unsigned long long Address;
 typedef void (*Callback)(void);
 typedef void (*Bind)(Object);
 typedef void (*Receive)(Object, Object);
+typedef void (*Serialize)(Object, Object, Object);
 extern void previous_registration(Address target, Callback callback);
 extern void register_hook(Address target, Callback callback);
 extern Callback resolve_original(Callback callback, void *unused);
@@ -71,7 +72,10 @@ static const Field fields[] = {
 _Static_assert(COUNT == 49, "Update the host protocol with the catalog");
 
 typedef struct { unsigned short value[COUNT]; } Snapshot;
-enum Stage { INITIAL = 1, RECEIVED = 2, REFRESH = 4, HOST = 8 };
+enum Stage {
+    INITIAL = 1, RECEIVED = 2, REFRESH = 4, HOST = 8,
+    INITIAL_EXPORT = 16, REFRESH_EXPORT = 32
+};
 typedef struct { unsigned busy, ready; Snapshot rules; } Pending;
 static Pending pending __attribute__((section(".tpstate")));
 _Static_assert(sizeof(Pending) <= 128, "Reserved host snapshot space exceeded");
@@ -92,8 +96,9 @@ static void publish(const Snapshot *snapshot, int update) {
     if (!snapshot || (update && !(pending.ready & HOST))) {
         pending.ready = 0;
     } else {
-        unsigned initial = update ? pending.ready & INITIAL : INITIAL;
-        pending.ready = HOST | initial | RECEIVED | REFRESH;
+        unsigned startup = INITIAL | INITIAL_EXPORT;
+        unsigned initial = update ? pending.ready & startup : startup;
+        pending.ready = HOST | initial | RECEIVED | REFRESH | REFRESH_EXPORT;
         for (unsigned i = 0; i < COUNT; i++) pending.rules.value[i] = snapshot->value[i];
     }
     __atomic_store_n(&pending.busy, 0, __ATOMIC_RELEASE);
@@ -231,6 +236,19 @@ void bind_host_rules(Object binder) {
     next(binder);
 }
 
+/* The server caches a full native batch before the initial binder runs.
+ * Refresh builds another full batch, then uses it to derive the delta.
+ * Leave the client-side serializer and BFV's send/lifecycle gates alone. */
+void export_host_rules(Object layout, Object allocator, Object output) {
+    Serialize next = (Serialize)resolve_original((Callback)export_host_rules, 0);
+    if (!next || next == export_host_rules) return;
+    Address caller = (Address)__builtin_return_address(0);
+    if (caller == 0x140e31c1eULL || caller == 0x140e3df58ULL)
+        apply_pending(*(Object volatile *)0x144669000ULL,
+                      caller == 0x140e31c1eULL ? INITIAL_EXPORT : REFRESH_EXPORT);
+    next(layout, allocator, output);
+}
+
 static int calls(Address after, Address target) {
     return *(unsigned char *)(after - 5) == 0xe8 && after + *(int *)(after - 4) == target;
 }
@@ -247,6 +265,10 @@ void register_host_rules(Address target, Callback callback) {
         !calls(0x140dd15deULL, 0x1409de9c0ULL)) return;
     register_hook(0x1409e3ba0ULL, (Callback)bind_host_rules);
     register_hook(0x1409d9da0ULL, (Callback)receive_host_rules);
+    if (*(Address *)0x1409e3850ULL != 0x5741564157c48b48ULL ||
+        !calls(0x140e31c1eULL, 0x1409e3850ULL) ||
+        !calls(0x140e3df58ULL, 0x1409e3850ULL)) return;
+    register_hook(0x1409e3850ULL, (Callback)export_host_rules);
 }
 
 static void emit_flag(Object category, const char *key, unsigned char value) {

@@ -151,7 +151,8 @@ class Installation:
         assert self.call(base + 0x2A8D70) & 255 == 1, "queued hooks were not enabled"
         end = self.get(base + 0x7EB710)
         rows = [struct.unpack("<QQQ", self.cpu.mem_read(at, 24)) for at in range(tuples, end, 24)]
-        assert [r[0] for r in rows] == [0x140DD3E40, *TARGETS, 0x1409E3BA0, 0x1409D9DA0], "unexpected hook registrations"
+        expected = [0x140DD3E40, *TARGETS, 0x1409E3BA0, 0x1409D9DA0, 0x1409E3850]
+        assert [r[0] for r in rows] == expected, "unexpected hook registrations"
         for target, trampoline, callback in rows[1:]:
             assert trampoline not in (0, target, callback), "missing native trampoline"
             jump = bytes(self.cpu.mem_read(target, 5))
@@ -160,7 +161,7 @@ class Installation:
             assert bytes(self.cpu.mem_read(relay, 6)) == b"\xff\x25\0\0\0\0", "unexpected relay"
             assert self.get(relay + 6) == callback, "relay points to a different callback"
             assert self.call(base + 0x2A8F80, callback, 0) == trampoline, "original callback lookup mismatch"
-        print("PASS registration, six entries, relays and original lookup")
+        print("PASS registration, seven added hooks, relays and original lookup")
 
 
 if __name__ == "__main__":

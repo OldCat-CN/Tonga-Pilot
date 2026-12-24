@@ -42,11 +42,11 @@
 - 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。启动器把这些回复保存在内存中，服务器设置页在应用后显示最近一条；不把 `m_Value` 写入日志，避免控制台命令中的敏感内容进入日志文件。`serversettings` 会按行执行：普通 raw/console 行交给原运行时，`GameSettings.<SettingName>` 行由随附运行时的 GameSettings 钩子写入 BFV 的 GameSettings 树；运行时日志会分别记录每行成功或失败。回读方面，随附运行时在 `mainsettings` 序列化前注入 `official` 分组，按启动器官方分类 `official/{classes,gadgets,other,rules,vehicles,weapons}` 返回全部 47 个官方设置（布尔和规则数值）；旧版 `misc`/`scales`/`weapons`/`vehicles`/`kits` 分组保留，供旧运行时兼容。房间创建时先发送 `server` 命令（其中包含兵力、回合时限和禁用准备阶段），随后自动发送当前规则 profile（含 `GameSettings.*` 镜像），再进入地图；开始地图时同样发送当前规则 profile，使进入地图前官方配置与主机字段一致。
 - 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
-- 在线加入命令没有与 `client` 一一对应的成功回复，启动器目前把发送成功视为已加入；顶部“游戏中/观战中”状态不是运行时确认。
+- 在线加入命令没有与 `client` 一一对应的成功回复。启动器显示“已发送加入请求”或“已发送观战请求”，保持本地会话用于退出和控制台导航，不据此宣称游戏已经连接。
 
 ## 4. 公共目录与外部服务
 
-- 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。当前详情响应的顶层 `settings`/`playerList` 可能也在 `details` 中重复出现；`playerList` 条目只有 `name` 和 `team`（1/2），`settings` 使用公共字段名和倍率。公共规则映射使用 `PublicRoomSettingsCatalog`，不得直接套用 RCON 运行时字段的极性或单位；详情未提供的字段不得用本地 profile 推断。加入后公共目录不会因此补充击杀、阵亡或延迟字段。
+- 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。当前详情响应的顶层 `settings`/`playerList` 可能也在 `details` 中重复出现；`playerList` 条目只有 `name` 和 `team`，已知 1/2 分列，其他队伍单独显示。`settings` 使用公共字段名，子弹伤害、兵力、重生和载具重生为倍率，回合时限直接使用百分比。详情页可见时每 30 秒刷新并保留最近成功数据。公共规则映射使用 `PublicRoomSettingsCatalog`，不得直接套用 RCON 运行时字段的极性或单位；详情未提供的字段不得用本地 profile 推断。加入后公共目录不会因此补充击杀、阵亡或延迟字段。
 - 运行时或官方工具还可能使用 `rendezvous.marne.io`、服务器身份文件和请求签名等机制；启动器自身只实现公共目录读取和本地控制，不实现私有会合、私有中继或请求签名。0.10.0 LAN 模式由随附运行时补丁使用本地会话密钥绕过 Rendezvous，不是启动器实现了 Rendezvous 协议。
 - `tonga://<房间号>/<0 或 1>` 由启动器解析为房间链接；启动器不注册系统协议处理程序，也不读写 `HKCU\Software\Classes\tonga`。
 - Longa/LongaLocal/Friends 等外部工具只作为兼容性背景：它们仍依赖 TONGA 官方会合或服务，不代表离线运行方式；启动器不复用其私有 TUN/路由代码。

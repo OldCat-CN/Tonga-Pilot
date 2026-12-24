@@ -491,7 +491,7 @@ public sealed partial class MainForm
         var showReturnStart = _featureUiShown && onMainMenu;
         var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
         var showOpenConsole = _featureUiShown &&
-                             joined?.State == JoinedRoomState.InRoom &&
+                              joined?.State == JoinedRoomState.JoinRequested &&
                              !onConsole;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;

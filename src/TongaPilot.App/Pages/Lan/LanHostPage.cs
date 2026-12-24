@@ -19,9 +19,6 @@ internal sealed class LanHostPage : AppPage
     private ComboBox _adapterCombo = null!;
     private Button _refreshAdaptersButton = null!;
     private Button _createButton = null!;
-    private Button _stopButton = null!;
-    private Button _copyCodeButton = null!;
-    private Button _backButton = null!;
     private Label _statusLabel = null!;
     private readonly System.Windows.Forms.Timer _lifecycleTimer = new() { Interval = 2000 };
     private LanDirectoryHost? _directoryHost;
@@ -268,16 +265,7 @@ internal sealed class LanHostPage : AppPage
         };
         _createButton = UiFactory.MakeActionButton("创建局域网对战");
         _createButton.Click += async (_, _) => await CreateLanHostAsync();
-        _stopButton = UiFactory.MakeSmallButton("停止局域网广播");
-        _stopButton.Click += (_, _) => StopLanHostBroadcast("局域网广播已停止。");
-        _copyCodeButton = UiFactory.MakeSmallButton("复制查房码");
-        _copyCodeButton.Click += (_, _) => CopyLanHostCode();
-        _backButton = UiFactory.MakeSmallButton("返回主菜单");
-        _backButton.Click += (_, _) => Host.Navigate(PageIds.MainMenu);
         buttons.Controls.Add(_createButton);
-        buttons.Controls.Add(_stopButton);
-        buttons.Controls.Add(_copyCodeButton);
-        buttons.Controls.Add(_backButton);
         layout.Controls.Add(buttons, 0, row);
         layout.SetColumnSpan(buttons, 2);
         row++;
@@ -391,8 +379,6 @@ internal sealed class LanHostPage : AppPage
         var running = _directoryHost is not null;
         var hasAdapter = _adapterCombo.SelectedItem is LanAdapterItem;
         _createButton.Enabled = !_hostBusy && hasAdapter && !_adapterLoading;
-        _stopButton.Enabled = !_hostBusy && running;
-        _copyCodeButton.Enabled = !_hostBusy && running;
         _adapterCombo.Enabled = !_hostBusy && !running && !_adapterLoading;
         _refreshAdaptersButton.Enabled = !_hostBusy && !running && !_adapterLoading;
     }
@@ -509,24 +495,6 @@ internal sealed class LanHostPage : AppPage
             _hostBusy = false;
             if (!View.IsDisposed)
                 UpdateButtons();
-        }
-    }
-
-    private void CopyLanHostCode()
-    {
-        var host = _directoryHost;
-        if (host is null)
-            return;
-
-        try
-        {
-            Clipboard.SetText(host.Room.ShareCode);
-            SetStatus("已复制查房码: {0}", host.Room.ShareCode);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Clipboard access failed: " + ex.Message);
-            SetStatus("复制查房码失败，请稍后重试。");
         }
     }
 

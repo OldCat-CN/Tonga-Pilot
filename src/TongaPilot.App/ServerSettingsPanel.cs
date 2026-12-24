@@ -15,7 +15,6 @@ internal sealed class ServerSettingsPanel : UserControl
     private readonly ToolTip _toolTip = new() { ShowAlways = true };
     private readonly System.Windows.Forms.Timer _runtimeTimer = new() { Interval = 1000 };
     private readonly Dictionary<string, UiCheckBox> _boolChecks = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, List<UiCheckBox>> _sharedRawKeyChecks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UiSnapSlider> _ruleSliders = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UiNumericUpDown> _ruleNumerics = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Label> _ruleLabels = new(StringComparer.Ordinal);
@@ -32,7 +31,7 @@ internal sealed class ServerSettingsPanel : UserControl
     private Label _statusLabel = null!;
     private Label _dirtyLabel = null!;
     private Button _saveButton = null!;
-    private Button _applyButton = null!;
+    private Button? _applyButton;
     private Button _reloadButton = null!;
     private Button _defaultsButton = null!;
     private ServerSettingGroup? _activeCategory;
@@ -130,7 +129,8 @@ internal sealed class ServerSettingsPanel : UserControl
         _pathLabel.Text = Loc.F("启动器规则配置: {0}", _host.Paths.ServerSettingsProfilePath);
         _pathLabel.Visible = !_compact;
         _saveButton.Text = Loc.T("保存规则");
-        _applyButton.Text = Loc.T("应用到主机");
+        if (_applyButton is not null)
+            _applyButton.Text = Loc.T("应用到主机");
         _reloadButton.Text = Loc.T("重新载入");
         _defaultsButton.Text = Loc.T("恢复默认");
 
@@ -151,7 +151,11 @@ internal sealed class ServerSettingsPanel : UserControl
         foreach (var group in ServerSettingsCatalog.Groups)
         {
             if (_groupHeadings.TryGetValue(group.Group, out var heading))
-                heading.Text = Loc.T(group.Label);
+                heading.Text = group.Group == ServerSettingGroup.Rules && _compact
+                    ? Loc.T("规则（兵力值和回合时限在左侧设置）")
+                    : group.Group == ServerSettingGroup.Weapons
+                        ? Loc.T("武器（手榴弹在“配备”中设置）")
+                        : Loc.T(group.Label);
         }
 
         RefreshDirtyLabel();
@@ -363,14 +367,18 @@ internal sealed class ServerSettingsPanel : UserControl
         };
         _saveButton = UiFactory.MakeActionButton("保存规则");
         _saveButton.Click += (_, _) => SaveCurrentProfile();
-        _applyButton = UiFactory.MakeActionButton("应用到主机");
-        _applyButton.Click += async (_, _) => await ApplyAsync();
+        if (!_compact)
+        {
+            _applyButton = UiFactory.MakeActionButton("应用到主机");
+            _applyButton.Click += async (_, _) => await ApplyAsync();
+        }
         _reloadButton = UiFactory.MakeSmallButton("重新载入");
         _reloadButton.Click += (_, _) => ReloadFromHost(confirmUnsaved: true);
         _defaultsButton = UiFactory.MakeSmallButton("恢复默认");
         _defaultsButton.Click += (_, _) => RestoreDefaults();
         actions.Controls.Add(_saveButton);
-        actions.Controls.Add(_applyButton);
+        if (_applyButton is not null)
+            actions.Controls.Add(_applyButton);
         actions.Controls.Add(_reloadButton);
         actions.Controls.Add(_defaultsButton);
         header.Controls.Add(actions, 0, 3);
@@ -459,7 +467,6 @@ internal sealed class ServerSettingsPanel : UserControl
         foreach (var panel in _categoryPanels.Values)
             panel.Visible = false;
 
-        BuildSharedRawKeyChecks();
         return _contentHost;
     }
 
@@ -497,51 +504,6 @@ internal sealed class ServerSettingsPanel : UserControl
         Margin = new Padding(4, 0, 0, 8)
     };
 
-    private void BuildSharedRawKeyChecks()
-    {
-        foreach (var group in ServerSettingsCatalog.RawKeyGroups.Values)
-        {
-            if (group.Count < 2)
-                continue;
-
-            var controls = new List<UiCheckBox>();
-            foreach (var definition in group)
-            {
-                if (_boolChecks.TryGetValue(definition.Key, out var check))
-                    controls.Add(check);
-            }
-
-            if (controls.Count > 1 && group[0].RawKey is { } rawKey)
-                _sharedRawKeyChecks[rawKey] = controls;
-        }
-    }
-
-    private void OnBooleanChanged(ServerSettingDefinition definition, UiCheckBox check)
-    {
-        if (_suppressChanges)
-            return;
-
-        if (definition.RawKey is { } rawKey &&
-            _sharedRawKeyChecks.TryGetValue(rawKey, out var controls))
-        {
-            _suppressChanges = true;
-            try
-            {
-                foreach (var other in controls)
-                {
-                    if (!ReferenceEquals(other, check))
-                        other.Checked = check.Checked;
-                }
-            }
-            finally
-            {
-                _suppressChanges = false;
-            }
-        }
-
-        OnStructuredChanged();
-    }
-
     private int AddBooleanChecks(
         TableLayoutPanel layout,
         IReadOnlyList<ServerSettingDefinition> definitions,
@@ -561,7 +523,7 @@ internal sealed class ServerSettingsPanel : UserControl
             };
             if (definition.IsSupported)
             {
-                check.CheckedChanged += (_, _) => OnBooleanChanged(definition, check);
+                check.CheckedChanged += (_, _) => OnStructuredChanged();
             }
             else
             {
@@ -606,7 +568,7 @@ internal sealed class ServerSettingsPanel : UserControl
         _groupHeadings[group] = heading;
 
         var row = 1;
-        foreach (var definition in ServerSettingsCatalog.OfficialInGroup(group))
+        foreach (var definition in ServerSettingsCatalog.PanelInGroup(group, roomSetup: _compact))
         {
             var label = new Label
             {
@@ -807,14 +769,14 @@ internal sealed class ServerSettingsPanel : UserControl
     private async Task ApplyAsync()
     {
         UpdateApplyAvailability();
-        if (!_applyButton.Enabled)
+        if (_applyButton?.Enabled != true)
         {
             SetStatus("当前没有活动主机；请先创建或进入主机，再应用规则。", UiTheme.Warning);
             return;
         }
 
         if (UiMessageBox.Show(this,
-                Loc.T("将保存规则并发送到当前主机。部分设置可能需要下一回合生效。继续？"),
+                Loc.T("将保存规则并发送到当前主机。部分设置需要重新部署或下一回合生效，对局中批量应用存在运行时稳定性风险。继续？"),
                 Loc.T("应用服务器规则"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
@@ -908,13 +870,21 @@ internal sealed class ServerSettingsPanel : UserControl
     {
         if (UiMessageBox.Show(this,
                 Loc.F("将把 {0} 项恢复为启动器默认值，并保留未知/自定义行。继续？",
-                    ServerSettingsCatalog.Supported.Count),
+                    ServerSettingsCatalog.Supported.Count - (_compact ? 2 : 0)),
                 Loc.T("恢复默认"), MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes)
         {
             return;
         }
 
         var defaults = ServerSettingsProfile.CreateDefault();
+        if (_compact)
+        {
+            foreach (var key in new[] { ServerSettingsCatalog.TicketCountScaleKey, ServerSettingsCatalog.RoundTimeLimitKey })
+            {
+                var definition = ServerSettingsCatalog.ByKey[key];
+                defaults.SetPercent(definition, _profile.GetPercent(definition));
+            }
+        }
         defaults.ExtraLines = new List<string>(_profile.ExtraLines);
         _profile = defaults;
         RefreshControlsFromProfile();
@@ -991,7 +961,7 @@ internal sealed class ServerSettingsPanel : UserControl
 
         var hasHost = _host.RoomSession.Current is not null || _host.LanSession.Current is not null;
         _applyButton.Enabled = hasHost && _host.IsRconAuthenticated;
-        _applyHintLabel.Visible = !_compact || hasHost;
+        _applyHintLabel.Visible = !_compact;
         _applyHintLabel.ForeColor = hasHost ? UiTheme.TextMuted : UiTheme.Warning;
         _applyHintLabel.Text = hasHost
             ? Loc.T("已检测到活动主机：应用会保存规则并发送到运行时。")

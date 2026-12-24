@@ -7,7 +7,8 @@ namespace TongaPilot.Core;
 public enum PublicRoomRuleKind
 {
     Boolean,
-    FactorPercent
+    FactorPercent,
+    Percent
 }
 
 public sealed record PublicRoomRuleDefinition(
@@ -15,12 +16,13 @@ public sealed record PublicRoomRuleDefinition(
     string Label,
     string GroupKey,
     string FieldKey,
-    PublicRoomRuleKind Kind);
+    PublicRoomRuleKind Kind,
+    int MaxPercent = 300);
 
 /// <summary>
 /// The subset of room settings published by the TONGA public directory detail
-/// endpoint. The public payload uses plain field names and scale factors, so it
-/// must not be passed through the RCON runtime mapping.
+/// endpoint. Public field names remain separate from the RCON mapping. Four
+/// scales use factors and round time uses a direct percentage through 500.
 /// </summary>
 public static class PublicRoomSettingsCatalog
 {
@@ -49,7 +51,7 @@ public static class PublicRoomSettingsCatalog
         new(ServerSettingGroup.Rules, "兵力值", "scales", "ticket count", PublicRoomRuleKind.FactorPercent),
         new(ServerSettingGroup.Rules, "重生时间", "scales", "respawn time", PublicRoomRuleKind.FactorPercent),
         new(ServerSettingGroup.Rules, "载具重置时间", "scales", "vehicle respawn time", PublicRoomRuleKind.FactorPercent),
-        new(ServerSettingGroup.Rules, "回合时限", "scales", "round time limit", PublicRoomRuleKind.FactorPercent),
+        new(ServerSettingGroup.Rules, "回合时限", "scales", "round time limit", PublicRoomRuleKind.Percent, 500),
 
         new(ServerSettingGroup.Vehicles, "空中载具", "vehicles", "air vehicles", PublicRoomRuleKind.Boolean),
         new(ServerSettingGroup.Vehicles, "地面载具", "vehicles", "land vehicles", PublicRoomRuleKind.Boolean),
@@ -60,6 +62,7 @@ public static class PublicRoomSettingsCatalog
         new(ServerSettingGroup.Weapons, "轻机枪", "weapons", "lmg", PublicRoomRuleKind.Boolean),
         new(ServerSettingGroup.Weapons, "霰弹枪", "weapons", "shotgun", PublicRoomRuleKind.Boolean),
         new(ServerSettingGroup.Weapons, "半自动步枪", "weapons", "self-loading rifles", PublicRoomRuleKind.Boolean),
+        new(ServerSettingGroup.Weapons, "栓动步枪", "weapons", "single-action rifles", PublicRoomRuleKind.Boolean),
         new(ServerSettingGroup.Weapons, "爆炸物", "weapons", "explosives", PublicRoomRuleKind.Boolean)
     };
 
@@ -85,7 +88,7 @@ public static class PublicRoomSettingsCatalog
     {
         percent = 0;
         if (settings is null ||
-            definition.Kind != PublicRoomRuleKind.FactorPercent ||
+            definition.Kind is not (PublicRoomRuleKind.FactorPercent or PublicRoomRuleKind.Percent) ||
             !settings.TryGetScale(definition.FieldKey, out var factor) ||
             double.IsNaN(factor) ||
             double.IsInfinity(factor))
@@ -93,8 +96,8 @@ public static class PublicRoomSettingsCatalog
             return false;
         }
 
-        var normalized = factor * 100d;
-        if (normalized is < 0d or > 300d)
+        var normalized = definition.Kind == PublicRoomRuleKind.FactorPercent ? factor * 100d : factor;
+        if (normalized < 0d || normalized > definition.MaxPercent)
             return false;
 
         percent = (int)Math.Round(normalized, MidpointRounding.AwayFromZero);

@@ -482,5 +482,8 @@
   "已清理 BFV / EA 后台进程，请重新启动游戏。": "BFV / EA background processes were cleaned up. Start the game again.",
   "没有检测到需要清理的 BFV / EA 后台进程。": "No BFV / EA background processes need cleanup.",
   "清理未完成；请手动退出 EA 或重启电脑后重试。": "Cleanup did not complete. Exit EA manually or restart the computer and try again.",
-  "清理后台进程失败，请重试。": "Background process cleanup failed. Try again."
+  "清理后台进程失败，请重试。": "Background process cleanup failed. Try again.",
+  "规则（兵力值和回合时限在左侧设置）": "Rules (set tickets and round time on the left)",
+  "武器（手榴弹在“配备”中设置）": "Weapons (set grenades under Gadgets)",
+  "将保存规则并发送到当前主机。部分设置需要重新部署或下一回合生效，对局中批量应用存在运行时稳定性风险。继续？": "Save and send these rules to the current host? Some settings take effect on redeployment or the next round. Applying many settings during a match carries a runtime stability risk."
 }

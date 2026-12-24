@@ -260,28 +260,6 @@ public sealed partial class MainForm
         root.SetColumnSpan(_rulesProfilePathLabel, 2);
         row++;
 
-        _languageCombo = new HudComboBox
-        {
-            Width = 180,
-            DropDownStyle = ComboBoxStyle.DropDownList,
-            Margin = new Padding(0, 0, 0, 0)
-        };
-        foreach (var option in LauncherLocalization.SupportedLanguages)
-            _languageCombo.Items.Add(option);
-        _languageCombo.SelectedIndexChanged += (_, _) => OnLanguageSelectionChanged(_languageCombo);
-        var languageFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = false,
-            Margin = new Padding(0, 3, 0, 3)
-        };
-        languageFlow.Controls.Add(_languageCombo);
-        UiTheme.CenterFlowChildren(languageFlow);
-        root.Controls.Add(new Label { Text = "语言", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) }, 0, row);
-        root.Controls.Add(languageFlow, 1, row);
-        row++;
-
         var operationsTitle = MakeSectionTitle("操作");
         root.Controls.Add(operationsTitle, 0, row);
         root.SetColumnSpan(operationsTitle, 3);
@@ -293,9 +271,6 @@ public sealed partial class MainForm
             WrapContents = true,
             Padding = new Padding(0, 2, 0, 6)
         };
-        _attachFromSettingsButton = UiFactory.MakeSmallButton("连接 / 重新连接");
-        _attachFromSettingsButton.Enabled = false;
-        _attachFromSettingsButton.Click += async (_, _) => await EnsureRuntimeAsync();
         _disconnectButton = UiFactory.MakeSmallButton("断开 RCON");
         _disconnectButton.Enabled = false;
         _disconnectButton.Click += async (_, _) =>
@@ -330,7 +305,6 @@ public sealed partial class MainForm
         var boundaryHelpButton = UiFactory.MakeSmallButton("协议与边界说明...");
         boundaryHelpButton.Click += (_, _) => ShowProtocolHelp();
 
-        operations.Controls.Add(_attachFromSettingsButton);
         operations.Controls.Add(_disconnectButton);
         operations.Controls.Add(importLegacyHostButton);
         operations.Controls.Add(_saveSettingsButton);
@@ -488,7 +462,6 @@ public sealed partial class MainForm
         _applyingLanguage = true;
         try
         {
-            SelectLanguageOption(_languageCombo);
             SelectLanguageOption(_statusLanguageCombo);
         }
         finally

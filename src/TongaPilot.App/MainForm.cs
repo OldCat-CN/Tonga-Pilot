@@ -102,7 +102,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _rconStatusLabel = null!;
     private Label _launcherVersionLabel = null!;
 
-    private Button _attachFromSettingsButton = null!;
     private UiTextBox _bfvPathBox = null!;
     private UiTextBox _dllPathBox = null!;
     private UiTextBox _botPluginRepositoryBox = null!;
@@ -130,7 +129,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _browseDllButton = null!;
 
     private Label _dllHashLabel = null!;
-    private HudComboBox _languageCombo = null!;
 
     public MainForm(SingleInstanceGuard instance, string[] arguments)
     {

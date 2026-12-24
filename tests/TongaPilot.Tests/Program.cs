@@ -47,6 +47,7 @@ internal static partial class Program
         await RunAsync("API second-page partial result", ApiPartial);
         await RunAsync("API detail endpoint", ApiDetail);
         await RunAsync("public room detail projection", PublicRoomDetailProjection);
+        await RunAsync("public room detail identity and shape", ApiDetailIdentity);
         await RunAsync("API first-page failure", ApiFailure);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
         await RunAsync("RCON auth, greeting, console and keepalive", RconHappyPath);
@@ -62,6 +63,7 @@ internal static partial class Program
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
+        await RunAsync("server rules editor has one control per value", ServerRulesEditorSurfaces);
         await RunAsync("runtime structured settings snapshot", RuntimeSettingsSnapshotParsing);
         await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
         await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
@@ -1301,13 +1303,50 @@ internal static partial class Program
             "fractional public scale was not rounded to percent");
         Check(settings.TryGetBoolean("misc", "disable pre-round", out var preRound) && preRound,
             "public disable pre-round field was not read");
-        Check(PublicRoomSettingsCatalog.All.Count == 30, "public room rule catalog count changed");
+        Check(PublicRoomSettingsCatalog.All.Count == 31, "public room rule catalog count changed");
+        var roundTime = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "round time limit");
+        foreach (var percent in new[] { 0, 100, 300, 500 })
+        {
+            settings.Scales!["round time limit"] = percent;
+            Check(PublicRoomSettingsCatalog.TryGetPercent(settings, roundTime, out var actual) && actual == percent,
+                "public round time uses direct percentages through 500 percent");
+        }
+        foreach (var invalid in new[] { -1d, 501d, double.NaN, double.PositiveInfinity })
+        {
+            settings.Scales!["round time limit"] = invalid;
+            Check(!PublicRoomSettingsCatalog.TryGetPercent(settings, roundTime, out _),
+                "invalid public round-time values must stay unavailable");
+        }
+        settings.Scales!["ticket count"] = 3;
+        Check(PublicRoomSettingsCatalog.TryGetPercent(settings, tickets, out var maximumTickets) && maximumTickets == 300,
+            "ticket counts remain scale factors");
+        settings.Weapons!["single-action rifles"] = false;
+        var boltAction = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "single-action rifles");
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, boltAction, out var boltEnabled) && !boltEnabled,
+            "published bolt-action rifle restrictions must be displayed");
 
         var nested = await api.GetServerAsync(9);
         Check(nested is not null && nested.EffectiveSettings is not null && nested.EffectivePlayerList.Count == 1,
             "nested details fallback was not parsed");
         Check(PublicRoomSettingsCatalog.TryGetBoolean(nested!.EffectiveSettings, hud, out var nestedHud) && nestedHud,
             "nested settings fallback value was wrong");
+    }
+
+    private static async Task ApiDetailIdentity()
+    {
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath.EndsWith("/9")
+            ? new HttpResponseMessage(HttpStatusCode.NotFound)
+            : JsonResponse(request.RequestUri.AbsolutePath.EndsWith("/8") ? "{\"data\":null}" : "{\"data\":{\"id\":999}}"));
+        using var http = new HttpClient(handler);
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+        foreach (var id in new[] { 7, 8 })
+        {
+            var rejected = false;
+            try { await api.GetServerAsync(id); }
+            catch (TongaApiException) { rejected = true; }
+            Check(rejected, "invalid detail identity/shape must be rejected without reporting a room offline");
+        }
+        Check(await api.GetServerAsync(9) is null, "HTTP 404 remains an unavailable room");
     }
 
     private static async Task ApiFailure()
@@ -1949,6 +1988,29 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static Task ServerRulesEditorSurfaces()
+    {
+        var full = ServerSettingsCatalog.Groups.SelectMany(group => ServerSettingsCatalog.PanelInGroup(group.Group)).ToArray();
+        var setup = ServerSettingsCatalog.Groups.SelectMany(group => ServerSettingsCatalog.PanelInGroup(group.Group, roomSetup: true)).ToArray();
+        Check(full.Length == 47 && full.Select(definition => definition.RawKey).Distinct().Count() == full.Length,
+            "full rules editor must have one control per raw setting");
+        Check(setup.Length == 45 && !setup.Any(definition => definition.Key is
+                ServerSettingsCatalog.TicketCountScaleKey or ServerSettingsCatalog.RoundTimeLimitKey),
+            "room setup must delegate ticket and time inputs to the host editor");
+        Check(setup.Count(definition => definition.Group == ServerSettingGroup.Rules) == 3,
+            "embedded rules keep damage and both respawn scales");
+        var gadget = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableHandGrenades"];
+        var weapon = ServerSettingsCatalog.ByKey["Official.Weapons.Grenades"];
+        Check(full.Contains(gadget) && !full.Contains(weapon) && ServerSettingsCatalog.Supported.Contains(weapon),
+            "grenade compatibility alias stays persisted without a duplicate control");
+        var profile = ServerSettingsProfile.CreateDefault();
+        profile.SetBoolean(gadget, false);
+        Check(!profile.GetBoolean(weapon), "hidden grenade alias follows the single editor control");
+        Check(profile.FormatRuntimeText().Split('\n').Count(line => line.StartsWith("GameSettings.Generic_EnableHandGranades ", StringComparison.Ordinal)) == 1,
+            "shared grenade node is emitted once");
+        return Task.CompletedTask;
+    }
+
     private static Task ServerSettingsCatalogAndProfile()
     {
         var definitions = ServerSettingsCatalog.All;
@@ -1984,8 +2046,8 @@ internal static partial class Program
               ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Other).Count() == 12 &&
               ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Rules).Count() == 5 &&
               ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
-              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Weapons).Count() == 14,
-            "panel group counts must show all 47 supported official entries and the gadget master");
+              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Weapons).Count() == 13,
+            "panel group counts must show 46 independent official entries and the gadget master");
         Check(ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Classes).Count() == 4 &&
               ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Gadgets).Count() == 9 &&
               ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 15 &&

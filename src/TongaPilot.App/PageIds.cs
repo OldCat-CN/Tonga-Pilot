@@ -18,7 +18,6 @@ internal static class PageIds
     public const string ServerSettings = "server-settings";
     public const string BotBehavior = "bot-behavior";
     public const string Console = "console";
-    public const string Admin = "admin";
     public const string Help = "help";
 
     /// <summary>The settings page is owned by the shell, not the feature page registry.</summary>

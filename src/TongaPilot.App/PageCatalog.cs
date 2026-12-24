@@ -36,6 +36,5 @@ internal static class PageCatalog
         yield return () => new ServerSettingsPage(host);
         yield return () => new BotBehaviorPage(host);
         yield return () => new ConsolePage(host);
-        yield return () => new AdminPage(host);
     }
 }

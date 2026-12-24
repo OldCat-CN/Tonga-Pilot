@@ -145,7 +145,9 @@ public sealed class TongaApiClient
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             var detail = await JsonSerializer.DeserializeAsync<ServerDetailResponse>(stream, _jsonOptions, cancellationToken).ConfigureAwait(false);
-            return detail?.Data;
+            if (detail?.Data is null || detail.Data.Id != id)
+                throw new TongaApiException($"Server {id} returned an unexpected room detail.");
+            return detail.Data;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

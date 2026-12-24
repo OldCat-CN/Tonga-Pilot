@@ -1,8 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -11,15 +8,11 @@ namespace TongaPilot;
 
 /// <summary>
 /// Host-only room control surface shown after an online room is created. It
-/// owns host settings/log controls and shares the player roster/actions panel
+/// owns host settings controls and shares the player roster/actions panel
 /// with the LAN room control page through a neutral App control.
 /// </summary>
 internal sealed class OnlineRoomPage : AppPage
 {
-    private const int MaxOutputLength = 250_000;
-    private const int KeepOutputLength = 120_000;
-    private const int MaxPendingLogChars = 250_000;
-
     private HostSettingsEditor _editor = null!;
     private TableLayoutPanel _hostContent = null!;
     private Label _emptyLabel = null!;
@@ -32,24 +25,16 @@ internal sealed class OnlineRoomPage : AppPage
     private Button _rotationButton = null!;
     private Button _serverSettingsButton = null!;
     private RoomPlayerControl _playerControl = null!;
-    private UiTextBox _logOutput = null!;
     private int _loadedRevision = -1;
     private bool _busy;
     private bool _languageDirty;
     private string _statusSource = "当前没有正在主持的房间。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private Color _statusColor = UiTheme.TextMuted;
-    private readonly object _pendingLogGate = new();
-    private readonly Queue<string> _pendingLogLines = new();
-    private int _pendingLogChars;
-    private int _logFlushScheduled;
-    private int _logActive;
-
     public OnlineRoomPage(ILauncherHost host)
         : base(PageIds.RoomConsole, "房间控制台", host)
     {
         BuildUi();
-        Host.Log.LineWritten += OnLogLine;
     }
 
     public override bool CanEnter(out string? blockedReason)
@@ -66,7 +51,6 @@ internal sealed class OnlineRoomPage : AppPage
 
     public override void OnActivated()
     {
-        Volatile.Write(ref _logActive, 1);
         ApplySession();
         _playerControl.OnActivated();
         if (_languageDirty)
@@ -76,27 +60,10 @@ internal sealed class OnlineRoomPage : AppPage
             _editor.RefreshSelectedValues();
         }
 
-        FlushLogLines();
-    }
-
-    public override void PrewarmVisuals()
-    {
-        if (Volatile.Read(ref _logActive) != 0)
-            return;
-        Volatile.Write(ref _logActive, 1);
-        try
-        {
-            FlushLogLines();
-        }
-        finally
-        {
-            Volatile.Write(ref _logActive, 0);
-        }
     }
 
     public override void OnDeactivated()
     {
-        Volatile.Write(ref _logActive, 0);
         _playerControl.OnDeactivated();
     }
 
@@ -161,52 +128,7 @@ internal sealed class OnlineRoomPage : AppPage
 
     public override void Dispose()
     {
-        Volatile.Write(ref _logActive, 0);
         _playerControl.Dispose();
-        Host.Log.LineWritten -= OnLogLine;
-    }
-
-    private void OnLogLine(string line)
-    {
-        lock (_pendingLogGate)
-        {
-            _pendingLogLines.Enqueue(line);
-            _pendingLogChars += line.Length + Environment.NewLine.Length;
-            while (_pendingLogChars > MaxPendingLogChars && _pendingLogLines.Count > 1)
-            {
-                var dropped = _pendingLogLines.Dequeue();
-                _pendingLogChars -= dropped.Length + Environment.NewLine.Length;
-            }
-        }
-
-        // Hidden pages keep only a bounded backlog; the visible room console
-        // appends once per coalesced UI flush instead of one BeginInvoke per line.
-        if (Volatile.Read(ref _logActive) == 0)
-            return;
-        if (Interlocked.Exchange(ref _logFlushScheduled, 1) == 0)
-            RunOnUi(FlushLogLines);
-    }
-
-    private void FlushLogLines()
-    {
-        Interlocked.Exchange(ref _logFlushScheduled, 0);
-        if (_logOutput is null || _logOutput.IsDisposed || Volatile.Read(ref _logActive) == 0)
-            return;
-
-        var batch = new StringBuilder();
-        lock (_pendingLogGate)
-        {
-            while (_pendingLogLines.Count > 0)
-                batch.AppendLine(_pendingLogLines.Dequeue());
-            _pendingLogChars = 0;
-        }
-
-        if (batch.Length == 0)
-            return;
-
-        _logOutput.AppendText(batch.ToString());
-        if (_logOutput.TextLength > MaxOutputLength)
-            _logOutput.Text = _logOutput.Text[^KeepOutputLength..];
     }
 
     private void BuildUi()
@@ -255,7 +177,12 @@ internal sealed class OnlineRoomPage : AppPage
         root.SetColumnSpan(header, 2);
 
         root.Controls.Add(BuildSettingsCard(), 0, 1);
-        root.Controls.Add(BuildRightColumn(), 1, 1);
+        _playerControl = new RoomPlayerControl(Host, () => Host.RoomSession.Current?.HostSettings.Level)
+        {
+            Dock = DockStyle.Fill,
+            Margin = new Padding(8, 0, 0, 0)
+        };
+        root.Controls.Add(_playerControl, 1, 1);
         View.Controls.Add(root);
 
         ApplyEmptyState();
@@ -377,6 +304,9 @@ internal sealed class OnlineRoomPage : AppPage
         secondaryActions.Controls.Add(_saveConfigButton);
         secondaryActions.Controls.Add(_rotationButton);
         secondaryActions.Controls.Add(_serverSettingsButton);
+        var consoleButton = UiFactory.MakeSmallButton("控制台");
+        consoleButton.Click += (_, _) => Host.Navigate(PageIds.Console);
+        secondaryActions.Controls.Add(consoleButton);
         var botBehaviorButton = UiFactory.MakeSmallButton("Bot 行为");
         botBehaviorButton.Click += (_, _) => Host.Navigate(PageIds.BotBehavior);
         secondaryActions.Controls.Add(botBehaviorButton);
@@ -386,98 +316,6 @@ internal sealed class OnlineRoomPage : AppPage
         content.Controls.Add(_hostContent, 0, 2);
 
         card.Controls.Add(content);
-        return card;
-    }
-
-    private Control BuildRightColumn()
-    {
-        var column = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0)
-        };
-        column.RowStyles.Add(new RowStyle(SizeType.Percent, 56));
-        column.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
-
-        _playerControl = new RoomPlayerControl(Host, () => Host.RoomSession.Current?.HostSettings.Level)
-        {
-            Dock = DockStyle.Fill,
-            Margin = new Padding(8, 0, 0, 8)
-        };
-        column.Controls.Add(_playerControl, 0, 0);
-        column.Controls.Add(BuildLogCard(), 0, 1);
-        return column;
-    }
-
-    private Control BuildLogCard()
-    {
-        var card = new LauncherCardPanel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(12, 10, 12, 10),
-            Margin = new Padding(8, 0, 0, 0),
-            CardColor = UiTheme.PanelSurface,
-            BorderColor = UiTheme.CardBorder
-        };
-
-        var layout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 1,
-            RowCount = 2,
-            BackColor = Color.Transparent
-        };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        var header = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            WrapContents = true,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0, 0, 0, 6)
-        };
-        header.Controls.Add(new Label
-        {
-            Text = "房间日志",
-            AutoSize = true,
-            ForeColor = UiTheme.TextPrimary,
-            BackColor = Color.Transparent,
-            Font = UiTheme.SectionFont,
-            Margin = new Padding(0, 4, 8, 0)
-        });
-        header.Controls.Add(new Label
-        {
-            Text = "启动器日志 / RCON 摘要",
-            AutoSize = true,
-            ForeColor = UiTheme.TextMuted,
-            BackColor = Color.Transparent,
-            Margin = new Padding(0, 7, 8, 0)
-        });
-        var clearButton = UiFactory.MakeSmallButton("清空显示");
-        clearButton.Click += (_, _) => _logOutput.Clear();
-        var consoleButton = UiFactory.MakeSmallButton("打开完整控制台");
-        consoleButton.Click += (_, _) => Host.Navigate(PageIds.Console);
-        header.Controls.Add(clearButton);
-        header.Controls.Add(consoleButton);
-        UiTheme.CenterFlowChildren(header);
-        layout.Controls.Add(header, 0, 0);
-
-        _logOutput = new UiTextBox
-        {
-            Dock = DockStyle.Fill,
-            Multiline = true,
-            ReadOnly = true,
-            ScrollBars = ScrollBars.Vertical,
-            WordWrap = false,
-            Font = UiTheme.MonoFont
-        };
-        layout.Controls.Add(_logOutput, 0, 1);
-        card.Controls.Add(layout);
         return card;
     }
 

@@ -1076,7 +1076,6 @@ public sealed partial class MainForm
 
         _featureUiShown = show;
         UpdateNavigationChrome();
-        _attachFromSettingsButton.Enabled = show;
         _disconnectButton.Enabled = show;
 
         UpdateStatusLabels();

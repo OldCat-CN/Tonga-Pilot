@@ -26,7 +26,8 @@ internal sealed class OnlineRoomDetailPage : AppPage
     private readonly Dictionary<ServerSettingGroup, UiButton> _categoryButtons = new();
 
     private ServerInfo? _server;
-    private ServerInfo? _detail;
+    private readonly System.Windows.Forms.Timer _refreshTimer = new() { Interval = 30_000 };
+    private string _detailStatusSource = string.Empty;
     private CancellationTokenSource? _loadCts;
     private int _loadVersion;
     private int _shownRoomId;
@@ -40,6 +41,7 @@ internal sealed class OnlineRoomDetailPage : AppPage
     private Label _rulesCountLabel = null!;
     private Label _playerCountLabel = null!;
     private Label _playerEmptyLabel = null!;
+    private Label _otherPlayersLabel = null!;
     private Label _team1NameLabel = null!;
     private Label _team2NameLabel = null!;
     private Label _team1CountLabel = null!;
@@ -68,6 +70,11 @@ internal sealed class OnlineRoomDetailPage : AppPage
         _context = context ?? throw new ArgumentNullException(nameof(context));
         View.AutoScroll = false;
         BuildUi();
+        _refreshTimer.Tick += async (_, _) =>
+        {
+            if (!_loading)
+                await RefreshDetailAsync();
+        };
         Host.JoinedRoom.Changed += JoinedRoom_Changed;
         UpdateJoinedState();
     }
@@ -88,10 +95,12 @@ internal sealed class OnlineRoomDetailPage : AppPage
     {
         UpdateJoinedState();
         _ = RefreshDetailAsync();
+        _refreshTimer.Start();
     }
 
     public override void OnDeactivated()
     {
+        _refreshTimer.Stop();
         _loadCts?.Cancel();
     }
 
@@ -99,6 +108,7 @@ internal sealed class OnlineRoomDetailPage : AppPage
     {
         if (!granted)
         {
+            _refreshTimer.Stop();
             _loadCts?.Cancel();
             _joining = false;
         }
@@ -120,6 +130,7 @@ internal sealed class OnlineRoomDetailPage : AppPage
 
     public override void Dispose()
     {
+        _refreshTimer.Dispose();
         Host.JoinedRoom.Changed -= JoinedRoom_Changed;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
@@ -365,8 +376,6 @@ internal sealed class OnlineRoomDetailPage : AppPage
         layout.SetColumnSpan(divider, 2);
         row++;
 
-        AddFieldRow(layout, ref row, "房间号", "房间号");
-        AddFieldRow(layout, ref row, "加入密码", "加入密码");
         AddFieldRow(layout, ref row, "地图", "地图");
         AddFieldRow(layout, ref row, "游戏模式", "游戏模式");
         AddFieldRow(layout, ref row, "最大玩家数", "最大玩家数");
@@ -376,7 +385,6 @@ internal sealed class OnlineRoomDetailPage : AppPage
         AddFieldRow(layout, ref row, "禁用准备阶段", "禁用准备阶段");
         AddFieldRow(layout, ref row, "主持者观战", "主持者观战");
         AddFieldRow(layout, ref row, "使用代理", "使用代理");
-        AddFieldRow(layout, ref row, "Mod", "Mod");
         AddFieldRow(layout, ref row, "地区", "地区");
 
         return layout;
@@ -560,6 +568,19 @@ internal sealed class OnlineRoomDetailPage : AppPage
             Tag = null
         };
         layout.Controls.Add(_playerEmptyLabel, 0, row++);
+
+        _otherPlayersLabel = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextSecondary,
+            BackColor = Color.Transparent,
+            MaximumSize = new Size(480, 0),
+            Margin = new Padding(0, 2, 0, 4),
+            Visible = false,
+            Tag = null
+        };
+        layout.Controls.Add(_otherPlayersLabel, 0, row++);
+        layout.SizeChanged += (_, _) => _otherPlayersLabel.MaximumSize = new Size(Math.Max(160, layout.ClientSize.Width), 0);
 
         layout.Controls.Add(new Label
         {
@@ -848,18 +869,18 @@ internal sealed class OnlineRoomDetailPage : AppPage
             {
                 JoinedRoomState.Joining => (Loc.T("正在加入"), UiTheme.Warning),
                 JoinedRoomState.Leaving => (Loc.T("正在退出"), UiTheme.Warning),
-                _ when current.Spectator => (Loc.T("观战中"), UiTheme.Accent),
-                _ => (Loc.T("游戏中"), UiTheme.Success)
+                _ when current.Spectator => (Loc.T("已发送观战请求"), UiTheme.Accent),
+                _ => (Loc.T("已发送加入请求"), UiTheme.Accent)
             };
             _statusBadge.SetContent(text, color);
             _capacityBadge.Visible = false;
             _joinButton.Visible = false;
             _spectateButton.Visible = false;
             _exitButton.Visible = true;
-            _exitButton.Enabled = current.State == JoinedRoomState.InRoom;
+            _exitButton.Enabled = current.State == JoinedRoomState.JoinRequested;
             _actionTitleLabel.Text = Loc.T("当前对局");
             _actionHintLabel.Text = Loc.F(
-                "已加入 #{0}；可通过顶部“控制台”查看房间日志。",
+                "已向房间 #{0} 发送请求；连接结果请查看游戏或控制台。",
                 current.RoomId);
         }
         else
@@ -874,7 +895,7 @@ internal sealed class OnlineRoomDetailPage : AppPage
             _spectateButton.Enabled = canJoin;
             _actionTitleLabel.Text = Loc.T("加入前确认");
             _actionHintLabel.Text = current is not null
-                ? Loc.T("当前已在其他房间中，请先退出。")
+                ? Loc.T("已有其他房间的加入请求，请先退出。")
                 : Loc.T("使用当前公共目录地址连接；房间设有密码时，会在参战前询问。");
         }
 
@@ -882,6 +903,8 @@ internal sealed class OnlineRoomDetailPage : AppPage
         FitListColumn(_team1List);
         FitListColumn(_team2List);
     }
+
+    private bool _loading;
 
     private async Task RefreshDetailAsync()
     {
@@ -894,9 +917,14 @@ internal sealed class OnlineRoomDetailPage : AppPage
         _loadCts = CancellationTokenSource.CreateLinkedTokenSource(Host.Lifetime);
         var version = ++_loadVersion;
         var token = _loadCts.Token;
+        _loading = true;
 
-        ApplyServer(snapshot);
-        SetDetailStatus(Loc.T("正在读取房间详情..."), UiTheme.TextMuted);
+        if (_server?.Id != snapshot.Id)
+        {
+            _unavailable = false;
+            ApplyServer(snapshot);
+        }
+        SetDetailStatus("正在读取房间详情...", UiTheme.TextMuted);
         try
         {
             var detail = await Host.Api.GetServerAsync(snapshot.Id, token);
@@ -906,14 +934,14 @@ internal sealed class OnlineRoomDetailPage : AppPage
             if (detail is null)
             {
                 _unavailable = true;
-                SetDetailStatus(Loc.T("房间已下线。"), UiTheme.Warning);
+                SetDetailStatus("房间已下线。", UiTheme.Warning);
                 UpdateJoinedState();
                 return;
             }
 
             _unavailable = false;
-            _detail = detail;
             ApplyServer(detail);
+            Host.JoinedRoom.RefreshDirectoryInfo(detail);
             SetDetailStatus(string.Empty, UiTheme.TextMuted);
         }
         catch (OperationCanceledException)
@@ -925,8 +953,13 @@ internal sealed class OnlineRoomDetailPage : AppPage
                 return;
 
             Host.Log.Warn($"Could not refresh room #{snapshot.Id} details: {ex.Message}");
-            SetDetailStatus(Loc.T("无法刷新房间详情，显示上次数据。"), UiTheme.Warning);
+            SetDetailStatus("无法刷新房间详情，显示上次数据。", UiTheme.Warning);
             UpdateJoinedState();
+        }
+        finally
+        {
+            if (version == _loadVersion)
+                _loading = false;
         }
     }
 
@@ -983,8 +1016,6 @@ internal sealed class OnlineRoomDetailPage : AppPage
 
         var server = _server;
         var settings = server.EffectiveSettings;
-        SetField("房间号", $"#{server.Id}");
-        SetField("加入密码", Loc.T(server.Password ? "已设置（隐藏）" : "未设置"));
         SetField("地图", $"{MapCatalog.DisplayName(server.MapName)} · {MapCatalog.LastSegment(server.MapName)}");
         SetField("游戏模式", $"{MapCatalog.ModeDisplayName(server.GameMode)} · {server.GameMode}");
         SetField("最大玩家数", server.MaxPlayers.ToString());
@@ -999,7 +1030,6 @@ internal sealed class OnlineRoomDetailPage : AppPage
             : Loc.T("目录未公开"), settings is null || !settings.TryGetBoolean("misc", "disable pre-round", out _));
         SetField("主持者观战", Loc.T("目录未公开"), unavailable: true);
         SetField("使用代理", Loc.T(server.IsProxied ? "是" : "否"));
-        SetField("Mod", Loc.T(server.IsModded ? "已安装" : "未安装"));
         SetField("地区", ServerRegionCatalog.DisplayName(ServerRegionCatalog.ServerLocation(server)));
 
         _heroSubLabel.Text = Loc.F(
@@ -1014,14 +1044,10 @@ internal sealed class OnlineRoomDetailPage : AppPage
 
     private static string FormatScale(PublicServerSettings? settings, string key)
     {
-        if (settings is null || !settings.TryGetScale(key, out var factor) ||
-            double.IsNaN(factor) || double.IsInfinity(factor))
-        {
-            return Loc.T("目录未公开");
-        }
-
-        var percent = (int)Math.Round(Math.Clamp(factor * 100d, 0d, 300d), MidpointRounding.AwayFromZero);
-        return Loc.F("{0}%", percent);
+        var definition = PublicRoomSettingsCatalog.All.First(rule => rule.FieldKey == key);
+        return PublicRoomSettingsCatalog.TryGetPercent(settings, definition, out var percent)
+            ? Loc.F("{0}%", percent)
+            : Loc.T("目录未公开");
     }
 
     private void SetField(string key, string value, bool unavailable = false)
@@ -1074,14 +1100,19 @@ internal sealed class OnlineRoomDetailPage : AppPage
         if (_server is null || _team1List is null)
             return;
 
-        var players = _server.EffectivePlayerList;
+        var players = _server.EffectivePlayerList.Where(player => !string.IsNullOrWhiteSpace(player.Name)).ToList();
         var team1 = players.Where(player => player.Team == 1).ToList();
         var team2 = players.Where(player => player.Team == 2).ToList();
         var hasPlayers = players.Count > 0;
-        _playerTable.Visible = hasPlayers;
+        _playerTable.Visible = team1.Count + team2.Count > 0;
         _playerEmptyLabel.Visible = !hasPlayers;
         _playerEmptyLabel.Text = hasPlayers ? string.Empty : Loc.T("公共目录未提供玩家名单。");
-        _playerCountLabel.Text = Loc.F("{0} 人在线", players.Count);
+        _playerCountLabel.Text = Loc.F("在线 {0} 人 · 名单 {1} 人", _server.CurrentPlayers, players.Count);
+        var other = players.Where(player => player.Team is not (1 or 2)).Select(player => player.Name.Trim()).ToArray();
+        _otherPlayersLabel.Visible = other.Length > 0;
+        _otherPlayersLabel.Text = other.Length > 0
+            ? Loc.F("未分队或旁观 {0} 人，{1}", other.Length, string.Join(Loc.T("、"), other))
+            : string.Empty;
 
         var factions = MapFactions.ForMap(_server.MapName);
         _team1Badge.SetFaction(factions.Team1);
@@ -1130,19 +1161,19 @@ internal sealed class OnlineRoomDetailPage : AppPage
 
         if (_detailStatusLabel is not null && _detailStatusLabel.Visible)
         {
-            // The refresh state is short-lived; preserve its style while
-            // updating the current language when it was left visible.
             _detailStatusLabel.Tag = null;
+            _detailStatusLabel.Text = Loc.T(_detailStatusSource);
         }
     }
 
     private void SetDetailStatus(string text, Color color)
     {
+        _detailStatusSource = text;
         if (_detailStatusLabel is null)
             return;
 
         _detailStatusLabel.Tag = null;
-        _detailStatusLabel.Text = text;
+        _detailStatusLabel.Text = Loc.T(text);
         _detailStatusLabel.ForeColor = color;
         _detailStatusLabel.Visible = !string.IsNullOrEmpty(text);
     }

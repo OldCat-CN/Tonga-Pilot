@@ -31,7 +31,6 @@ internal sealed class LanBrowsePage : AppPage
     private HudRichListView _list = null!;
     private Button _joinButton = null!;
     private Button _copyCodeButton = null!;
-    private Button _backButton = null!;
     private Label _statusLabel = null!;
     private HudLoadingView _loadingView = null!;
     private RoomListPager _pager = null!;
@@ -337,11 +336,8 @@ internal sealed class LanBrowsePage : AppPage
         _joinButton.Click += async (_, _) => await JoinSelectedLanRoomAsync();
         _copyCodeButton = UiFactory.MakeSmallButton("复制查房码");
         _copyCodeButton.Click += (_, _) => CopySelectedShareCode();
-        _backButton = UiFactory.MakeSmallButton("返回主菜单");
-        _backButton.Click += (_, _) => Host.Navigate(PageIds.MainMenu);
         buttons.Controls.Add(_joinButton);
         buttons.Controls.Add(_copyCodeButton);
-        buttons.Controls.Add(_backButton);
         bottom.Controls.Add(_pager, 0, 0);
         bottom.Controls.Add(buttons, 0, 1);
 

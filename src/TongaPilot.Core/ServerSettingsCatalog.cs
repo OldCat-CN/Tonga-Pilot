@@ -316,7 +316,7 @@ public static class ServerSettingsCatalog
         // share that raw key and are kept in sync by ServerSettingsProfile.
         Bool("Official.Weapons.Grenades", Weapons, "手榴弹", "", "",
             defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified,
-            rawKey: "SyncedBFSettings.EnableHandGrenades"),
+            rawKey: "SyncedBFSettings.EnableHandGrenades", showInPanel: false),
         Bool("SyncedBFSettings.EnableMeleeWeapons", Weapons, "近战武器", "weapons", "melee", true),
         Bool("SyncedBFSettings.EnableExplosives", Weapons, "爆炸物", "weapons", "explosives", true,
             source: ServerSettingSource.TongaExtension)
@@ -374,9 +374,10 @@ public static class ServerSettingsCatalog
     public static IEnumerable<ServerSettingDefinition> ExtensionsInGroup(ServerSettingGroup group) =>
         Definitions.Where(definition => definition.Group == group && definition.IsExtension);
 
-    public static IEnumerable<ServerSettingDefinition> PanelInGroup(ServerSettingGroup group) =>
+    public static IEnumerable<ServerSettingDefinition> PanelInGroup(ServerSettingGroup group, bool roomSetup = false) =>
         Definitions.Where(definition =>
             definition.Group == group && definition.ShowInPanel &&
+            (!roomSetup || definition.Key is not (TicketCountScaleKey or RoundTimeLimitKey)) &&
             (definition.IsSupported || definition.IsOfficial));
 
     public static IEnumerable<ServerSettingDefinition> SupportedInGroup(ServerSettingGroup group) =>

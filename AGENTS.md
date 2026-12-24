@@ -78,7 +78,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 版本号变化时同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
 - README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”，不记录待验证、未验证或需要用户进一步验证的事项。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
-- 玩家向版本更新说明汇总在 `docs/releases/版本更新说明.md`；每个版本另建一个 `docs/releases/v<version>.md`，内容即 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠。`scripts/package-release.ps1` 默认读取该文件，按标记拆出中英文写入清单的 `notesI18n`，不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
+- 玩家向版本更新说明汇总在 `docs/releases/版本更新说明.md`；每个版本另建一个 `docs/releases/v<version>.md`，内容即 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠，标题只在文件顶部写一次。`scripts/package-release.ps1` 默认读取该文件，按标记拆出中英文写入清单的 `notesI18n`，并为缺少标题的语言段自动补上 `# Tonga-Pilot <version>`，不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
 - 更新清单当前发布 `schemaVersion` 1：保留待删除的兼容字段 `notes`（简体中文），同时写入 `notesI18n`。1.5.0 起把 `schemaVersion` 升到 2，删除 `notes`，只保留 `notesI18n`；当前启动器同时接受 schema 1 和 2。
 
 ## 提交、推送与 PR

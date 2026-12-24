@@ -21,9 +21,11 @@
     line "<!-- English -->", then the English notes. The marker is an HTML comment, so GitHub
     does not display it. When -NotesPath is omitted, the script looks for
     docs\releases\v<version>.md (the version-only file name is also accepted) and splits that
-    file into notesI18n[zh-CN] and notesI18n[en-US]. A single English file can still override
-    the English section with -EnglishNotesPath. A missing or empty section produces an empty
-    entry and a warning in the console.
+    file into notesI18n[zh-CN] and notesI18n[en-US]. Each manifest entry is prefixed with
+    "# Tonga-Pilot <version>" when its section does not already start with that heading; the
+    Release body keeps its single top title and does not repeat it for English. A single
+    English file can still override the English section with -EnglishNotesPath. A missing or
+    empty section produces an empty entry and a warning in the console.
 
     The manifest currently still publishes schemaVersion 1 for compatibility with older
     launchers. Its legacy "notes" field mirrors the Simplified Chinese text and is pending
@@ -150,6 +152,26 @@ function Split-TongaPilotReleaseNotes {
         Chinese = $normalized.Substring(0, $marker.Index).Trim()
         English = $normalized.Substring($marker.Index + $marker.Length).Trim()
     }
+}
+
+function Add-TongaPilotReleaseNotesTitle {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$Text,
+        [Parameter(Mandatory = $true)]
+        [string]$Version
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Text)) {
+        return ''
+    }
+    if ($Text -match '^\s*#\s+Tonga-Pilot\b') {
+        return $Text
+    }
+
+    return "# Tonga-Pilot $Version`n`n$Text"
 }
 
 function New-TongaPilotReleaseZip {
@@ -301,8 +323,8 @@ $englishNotesText = ''
 if ($null -ne $notesFile) {
     $combinedNotes = Read-TongaPilotReleaseNotesText -Path $notesFile
     $splitNotes = Split-TongaPilotReleaseNotes -Text $combinedNotes
-    $notesText = $splitNotes.Chinese
-    $englishNotesText = $splitNotes.English
+    $notesText = Add-TongaPilotReleaseNotesTitle -Text $splitNotes.Chinese -Version $version
+    $englishNotesText = Add-TongaPilotReleaseNotesTitle -Text $splitNotes.English -Version $version
     if ([string]::IsNullOrWhiteSpace($notesText)) {
         Write-Host "  WARNING: Simplified Chinese update notes are empty: $notesFile" -ForegroundColor Yellow
     }
@@ -329,7 +351,9 @@ if ($overrideEnglishNotes) {
     if (-not (Test-Path -LiteralPath $englishNotesCandidate -PathType Leaf)) {
         throw "English update notes file not found: $englishNotesCandidate"
     }
-    $englishNotesText = Read-TongaPilotReleaseNotesText -Path $englishNotesCandidate
+    $englishNotesText = Add-TongaPilotReleaseNotesTitle `
+        -Text (Read-TongaPilotReleaseNotesText -Path $englishNotesCandidate) `
+        -Version $version
     if ([string]::IsNullOrWhiteSpace($englishNotesText)) {
         Write-Host "  WARNING: English update notes file is empty: $englishNotesCandidate" -ForegroundColor Yellow
     }

@@ -828,7 +828,7 @@ internal sealed class ServerSettingsPanel : UserControl
 
         try
         {
-            var text = _profile.FormatText();
+            var text = _profile.FormatRuntimeText();
             _lastApplyAt = DateTimeOffset.Now;
             await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
             _host.Log.Info($"Server rules sent ({ServerSettingsCatalog.Supported.Count} known settings, " +

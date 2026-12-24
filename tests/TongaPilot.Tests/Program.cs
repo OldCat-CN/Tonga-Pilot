@@ -1954,11 +1954,11 @@ internal static partial class Program
         Check(definitions.Count == 52, "the catalog must show 47 official and 5 extension definitions");
         Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52,
             "all catalog ids must be unique");
-        Check(ServerSettingsCatalog.Supported.Count == 49 &&
+        Check(ServerSettingsCatalog.Supported.Count == 52 &&
               ServerSettingsCatalog.Official.Count == 47 &&
               ServerSettingsCatalog.Extensions.Count == 5,
             "supported/official/extension catalog counts are wrong");
-        Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 49 &&
+        Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52 &&
               ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 32 &&
               ServerSettingsCatalog.Supported.All(definition => definition.RawKey is not null),
             "supported server settings keys and runtime fields must be unique");
@@ -1984,24 +1984,32 @@ internal static partial class Program
               ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Rules).Count() == 5 &&
               ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
               ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Weapons).Count() == 14,
-            "panel group counts must show 44 supported official entries, the gadget master, and 3 placeholders");
+            "panel group counts must show all 47 supported official entries and the gadget master");
         Check(ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Classes).Count() == 4 &&
               ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Gadgets).Count() == 9 &&
-              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 14 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 15 &&
               ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Rules).Count() == 5 &&
-              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
               ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Weapons).Count() == 15,
             "supported group counts are wrong");
-        var compassPlaceholder = ServerSettingsCatalog.ById["Official.Other.Compass"];
-        Check(!compassPlaceholder.IsSupported &&
-              compassPlaceholder.IsOfficial &&
-              compassPlaceholder.RuntimeKey is null &&
-              compassPlaceholder.RawKey is null &&
-              !ServerSettingsCatalog.ByKey.ContainsKey(compassPlaceholder.Key),
-            "unimplemented official settings must stay disabled and non-persisted");
-        Check(!ServerSettingsCatalog.ById["Official.Vehicles.Transport"].IsSupported &&
-              !ServerSettingsCatalog.ById["Official.Vehicles.Water"].IsSupported,
-            "the vehicle placeholders without a known BFV key must stay disabled");
+        var compass = ServerSettingsCatalog.ById["Official.Other.Compass"];
+        Check(compass.IsSupported &&
+              compass.IsOfficial &&
+              compass.RuntimeKey is null &&
+              compass.RawKey == "GameSettings.EnableCompass" &&
+              !compass.HasRuntimeReadback,
+            "Compass must use the verified GameSetting key without structured readback");
+        var transport = ServerSettingsCatalog.ById["Official.Vehicles.Transport"];
+        var water = ServerSettingsCatalog.ById["Official.Vehicles.Water"];
+        Check(transport.IsSupported && transport.RawKey == "GameSettings.Vehicle_AllowTransportLand" &&
+              ServerSettingsCatalog.GameSettingKeysFor(transport).SequenceEqual(new[]
+              {
+                  "GameSettings.Vehicle_AllowTransportLand",
+                  "GameSettings.Vehicle_AllowTransportSea"
+              }) &&
+              water.IsSupported && water.RawKey == "GameSettings.Vehicle_AllowCombatSea" &&
+              ServerSettingsCatalog.GameSettingKeysFor(water).SequenceEqual(new[] { "GameSettings.Vehicle_AllowCombatSea" }),
+            "Transport and Water must use their verified GameSetting nodes");
         Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"].IsMappingUnverified,
@@ -2068,8 +2076,32 @@ internal static partial class Program
             "direct boolean serialization is wrong");
 
         var profile = ServerSettingsProfile.CreateDefault();
-        Check(profile.Values.Count == 49 && profile.GetPercent(ticket) == 199,
-            "default profile must contain all 49 settings and preserve the launcher ticket default");
+        Check(profile.Values.Count == 52 && profile.GetPercent(ticket) == 199,
+            "default profile must contain all 52 settings and preserve the launcher ticket default");
+        var runtimeText = profile.FormatRuntimeText();
+        Check(runtimeText.Contains("GameSettings.EnableCompass 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Vehicle_AllowTransportLand 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Vehicle_AllowTransportSea 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Vehicle_AllowCombatSea 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Generic_EnableHandGranades 1\n", StringComparison.Ordinal),
+            "runtime transport text must mirror the official GameSetting nodes");
+        Check(runtimeText.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                  .Count(line => line.StartsWith("GameSettings.Generic_EnableHandGranades ", StringComparison.Ordinal)) == 1,
+            "shared GameSetting keys must be emitted only once");
+        Check(runtimeText.Contains("GameSettings.EnableHUD 1\n", StringComparison.Ordinal),
+            "HUD GameSetting must use the UI logical value, not the inverted NoHud value");
+        var gameSettingKeys = ServerSettingsCatalog.Supported
+            .SelectMany(ServerSettingsCatalog.GameSettingKeysFor)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        Check(gameSettingKeys.Length == 49, "the catalog must map 49 official GameSetting nodes");
+        var runtimeLines = runtimeText.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var gameSettingKey in gameSettingKeys)
+        {
+            Check(runtimeLines.Count(line => line.StartsWith(gameSettingKey + " ", StringComparison.Ordinal)) == 1,
+                "runtime transport text must contain each GameSetting node once: " + gameSettingKey);
+        }
+        Check(runtimeLines.Length == 97, "runtime transport text must contain 51 legacy lines and 46 GameSetting mirrors");
         var preRound = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey];
         Check(profile.GetBoolean(preRound) && ServerSettingsCatalog.SerializeBoolean(preRound, true) == "1",
             "the default profile must enable DisablePreRound");

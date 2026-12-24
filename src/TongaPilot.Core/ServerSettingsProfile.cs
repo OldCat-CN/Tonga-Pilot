@@ -109,6 +109,50 @@ public sealed class ServerSettingsProfile
 
     public string FormatText() => ToDocument().Format();
 
+    /// <summary>
+    /// TONGA transport text: the legacy SyncedBFSettings/Game lines used for the
+    /// structured readback, followed by the official GameSettings lines handled
+    /// by the runtime patch. FormatText remains the persisted/UI representation.
+    /// </summary>
+    public string FormatRuntimeText()
+    {
+        var builder = new StringBuilder(FormatText());
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var definition in ServerSettingsCatalog.Supported)
+        {
+            if (definition.RawKey is { } rawKey)
+                emitted.Add(rawKey);
+        }
+
+        foreach (var definition in ServerSettingsCatalog.Supported)
+        {
+            var keys = ServerSettingsCatalog.GameSettingKeysFor(definition);
+            if (keys.Count == 0)
+                continue;
+
+            var value = FormatGameSettingValue(definition);
+            foreach (var key in keys)
+            {
+                if (!emitted.Add(key))
+                    continue;
+                builder.Append(key).Append(' ').Append(value).Append('\n');
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private string FormatGameSettingValue(ServerSettingDefinition definition)
+    {
+        return definition.Kind switch
+        {
+            ServerSettingValueKind.Boolean => GetBoolean(definition) ? "1" : "0",
+            ServerSettingValueKind.Percent or ServerSettingValueKind.PercentFactor =>
+                ServerSettingsCatalog.FormatPercentValue(definition, GetPercent(definition)),
+            _ => throw new ArgumentOutOfRangeException(nameof(definition))
+        };
+    }
+
     public void Normalize()
     {
         SchemaVersion = CurrentSchemaVersion;

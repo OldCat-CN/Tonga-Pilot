@@ -152,6 +152,64 @@ public static class ServerSettingsCatalog
         new(Weapons, "武器")
     };
 
+    // BFV's official Community Games UI writes these GameSetting nodes in
+    // Gameplay/GameRemixerDatabase. Keep the legacy SyncedBFSettings keys for
+    // TONGA's structured readback, and mirror every supported setting to the
+    // official GameSettings store. The runtime patch handles the GameSettings.*
+    // lines; the original Key Value lines continue to go to BFV's console.
+    private static readonly Dictionary<string, string[]> GameSettingKeysByKey = new(StringComparer.Ordinal)
+    {
+        ["SyncedBFSettings.Kit3Enabled"] = new[] { "Generic_EnableAssaultKit" },
+        ["SyncedBFSettings.Kit4Enabled"] = new[] { "Generic_EnableMedicKit" },
+        ["SyncedBFSettings.Kit2Enabled"] = new[] { "Generic_EnableSupportKit" },
+        ["SyncedBFSettings.Kit1Enabled"] = new[] { "Generic_EnableScoutKit" },
+        ["SyncedBFSettings.EnableAntiVehicleLaunchers"] = new[] { "Generic_EnableAntiVehicleLaunchers" },
+        ["SyncedBFSettings.EnableAntiInfantryLaunchers"] = new[] { "Generic_EnableAntiInfantryLaunchers" },
+        ["SyncedBFSettings.EnableAmmoSupplyGadgets"] = new[] { "Generic_EnableAmmoSupplyGadgets" },
+        ["SyncedBFSettings.EnableHealingSupplyGadgets"] = new[] { "Generic_EnableHealingSupplyGadget" },
+        ["SyncedBFSettings.EnableSelfHealGadgets"] = new[] { "Generic_EnableSelfHealGadgets" },
+        ["SyncedBFSettings.EnableHandGrenades"] = new[] { "Generic_EnableHandGranades" },
+        ["SyncedBFSettings.EnableBuildTools"] = new[] { "Generic_EnableBuildTools" },
+        ["SyncedBFSettings.EnableReinforcementGadget"] = new[] { "Generic_EnableReinforcementGadget" },
+        ["SyncedBFSettings.EnableGadgets"] = new[] { "Gadgets_EnableGadgets" },
+        ["SyncedSoldierSettings.AimAssistRotationEnabled"] = new[] { "Generic_EnableAimAssistRotation" },
+        ["SyncedSoldierSettings.AimAssistSlowdownEnabled"] = new[] { "Generic_EnableAimAssistSlowdown" },
+        ["Official.Other.Compass"] = new[] { "EnableCompass" },
+        ["SyncedGame.EnableFriendlyFire"] = new[] { "EnableFriendlyFire" },
+        ["BFServer.EnableKillCam"] = new[] { "Generic_EnableKillCam" },
+        ["SyncedBFSettings.EnableMinimap"] = new[] { "EnableMinimap" },
+        ["SyncedGame.ForceReloadWholeMags"] = new[] { "Generic_EnableForceReloadWholeMags" },
+        ["SyncedGame.EnableRegenerateHealth"] = new[] { "Generic_EnableRegenerateHealth" },
+        ["SyncedBFSettings.EnableNameTag"] = new[] { "EnableNametags" },
+        ["SyncedBFSettings.OnlySquadLeaderSpawn"] = new[] { "Squad_EnableOnlySquadLeaderSpawn" },
+        ["SyncedGame.Enable3PVehicleCamera"] = new[] { "Generic_Enable3pVehicleCamera" },
+        ["SyncedBFSettings.NoHud"] = new[] { "EnableHUD" },
+        ["SyncedGame.BulletDamageModifier"] = new[] { "Generic_SetBulletDamageScale" },
+        ["SyncedBFSettings.TicketCountScale"] = new[] { "Generic_TicketCountScale" },
+        ["Server.SoldierRespawnTimeScale"] = new[] { "Generic_SetSoldierRespawnTimeScale" },
+        ["Server.VehicleRespawnTimeScale"] = new[] { "Generic_SetVehicleRespawnTimeScale" },
+        ["SyncedBFSettings.RoundTimeLimit"] = new[] { "Generic_RoundTimeLimit" },
+        ["SyncedBFSettings.EnableAirVehicles"] = new[] { "Vehicle_AllowCombatAir" },
+        ["SyncedBFSettings.EnableLandVehicles"] = new[] { "Vehicle_AllowCombatLand" },
+        ["Official.Vehicles.Transport"] = new[] { "Vehicle_AllowTransportLand", "Vehicle_AllowTransportSea" },
+        ["Official.Vehicles.Water"] = new[] { "Vehicle_AllowCombatSea" },
+        ["SyncedBFSettings.EnableAssaultRifles"] = new[] { "Generic_EnableAssaultRifles" },
+        ["SyncedBFSettings.EnableSemiAutoRifle"] = new[] { "Generic_EnableSemiAutoRifles" },
+        ["SyncedBFSettings.EnableBoltActionCarbines"] = new[] { "Generic_EnableBoltActionCarbines" },
+        ["SyncedBFSettings.EnableSubMachineGun"] = new[] { "Generic_EnableSubmachineGuns" },
+        ["SyncedBFSettings.EnableLightMachineGun"] = new[] { "Generic_EnableLightMachineGuns" },
+        ["SyncedBFSettings.EnableMediumMachineGuns"] = new[] { "Generic_EnableMediumMachineGuns" },
+        ["SyncedBFSettings.EnableShotguns"] = new[] { "Generic_EnableShotguns" },
+        ["SyncedBFSettings.EnableAntiMaterielRifles"] = new[] { "Generic_EnableAntiMaterielRifles" },
+        ["SyncedBFSettings.EnableSingleActionRifle"] = new[] { "Generic_EnableSingleActionRifles" },
+        ["SyncedBFSettings.EnablePistolCarbines"] = new[] { "Generic_EnablePistolCarbines" },
+        ["SyncedBFSettings.EnableSelfLoadingRifles"] = new[] { "Generic_EnableSelfLoadingRifles" },
+        ["SyncedBFSettings.EnableHandguns"] = new[] { "Generic_EnableHandguns" },
+        ["Official.Weapons.Grenades"] = new[] { "Generic_EnableHandGranades" },
+        ["SyncedBFSettings.EnableMeleeWeapons"] = new[] { "Generic_EnableMeleeWeapons" },
+        ["SyncedBFSettings.EnableExplosives"] = new[] { "Gadgets_EnableExplosives" }
+    };
+
     private static readonly ServerSettingDefinition[] Definitions =
     {
         // Official Classes (BFV order: Assault, Medic, Support, Recon).
@@ -187,7 +245,8 @@ public static class ServerSettingsCatalog
         Bool("SyncedSoldierSettings.AimAssistRotationEnabled", Other, "瞄准辅助自动旋转", "", "",
             defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedSoldierSettings.AimAssistSlowdownEnabled", Other, "瞄准辅助减速", "misc", "aim assist slowdown", true),
-        Placeholder("Official.Other.Compass", Other, "指南针"),
+        Bool("Official.Other.Compass", Other, "指南针", "", "", defaultBoolean: true,
+            rawKey: "GameSettings.EnableCompass"),
         Bool("SyncedGame.EnableFriendlyFire", Other, "友军伤害", "misc", "friendly fire"),
         Bool("BFServer.EnableKillCam", Other, "击杀镜头", "misc", "kill cam", true),
         Bool("SyncedBFSettings.EnableMinimap", Other, "小地图", "", "",
@@ -217,8 +276,10 @@ public static class ServerSettingsCatalog
         // Official Vehicles (BFV order).
         Bool("SyncedBFSettings.EnableAirVehicles", Vehicles, "空中载具", "vehicles", "air vehicles", true),
         Bool("SyncedBFSettings.EnableLandVehicles", Vehicles, "地面载具", "vehicles", "land vehicles", true),
-        Placeholder("Official.Vehicles.Transport", Vehicles, "运输载具"),
-        Placeholder("Official.Vehicles.Water", Vehicles, "水上载具"),
+        Bool("Official.Vehicles.Transport", Vehicles, "运输载具", "", "", defaultBoolean: true,
+            rawKey: "GameSettings.Vehicle_AllowTransportLand"),
+        Bool("Official.Vehicles.Water", Vehicles, "水上载具", "", "", defaultBoolean: true,
+            rawKey: "GameSettings.Vehicle_AllowCombatSea"),
 
         // Official Weapons. BFV has separate Semi-Auto and Self Loading rifle
         // categories. Live BFV readback proves that TONGA's legacy
@@ -256,6 +317,19 @@ public static class ServerSettingsCatalog
     public static IReadOnlyList<ServerSettingDefinition> All { get; } = Definitions;
     public static IReadOnlyList<ServerSettingDefinition> Supported { get; } =
         Definitions.Where(definition => definition.IsSupported).ToArray();
+
+    public static IReadOnlyList<string> GameSettingKeysFor(ServerSettingDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!GameSettingKeysByKey.TryGetValue(definition.Key, out var names))
+            return Array.Empty<string>();
+
+        var keys = new string[names.Length];
+        for (var i = 0; i < names.Length; i++)
+            keys[i] = "GameSettings." + names[i];
+        return keys;
+    }
+
     public static IReadOnlyList<ServerSettingDefinition> Official { get; } =
         Definitions.Where(definition => definition.IsOfficial).ToArray();
     public static IReadOnlyList<ServerSettingDefinition> Extensions { get; } =
@@ -430,23 +504,6 @@ public static class ServerSettingsCatalog
             source: source,
             rawKey: rawKey,
             showInPanel: showInPanel);
-    }
-
-    private static ServerSettingDefinition Placeholder(
-        string key,
-        ServerSettingGroup group,
-        string label)
-    {
-        return new ServerSettingDefinition(
-            key,
-            group,
-            label,
-            ServerSettingValueKind.Boolean,
-            string.Empty,
-            string.Empty,
-            defaultBoolean: true,
-            availability: ServerSettingAvailability.NotImplemented,
-            source: ServerSettingSource.Official);
     }
 
     private static ServerSettingDefinition Percent(

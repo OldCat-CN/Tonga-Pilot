@@ -770,6 +770,7 @@ public sealed partial class MainForm
         if (m.Msg == WmEnterSizeMove)
         {
             _interactiveSizeMove = true;
+            UiInteractiveResize.Begin();
             _backdropRefreshTimer.Stop();
             base.WndProc(ref m);
             return;
@@ -779,6 +780,8 @@ public sealed partial class MainForm
         {
             base.WndProc(ref m);
             _interactiveSizeMove = false;
+            UiInteractiveResize.End();
+            CardOverlayCache.ClearPreviews();
             RequestBackdropRefresh();
             return;
         }

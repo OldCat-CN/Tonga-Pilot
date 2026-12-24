@@ -19,6 +19,8 @@ internal readonly record struct CardOverlayKey(
 /// fill, outline, brackets and ticks once per size/DPI instead of re-creating
 /// GraphicsPath, SolidBrush and Pen objects for every transparent child paint.
 /// Entries are bounded so resizing the window cannot grow the cache forever.
+/// During an interactive resize a scaled preview of an existing card style is
+/// returned for new sizes; the exact bitmap is rebuilt after the drag ends.
 /// </summary>
 internal static class CardOverlayCache
 {
@@ -29,7 +31,7 @@ internal static class CardOverlayCache
     private static readonly LinkedList<CardOverlayKey> Lru = new();
     private static long _bytes;
 
-    internal static Bitmap? Get(CardOverlayKey key)
+    internal static Bitmap? Get(CardOverlayKey key, bool allowPreview = false)
     {
         if (key.Width <= 2 || key.Height <= 2)
             return null;
@@ -38,10 +40,17 @@ internal static class CardOverlayCache
         {
             if (Entries.TryGetValue(key, out var cached))
             {
-                Lru.Remove(cached.Node);
-                Lru.AddFirst(cached.Node);
-                return cached.Bitmap;
+                if (!cached.Preview || allowPreview)
+                {
+                    TouchLocked(cached);
+                    return cached.Bitmap;
+                }
+
+                RemoveEntryLocked(key, cached);
             }
+
+            if (allowPreview && TryRenderPreviewLocked(key, out var preview))
+                return preview;
         }
 
         // Painting is single-threaded on the UI thread; rendering outside the
@@ -51,36 +60,124 @@ internal static class CardOverlayCache
         {
             if (Entries.TryGetValue(key, out var existing))
             {
-                bitmap.Dispose();
-                Lru.Remove(existing.Node);
-                Lru.AddFirst(existing.Node);
-                return existing.Bitmap;
+                if (!existing.Preview || allowPreview)
+                {
+                    bitmap.Dispose();
+                    TouchLocked(existing);
+                    return existing.Bitmap;
+                }
+
+                RemoveEntryLocked(key, existing);
             }
 
-            var node = Lru.AddFirst(key);
-            Entries[key] = new CacheEntry(bitmap, node);
-            _bytes += BitmapBytes(bitmap);
-
-            while (Entries.Count > MaxEntries || _bytes > MaxBytes)
-            {
-                var last = Lru.Last;
-                if (last is null)
-                    break;
-                if (Entries.TryGetValue(last.Value, out var evicted))
-                {
-                    Entries.Remove(last.Value);
-                    Lru.RemoveLast();
-                    _bytes -= BitmapBytes(evicted.Bitmap);
-                    evicted.Bitmap.Dispose();
-                }
-                else
-                {
-                    Lru.RemoveLast();
-                }
-            }
-
-            return bitmap;
+            return InsertLocked(key, bitmap, preview: false);
         }
+    }
+
+    /// <summary>
+    /// Drops temporary stretched previews once the interactive resize ends so
+    /// they do not compete with exact per-size entries in the bounded cache.
+    /// </summary>
+    internal static void ClearPreviews()
+    {
+        lock (Sync)
+        {
+            var node = Lru.First;
+            while (node is not null)
+            {
+                var next = node.Next;
+                if (Entries.TryGetValue(node.Value, out var entry) && entry.Preview)
+                {
+                    Entries.Remove(node.Value);
+                    Lru.Remove(node);
+                    _bytes -= BitmapBytes(entry.Bitmap);
+                    entry.Bitmap.Dispose();
+                }
+
+                node = next;
+            }
+        }
+    }
+
+    private static bool TryRenderPreviewLocked(CardOverlayKey key, out Bitmap? preview)
+    {
+        foreach (var sourceKey in Lru)
+        {
+            if (sourceKey.Dpi != key.Dpi ||
+                sourceKey.CardColor != key.CardColor ||
+                sourceKey.BorderColor != key.BorderColor ||
+                sourceKey.ShowDecorations != key.ShowDecorations)
+            {
+                continue;
+            }
+
+            if (!Entries.TryGetValue(sourceKey, out var source) || source.Preview)
+                continue;
+
+            preview = RenderPreview(key, source.Bitmap);
+            InsertLocked(key, preview, preview: true);
+            return true;
+        }
+
+        preview = null;
+        return false;
+    }
+
+    private static Bitmap RenderPreview(CardOverlayKey key, Bitmap source)
+    {
+        var bitmap = new Bitmap(key.Width, key.Height, PixelFormat.Format32bppPArgb);
+        using var graphics = Graphics.FromImage(bitmap);
+        graphics.Clear(Color.Transparent);
+        graphics.CompositingQuality = CompositingQuality.Default;
+        graphics.InterpolationMode = InterpolationMode.Bilinear;
+        graphics.PixelOffsetMode = PixelOffsetMode.Half;
+        graphics.DrawImage(
+            source,
+            new Rectangle(0, 0, key.Width, key.Height),
+            new Rectangle(0, 0, source.Width, source.Height),
+            GraphicsUnit.Pixel);
+        return bitmap;
+    }
+
+    private static void TouchLocked(CacheEntry entry)
+    {
+        Lru.Remove(entry.Node);
+        Lru.AddFirst(entry.Node);
+    }
+
+    private static void RemoveEntryLocked(CardOverlayKey key, CacheEntry entry)
+    {
+        Entries.Remove(key);
+        Lru.Remove(entry.Node);
+        _bytes -= BitmapBytes(entry.Bitmap);
+        entry.Bitmap.Dispose();
+    }
+
+    private static Bitmap InsertLocked(CardOverlayKey key, Bitmap bitmap, bool preview)
+    {
+        var node = Lru.AddFirst(key);
+        Entries[key] = new CacheEntry(bitmap, node, preview);
+        _bytes += BitmapBytes(bitmap);
+
+        while (Entries.Count > MaxEntries || _bytes > MaxBytes)
+        {
+            var last = Lru.Last;
+            if (last is null || ReferenceEquals(last, node))
+                break;
+            if (Entries.TryGetValue(last.Value, out var evicted))
+            {
+                Entries.Remove(last.Value);
+                Lru.RemoveLast();
+                _bytes -= BitmapBytes(evicted.Bitmap);
+                evicted.Bitmap.Dispose();
+            }
+            else
+            {
+                Lru.RemoveLast();
+            }
+        }
+
+        return bitmap;
     }
 
     private static long BitmapBytes(Bitmap bitmap) => (long)bitmap.Width * bitmap.Height * 4;
@@ -102,5 +199,5 @@ internal static class CardOverlayCache
         return bitmap;
     }
 
-    private sealed record CacheEntry(Bitmap Bitmap, LinkedListNode<CardOverlayKey> Node);
+    private sealed record CacheEntry(Bitmap Bitmap, LinkedListNode<CardOverlayKey> Node, bool Preview);
 }

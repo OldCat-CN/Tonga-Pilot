@@ -40,9 +40,24 @@ internal class LauncherCardPanel : Panel, ICachedCardOverlay
             if (AutoScroll)
                 UiTheme.ApplyDarkScrollBarTheme(this);
         };
+        UiInteractiveResize.Ended += OnInteractiveResizeEnded;
     }
 
-    public Bitmap? GetCardOverlayBitmap() => CardOverlayCache.Get(CreateOverlayKey());
+    public Bitmap? GetCardOverlayBitmap() =>
+        CardOverlayCache.Get(CreateOverlayKey(), UiInteractiveResize.IsActive);
+
+    private void OnInteractiveResizeEnded(object? sender, EventArgs e)
+    {
+        if (!IsDisposed && IsHandleCreated)
+            Invalidate();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            UiInteractiveResize.Ended -= OnInteractiveResizeEnded;
+        base.Dispose(disposing);
+    }
 
     private CardOverlayKey CreateOverlayKey()
     {

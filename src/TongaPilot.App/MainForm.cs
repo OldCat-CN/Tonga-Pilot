@@ -1487,6 +1487,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         _closing = true;
         StopAtomicUiFrameCompositing();
+        UiInteractiveResize.End();
         ShutdownBackdropRefresh();
         StopFeaturePageBuild();
         CancelShellBuild();

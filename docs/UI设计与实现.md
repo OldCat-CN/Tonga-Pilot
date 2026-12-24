@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 1.2.2（开发版本，最新 release 为 1.1.7）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 1.2.3（开发版本，最新 release 为 1.1.7）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -323,6 +323,7 @@
 - 字体：正文字体 Microsoft YaHei UI，技术标记/等宽字体 Consolas，标题 Bahnschrift。
 - 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。背景缓存于完整窗口显示后按最终 DPI 客户区尺寸在后台生成；绘制时只从缓存复制 `Graphics` 当前可见脏区。0.13.1 起，实时拉伸期间先按新客户区比例从旧缓存生成一次低开销预览并复用，停止拖动后由 `MainForm.Chrome.cs` 在后台按最终尺寸重建并替换缓存，避免每个 `WM_SIZE` 都在 UI 线程同步执行高开销的整窗渲染；最终背景生成改用默认合成质量（不再使用会令整窗渐变耗时数百毫秒的 `HighQuality` 合成），预览缓冲区可跨尺寸复用。
 - 0.13.1 起主窗口在普通绘制和交互拉伸期间不保持 `WS_EX_COMPOSITED`。整窗离屏合成会在拉伸时重绘所有子窗口，实测帧耗时显著高于逐控件双缓冲；普通状态改为通过 `UiTheme.EnableDoubleBuffering` 为页面、透明布局容器、标签、按钮和自绘控件启用 WinForms 双缓冲（原生输入框、下拉框和列表保留自身绘制路径），并在 `OnResize` 只安排背景缓存刷新。1.2.1 起，`MainForm.SelectTab` 和功能页解锁/锁定批次只在切换期间临时启用 `WS_EX_COMPOSITED`，经 `SetWindowLongPtr`/`SetWindowPos(SWP_FRAMECHANGED)` 生效，并在 `Application.Idle`（本批失效均已绘制后）移除，避免子控件分步上屏，同时不把整窗合成成本带到拉伸循环。页面切换显式使新页面整棵子树失效，标签容器只重绘自身而不再次失效子树；功能页解锁/锁定批量暂停布局并整窗失效。0.8.2 修复的 150% DPI 下解锁/切页后控件补画问题继续通过上述失效逻辑覆盖。
+- 1.2.3 起交互拉伸性能：`UiInteractiveResize` 跟踪 `WM_ENTERSIZEMOVE`/`WM_EXITSIZEMOVE`。多行 `UiTextBox` 在拖动期间保持内部原生 EDIT 的旧 bounds，不触发自动换行和滚动条重排，拖动结束后一次性布局；单行文本框仍实时调整内部 EDIT。`CardOverlayCache` 在拉伸时允许按相同样式从最近的精确缓存缩放生成临时预览，所有 `LauncherCardPanel` 及 `CachedSurfacePainter` 的透明子控件共享此路径；交互结束后清理预览并失效卡片，恢复按当前尺寸/DPI 的精确位图。原生 EDIT 仍不使用 WinForms 双缓冲，不得把多行文本的稳定显示重新改成每帧 resize 内部窗口。
 - 0.25.4 起：`LauncherTabPage`、`LauncherTabControl` 的背景直接由 `LauncherBackdrop.PaintRegion` 从背景缓存复制；`LauncherCardPanel` 的填充、边框、角标和刻度缓存到 `CardOverlayCache`，`CachedSurfacePainter` 同时贴出外层卡片外观。透明子控件不再逐级回溯父级透明链到主窗体，切页时每个可见控件只做少量缓存位图拷贝，不再为每个叶子控件重建切角路径。切页经 `MainForm.SelectTab` 批量暂停布局，激活页面后只做一次布局。各页面激活时按需刷新：服务器规则签名未变不重写控件，在线延迟探测延后到首帧之后，轮换预览和 Bot 卡片尺寸未变不重算，房间页只在下拉框因隐藏期间切换语言需要时才重选。不要为每个子控件重画卡片路径或重复解码内嵌地图缩略图。
 - 0.25.6 起首次显示预热：`PagePrewarmer` 在窗口显示后、功能页解锁后、DPI 或窗口尺寸稳定后，以 25 ms 定时器逐页在隐藏状态完成布局、受控创建可见子树句柄、预生成卡片外观与旋转预览/列表缩略图。1.2.1 起页面被选中时由 `WarmNow` 在仍隐藏时同步补齐尚未完成的句柄、布局和外观缓存，再切换为可见页，剩余预算不再与首次可见帧竞争；预热尚未轮到、缓存尚未生成时旧页面会保持显示，而不是先暴露半成品新页面。`ControlPrewarm` 按控件自身可见状态跳过隐藏的规则分类和 Bot 分组，不创建尚未显示控件的句柄。`MainForm.SelectTab` 通过 `UiLocalization.SuspendLayoutTree`/`ResumeLayoutTree` 暂停整棵页面布局树，恢复并布局完成后再调用页面激活；`ConsolePage`/`OnlineRoomPage` 在预热时写入隐藏页的日志积压，避免首次进入时同步追加。预热只在 UI 线程的分散空闲时刻运行，不改变页面可见性，不触发 `OnActivated`。
 - 0.25.8 起页面激活移到布局批处理之后：`OnActivated` 中对控件可见性、AutoSize 文案或行结构的修改由 WinForms 正常触发布局，修复在线房间控制台左侧设置区在 0.25.6 后仍停留在空状态高度、状态文字被旧宽度裁切的问题；帮助页和 Bot 行为页在可见状态切换分组时本来就使用正常布局路径，语言切换的隐藏页仍由 `_deferredLanguagePages` 在再次显示时补布局。新增耗时页面使用 `HudLoadingView` 在内容区域显示旋转加载动画，并在页面真正可见后再执行耗时加载或后台枚举；不要在被整页布局暂停期间激活会改变可见子树的页面，也不要依赖外层单次 `PerformLayout` 传播嵌套 AutoSize 表格的变化。

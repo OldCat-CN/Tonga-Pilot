@@ -88,7 +88,7 @@ internal sealed class HostSettingsEditor
         _ticketCount = new UiSnapSlider(0, 300, 10, " %", unlimitedAtZero: true);
         AddRow("兵力值 (TicketCountScale)", _ticketCount);
 
-        _roundTime = new UiSnapSlider(0, 300, 10, " %");
+        _roundTime = new UiSnapSlider(0, 500, 10, " %");
         AddRow("回合时间", _roundTime);
 
         _tickRate = new HudComboBox

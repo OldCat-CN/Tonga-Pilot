@@ -15,6 +15,7 @@ internal sealed class ServerSettingsPanel : UserControl
     private readonly ToolTip _toolTip = new() { ShowAlways = true };
     private readonly System.Windows.Forms.Timer _runtimeTimer = new() { Interval = 1000 };
     private readonly Dictionary<string, UiCheckBox> _boolChecks = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, List<UiCheckBox>> _sharedRawKeyChecks = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UiSnapSlider> _ruleSliders = new(StringComparer.Ordinal);
     private readonly Dictionary<string, UiNumericUpDown> _ruleNumerics = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Label> _ruleLabels = new(StringComparer.Ordinal);
@@ -40,6 +41,7 @@ internal sealed class ServerSettingsPanel : UserControl
     private Color _statusColor = UiTheme.TextMuted;
     private bool _dirty;
     private bool _suppressChanges;
+    private DateTimeOffset _lastApplyAt = DateTimeOffset.MinValue;
     private string _baseProfileSignature = string.Empty;
 
     public ServerSettingsPanel(ILauncherHost host, bool compact)
@@ -456,6 +458,8 @@ internal sealed class ServerSettingsPanel : UserControl
 
         foreach (var panel in _categoryPanels.Values)
             panel.Visible = false;
+
+        BuildSharedRawKeyChecks();
         return _contentHost;
     }
 
@@ -480,7 +484,7 @@ internal sealed class ServerSettingsPanel : UserControl
         layout.SetColumnSpan(heading, columns);
         _groupHeadings[group] = heading;
 
-        AddBooleanChecks(layout, ServerSettingsCatalog.OfficialInGroup(group).ToArray(), 1, columns);
+        AddBooleanChecks(layout, ServerSettingsCatalog.PanelInGroup(group).ToArray(), 1, columns);
         return layout;
     }
 
@@ -492,6 +496,51 @@ internal sealed class ServerSettingsPanel : UserControl
         Font = UiTheme.SectionFont,
         Margin = new Padding(4, 0, 0, 8)
     };
+
+    private void BuildSharedRawKeyChecks()
+    {
+        foreach (var group in ServerSettingsCatalog.RawKeyGroups.Values)
+        {
+            if (group.Count < 2)
+                continue;
+
+            var controls = new List<UiCheckBox>();
+            foreach (var definition in group)
+            {
+                if (_boolChecks.TryGetValue(definition.Key, out var check))
+                    controls.Add(check);
+            }
+
+            if (controls.Count > 1 && group[0].RawKey is { } rawKey)
+                _sharedRawKeyChecks[rawKey] = controls;
+        }
+    }
+
+    private void OnBooleanChanged(ServerSettingDefinition definition, UiCheckBox check)
+    {
+        if (_suppressChanges)
+            return;
+
+        if (definition.RawKey is { } rawKey &&
+            _sharedRawKeyChecks.TryGetValue(rawKey, out var controls))
+        {
+            _suppressChanges = true;
+            try
+            {
+                foreach (var other in controls)
+                {
+                    if (!ReferenceEquals(other, check))
+                        other.Checked = check.Checked;
+                }
+            }
+            finally
+            {
+                _suppressChanges = false;
+            }
+        }
+
+        OnStructuredChanged();
+    }
 
     private int AddBooleanChecks(
         TableLayoutPanel layout,
@@ -512,7 +561,7 @@ internal sealed class ServerSettingsPanel : UserControl
             };
             if (definition.IsSupported)
             {
-                check.CheckedChanged += (_, _) => OnStructuredChanged();
+                check.CheckedChanged += (_, _) => OnBooleanChanged(definition, check);
             }
             else
             {
@@ -571,13 +620,13 @@ internal sealed class ServerSettingsPanel : UserControl
 
             var slider = new UiSnapSlider(
                 0,
-                300,
+                definition.MaxPercent,
                 10,
                 " %",
                 unlimitedAtZero: definition.Key == ServerSettingsCatalog.TicketCountScaleKey);
             _ruleSliders[definition.Key] = slider;
 
-            var numeric = UiFactory.MakeNumeric(0, 300);
+            var numeric = UiFactory.MakeNumeric(0, definition.MaxPercent);
             numeric.Width = 86;
             numeric.MinimumSize = new Size(72, UiTheme.InputHeight);
             numeric.Margin = new Padding(8, 0, 0, 0);
@@ -780,10 +829,12 @@ internal sealed class ServerSettingsPanel : UserControl
         try
         {
             var text = _profile.FormatText();
+            _lastApplyAt = DateTimeOffset.Now;
             await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
             _host.Log.Info($"Server rules sent ({ServerSettingsCatalog.Supported.Count} known settings, " +
                           $"{_profile.ExtraLines.Count} extra lines).");
             SetStatus("已发送服务器规则；请在运行时回读中确认，部分设置可能需下一回合生效。", UiTheme.Success);
+            RefreshRuntimeStatus();
         }
         catch (Exception ex)
         {
@@ -839,7 +890,7 @@ internal sealed class ServerSettingsPanel : UserControl
         var snapshot = _host.RuntimeSettings;
         if (snapshot is null || !snapshot.HasValues)
         {
-            _runtimeLabel.Text = Loc.T("运行时当前设置: 尚未读取");
+            _runtimeLabel.Text = Loc.T("运行时当前设置: 尚未读取") + ConsoleFeedbackSuffix();
             return;
         }
 
@@ -863,7 +914,7 @@ internal sealed class ServerSettingsPanel : UserControl
             _runtimeLabel.Text = Loc.F(
                 "运行时当前设置: {0} 项可用，与本地已保存值一致（{1:HH:mm:ss}）",
                 available,
-                snapshot.CapturedAt.LocalDateTime);
+                snapshot.CapturedAt.LocalDateTime) + ConsoleFeedbackSuffix();
             return;
         }
 
@@ -875,7 +926,22 @@ internal sealed class ServerSettingsPanel : UserControl
             available,
             differences,
             preview,
-            snapshot.CapturedAt.LocalDateTime);
+            snapshot.CapturedAt.LocalDateTime) + ConsoleFeedbackSuffix();
+    }
+
+    private string ConsoleFeedbackSuffix()
+    {
+        var feedback = _host.RuntimeConsoleFeedback;
+        if (feedback is null || feedback.CapturedAt < _lastApplyAt)
+            return string.Empty;
+
+        var value = string.IsNullOrWhiteSpace(feedback.Value)
+            ? Loc.T("（无内容）")
+            : feedback.Value.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (value.Length > 200)
+            value = value[..200] + "…";
+
+        return Loc.F(feedback.IsError ? "；运行时错误: {0}" : "；运行时返回: {0}", value);
     }
 
     private void UpdateApplyAvailability()
@@ -921,8 +987,12 @@ internal sealed class ServerSettingsPanel : UserControl
         if (definition.IsSupported)
         {
             lines.Add(definition.Key);
+            if (definition.RawKey is { } rawKey && !string.Equals(rawKey, definition.Key, StringComparison.Ordinal))
+                lines.Add(Loc.F("原始键: {0}", rawKey));
             if (definition.RuntimeKey is { } runtimeKey)
                 lines.Add(Loc.F("运行时字段: {0}", runtimeKey));
+            else if (definition.RawKey is not null)
+                lines.Add(Loc.T("仅通过原始键发送，暂无运行时结构化回读。"));
         }
         else
         {
@@ -930,7 +1000,7 @@ internal sealed class ServerSettingsPanel : UserControl
         }
 
         if (definition.IsMappingUnverified)
-            lines.Add(Loc.T("字段映射或极性尚未在真实 BFV 中验证。"));
+            lines.Add(Loc.T("字段映射、极性或运行时回读尚未在真实 BFV 中验证。"));
         if (definition.IsInverted)
             lines.Add(Loc.T("界面值相对于原始键取反。"));
         if (definition.PolarityUnverified)

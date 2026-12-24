@@ -41,6 +41,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
     private RuntimeSettingsSnapshot? _runtimeSettings;
+    private RuntimeConsoleFeedback? _runtimeConsoleFeedback;
 
     private bool _initializing = true;
     private bool _closing;
@@ -1532,6 +1533,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
     RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);
+    RuntimeConsoleFeedback? ILauncherHost.RuntimeConsoleFeedback => Volatile.Read(ref _runtimeConsoleFeedback);
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
 

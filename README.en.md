@@ -43,7 +43,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **One-click launch**: Click “Start Game” to launch the game through Steam/EA. After a successful connection, room, console, settings, and administration features unlock; they lock again if the connection drops.
 - **Online server browsing**: Automatically loads the TONGA public server directory. The list shows map thumbnails, map/mode, tick rate, room state, player count, latency, and a NAT indicator.
-- **Room and server settings**: Supports online and LAN room setup. Server rules follow the official *Battlefield V* community game structure in 6 categories — Classes, Gadgets, Other, Rules, Vehicles, and Weapons — and display 47 official settings.
+- **Room and server settings**: Supports online and LAN room setup. Server rules follow the official *Battlefield V* community game structure in 6 categories — Classes, Gadgets, Other, Rules, Vehicles, and Weapons — and display 47 official settings. 44 are connected; Compass, Transport Vehicles, and Water Vehicles remain disabled placeholders. Round time supports the official 500% maximum.
 - **Room console**: After creating a room, open the Room Console to change room settings, adjust tickets and round time, send updated settings, restart the round, disable the pre-round phase, view live room logs and the player list, and switch sides, kick players, or close the room. The Room Console provides entries for map rotation, server settings, and the full console.
 - **Map rotation preview**: 20 maps are available; Twisted Steel and Panzerstorm also have separate US versions. The Map Rotation page uses embedded map thumbnails to show the next map and the rest of the rotation queue.
 - **LAN play**: Create, discover, and join LAN rooms on the same private IPv4 subnet. The host can change live settings, start a map, restart the round, manage players (switch sides/kick), and close the room.
@@ -121,7 +121,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ├── updates\                 # Launcher update downloads, staging, and result file (managed by the launcher)
 ├── profiles\
 │   ├── room.json            # Room defaults (room name, map, mode, player count, tick rate, etc.; no join password)
-│   └── server-settings.json # 31 editable server rules plus unknown/custom lines (unimplemented official items are display-only)
+│   └── server-settings.json # 49 editable server rules plus unknown/custom lines (unimplemented official items are display-only)
 └── logs\launcher.log        # Launcher diagnostic log (no passwords or full RCON payloads)
 
 %APPDATA%\TONGA\             # TONGA runtime-owned data (fixed location; not migrated by the launcher)

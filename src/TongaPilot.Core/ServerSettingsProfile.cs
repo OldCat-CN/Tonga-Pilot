@@ -33,12 +33,7 @@ public sealed class ServerSettingsProfile
         ArgumentNullException.ThrowIfNull(document);
 
         var profile = CreateDefault();
-        foreach (var pair in document.Values)
-        {
-            if (ServerSettingsCatalog.ByKey.ContainsKey(pair.Key))
-                profile.Values[pair.Key] = pair.Value;
-        }
-
+        ApplyDocumentValues(profile, document.Values);
         profile.ExtraLines = new List<string>(document.ExtraLines);
         return profile;
     }
@@ -69,26 +64,45 @@ public sealed class ServerSettingsProfile
     public void SetBoolean(ServerSettingDefinition definition, bool value)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        Values[definition.Key] = ServerSettingsCatalog.SerializeBoolean(definition, value);
+        foreach (var target in ResolveRawKeyGroup(definition))
+            Values[target.Key] = ServerSettingsCatalog.SerializeBoolean(target, value);
     }
 
     public void SetPercent(ServerSettingDefinition definition, int value)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        Values[definition.Key] = ServerSettingsCatalog.FormatPercentValue(definition, value);
+        foreach (var target in ResolveRawKeyGroup(definition))
+            Values[target.Key] = ServerSettingsCatalog.FormatPercentValue(target, value);
     }
 
     public void ApplyDocument(ServerSettingsDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        foreach (var pair in document.Values)
+        ApplyDocumentValues(this, document.Values);
+        ExtraLines = new List<string>(document.ExtraLines);
+    }
+
+    private static void ApplyDocumentValues(ServerSettingsProfile profile, IReadOnlyDictionary<string, string> values)
+    {
+        foreach (var pair in values)
         {
-            if (ServerSettingsCatalog.ByKey.ContainsKey(pair.Key))
-                Values[pair.Key] = pair.Value;
+            if (!ServerSettingsCatalog.ByRawKey.TryGetValue(pair.Key, out var definition))
+                continue;
+            foreach (var target in ResolveRawKeyGroup(definition))
+                profile.Values[target.Key] = pair.Value;
+        }
+    }
+
+    private static IReadOnlyList<ServerSettingDefinition> ResolveRawKeyGroup(ServerSettingDefinition definition)
+    {
+        if (definition.RawKey is { } rawKey &&
+            ServerSettingsCatalog.RawKeyGroups.TryGetValue(rawKey, out var group))
+        {
+            return group;
         }
 
-        ExtraLines = new List<string>(document.ExtraLines);
+        return new[] { definition };
     }
 
     public ServerSettingsDocument ToDocument() => ServerSettingsDocument.FromProfile(this);
@@ -104,6 +118,18 @@ public sealed class ServerSettingsProfile
         {
             if (!Values.TryGetValue(definition.Key, out var raw) || string.IsNullOrWhiteSpace(raw))
                 Values[definition.Key] = ServerSettingsCatalog.DefaultRaw(definition);
+        }
+
+        // Keep shared raw keys (for example the gadget and weapon forms of
+        // EnableHandGrenades) on one value. The document writer emits each raw
+        // key once, so independent values would make one UI field stale.
+        foreach (var group in ServerSettingsCatalog.RawKeyGroups.Values)
+        {
+            var primary = group[0];
+            if (!Values.TryGetValue(primary.Key, out var raw) || string.IsNullOrWhiteSpace(raw))
+                continue;
+            foreach (var definition in group)
+                Values[definition.Key] = raw;
         }
 
         // Drop keys that belonged to the removed Battlefield 1 catalog so an

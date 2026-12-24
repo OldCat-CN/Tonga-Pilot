@@ -994,6 +994,7 @@ public sealed partial class MainForm
             var old = _rcon;
             _rcon = null;
             Volatile.Write(ref _runtimeSettings, null);
+            Volatile.Write(ref _runtimeConsoleFeedback, null);
             try { await old.DisposeAsync(); } catch { }
         }
 
@@ -1003,6 +1004,7 @@ public sealed partial class MainForm
         {
             _roomRoster.Clear();
             Volatile.Write(ref _runtimeSettings, null);
+            Volatile.Write(ref _runtimeConsoleFeedback, null);
             var rcon = await RconClient.ConnectAsync(
                 host, port, _config.RconPassword, _lifetime.Token,
                 authTimeout: TimeSpan.FromSeconds(authTimeoutSeconds),
@@ -1013,6 +1015,8 @@ public sealed partial class MainForm
 
                     if (RuntimeSettingsSnapshot.TryCreate(message, out var snapshot))
                         Volatile.Write(ref _runtimeSettings, snapshot);
+                    if (RuntimeConsoleFeedback.TryCreate(message, out var feedback))
+                        Volatile.Write(ref _runtimeConsoleFeedback, feedback);
                     _roomRoster.Apply(message);
                     LogRconReceivedMessage(message);
                 });
@@ -1032,6 +1036,7 @@ public sealed partial class MainForm
                         return;
                     _rcon = null;
                     Volatile.Write(ref _runtimeSettings, null);
+                    Volatile.Write(ref _runtimeConsoleFeedback, null);
                     _log.Warn("RCON connection closed: " + reason);
                     RestoreEaac("RCON disconnected", showError: false);
                     SetFeatureUi(false);

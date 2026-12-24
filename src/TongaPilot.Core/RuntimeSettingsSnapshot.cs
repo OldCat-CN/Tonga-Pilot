@@ -160,7 +160,7 @@ public sealed class RuntimeSettingsSnapshot
             percent = number;
         }
 
-        if (percent is < 0d or > 300d)
+        if (percent < 0d || percent > definition.MaxPercent)
             return false;
 
         var rounded = (int)Math.Round(percent, MidpointRounding.AwayFromZero);

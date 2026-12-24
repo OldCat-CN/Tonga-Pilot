@@ -12,7 +12,7 @@ behavior = (plugin / "Server/Behavior.lua").read_text(encoding="utf-8-sig")
 core_keys = re.findall(r'new BotBehaviorDefinition\("([A-Za-z]+)"', catalog)
 lua_keys = re.findall(r'key = "([A-Za-z]+)", alias = ', behavior)
 assert len(core_keys) == len(lua_keys) == 20 and set(core_keys) == set(lua_keys), "Launcher/plugin behavior keys differ"
-subprocess.run([sys.executable, str(plugin / "tests/check_upstream.py")], check=True)
+subprocess.run([sys.executable, str(root / "tests/TongaBots/check_upstream.py")], check=True)
 print("PASS all 20 launcher controls match canonical plugin behavior keys")
 cli = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 if cli is None:
@@ -24,7 +24,7 @@ for path in files:
         raise SystemExit(result.stdout + result.stderr)
 print(f"PASS compiled {len(files)} Lua source files")
 for test in ("run_behavior.py", "run_combat.py", "run_bridge.py", "run_manager_control.py"):
-    subprocess.run([sys.executable, str(plugin / "tests" / test), str(cli / "luau.exe")], check=True)
+    subprocess.run([sys.executable, str(root / "tests/TongaBots" / test), str(cli / "luau.exe")], check=True)
 translations = {}
 for path in (root / "src" / "TongaPilot.Core" / "Localization").glob("en-US*.json"):
     translations.update(json.loads(path.read_text(encoding="utf-8-sig")))

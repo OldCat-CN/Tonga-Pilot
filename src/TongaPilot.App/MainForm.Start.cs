@@ -30,6 +30,7 @@ public sealed partial class MainForm
     private BotPluginCheckState _botPluginCheckState;
     private BotPluginTargetInspection? _botPluginInspection;
     private BotPluginUpdateCheck? _botPluginLatestCheck;
+    private BotPluginBaselineState? _botPluginBaseline;
     private CancellationTokenSource? _botPluginCheckCts;
     private int _botPluginCheckVersion;
     private int _botPluginOperationVersion;
@@ -454,31 +455,29 @@ public sealed partial class MainForm
                 var result = await new BotPluginUpdater(
                     productVersion: LauncherVersion.Number,
                     repositoryUrl: repository.Url).UpdateBundledAsync(
-                    bundled, null, progress, cancellation.Token);
+                    bundled, progress, cancellation.Token);
                 _botPluginAcceptProgress = false;
                 upstreamReady = true;
                 identity = new(result.Commit, result.Snapshot, result.Source,
                     LauncherVersion.Number, DateTimeOffset.UtcNow);
-                if (result.Commit is not null)
-                {
-                    _botPluginLatestCheck = new(result.Commit, result.Source);
-                    _botPluginCheckState = BotPluginCheckState.Succeeded;
-                    _botPluginCard.SetLatest(result.Commit);
-                }
-                else
-                {
-                    _botPluginLatestCheck = null;
-                    _botPluginCheckState = BotPluginCheckState.Failed;
-                    _botPluginCard.SetLatest(null);
-                }
+                _botPluginLatestCheck = new(result.Commit, result.Source, repository.Url);
+                _botPluginCheckState = BotPluginCheckState.Succeeded;
+                _botPluginCard.SetLatest(result.Commit);
                 _log.Info($"Bundled Tonga-Bots updated from {result.Source} archive " +
-                    $"({repository.Url}, {result.Commit ?? "unknown commit"}), snapshot {result.Snapshot}. " +
+                    $"({repository.Url}, {result.Commit}), snapshot {result.Snapshot}. " +
                     $"Files changed: {result.UpdatedFiles}.");
             }
             else
             {
-                identity = BotPluginUpdater.ReadBundledIdentity(bundled, LauncherVersion.Number)
-                    ?? new BotPluginInstallIdentity(null, null, "bundle", LauncherVersion.Number, null);
+                _botPluginAcceptProgress = true;
+                var progress = new Progress<BotPluginUpdateProgress>(value =>
+                    ApplyBotPluginProgress(operation, value));
+                var result = await new BotPluginUpdater().PrepareBundledAsync(
+                    bundled, progress, cancellation.Token);
+                _botPluginAcceptProgress = false;
+                upstreamReady = true;
+                identity = new(result.Commit, result.Snapshot, result.Source,
+                    LauncherVersion.Number, DateTimeOffset.UtcNow);
             }
 
             if (BfvLocator.FindAllRunning().Count > 0)
@@ -513,8 +512,7 @@ public sealed partial class MainForm
             _botPluginInspection = refreshed;
             _botPluginTargetMissing = false;
             _botPluginInspectFailed = refreshed is null;
-            _botPluginCard.SetLocal(true,
-                refreshed?.InstallIdentity?.UpstreamCommit ?? identity.UpstreamCommit);
+            await RefreshBotPluginBaselineAsync();
             _botPluginCard.SetUninstallAvailable(true);
             _botPluginCard.SetProgress(null, false);
             _botPluginCard.SetDetail(null);
@@ -534,10 +532,10 @@ public sealed partial class MainForm
             if (!_closing && !IsDisposed)
                 _botPluginCard.SetStatus("更新已取消", StartWarningColor);
         }
-        catch (BotPluginMergeConflictException ex)
+        catch (BotPluginAdaptationException ex)
         {
-            _log.Error("Bot upstream merge conflict: " + ex.RelativePath);
-            _botPluginCard.SetStatus("合并冲突，当前插件未替换", StartWarningColor);
+            _log.Error("Bot upstream adaptation failed: " + ex.RelativePath);
+            _botPluginCard.SetStatus("上游适配不兼容，当前插件未替换", StartWarningColor);
         }
         catch (Exception ex) when (installing)
         {
@@ -550,10 +548,11 @@ public sealed partial class MainForm
                 (useBundled ? "bundled" : "online") + "): " + ex.Message);
             _botPluginCard.SetStatus(upstreamReady
                 ? "下载完成，但未能写入启动器文件，请重试"
-                : useBundled ? "安装失败，请检查启动器文件" : "下载失败，请检查网络", StartErrorColor);
+                : useBundled ? "安装失败，请检查启动器文件" : "更新失败，请检查网络和启动器文件", StartErrorColor);
         }
         finally
         {
+            await RefreshBotPluginBaselineAsync();
             _botPluginAcceptProgress = false;
             _botPluginOperationVersion++;
             _botPluginOperationRunning = false;
@@ -694,10 +693,10 @@ public sealed partial class MainForm
                     _botPluginCard.SetDetail(null);
                     _botPluginCard.SetStatus("正在校验更新包…", UiTheme.TextMuted);
                     break;
-                case BotPluginUpdateStage.Merging:
+                case BotPluginUpdateStage.Adapting:
                     _botPluginCard.SetProgress(100, true);
                     _botPluginCard.SetDetail(null);
-                    _botPluginCard.SetStatus("正在合并更新…", UiTheme.TextMuted);
+                    _botPluginCard.SetStatus("正在生成适配插件…", UiTheme.TextMuted);
                     break;
             }
         });
@@ -731,9 +730,12 @@ public sealed partial class MainForm
             var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl);
             var result = await new BotPluginUpdater(
                 productVersion: LauncherVersion.Number,
-                repositoryUrl: repository.Url).CheckForUpdateAsync(cancellation.Token);
+                repositoryUrl: repository.Url).CheckForUpdateAsync(
+                    Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots"), cancellation.Token);
             if (version != _botPluginCheckVersion || _closing || IsDisposed)
                 return;
+            _botPluginBaseline = result.Local;
+            UpdateBotPluginBaselineCard();
             _botPluginLatestCheck = result;
             _botPluginCheckState = BotPluginCheckState.Succeeded;
             _botPluginCard.SetLatest(result.Commit);
@@ -788,6 +790,7 @@ public sealed partial class MainForm
 
     private async Task RefreshBotPluginLocalStateAsync(int version)
     {
+        await RefreshBotPluginBaselineAsync();
         var state = await Task.Run(InspectBotPluginLocalState);
         if (version != _botPluginLocalInspectVersion || _closing || IsDisposed ||
             _botPluginOperationRunning)
@@ -805,14 +808,11 @@ public sealed partial class MainForm
         _botPluginInspection = state.Inspection;
         if (state.Inspection is null)
         {
-            _botPluginCard.SetLocal(false, null, unavailable: true);
             _botPluginCard.SetUninstallAvailable(false);
             UpdateBotPluginActionLabel(false);
         }
         else
         {
-            _botPluginCard.SetLocal(state.Inspection.IsInstalled,
-                state.Inspection.InstallIdentity?.UpstreamCommit);
             _botPluginCard.SetUninstallAvailable(
                 state.Inspection.PluginDirectoryExists || state.Inspection.BotEnabled);
             UpdateBotPluginActionLabel(state.Inspection.IsInstalled);
@@ -890,16 +890,6 @@ public sealed partial class MainForm
             _botPluginCard.SetStatus(_botPluginSuccessSource, StartOkColor);
             return true;
         }
-        if (_botPluginInspectFailed)
-        {
-            _botPluginCard.SetStatus("无法检测插件", UiTheme.Warning);
-            return true;
-        }
-        if (_botPluginTargetMissing)
-        {
-            _botPluginCard.SetStatus("未检测到游戏目录", UiTheme.Warning);
-            return true;
-        }
         if (_botPluginCheckState == BotPluginCheckState.Failed)
         {
             _botPluginCard.SetStatus("检查失败", UiTheme.Warning);
@@ -911,35 +901,46 @@ public sealed partial class MainForm
             return true;
         }
 
-        var inspection = _botPluginInspection;
-        if (inspection is null)
-            return false;
-        if (!inspection.IsInstalled)
+        var baseline = _botPluginBaseline;
+        if (baseline is not { Exists: true })
         {
-            _botPluginCard.SetStatus("未安装", UiTheme.TextMuted);
+            _botPluginCard.SetStatus("本地上游基线缺失", UiTheme.Warning);
             return true;
         }
-
+        if (!baseline.Verified)
+        {
+            _botPluginCard.SetStatus("本地上游基线需要修复", UiTheme.Warning);
+            return true;
+        }
         var latest = _botPluginLatestCheck;
-        var local = inspection.InstallIdentity?.UpstreamCommit;
         if (_botPluginCheckState != BotPluginCheckState.Succeeded || latest is null)
         {
-            _botPluginCard.SetStatus("已安装", UiTheme.TextMuted);
+            _botPluginCard.SetStatus("本地上游基线已就绪", UiTheme.TextMuted);
             return true;
         }
-        if (inspection.SupportsCountRemoval &&
-            string.Equals(local, latest.Commit, StringComparison.OrdinalIgnoreCase))
-        {
-            _botPluginCard.SetStatus("已是最新", StartOkColor);
-            return true;
-        }
-        if (local is not null)
-        {
-            _botPluginCard.SetStatus("发现更新", UiTheme.Warning);
-            return true;
-        }
-        _botPluginCard.SetStatus("可更新", UiTheme.Warning);
+        var current = latest with { Local = baseline,
+            Repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url };
+        _botPluginCard.SetStatus(current.IsCurrent ? "本地基线已是最新" : "本地基线发现更新",
+            current.IsCurrent ? StartOkColor : UiTheme.Warning);
         return true;
+    }
+
+    private async Task RefreshBotPluginBaselineAsync()
+    {
+        var bundled = Path.Combine(_paths.BaseDirectory, "bots", "Tonga-Bots");
+        var baseline = await Task.Run(() => BotPluginUpdater.ReadBaselineState(bundled));
+        if (_closing || IsDisposed)
+            return;
+        _botPluginBaseline = baseline;
+        UpdateBotPluginBaselineCard();
+    }
+
+    private void UpdateBotPluginBaselineCard()
+    {
+        if (_botPluginCard is null || _botPluginCard.IsDisposed)
+            return;
+        _botPluginCard.SetLocal(_botPluginBaseline?.Exists == true,
+            _botPluginBaseline is { Verified: true } ? _botPluginBaseline.Commit : null);
     }
 
     private string? ResolveBotInstanceDirectory()

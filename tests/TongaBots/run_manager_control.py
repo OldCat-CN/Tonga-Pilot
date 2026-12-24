@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[1]
+root = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
 with tempfile.TemporaryDirectory() as temporary:
     suite = Path(temporary) / "manager_control.luau"
     config = (root / "Shared/Config.lua").read_text(encoding="utf-8-sig")
@@ -14,7 +14,7 @@ with tempfile.TemporaryDirectory() as temporary:
         + 'sources["Config"] = [====[' + config + ']====]\n'
         + 'sources["BotManager"] = [====[' + manager + ']====]\n'
         + 'sources["UpstreamManager"] = [====[' + (root.parent / "Tonga-Bots-base/Server/BotManager.lua").read_text(encoding="utf-8-sig") + ']====]\n'
-        + (root / "tests/manager_control.luau").read_text(encoding="utf-8"),
+        + (Path(__file__).parent / "manager_control.luau").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     sys.exit(subprocess.call([sys.argv[1] if len(sys.argv) > 1 else "luau", str(suite)]))

@@ -1,7 +1,7 @@
 """Read-only verification that integration changes stay within parameter hooks and call adapters."""
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
 BASE = ROOT.parent / "Tonga-Bots-base"
 
 

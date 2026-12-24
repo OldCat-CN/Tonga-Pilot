@@ -24,12 +24,12 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     private readonly Button _uninstallButton = new UiButton { Text = "卸载", Tag = "卸载" };
     private readonly ToolTip _toolTip = new();
 
-    private bool _installed;
+    private bool _baselineExists;
     private bool _unavailable;
     private bool _checking;
     private bool _operationBusy;
     private bool _canUninstall;
-    private string? _installedCommit;
+    private string? _baselineCommit;
     private string? _latestCommit;
     private string _statusSource = "";
     private object?[] _statusArgs = Array.Empty<object?>();
@@ -146,7 +146,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         info.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         info.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         info.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        ConfigureCaption(_localCaption, "本机");
+        ConfigureCaption(_localCaption, "基线");
         ConfigureCaption(_latestCaption, "最新");
         ConfigureValue(_localValue);
         ConfigureValue(_latestValue);
@@ -188,10 +188,10 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         RefreshDynamicText();
     }
 
-    public void SetLocal(bool installed, string? commit, bool unavailable = false)
+    public void SetLocal(bool exists, string? commit, bool unavailable = false)
     {
-        _installed = installed;
-        _installedCommit = commit;
+        _baselineExists = exists;
+        _baselineCommit = commit;
         _unavailable = unavailable;
         RefreshDynamicText();
     }
@@ -254,8 +254,8 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     public void RefreshLanguage()
     {
         _progress.AccessibleName = Loc.T("下载进度");
-        _localCaption.Text = Loc.T("本机");
-        _localCaption.Tag = "本机";
+        _localCaption.Text = Loc.T("基线");
+        _localCaption.Tag = "基线";
         _latestCaption.Text = Loc.T("最新");
         _latestCaption.Tag = "最新";
         if (_statusSource.Length > 0)
@@ -304,25 +304,25 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     {
         var local = _unavailable
             ? "—"
-            : !_installed
-                ? Loc.T("未安装")
-                : _installedCommit is null
-                    ? Loc.T("提交未知")
-                    : ShortCommit(_installedCommit);
+            : !_baselineExists
+                ? Loc.T("缺失")
+                : _baselineCommit is null
+                    ? Loc.T("需修复")
+                    : ShortCommit(_baselineCommit);
         _localValue.Text = local;
         _localValue.Font = LocalValueFont;
-        _localValue.ForeColor = _unavailable || !_installed
+        _localValue.ForeColor = _unavailable || !_baselineExists
             ? UiTheme.TextMuted
-            : _installedCommit is null
+            : _baselineCommit is null
                 ? UiTheme.Warning
                 : UiTheme.TextPrimary;
 
         _latestValue.Text = _latestCommit is null ? "—" : ShortCommit(_latestCommit);
         _latestValue.Font = LatestValueFont;
         _latestValue.ForeColor = _latestCommit is null ? UiTheme.TextMuted : UiTheme.TextPrimary;
-        _toolTip.SetToolTip(_localValue, _installedCommit is null
+        _toolTip.SetToolTip(_localValue, _baselineCommit is null
             ? string.Empty
-            : Loc.F("完整提交：{0}", _installedCommit));
+            : Loc.F("完整提交：{0}", _baselineCommit));
         _toolTip.SetToolTip(_latestValue, _latestCommit is null
             ? string.Empty
             : Loc.F("完整提交：{0}", _latestCommit));
@@ -349,7 +349,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     }
 
     private Font LocalValueFont =>
-        _installed && !_unavailable && _installedCommit is not null
+        _baselineExists && !_unavailable && _baselineCommit is not null
             ? UiTheme.MonoValueFont
             : UiTheme.BodyFont;
 
@@ -372,7 +372,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
             Math.Max(
                 TextRenderer.MeasureText(_localValue.Text, LocalValueFont).Height,
                 TextRenderer.MeasureText(_latestValue.Text, LatestValueFont).Height),
-            TextRenderer.MeasureText(Loc.T("本机"), UiTheme.BodyFont).Height);
+            TextRenderer.MeasureText(Loc.T("基线"), UiTheme.BodyFont).Height);
         var statusHeight = Math.Max(
             TextRenderer.MeasureText(_statusLabel.Text, UiTheme.BodyFont).Height,
             TextRenderer.MeasureText(_detailLabel.Text, UiTheme.BodyFont).Height);
@@ -423,7 +423,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
             Math.Max(
                 TextRenderer.MeasureText(_localValue.Text, LocalValueFont).Height,
                 TextRenderer.MeasureText(_latestValue.Text, LatestValueFont).Height),
-            TextRenderer.MeasureText(Loc.T("本机"), UiTheme.BodyFont).Height);
+            TextRenderer.MeasureText(Loc.T("基线"), UiTheme.BodyFont).Height);
         _canvasInfo = new RectangleF(
             content.Left,
             _canvasHeader.Bottom + 7f * scale,
@@ -485,11 +485,11 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
             UiTheme.Accent);
 
         var info = _canvasInfo;
-        var captionSize = TextRenderer.MeasureText(Loc.T("本机"), UiTheme.BodyFont);
+        var captionSize = TextRenderer.MeasureText(Loc.T("基线"), UiTheme.BodyFont);
         var localCaptionX = info.Left;
         DrawSingleLine(
             graphics,
-            Loc.T("本机"),
+            Loc.T("基线"),
             UiTheme.BodyFont,
             new RectangleF(localCaptionX, info.Top, captionSize.Width, info.Height),
             UiTheme.TextMuted);

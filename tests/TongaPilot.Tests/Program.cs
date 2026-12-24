@@ -19,6 +19,12 @@ internal static partial class Program
 
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 2 && args[0] == "--generate-bot-bundle")
+        {
+            var result = await new BotPluginUpdater().PrepareBundledAsync(args[1]);
+            Console.WriteLine($"Generated {result.UpdatedFiles} files from {result.Commit} ({result.Snapshot}).");
+            return 0;
+        }
         if (args.Length > 0 && string.Equals(args[0], "--live-env", StringComparison.OrdinalIgnoreCase))
             return PrintLiveEnvironment();
         if (args.Length > 0 && string.Equals(args[0], "--rcon-probe", StringComparison.OrdinalIgnoreCase))
@@ -74,8 +80,10 @@ internal static partial class Program
         await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
         await RunAsync("Bot room control bridge", BotControlBridgeTests);
         await RunAsync("Legacy bot count removal detection and upgrade", LegacyBotUpgradeTests);
-        await RunAsync("Bot upstream three-way merge", ThreeWayBotMergeTests);
-        await RunAsync("Bot upstream download and update", BotPluginUpdaterTests);
+        await RunAsync("Bot explicit integration definition", BotPluginAdapterTests);
+        await RunAsync("Bot local baseline status", BotPluginBaselineTests);
+        foreach (var scenario in new[] { "online", "mirror", "latest", "legacy", "dirty", "missing", "conflict", "conflict-valid", "traversal", "refs", "cancel", "different-repository" })
+            await RunAsync("Bot update " + scenario, () => RunBotPluginUpdateScenario(scenario));
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);

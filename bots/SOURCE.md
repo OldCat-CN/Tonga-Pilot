@@ -14,11 +14,15 @@
 
 ## 更新与安装
 
-启动页显示本机和远端上游提交，自动检查并支持手动检查。设置中的仓库默认指向 MarneBF/Tonga-Bots，也可填写 GitHub/CNB HTTPS 仓库的 `main`。更新通过 Git 引用发现提交，再下载固定提交归档，报告下载进度、校验归档路径和插件结构，计算纯源码快照并与基线及当前集成做三方合并。冲突时保留原文件。成功后部署集成版并记录提交与快照，保留既有 `Shared/Config.lua`、`data` 和其他 modlist 条目。
+启动页 BOT PLUGIN 的“基线”与“检查更新”面向启动器目录 `bots/Tonga-Bots-base`，检查仓库、`main` 提交和本地源码快照，与游戏中是否安装插件独立。
 
-“使用随附版”直接部署启动器附带源码，不联网。发布物必须同时携带 `Tonga-Bots` 与 `Tonga-Bots-base`，快照哈希不能代替基线目录。缺少身份清单的旧安装只有在源码与随附版匹配时才推断随附提交，比较忽略配置、data、测试、清单及换行差异，不写游戏目录。卸载在退出游戏并确认后备份插件与原始 modlist，移除全部 `Tonga-Bots` 登记，保留其他条目。
+- 联网安装/更新先检查本地基线，未达到远端最新提交或本地快照不完整时下载固定提交归档并更新纯上游目录，再生成集成版并安装到游戏实例 `plugins/Tonga-Bots`。最新且快照完整时跳过下载。提交发现失败时中止。
+- “使用随附版”跳过联网检查，直接从本地完整基线生成集成版，再安装。
+- 生成只使用 [BotPluginAdapter](../src/TongaPilot.Core/BotPluginAdapter.cs) 与嵌入式 [adaptation.json](../src/TongaPilot.Core/BotIntegration/adaptation.json)、`Behavior.lua`、`LauncherBridge.lua`。固定定义包含三类功能，旧 `Tonga-Bots` 中的额外 AI 代码不会被合并保留。29 个原有 Lua 文件接受 155 处唯一上下文编辑，2 个新模块处理行为参数和本机桥接，其他上游源码及 README 保持原样。
+- 适配不兼容时保留旧集成版和已安装插件，已经刷新的纯上游基线继续保留。生成源码通过 `TongaPilot-source.json` 记录并校验自身身份，避免把新基线提交误记到旧集成版。
+- 安装保留既有 `Shared/Config.lua`、`data` 和其他 modlist 条目，备份旧插件及清单。卸载仍需退出游戏并确认，备份后移除插件登记。
 
-直接覆盖上游源码的旧开发脚本已经删除。运行时更新由 `BotPluginRepository`、`BotPluginUpdater` 和 `BotPluginInstaller` 实现。剩余 Lua 编译、行为与交付检查脚本只读核对源码，不生成或重写上游算法。
+发布物包含基线与生成版，元数据快照将文本 CRLF/LF 统一为 LF 计算，避免 Git 换行设置影响完整性比较。直接覆盖上游算法的旧开发脚本和运行时三方合并已经移除。Lua 核对与模拟测试位于 `tests/TongaBots`，检查入口为 `scripts/check-bots.py`，均不重写上游算法。随附生成版可通过离线测试运行器的 `--generate-bot-bundle` 入口重新生成。
 
 ## 许可说明
 

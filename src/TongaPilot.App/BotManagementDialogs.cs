@@ -13,10 +13,10 @@ internal static class BotManagementDialogs
         var online = updating ? "联网更新" : "联网安装";
         var body = legacyBridge
             ? Loc.F(
-                "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
+                "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会检查并按需更新本地上游基线，再生成适配插件并安装；使用随附版会跳过联网检查，直接从本地基线生成适配插件并安装。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
                 instance, Loc.T(online))
             : Loc.F(
-                "目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
+                "目标游戏目录：{0}\n{1}会检查并按需更新本地上游基线，再生成适配插件并安装；使用随附版会跳过联网检查，直接从本地基线生成适配插件并安装。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
                 instance, Loc.T(online));
         return UiMessageBox.Show(owner, body, Loc.T(action), MessageBoxButtons.YesNoCancel,
             MessageBoxIcon.Question, (Loc.T(online), Loc.T("使用随附版")));

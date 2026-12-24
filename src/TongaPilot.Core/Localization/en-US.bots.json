@@ -2,8 +2,6 @@
   "联网更新": "Update online",
   "联网安装": "Install online",
   "使用随附版": "Use bundled",
-  "目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。": "Target game folder: {0}\n{1} downloads and merges the latest upstream source. The bundled option installs the version shipped with the launcher without using the network, but it may be behind the latest commit.\nSettings, data and other mod entries are preserved. Start a new match after it finishes.",
-  "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。": "This older plugin cannot remove bots by count and team.\n\nTarget game folder: {0}\n{1} downloads and merges the latest upstream source. The bundled option installs the version shipped with the launcher without using the network, but it may be behind the latest commit.\nSettings, data and other mod entries are preserved. Start a new match after it finishes.",
   "正在校验并安装随附人机插件…": "Verifying and installing the bundled Bot plugin…",
   "随附版安装失败，请检查启动器文件是否完整及游戏目录写入权限，详情见日志": "Bundled install failed. Check launcher files and game folder permissions. See the log for details.",
   "{0:HH:mm:ss} 人机插件需要更新，未发送移除请求": "{0:HH:mm:ss} Bot plugin update required. No removal request sent.",
@@ -187,5 +185,18 @@
   "已达到插件 Bot 总数上限，未排入新增请求。": "The plugin total bot limit has been reached. No additions were queued.",
   "受插件 Bot 总数上限影响，本次仅请求新增 {0}/{1} 个 Bot。": "The plugin total bot limit allowed only {0} of {1} requested bot additions.",
   "新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。": "Update this level refill targets after adding bots, subject to the total bot limit. Balancing adds to the smaller team first.",
-  "只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。": "Remove bots only and lower this level refill targets. Balancing starts with the larger team."
+  "只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。": "Remove bots only and lower this level refill targets. Balancing starts with the larger team.",
+  "目标游戏目录：{0}\n{1}会检查并按需更新本地上游基线，再生成适配插件并安装；使用随附版会跳过联网检查，直接从本地基线生成适配插件并安装。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。": "Target game folder: {0}\n{1} checks and refreshes the local upstream baseline when needed, then generates and installs the adapted plugin. Use bundled skips the online check and generates and installs directly from the local baseline.\nSettings, data and other mod entries are preserved. Start a new match after it finishes.",
+  "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会检查并按需更新本地上游基线，再生成适配插件并安装；使用随附版会跳过联网检查，直接从本地基线生成适配插件并安装。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。": "This older plugin cannot remove bots by count and team.\n\nTarget game folder: {0}\n{1} checks and refreshes the local upstream baseline when needed, then generates and installs the adapted plugin. Use bundled skips the online check and generates and installs directly from the local baseline.\nSettings, data and other mod entries are preserved. Start a new match after it finishes.",
+  "正在生成适配插件…": "Generating adapted plugin…",
+  "基线": "Base",
+  "缺失": "Missing",
+  "需修复": "Repair",
+  "本地上游基线缺失": "Local upstream baseline is missing",
+  "本地上游基线需要修复": "Local upstream baseline needs repair",
+  "本地上游基线已就绪": "Local upstream baseline is ready",
+  "本地基线已是最新": "Local baseline is up to date",
+  "本地基线发现更新": "Local baseline update available",
+  "上游适配不兼容，当前插件未替换": "Upstream integration is incompatible. Existing plugin kept.",
+  "更新失败，请检查网络和启动器文件": "Update failed. Check the network and launcher files."
 }

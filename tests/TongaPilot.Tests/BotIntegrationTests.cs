@@ -8,25 +8,6 @@ namespace TongaPilot.Tests;
 
 internal static partial class Program
 {
-    private static Task ThreeWayBotMergeTests()
-    {
-        var merged = ThreeWayTextMerge.Merge(
-            "one\ntwo\nthree\nfour\n",
-            "ONE\ntwo\nthree\nfour\n",
-            "one\ntwo\nTHREE\nfour\n");
-        Check(merged == "ONE\ntwo\nTHREE\nfour\n", "nonoverlapping plugin changes merge");
-        var conflicted = false;
-        try
-        {
-            _ = ThreeWayTextMerge.Merge("one\ntwo\n", "local\ntwo\n", "upstream\ntwo\n");
-        }
-        catch (InvalidOperationException) { conflicted = true; }
-        Check(conflicted, "overlapping plugin changes stop the update");
-        Check(ThreeWayTextMerge.Merge("one\ntwo", "one\ntwo", "one\nTWO") == "one\nTWO",
-            "upstream-only edit applies");
-        return Task.CompletedTask;
-    }
-
     private static async Task BotControlBridgeTests()
     {
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotBotControl-" + Guid.NewGuid().ToString("N"));
@@ -121,169 +102,207 @@ internal static partial class Program
         }
     }
 
-    private static async Task BotPluginUpdaterTests()
+    private static Task BotPluginAdapterTests()
     {
-        await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: false);
-        await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: false, githubUnavailable: true);
-        await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: false, upstreamUnchanged: true);
-        await RunBotPluginUpdateScenario(conflict: true, maliciousArchive: false);
-        await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: true);
-        await RunBotPluginUpdateScenario(conflict: false, maliciousArchive: false, refsUnavailable: true);
+        var root = FindBotRepoRoot();
+        var baseline = ReadBotTestFiles(Path.Combine(root, "bots", "Tonga-Bots-base"));
+        var expected = ReadBotTestFiles(Path.Combine(root, "bots", "Tonga-Bots"));
+        var generated = BotPluginAdapter.Adapt(baseline);
+        Check(generated.Count == baseline.Count + 2, "only two integration modules are added");
+        foreach (var file in generated)
+            Check(expected.TryGetValue(file.Key, out var bytes) &&
+                Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n") ==
+                Encoding.UTF8.GetString(file.Value).Replace("\r\n", "\n"),
+                "explicit adapter reproduces audited integration " + file.Key);
+        foreach (var path in new[] { "Server/Movement/Navigator.lua", "Server/Combat/Perception.lua", "README.md", "plugin.json" })
+            Check(generated[path].SequenceEqual(baseline[path]), "untouched upstream bytes survive " + path);
+        var second = BotPluginAdapter.Adapt(baseline);
+        Check(generated.All(x => second[x.Key].SequenceEqual(x.Value)), "adapter is deterministic");
+        var crlf = baseline.ToDictionary(x => x.Key, x =>
+            Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(x.Value).Replace("\r\n", "\n").Replace("\n", "\r\n")));
+        var converted = BotPluginAdapter.Adapt(crlf);
+        Check(converted.All(x => Encoding.UTF8.GetString(x.Value).Replace("\r\n", "\n") ==
+            Encoding.UTF8.GetString(generated[x.Key]).Replace("\r\n", "\n")), "adapter supports CRLF upstream files");
+        var extended = new Dictionary<string, byte[]>(baseline) { ["Server/UpstreamExtra.lua"] = "return 42\n"u8.ToArray() };
+        Check(BotPluginAdapter.Adapt(extended)["Server/UpstreamExtra.lua"].SequenceEqual(extended["Server/UpstreamExtra.lua"]),
+            "unmodified upstream additions pass through");
+        extended["Server/Behavior.lua"] = "return {}\n"u8.ToArray();
+        var rejected = false;
+        try { BotPluginAdapter.Adapt(extended); } catch (BotPluginAdaptationException) { rejected = true; }
+        Check(rejected, "upstream module collision stops generation");
+        return Task.CompletedTask;
     }
 
-    private static async Task RunBotPluginUpdateScenario(bool conflict, bool maliciousArchive,
-        bool githubUnavailable = false, bool upstreamUnchanged = false, bool refsUnavailable = false)
+    private static async Task RunBotPluginUpdateScenario(string scenario)
     {
-        var root = Path.Combine(Path.GetTempPath(), "TongaPilotBotUpdate-" + Guid.NewGuid().ToString("N"));
+        var root = Directory.CreateTempSubdirectory("TongaPilotBotUpdate-").FullName;
         var botsRoot = Path.Combine(root, "bots");
         var bundle = Path.Combine(botsRoot, "Tonga-Bots");
         var baseline = Path.Combine(botsRoot, "Tonga-Bots-base");
-        var baseCommit = new string('a', 40);
+        var original = ReadBotTestFiles(Path.Combine(FindBotRepoRoot(), "bots", "Tonga-Bots-base"));
+        var oldCommit = new string('a', 40);
         var latestCommit = new string('b', 40);
-        Directory.CreateDirectory(bundle);
-        Directory.CreateDirectory(baseline);
+        var requests = new List<string>();
         try
         {
-            var baseInit = "-- upstream v1\nlocal ready = true\n";
-            var currentInit = conflict
-                ? "-- local changed first line\nlocal ready = true\nrequire('LauncherBridge').Install(BotManager)\n"
-                : baseInit + "require('LauncherBridge').Install(BotManager)\n";
-            var upstreamInit = conflict
-                ? "-- upstream changed first line\nlocal ready = true\n"
-                : upstreamUnchanged ? baseInit : "-- upstream v2\nlocal ready = true\n";
-            WritePluginFixture(baseline, baseInit,
-                "function run() end\nreturn Commands\n", includeIntegration: false);
-            WritePluginFixture(bundle, currentInit,
-                "function run() end\nfunction Commands.SaveBehavior() end\nreturn Commands\n", includeIntegration: true);
-            WriteFile(bundle, "tests/keep.txt", "retained");
-            File.WriteAllText(Path.Combine(botsRoot, "upstream-base.json"),
-                "{\"repository\":\"https://github.com/MarneBF/Tonga-Bots\",\"branch\":\"main\",\"commit\":\"" + baseCommit + "\"}\n");
+            var localCommit = scenario is "latest" or "different-repository" ? latestCommit : oldCommit;
+            WriteBotBaseline(botsRoot, original, localCommit,
+                scenario == "different-repository" ? "https://github.com/TestFork/Tonga-Bots" : BotPluginRepository.DefaultUrl);
+            using var noNetwork = new HttpClient(new BotArchiveHandler([], [], false, requests, latestCommit));
+            await new BotPluginUpdater(noNetwork).PrepareBundledAsync(bundle);
+            Check(requests.Count == 0, "bundled generation never contacts the network");
+            var oldIdentity = BotPluginUpdater.ReadBundledIdentity(bundle, "1.3.4");
+            Check(oldIdentity?.UpstreamCommit == localCommit, "generated identity records local upstream");
+            var instance = Path.Combine(root, "instance");
+            Directory.CreateDirectory(instance);
+            BotPluginInstaller.Install(bundle, instance, oldIdentity);
+            var installed = Path.Combine(instance, "plugins", "Tonga-Bots");
+            WriteFile(installed, "Shared/Config.lua", "-- custom admins\n");
+            WriteFile(installed, "data/settings.txt", "AttackPressure 75\n");
+            WriteFile(instance, "plugins/modlist.txt", "Other-Mod\nTonga-Bots\n");
+            WriteFile(bundle, "Server/Unwanted.lua", "unwanted_ai()\n");
+            WriteFile(bundle, "Server/Movement/Navigator.lua", "unwanted_pathfinding()\n");
+            var oldInit = File.ReadAllBytes(Path.Combine(bundle, "Server", "init.lua"));
+            if (scenario == "legacy")
+                File.WriteAllText(Path.Combine(botsRoot, "upstream-base.json"),
+                    "{\"repository\":\"" + BotPluginRepository.DefaultUrl + "\",\"commit\":\"" + oldCommit + "\"}");
+            if (scenario == "dirty")
+                WriteFile(baseline, "Server/LocalExtra.lua", "return false\n");
+            if (scenario == "missing")
+                Directory.Delete(bundle, true);
 
-            var archiveFiles = new Dictionary<string, string>
+            var incoming = original.ToDictionary(x => x.Key, x => Encoding.UTF8.GetString(x.Value));
+            if (scenario != "latest")
             {
-                ["plugin.json"] = "{\"Name\":\"Tonga-Bots\"}\n",
-                ["README.md"] = upstreamUnchanged ? "# Bot plugin\n" : "# Updated upstream\n",
-                ["Server/init.lua"] = upstreamInit,
-                ["Server/Commands.lua"] = upstreamUnchanged
-                    ? "function run() end\nreturn Commands\n"
-                    : "function runLatest() end\nreturn Commands\n",
-                ["Shared/Config.lua"] = "return { MaxBots = 64 }\n"
-            };
-            if (!upstreamUnchanged)
-                archiveFiles["Server/Latest.lua"] = "return true\n";
-            var zip = CreateBotSourceZip(archiveFiles, maliciousArchive);
-            var cnbZip = CreateBotSourceZip(archiveFiles, maliciousArchive, wrapped: false);
-            var requests = new List<string>();
-            using var client = new HttpClient(new BotArchiveHandler(
-                zip, cnbZip, githubUnavailable, requests, latestCommit, refsUnavailable));
+                incoming["Server/Latest.lua"] = "return 42\n";
+                incoming["README.md"] += "\nUpstream revision\n";
+            }
+            if (scenario is "conflict" or "conflict-valid")
+                incoming["Server/Commands.lua"] = "return {}\n";
+            var malicious = scenario == "traversal";
+            var zip = CreateBotSourceZip(incoming, malicious);
+            using var client = new HttpClient(new BotArchiveHandler(zip,
+                CreateBotSourceZip(incoming, malicious, wrapped: false), scenario == "mirror",
+                requests, latestCommit, refsUnavailable: scenario == "refs"));
             var updater = new BotPluginUpdater(client);
+            using var cancellation = new CancellationTokenSource();
+            var progress = new ProgressRecorder();
+            progress.OnReport = value =>
+            {
+                if (scenario == "cancel" && value.Stage == BotPluginUpdateStage.Adapting) cancellation.Cancel();
+            };
             var rejected = false;
             BotPluginUpdateResult? result = null;
-            var progress = new ProgressRecorder();
-            BotPluginUpdateCheck? check = null;
-            if (!refsUnavailable)
+            try
             {
-                check = await updater.CheckForUpdateAsync();
-                Check(check.Commit == latestCommit &&
-                      check.Source == (githubUnavailable ? "CNB" : "GitHub"),
-                    "updater resolves the main commit without downloading an archive");
-                Check(requests.All(x => !x.Contains(".zip", StringComparison.OrdinalIgnoreCase)),
-                    "update check does not download the plugin archive");
+                result = await updater.UpdateBundledAsync(bundle, progress, cancellation.Token);
+                BotPluginInstaller.Install(bundle, instance, new(result.Commit, result.Snapshot,
+                    result.Source, "1.3.4", DateTimeOffset.UtcNow));
             }
-            try { result = await updater.UpdateBundledAsync(bundle, check, progress); }
-            catch (BotPluginMergeConflictException) { rejected = true; }
-            catch (IOException) when (maliciousArchive) { rejected = true; }
+            catch (Exception ex) when (ex is IOException or OperationCanceledException or InvalidDataException) { rejected = true; }
 
+            if (scenario is "conflict" or "conflict-valid" or "traversal" or "refs" or "cancel")
+            {
+                Check(rejected && result is null, "unsafe or cancelled update is rejected " + scenario);
+                Check(File.ReadAllBytes(Path.Combine(bundle, "Server", "init.lua")).SequenceEqual(oldInit),
+                    "failed generation preserves existing bundle " + scenario);
+                Check(BotPluginInstaller.InspectTarget(instance).InstallIdentity?.UpstreamCommit == oldCommit,
+                    "failed update never installs game plugin " + scenario);
+                var state = BotPluginUpdater.ReadBaselineState(bundle);
+                Check(state.Verified && state.Commit == (scenario is "conflict" or "conflict-valid" or "cancel" ? latestCommit : oldCommit),
+                    "baseline refresh precedes integration " + scenario);
+                if (scenario is "conflict" or "conflict-valid")
+                    Check(BotPluginUpdater.ReadBundledIdentity(bundle) is null,
+                        "contaminated generated source cannot borrow refreshed baseline identity");
+                if (scenario == "refs")
+                    Check(requests.All(x => !x.Contains(".zip", StringComparison.OrdinalIgnoreCase)),
+                        "unresolved commit never falls back to an unverified branch archive");
+                return;
+            }
+
+            Check(!rejected && result?.Commit == latestCommit, "successful fixed-commit update " + scenario);
+            Check(!File.Exists(Path.Combine(bundle, "Server", "Unwanted.lua")) &&
+                File.ReadAllBytes(Path.Combine(bundle, "Server", "Movement", "Navigator.lua"))
+                    .SequenceEqual(original["Server/Movement/Navigator.lua"]),
+                "generation discards old integration contamination " + scenario);
             Check(requests.All(x => !x.Contains("api.github.com", StringComparison.OrdinalIgnoreCase)),
-                "updater avoids GitHub REST API requests");
-            if (refsUnavailable)
-                Check(requests.Any(x => x.EndsWith(
-                          "https://github.com/MarneBF/Tonga-Bots/archive/refs/heads/main.zip",
-                          StringComparison.Ordinal)) &&
-                      result is { Commit: null, Changed: true },
-                    "ref discovery failure falls back to a branch archive without inventing a commit");
-            else if (conflict)
-            {
-                Check(requests.Any(x => x.Contains(latestCommit, StringComparison.Ordinal)),
-                    "updater downloads the commit resolved by the update check");
-            }
+                "reference checks do not use REST quota");
+            if (scenario == "latest")
+                Check(requests.All(x => !x.Contains(".zip", StringComparison.OrdinalIgnoreCase)),
+                    "verified latest baseline skips source archive download");
             else
-            {
-                Check(requests.Any(x => x.EndsWith(
-                          (githubUnavailable
-                              ? "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/"
-                              : "https://github.com/MarneBF/Tonga-Bots/archive/") +
-                          latestCommit + ".zip", StringComparison.Ordinal)),
-                    "updater downloads a commit-pinned archive from the checked source");
-            }
-
-            if (conflict || maliciousArchive)
-            {
-                Check(rejected, conflict ? "updater rejects integration conflicts" : "updater rejects archive traversal");
-                Check(File.ReadAllText(Path.Combine(bundle, "Server", "init.lua")) == currentInit,
-                    "failed update leaves current plugin untouched");
-                Check(File.ReadAllText(Path.Combine(botsRoot, "upstream-base.json")).Contains(baseCommit, StringComparison.Ordinal),
-                    "failed update leaves baseline unchanged");
-                return;
-            }
-
-            if (upstreamUnchanged)
-            {
-                Check(result is { Changed: false, UpdatedFiles: 0, Commit: not null } && result.Source == "GitHub" &&
-                      string.Equals(result.Commit, latestCommit, StringComparison.Ordinal),
-                    "identical branch archive is detected by its source snapshot");
-                Check(File.ReadAllText(Path.Combine(bundle, "Server", "init.lua")) == currentInit,
-                    "unchanged upstream archive leaves integrated source intact");
-                Check(File.ReadAllText(Path.Combine(botsRoot, "upstream-base.json"))
-                          .Contains(latestCommit, StringComparison.Ordinal),
-                    "unchanged archive still records the resolved commit");
-                Check(progress.Events.Any(x => x.Stage == BotPluginUpdateStage.Downloading &&
-                                               x.BytesReceived == zip.Length &&
-                                               x.Source == "GitHub"),
-                    "download reports real archive progress");
-                return;
-            }
-
-            Check(result is { Changed: true, Snapshot.Length: 64 } &&
-                result.Source == (githubUnavailable ? "CNB" : "GitHub"),
-                "updater records a source snapshot and archive source");
-            if (githubUnavailable)
-                Check(requests.Any(x => x.StartsWith(
-                          "https://cnb.cool/dm_tomhe/Tonga-Bots/-/git/archive/" + latestCommit,
-                          StringComparison.Ordinal)),
-                    "updater falls back to CNB after GitHub fails");
-            else if (!refsUnavailable)
-                Check(result is { Commit: not null } &&
-                      string.Equals(result.Commit, latestCommit, StringComparison.Ordinal),
-                    "successful update reports the resolved commit");
-            Check(progress.Events.Any(x => x.Stage == BotPluginUpdateStage.Verifying) &&
-                  progress.Events.Any(x => x.Stage == BotPluginUpdateStage.Merging),
-                "update reports verification and merge stages");
-            var mergedInit = File.ReadAllText(Path.Combine(bundle, "Server", "init.lua"));
-            Check(mergedInit.Contains("upstream v2", StringComparison.Ordinal) &&
-                  mergedInit.Contains("LauncherBridge", StringComparison.Ordinal), "updater merges upstream and launcher hook");
-            Check(File.ReadAllText(Path.Combine(bundle, "Server", "Commands.lua")).Contains("SaveBehavior", StringComparison.Ordinal) &&
-                  File.Exists(Path.Combine(bundle, "Server", "Latest.lua")), "updater keeps integration and adds upstream files");
-            Check(File.ReadAllText(Path.Combine(bundle, "tests", "keep.txt")) == "retained", "updater retains local Lua tests");
-            Check(File.ReadAllText(Path.Combine(baseline, "Server", "init.lua")) == upstreamInit,
-                "updater advances its pristine merge baseline");
-            var updatedMetadata = File.ReadAllText(Path.Combine(botsRoot, "upstream-base.json"));
-            Check(updatedMetadata.Contains("snapshotSha256", StringComparison.Ordinal) &&
-                  (refsUnavailable
-                      ? !updatedMetadata.Contains("\"commit\"", StringComparison.Ordinal)
-                      : updatedMetadata.Contains(latestCommit, StringComparison.Ordinal)),
-                "updater records the verified commit with its source snapshot");
-            var bundledIdentity = BotPluginUpdater.ReadBundledIdentity(bundle, "0.22.0");
-            Check(bundledIdentity is { LauncherVersion: "0.22.0" } &&
-                  (refsUnavailable
-                      ? bundledIdentity.UpstreamCommit is null && bundledIdentity.UpstreamSnapshotSha256 is not null
-                      : string.Equals(bundledIdentity.UpstreamCommit, latestCommit, StringComparison.Ordinal)),
-                "bundled identity exposes the verified commit for installed metadata");
+                Check(requests.Any(x => x.Contains(latestCommit + ".zip", StringComparison.Ordinal)),
+                    "stale, dirty, legacy or foreign baseline downloads immutable source " + scenario);
+            var check = await updater.CheckForUpdateAsync(bundle);
+            Check(check.IsCurrent && check.Local?.Verified == true,
+                "check compares launcher-local baseline independently from installed game plugin");
+            Check(File.ReadAllText(Path.Combine(installed, "Shared", "Config.lua")) == "-- custom admins\n" &&
+                File.ReadAllText(Path.Combine(installed, "data", "settings.txt")) == "AttackPressure 75\n" &&
+                File.ReadAllText(Path.Combine(instance, "plugins", "modlist.txt")).Contains("Other-Mod"),
+                "generate-to-install preserves settings, data and other mods");
+            var before = ReadBotTestFiles(bundle);
+            requests.Clear();
+            await updater.PrepareBundledAsync(bundle);
+            Check(requests.Count == 0 && ReadBotTestFiles(bundle).All(x => before[x.Key].SequenceEqual(x.Value)),
+                "offline regeneration is repeatable and uses no network " + scenario);
         }
-        finally
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static async Task BotPluginBaselineTests()
+    {
+        var root = Directory.CreateTempSubdirectory("TongaPilotBaseline-").FullName;
+        var bundle = Path.Combine(root, "Tonga-Bots");
+        var files = ReadBotTestFiles(Path.Combine(FindBotRepoRoot(), "bots", "Tonga-Bots-base"));
+        var commit = new string('c', 40);
+        var requests = new List<string>();
+        using var client = new HttpClient(new RepositoryRefHandler(commit, requests));
+        var updater = new BotPluginUpdater(client);
+        try
         {
-            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+            var missing = await updater.CheckForUpdateAsync(bundle);
+            Check(!missing.IsCurrent && missing.Local is { Exists: false }, "check works without game or baseline");
+            WriteBotBaseline(root, files, commit);
+            Check((await updater.CheckForUpdateAsync(bundle)).IsCurrent, "verified baseline alone is latest");
+            WriteFile(Path.Combine(root, "Tonga-Bots-base"), "Server/Changed.lua", "local changed = true\n");
+            Check(!(await updater.CheckForUpdateAsync(bundle)).IsCurrent, "dirty baseline cannot appear latest");
+            var rejected = false;
+            requests.Clear();
+            try { await updater.PrepareBundledAsync(bundle); } catch (InvalidDataException) { rejected = true; }
+            Check(rejected && requests.Count == 0 && !Directory.Exists(bundle),
+                "offline invalid baseline fails without network or partial output");
         }
+        finally { Directory.Delete(root, true); }
+    }
+
+    private static string FindBotRepoRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (File.Exists(Path.Combine(directory.FullName, "TongaPilot.sln"))) return directory.FullName;
+        throw new DirectoryNotFoundException("Bot test sources are missing.");
+    }
+
+    private static Dictionary<string, byte[]> ReadBotTestFiles(string directory) =>
+        Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
+            .Select(path => (Path: Path.GetRelativePath(directory, path).Replace('\\', '/'), Bytes: File.ReadAllBytes(path)))
+            .Where(x => x.Path is "plugin.json" or "README.md" ||
+                x.Path.StartsWith("Server/") || x.Path.StartsWith("Shared/") || x.Path.StartsWith("Client/"))
+            .ToDictionary(x => x.Path, x => x.Bytes, StringComparer.OrdinalIgnoreCase);
+
+    private static void WriteBotBaseline(string botsRoot, IReadOnlyDictionary<string, byte[]> files,
+        string commit, string repository = BotPluginRepository.DefaultUrl)
+    {
+        foreach (var file in files)
+        {
+            var target = Path.Combine(botsRoot, "Tonga-Bots-base", file.Key.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllBytes(target, file.Value);
+        }
+        Directory.CreateDirectory(botsRoot);
+        File.WriteAllText(Path.Combine(botsRoot, "upstream-base.json"), System.Text.Json.JsonSerializer.Serialize(new
+        {
+            repository, branch = "main", commit, snapshotSha256 = BotPluginUpdater.ComputeSnapshot(files)
+        }));
     }
 
     private static async Task BotPluginRepositoryTests()
@@ -528,7 +547,8 @@ internal static partial class Program
     {
         public List<BotPluginUpdateProgress> Events { get; } = new();
 
-        public void Report(BotPluginUpdateProgress value) => Events.Add(value);
+        public Action<BotPluginUpdateProgress>? OnReport { get; set; }
+        public void Report(BotPluginUpdateProgress value) { Events.Add(value); OnReport?.Invoke(value); }
     }
 
     private sealed class BotArchiveHandler(

@@ -216,3 +216,8 @@
 - Debug/Release 输出仍位于各项目的 `bin\` 目录；脚本不会手工修改 `bin\`、`obj\` 或 `dist\` 中的文件，只通过 `dotnet` 命令生成，或清理上述已知输出目录。
 - 在启动器目录或发布目录中运行过启动器后，可能生成 `settings.json`、`launcher.log` 等运行期文件。打包或提交前应确认这些文件不在发布物中；`verify.ps1` 会在发布版 UI 冒烟后清理它们。
 - 详细手动命令、项目配置、自动化范围和常见排错仍见 [编译与构建](../docs/编译与构建.md)。
+
+
+## Bot 源码生成与离线核对
+
+纯上游基线位于 `bots/Tonga-Bots-base`。构建离线测试运行器后，运行 `TongaPilot.Tests.exe --generate-bot-bundle "<仓库>/bots/Tonga-Bots"`，调用 Core 内嵌的三类功能适配定义重新生成集成目录，不访问网络。Lua 核对和模拟测试位于 `tests/TongaBots`，运行 `python scripts/check-bots.py "<Luau 工具目录>"`。生成会替换集成目录，测试与个人文件应保存在该目录之外。

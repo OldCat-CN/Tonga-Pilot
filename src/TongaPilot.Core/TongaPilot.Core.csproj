@@ -7,6 +7,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="BotIntegration/*" LogicalName="TongaPilot.Core.BotIntegration.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Localization\en-US.json" LogicalName="TongaPilot.Core.Localization.en-US.json" />
     <!-- Optional per-feature English catalog overlays, e.g. en-US.lan.json. -->
     <EmbeddedResource Include="Localization\en-US.*.json" LogicalName="TongaPilot.Core.Localization.%(Filename)%(Extension)" />

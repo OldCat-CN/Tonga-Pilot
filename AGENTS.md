@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.5，最新 release 版本为 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.6，最新 release 版本为 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
 
 - 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
 - 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。

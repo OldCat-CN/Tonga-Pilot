@@ -349,7 +349,9 @@ internal sealed class StartPageCanvas : Control
         var left = 18f * scale;
         var top = 12f * scale;
         var gap = 12f * scale;
-        var rightWidth = Math.Max(0f, (width - gap) * 0.38f);
+        // Keep the update/notes card at a stable logical width so its text
+        // wrap, buttons and scrollbar do not jump as the window is resized.
+        var rightWidth = Math.Min(460f * scale, Math.Max(0f, width - gap));
         var leftWidth = Math.Max(0f, width - gap - rightWidth);
         _heroCard = new RectangleF(left, top, leftWidth, height);
         _updateCard = new RectangleF(_heroCard.Right + gap, top, rightWidth, height);

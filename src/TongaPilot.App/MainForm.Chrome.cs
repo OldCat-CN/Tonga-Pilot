@@ -9,6 +9,7 @@ namespace TongaPilot;
 
 public sealed partial class MainForm
 {
+    private const int WmGetMinMaxInfo = 0x0024;
     private const int WmNcHitTest = 0x0084;
     private const int HtClient = 1;
     private const int HtCaption = 2;
@@ -66,6 +67,16 @@ public sealed partial class MainForm
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public Point Reserved;
+        public Point MaxSize;
+        public Point MaxPosition;
+        public Point MinTrackSize;
+        public Point MaxTrackSize;
+    }
 
     private Control BuildTitleBar()
     {
@@ -752,6 +763,21 @@ public sealed partial class MainForm
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == WmGetMinMaxInfo)
+        {
+            base.WndProc(ref m);
+            if (m.LParam != IntPtr.Zero && IsHandleCreated)
+            {
+                var info = Marshal.PtrToStructure<MinMaxInfo>(m.LParam);
+                var workingArea = Screen.FromHandle(Handle).WorkingArea;
+                info.MaxTrackSize = new Point(
+                    Math.Max(MinimumSize.Width, workingArea.Width),
+                    Math.Max(MinimumSize.Height, workingArea.Height));
+                Marshal.StructureToPtr(info, m.LParam, false);
+            }
+            return;
+        }
+
         if (m.Msg == WmNcHitTest)
         {
             base.WndProc(ref m);

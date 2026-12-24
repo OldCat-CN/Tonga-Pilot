@@ -296,6 +296,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             RowCount = 3,
             BackColor = Color.Transparent
         };
+        _shellRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _shellRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));

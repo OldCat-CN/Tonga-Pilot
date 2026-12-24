@@ -17,11 +17,13 @@
     configuration, or the two release source directories.
 
     ZIP entries are stored at the archive root. Root-level runtime files settings.json and
-    launcher.log are excluded. The update-manifest.json notesI18n object contains Simplified
-    Chinese notes from -NotesPath and English notes from -EnglishNotesPath. When a path is
-    omitted, the script looks for docs\releases\v<version>.md (Chinese) or
-    docs\releases\v<version>.en.md (English); the version-only file names are also accepted.
-    A missing or empty notes file produces an empty entry and a warning in the console.
+    launcher.log are excluded. Release notes are maintained in one Markdown file that is also
+    the ready-to-paste GitHub Release body: Simplified Chinese notes first, then an English
+    section inside a collapsed <details><summary>English</summary> block. When -NotesPath is
+    omitted, the script looks for docs\releases\v<version>.md (the version-only file name is
+    also accepted) and splits that file into notesI18n[zh-CN] and notesI18n[en-US]. A single
+    English file can still override the embedded English section with -EnglishNotesPath.
+    A missing or empty section produces an empty entry and a warning in the console.
 
     The manifest currently still publishes schemaVersion 1 for compatibility with older
     launchers. Its legacy "notes" field mirrors the Simplified Chinese text and is pending
@@ -38,14 +40,16 @@
     Do not add non-ASCII text to this script.
 
 .PARAMETER NotesPath
-    Player-facing Simplified Chinese update notes in Markdown. Relative paths are resolved
-    against the repository root. When omitted, the script tries docs\releases\v<version>.md and
-    docs\releases\<version>.md.
+    Combined player-facing update notes in Markdown: Simplified Chinese first, then an English
+    section inside a collapsed <details><summary>English</summary> block. Relative paths are
+    resolved against the repository root. When omitted, the script tries
+    docs\releases\v<version>.md and docs\releases\<version>.md. The same file can be pasted
+    directly as the GitHub Release body.
 
 .PARAMETER EnglishNotesPath
-    Player-facing English update notes in Markdown. Relative paths are resolved against the
-    repository root. When omitted, the script tries docs\releases\v<version>.en.md and
-    docs\releases\<version>.en.md.
+    Optional separate player-facing English update notes in Markdown. Relative paths are
+    resolved against the repository root. When omitted, the English section embedded in the
+    combined notes file is used.
 
 .PARAMETER OutputDirectory
     Directory for the generated assets. Defaults to dist\release. Relative paths are resolved
@@ -95,15 +99,12 @@ function Find-TongaPilotReleaseNotesFile {
         [Parameter(Mandatory = $true)]
         [string]$Root,
         [Parameter(Mandatory = $true)]
-        [string]$Version,
-        [Parameter(Mandatory = $true)]
-        [AllowEmptyString()]
-        [string]$Suffix
+        [string]$Version
     )
 
     foreach ($candidate in @(
-        (Join-Path $Root "docs\releases\v$Version$Suffix.md"),
-        (Join-Path $Root "docs\releases\$Version$Suffix.md"))) {
+        (Join-Path $Root "docs\releases\v$Version.md"),
+        (Join-Path $Root "docs\releases\$Version.md"))) {
         if (Test-Path -LiteralPath $candidate -PathType Leaf) {
             return $candidate
         }
@@ -112,27 +113,51 @@ function Find-TongaPilotReleaseNotesFile {
     return $null
 }
 
-function Read-TongaPilotReleaseNotes {
+function Read-TongaPilotReleaseNotesText {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)]
-        [string]$Path,
-        [Parameter(Mandatory = $true)]
-        [string]$Language
+        [string]$Path
     )
 
     $rawNotes = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
     $notesText = ([string]$rawNotes).Trim()
     $notesText = $notesText -replace "`r`n", "`n"
     $notesText = $notesText -replace "`r", "`n"
-    if ([string]::IsNullOrWhiteSpace($notesText)) {
-        Write-Host "  WARNING: $Language update notes file is empty: $Path" -ForegroundColor Yellow
-    }
-    else {
-        Write-TongaPilotSuccess "Using $Language update notes: $Path"
+    return $notesText
+}
+
+function Split-TongaPilotReleaseNotes {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
+        [string]$Text
+    )
+
+    $normalized = $Text -replace "`r`n", "`n"
+    $normalized = $normalized -replace "`r", "`n"
+    $marker = [System.Text.RegularExpressions.Regex]::Match(
+        $normalized,
+        '(?im)^[ \t]*<details>[ \t]*(?:\n[ \t]*)?<summary>[ \t]*English[ \t]*</summary>[ \t]*(?:\n|$)')
+    if (-not $marker.Success) {
+        return [pscustomobject]@{
+            Chinese = $normalized.Trim()
+            English = ''
+        }
     }
 
-    return $notesText
+    $detailsEnd = $normalized.LastIndexOf('</details>', [System.StringComparison]::OrdinalIgnoreCase)
+    if ($detailsEnd -lt ($marker.Index + $marker.Length)) {
+        throw 'The English <details> block in release notes is missing a closing </details> tag.'
+    }
+
+    return [pscustomobject]@{
+        Chinese = $normalized.Substring(0, $marker.Index).Trim()
+        English = $normalized.Substring(
+            $marker.Index + $marker.Length,
+            $detailsEnd - ($marker.Index + $marker.Length)).Trim()
+    }
 }
 
 function New-TongaPilotReleaseZip {
@@ -275,37 +300,50 @@ if (-not [string]::IsNullOrWhiteSpace($NotesPath)) {
     $notesFile = $notesCandidate
 }
 else {
-    $notesFile = Find-TongaPilotReleaseNotesFile -Root $root -Version $version -Suffix ''
+    $notesFile = Find-TongaPilotReleaseNotesFile -Root $root -Version $version
 }
 
-$englishNotesFile = $null
-if (-not [string]::IsNullOrWhiteSpace($EnglishNotesPath)) {
+$overrideEnglishNotes = -not [string]::IsNullOrWhiteSpace($EnglishNotesPath)
+$notesText = ''
+$englishNotesText = ''
+if ($null -ne $notesFile) {
+    $combinedNotes = Read-TongaPilotReleaseNotesText -Path $notesFile
+    $splitNotes = Split-TongaPilotReleaseNotes -Text $combinedNotes
+    $notesText = $splitNotes.Chinese
+    $englishNotesText = $splitNotes.English
+    if ([string]::IsNullOrWhiteSpace($notesText)) {
+        Write-Host "  WARNING: Simplified Chinese update notes are empty: $notesFile" -ForegroundColor Yellow
+    }
+    else {
+        Write-TongaPilotSuccess "Using Simplified Chinese update notes: $notesFile"
+    }
+    if (-not $overrideEnglishNotes) {
+        if ([string]::IsNullOrWhiteSpace($englishNotesText)) {
+            Write-Host "  WARNING: No embedded English <details><summary>English</summary> section found in: $notesFile" -ForegroundColor Yellow
+            Write-Host '           notesI18n[en-US] will be empty and the launcher falls back to Chinese.' -ForegroundColor Yellow
+        }
+        else {
+            Write-TongaPilotSuccess "Using English update notes: $notesFile (embedded details block)"
+        }
+    }
+}
+else {
+    Write-Host '  WARNING: No update notes file found; notesI18n and legacy notes will be empty.' -ForegroundColor Yellow
+    Write-Host '           Pass -NotesPath or create docs\releases\v<version>.md.' -ForegroundColor Yellow
+}
+
+if ($overrideEnglishNotes) {
     $englishNotesCandidate = Resolve-TongaPilotReleasePath -Root $referenceRoot -Path $EnglishNotesPath
     if (-not (Test-Path -LiteralPath $englishNotesCandidate -PathType Leaf)) {
         throw "English update notes file not found: $englishNotesCandidate"
     }
-    $englishNotesFile = $englishNotesCandidate
-}
-else {
-    $englishNotesFile = Find-TongaPilotReleaseNotesFile -Root $root -Version $version -Suffix '.en'
-}
-
-$notesText = ''
-if ($null -ne $notesFile) {
-    $notesText = Read-TongaPilotReleaseNotes -Path $notesFile -Language 'Simplified Chinese'
-}
-else {
-    Write-Host '  WARNING: No Simplified Chinese update notes file found; notesI18n[zh-CN] and legacy notes will be empty.' -ForegroundColor Yellow
-    Write-Host '           Pass -NotesPath or create docs\releases\v<version>.md.' -ForegroundColor Yellow
-}
-
-$englishNotesText = ''
-if ($null -ne $englishNotesFile) {
-    $englishNotesText = Read-TongaPilotReleaseNotes -Path $englishNotesFile -Language 'English'
-}
-else {
-    Write-Host '  WARNING: No English update notes file found; notesI18n[en-US] will be empty and the launcher falls back to Chinese.' -ForegroundColor Yellow
-    Write-Host '           Pass -EnglishNotesPath or create docs\releases\v<version>.en.md.' -ForegroundColor Yellow
+    $englishNotesText = Read-TongaPilotReleaseNotesText -Path $englishNotesCandidate
+    if ([string]::IsNullOrWhiteSpace($englishNotesText)) {
+        Write-Host "  WARNING: English update notes file is empty: $englishNotesCandidate" -ForegroundColor Yellow
+    }
+    else {
+        Write-TongaPilotSuccess "Using English update notes: $englishNotesCandidate"
+    }
 }
 
 Remove-TongaPilotOutputDirectory -Root $root -OutputDirectory $releaseOutput

@@ -37,6 +37,6 @@
 
 - 项目总说明：[README.md](../README.md)
 - AGENTS 协作规范：[AGENTS.md](../AGENTS.md)
-- 玩家向版本更新说明：[releases/版本更新说明.md](releases/版本更新说明.md)（发布说明汇总；各版本的完整发布说明在 `releases/` 下，使用 `v<version>.md`（简体中文源）和 `v<version>.en.md`（英文），供 GitHub Release 和 `update-manifest.json` 的 `notesI18n` 使用；发布脚本生成的 `release-body.md` 为中文在前、英文折叠的 Release 正文，启动器不解析该文件）
+- 玩家向版本更新说明：[releases/版本更新说明.md](releases/版本更新说明.md)（发布说明汇总；各版本的完整发布说明在 `releases/` 下，每个版本使用一个 `v<version>.md`，内容即 GitHub Release 正文：简体中文在前，英文放在末尾折叠的 `<details><summary>English</summary>` 块中；发布脚本从该文件拆出中英文写入 `update-manifest.json` 的 `notesI18n`，并生成等价的 `release-body.md` 供粘贴；启动器不解析 Release 正文）
 - 运行时伴随文件说明：[runtime/README.md](../runtime/README.md)
 - 运行时 LAN 补丁构建说明：[tools/TongaLanPatch/README.md](../tools/TongaLanPatch/README.md)

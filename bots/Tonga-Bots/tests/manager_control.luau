@@ -48,6 +48,7 @@ local function makeManager(team1Humans, team2Humans)
         LocalNav = { UpdateAliveGrid = no }, ShotTracer = { Update = no },
         Log = { Warn = no, Limited = no, Notice = no, Info = no },
         Stats = { Add = no },
+        BotSpawner = {},
         Bot = { new = function(player)
             return { player = player, name = player.name, Soldier = function() return {} end,
                 Update = no, IsCalm = no,
@@ -69,7 +70,7 @@ local function makeManager(team1Humans, team2Humans)
         end,
     }, { __index = getfenv() })
     local botManager = setfenv(assert(loadstring(sources["BotManager"], "BotManager")), host)()
-    return botManager, playerManager, addHuman, config
+    return botManager, playerManager, addHuman, config, stubs, clock
 end
 
 local function settle(manager, players, first, second)
@@ -173,3 +174,69 @@ settle(manager, players, 4, 2)
 assert(manager.QueueAdd(1, 1) == 1)
 settle(manager, players, 5, 2)
 print("PASS manual edits override an unfinished automatic fill for this round")
+
+-- Exercise actual manager timing with controlled game permission and downed state.
+local function timingScenario(respawn, giveup)
+    local manager, _, _, config, stubs = makeManager(0, 0)
+    config.AutoBotCount, config.SummaryPeriod = 0, 100000
+    local profile = {respawn = respawn, giveup = giveup}
+    stubs.Behavior.For = function() return profile end
+    stubs.GameMode.IsAirborne = function() return true end
+    stubs.Mcoms = { Teams = function() return 2 end }
+    stubs.LocalNav.NoteDangerSpot = no
+    stubs.Revive.IsIncoming = function() return false end
+    stubs.TankDeploys.Wanted = function() return false end
+    local spawned, gaveUp = 0, 0
+    stubs.BotSpawner.Spawn = function() spawned += 1 return false end
+    assert(manager.Add(1, 1) == 1)
+    local unit = manager.GetBots()[1]
+    unit.Soldier, unit.IsHoldingFire = function() return nil end, function() return false end
+    unit.ReleaseInput = function(self) self.inputReleased = true end
+    unit.deadTime, unit.downTime = 0, 0
+    unit.player.isSpawnAllowed = true
+    local body = { worldTransform = { trans = vector.create(0, 0, 0) }, GiveUp = function() gaveUp += 1 return true end }
+    return manager, unit, body, stubs, profile, function() return spawned, gaveUp end
+end
+
+for _, seconds in ipairs({0, 1, 30}) do
+    local manager, unit, _, _, profile, counts = timingScenario(seconds, 15)
+    if seconds > 0 then
+        manager.OnEngineUpdate(seconds - 0.01)
+        assert(counts() == 0, 'respawn before configured delay')
+    end
+    manager.OnEngineUpdate(0.02)
+    assert(counts() == 1, 'respawn should attempt at configured delay')
+end
+print('PASS actual BotManager respawn timing at 0/1/30 seconds')
+
+for _, seconds in ipairs({0, 15, 120}) do
+    local manager, unit, body, _, profile, counts = timingScenario(1, seconds)
+    unit.player.soldier = body
+    if seconds > 0 then
+        manager.OnEngineUpdate(seconds - 0.01)
+        local _, n = counts() assert(n == 0, 'gave up before configured delay')
+    end
+    manager.OnEngineUpdate(0.02)
+    local _, n = counts() assert(n == 1, 'Airborne must honor the slider too')
+end
+print('PASS actual BotManager give-up timing at 0/15/120 seconds including Airborne defense')
+
+local manager, unit, body, stubs, profile, counts = timingScenario(1, 15)
+unit.player.soldier = body
+stubs.Revive.IsIncoming = function() return true end
+manager.OnEngineUpdate(15)
+local _, n = counts() assert(n == 0)
+manager.OnEngineUpdate(24.9)
+_, n = counts() assert(n == 0)
+manager.OnEngineUpdate(0.2)
+_, n = counts() assert(n == 1, 'incoming reviver extension is bounded at 25s')
+stubs.GameMode.IsFinalStand = function() return true end
+manager.OnEngineUpdate(150)
+_, n = counts() assert(n == 1, 'Final Stand must preserve no-voluntary-give-up rule')
+print('PASS incoming reviver extension and Final Stand exception')
+
+manager, unit, body, stubs, profile, counts = timingScenario(30, 15)
+manager.OnEngineUpdate(5) assert(counts() == 0)
+profile.respawn = 1
+manager.OnEngineUpdate(0.1) assert(counts() == 1, 'respawn uses new live value for existing dead bot')
+print('PASS timing sliders hot-apply to an existing bot')

@@ -28,8 +28,6 @@ local Flying = require('Movement/Flying')
 local Navigator = require('Movement/Navigator')
 local LocalNav = require('Movement/LocalNav')
 
-local AIRBORNE_DEFENDER_GIVE_UP = 25.0 -- seconds a downed Airborne defender waits for a revive (Config.GiveUpSeconds 15 elsewhere)
-
 -- Seconds between bots' first spawns. Final Stand takes deploys only for a few seconds of pre-round, so all go in ~2 s.
 local function loginStagger()
     return GameMode.IsFinalStand() and 0.03 or 0.2
@@ -1060,10 +1058,6 @@ function BotManager.OnEngineUpdate(deltaTime)
             bot.wasDown = true
             -- (Final Stand: no respawn, so a downed bot never gives up; the game's own man-down time ends it.)
             local giveUpAfter = GameMode.IsFinalStand() and math.huge or Behavior.For(bot.player.teamId).giveup
-            -- (Airborne's defenders wait longer: they gave up far more often, leaving the guns unguarded.)
-            if GameMode.IsAirborne() and bot.player.teamId ~= Mcoms.Teams() then
-                giveUpAfter = AIRBORNE_DEFENDER_GIVE_UP
-            end
             local waiting = Revive.IsIncoming(bot.player) and bot.downTime < giveUpAfter + 25
             if bot.downTime >= giveUpAfter and waiting and not bot.heldForReviver then
                 bot.heldForReviver = true

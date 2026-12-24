@@ -5,6 +5,43 @@ namespace TongaPilot.Tests;
 
 internal static partial class Program
 {
+    private static Task BotBehaviorEditorTests()
+    {
+        var editor = new BotBehaviorEditor();
+        var team1 = editor.Get("team1");
+        team1.Values["AttackPressure"] = "91";
+        team1.Changed.Add("AttackPressure");
+        team1.Values["GiveUpSeconds"] = "invalid draft";
+        team1.Changed.Add("GiveUpSeconds");
+        var lines = BotSnapshotLines().Select(x => x switch
+        {
+            "team1.EngagementDistance=50" => "team1.EngagementDistance=80",
+            "team2.EngagementDistance=50" => "team2.EngagementDistance=80",
+            "global.DefaultOrder=objective" => "global.DefaultOrder=stop",
+            "team2.DefaultOrder=objective" => "team2.DefaultOrder=stop",
+            _ => x
+        });
+        var snapshot = BotBehaviorBridge.ParseSnapshot(lines);
+        editor.Reconcile(snapshot);
+        Check(team1.Values["AttackPressure"] == "91" && team1.Values["GiveUpSeconds"] == "invalid draft", "automatic read preserves unsent inputs");
+        Check(team1.Values["EngagementDistance"] == "80" && editor.Get("all").Values["DefaultOrder"] == "stop", "all clean values are read back");
+        Check(snapshot.HasDifferentTeams("EngagementDistance"), "equal team overrides differing from global are visible");
+        editor.Get("team2").Values["Marksmanship"] = "20";
+        editor.Get("team2").Changed.Add("Marksmanship");
+        editor.Reconcile(snapshot, "team1");
+        Check(team1.Changed.Count == 0 && team1.Values["GiveUpSeconds"] == "15", "manual read replaces selected scope only");
+        Check(editor.Get("team2").Values["Marksmanship"] == "20", "other team draft retained");
+        editor.Invalidate();
+        Check(editor.Snapshot is null && editor.Get("team2").Changed.Count == 1, "disconnect retains pending drafts and drops confirmation");
+        foreach (var scope in new[] { "all", "team1", "team2" })
+        {
+            editor.Reconcile(snapshot, scope);
+            foreach (var definition in BotBehaviorCatalog.All)
+                Check(editor.Get(scope).Values[definition.Key] == snapshot.Value(scope, definition.Key), "complete reconciliation " + scope + definition.Key);
+        }
+        return Task.CompletedTask;
+    }
+
     private static Task BotBehaviorCatalogTests()
     {
         Check(BotBehaviorCatalog.All.Count == 20, "20 bot behavior controls");

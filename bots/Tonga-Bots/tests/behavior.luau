@@ -12,7 +12,7 @@ local file = {
 local flags, vehicles, destination = {}, {}, nil
 local mates = {}
 local clock = { now = 100 }
-local function boot()
+local function boot(overrides)
 	local modules = {
 		Clock = clock, Log = { Notice = noop, Limited = noop, Warn = noop }, Stats = { Add = noop },
 		Report = {}, Reinforcements = {}, Vehicles = { List = function() return vehicles end }, Airborne = {}, Mcoms = {}, Doors = {},
@@ -34,6 +34,7 @@ local function boot()
 			Secured = function(point, team) return point.team == team end, RecentlyLost = no,
 		},
 	}
+	for name, value in pairs(overrides or {}) do modules[name] = value end
 	local host = setmetatable({
 		File = file, Events = { Subscribe = function(_, name, fn) assert(name == "Player:Chat") chat = fn end },
 		RaycastManager = { Raycast = noop }, PlayerManager = { GetPlayersBySquad = function() return mates end },
@@ -51,7 +52,7 @@ local function boot()
 		return modules[name]
 	end
 	host.require("Commands").Install({ ApplyAutoBotCount = noop })
-	return host.require
+	return host.require, host
 end
 
 local function send(text, name)
@@ -336,8 +337,15 @@ local function huntWithoutFlag()
 	return objectives.Hunt(unit, { trans = origin }, 0.1, {})
 end
 assert(not huntWithoutFlag())
+-- One recent team report is sufficient in a small match, without creating a hotspot or revealing unseen enemies.
+perception.ResetLast()
+perception.NoteSpotted(1, { id = 21, position = hotspot })
+assert(not perception.Hotspot(1))
 set("battle", 100)
 assert(huntWithoutFlag() and destination == hotspot)
+clock.now += 6.1
+assert(not huntWithoutFlag(), "an expired single report must not keep attracting bots")
+perception.NoteSpotted(1, { id = 21, position = hotspot })
 loadModule("Bounds").IsOutside = yes
 assert(not huntWithoutFlag())
 loadModule("Bounds").IsOutside = no

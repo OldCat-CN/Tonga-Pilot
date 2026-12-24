@@ -1341,7 +1341,7 @@ function Conquest.Move(bot, transform, p, deltaTime, tick)
             if Clock.now >= (flag.battleCheck or 0) then
                 flag.battleCheck = Clock.now + 3
                 flag.battlePoint = nil
-                local fight = Perception.Hotspot(team)
+                local fight = Perception.Hotspot(team) or Perception.NearestSpotted(team, feet, 6, 300 * profile.battle)
                 if fight and flat(fight, p.position) < centreDistance - 5
                     and not Bounds.IsOutside(fight, team) and not Water.IsDeep(fight)
                     and not BadGoals.TargetUnreachable(bot, fight) then

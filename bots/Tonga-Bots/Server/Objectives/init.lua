@@ -394,7 +394,7 @@ function Objectives.Hunt(bot, transform, deltaTime, alive)
     local team = bot.player.teamId
     local profile = Behavior.For(team)
     if profile.battle > 0 then
-        local fight = Perception.Hotspot(team)
+        local fight = Perception.Hotspot(team) or Perception.NearestSpotted(team, transform.trans, 6, 300 * profile.battle)
         local distance = fight and vector.magnitude(fight - transform.trans)
         if distance and distance > 10 and distance < 300 * profile.battle
             and not Bounds.IsOutside(fight, team) and not Water.IsDeep(fight)

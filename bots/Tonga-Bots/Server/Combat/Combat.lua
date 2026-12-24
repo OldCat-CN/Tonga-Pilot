@@ -21,6 +21,7 @@ local AntiTank = require('AntiTank')
 local Melee = require('Melee')
 local TankGun = require('TankGun')
 local Cover = require('Cover')
+local Pressure = require('Pressure')
 local ShotTracer = require('ShotTracer')
 local GameMode = require('../Objectives/GameMode')
 local Points = require('../Objectives/Points')
@@ -221,6 +222,7 @@ function Combat.Reset(bot)
     combat.temperament, combat.pace = rollTemperament()
     combat.strafeSide, combat.strafeSideTimer = (math.random() < 0.5) and -1 or 1, 0.0
     combat.closingIn, combat.flagPush = false, false
+    combat.pressure = nil
     combat.dashTimer, combat.dashCooldown = 0.0, 0.0
     combat.watchCap, combat.watchStartedAt, combat.prevLastSeenTimer = 0.0, -1e9, 0.0
     combat.rushPush, combat.rushPushTarget, combat.rushPushObjective = false, nil, nil
@@ -326,7 +328,7 @@ local function updateStance(bot, combat, me, aim, deltaTime, attackingFlag)
         end
     end
     -- Out of the gun's effective range: stand up - the next tick paths in.
-    if combat.closingIn then
+    if combat.closingIn and bot.order.kind ~= 'stop' then
         combat.proneHold = 0
         prone = false
     end
@@ -386,7 +388,7 @@ local function clearZoom(combat)
     combat.zoomHeld = 0.0
 end
 
--- A visible enemy: close in on a path past the gun's effective range, else aim, fire and hold position.
+-- A visible enemy: aim and fire, then apply objective pushes, infantry approach and cover in priority order.
 local function fight(bot, combat, soldier, me, target, deltaTime, alive)
     local profile = Behavior.For(me.team)
     local objectiveOrder = bot.order.kind == "objective"
@@ -395,7 +397,7 @@ local function fight(bot, combat, soldier, me, target, deltaTime, alive)
 
     -- Beyond the gun's effective range: close in on a navmesh path (walking straight at it hits walls). Back inside
     -- 90% of the range: aim and fire again.
-    if combat.closingIn then
+    if combat.closingIn and bot.order.kind ~= 'stop' then
         local feet, p = me.feet, target.position
         local range = math.sqrt((p.x - feet.x) ^ 2 + (p.z - feet.z) ^ 2
             + ((p.y + Perception.ChestHeight(target.pose)) - (feet.y + me.eyeHeight)) ^ 2)
@@ -467,8 +469,11 @@ local function fight(bot, combat, soldier, me, target, deltaTime, alive)
     -- An attacker with an MCOM to arm pushes on: an aggressive one leaves cover, the others finish theirs first.
     local attackTarget = objectiveOrder and not armed and GameMode.IsRushLike() and Rush.AttackTarget(bot, me.feet) or nil
     local flagGoal = (objectiveOrder and not armed and not attackTarget) and flagAttackGoal(bot, me.team, me.feet) or nil
+    local health = Perception.HealthFraction(soldier.health, soldier.maxHealth)
+    local pressureGoal = not armed and not attackTarget and not Build.Busy(bot)
+        and Pressure.Goal(bot, combat, me, target, health, live ~= nil and live.reloading, deltaTime) or nil
     -- Then, each overriding the last one's move: stance, objective push, cover, swimming.
-    updateStance(bot, combat, me, aim, deltaTime, flagGoal ~= nil)
+    updateStance(bot, combat, me, aim, deltaTime, flagGoal ~= nil or pressureGoal ~= nil)
     local move = bot.move
     if move.prone then
         armed = nil
@@ -581,14 +586,25 @@ local function fight(bot, combat, soldier, me, target, deltaTime, alive)
                 bot.wantCrouch = false
                 Stats.Add("flagAttackPushTicks")
             end
+        elseif pressureGoal then
+            pushing = Rush.PushTo(bot, me.transform, pressureGoal, deltaTime)
+            if pushing then
+                combat.proneHold, combat.crouchHold = 0, 0
+                move.prone, bot.wantCrouch = false, false
+                Stats.Add("infantryPressureTicks")
+            end
         elseif not bot.cover.active then
             Rush.StopPushing(bot)
         end
-        -- Cover. None new while an own objective is armed, nor while pushing to the MCOM (aggressive attackers never hide,
-        -- the others only at 40% health or less).
-        local health = Perception.HealthFraction(soldier.health, soldier.maxHealth)
-        local noNewCover = armed ~= nil or (pushing and ((attackTarget ~= nil and Rush.IsAggressiveAttacker(bot)) or health > 0.4))
+        -- No new cover during a stop order, an armed-objective response or a healthy advance. Aggressive MCOM
+        -- attackers keep their existing emergency push rule.
+        local noNewCover = bot.order.kind == 'stop' or armed ~= nil or (pushing and ((attackTarget ~= nil and Rush.IsAggressiveAttacker(bot)) or health > 0.4))
         Cover.Update(bot, combat, me.transform, target, aim, health, live ~= nil and live.reloading, noNewCover, deltaTime)
+    end
+    if bot.order.kind == 'stop' and (bot.steer.water.swimTime or 0) <= 0 then
+        move.forward, move.strafe, move.sprint = 0, 0, false
+        bot.cover.active = false
+        Rush.StopPushing(bot)
     end
     combat.movedLastTick = math.abs(move.forward) > 0.1 or math.abs(move.strafe) > 0.1
     return "hold"
@@ -607,7 +623,7 @@ local function watchLastSeen(bot, combat, soldier, me, alive, deltaTime)
         return false
     end
     local move, action = bot.move, bot.action
-    move.forward = (distance > 6 and facing > 0.7) and 0.4 * Behavior.For(me.team).distraction or 0
+    move.forward = (bot.order.kind ~= 'stop' and distance > 6 and facing > 0.7) and 0.4 * Behavior.For(me.team).distraction or 0
     Stats.Add("lastSeenTicks")
     local justLost = combat.lostTargetId ~= nil and Clock.now - combat.lostTargetAt < 1.2
     if not justLost then
@@ -734,6 +750,7 @@ function Combat.Update(bot, deltaTime, soldier, transform, alive, objective, own
     combat.crouchHold = 0
     combat.crouchRest = 0
     combat.closingIn = false
+    combat.pressure = nil
     endDash(combat) -- (a dash is only between bursts at a visible enemy; out of sight, the order runs on its own)
     -- (No enemy in view: the walking path takes over - except on the way to unreached cover, kept below.)
     if not (bot.cover.active and bot.cover.stay <= 0) then

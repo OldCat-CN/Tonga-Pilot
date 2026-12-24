@@ -114,5 +114,15 @@
   "空中载具": "Air Vehicles",
   "支援兵": "Support",
   "突击兵": "Assault",
-  "医疗兵": "Medic"
+  "医疗兵": "Medic",
+  "提高后增加进攻兵力，并在交战中沿可达路径接近敌人。占点、防守与生存任务仍有优先级。": "Assigns more attackers and approaches visible enemies along reachable paths. Capture, defense and survival duties retain priority.",
+  "提高后更偏向已知交战区域，允许途中支援附近战斗，并在可见敌人前主动接近。": "Favors reported fighting, allows short diversions to nearby combat and approaches visible enemies.",
+  "提高后扩大选敌范围并在更远处停步交战。各类步兵枪械均使用接近距离，伤害与弹速不变。": "Acquires targets and stops to fight farther away. Approach distance applies to all infantry firearms. Damage and muzzle velocity stay unchanged.",
+  "提高后减小瞄准与每发射击的角度误差，减缓连发偏差增长。武器自身散布保持原样。": "Reduces aiming and per-shot angular error and slows error growth during bursts. The weapon's own spread remains unchanged.",
+  "阵亡后最早尝试重生的秒数，仍需等待部署队列和游戏许可。中点为 1 秒，右端为 30 秒。": "Earliest respawn attempt after death, subject to the spawn queue and game permission. Midpoint is 1 second, right end is 30 seconds.",
+  "倒地后的基础等待秒数，中点为 15 秒，右端为 120 秒。救援途中可延长，最终决战不主动放弃。": "Base wait while downed. Midpoint is 15 seconds, right end is 120 seconds. Incoming revivers can extend it. Final Stand bots do not give up voluntarily.",
+  "常规小队部署尝试概率，中点为 50%。需要安全队友或信标，紧急部署另有保底规则。": "Probability of an ordinary squad-deploy attempt. Midpoint is 50%. Requires a safe teammate or beacon. Emergency deployment has separate fallbacks.",
+  "左端步兵停步还击，中点争夺目标，右端游走。脱离水面、返回战区和已进入载具另有规则。": "Left stops on-foot movement while allowing fire, center plays objectives, right roams. Water escape, combat-area recovery and occupied vehicles have separate rules.",
+  "尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。": "Live values have not been read. They are read automatically in a hosted match. Confirm to apply your edits.",
+  "已同步局内当前值，尚未应用的分队草稿已保留。": "Live values synchronized. Unapplied team drafts have been preserved."
 }

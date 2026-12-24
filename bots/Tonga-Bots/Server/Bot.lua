@@ -253,10 +253,17 @@ function Bot:Update(deltaTime, soldier, alive)
         end
         self.order.kind = profile.order
         self.roamGoal = nil
+        if self.order.kind == 'stop' then
+            Revive.Reset(self)
+            self.cover.active = false
+        end
     end
-    if self.vehicleChance ~= profile.vehicleChance and not self.drive and not self.player.inVehicle then
+    if self.vehicleChance ~= profile.vehicleChance and not self.player.inVehicle then
         self.vehicleChance = profile.vehicleChance
         self.wantsVehicle = self.vehicleRoll < self.vehicleChance
+        if not self.wantsVehicle and self.drive and self.drive.phase == 'walking' then
+            Driving.Forget(self)
+        end
     end
     local start = Perf.Start()
     local transform = soldier.worldTransform
@@ -330,7 +337,7 @@ function Bot:Update(deltaTime, soldier, alive)
         -- Close to a downed teammate (within 20 m) or already reviving: finish the job with an enemy in view - otherwise
         -- a reviver in a firefight never arrives and the teammate bleeds out.
         reviveUnderFire = function()
-            if self.bounds and self.bounds.outside then
+            if self.order.kind == 'stop' or (self.bounds and self.bounds.outside) then
                 return false
             end
             local r = self.revive
@@ -351,7 +358,7 @@ function Bot:Update(deltaTime, soldier, alive)
         end,
         -- No enemy in view: to the downed teammate before the armed objective, a throw, the cover hold or the watch.
         revive = function()
-            if self.bounds and self.bounds.outside then
+            if self.order.kind == 'stop' or (self.bounds and self.bounds.outside) then
                 return false
             end
             if self.revive and Revive.Update(self, soldier, transform, deltaTime) then
@@ -403,7 +410,7 @@ function Bot:Update(deltaTime, soldier, alive)
         -- Walking to a vehicle to drive or ride (Movement/Driving.lua).
         branch = "driving"
         Stats.Add("movingTicks")
-    elseif not self.passive and Supplies.SeekAmmo(self, soldier, transform, deltaTime) then
+    elseif self.order.kind ~= 'stop' and not self.passive and Supplies.SeekAmmo(self, soldier, transform, deltaTime) then
         -- Low on ammo: to a supplier (Supplies.lua).
         branch = "seek ammo"
         Stats.Add("movingTicks")
@@ -446,6 +453,12 @@ function Bot:Update(deltaTime, soldier, alive)
     local tailStart = Perf.Start()
     Water.Sample(self, self.steer.water, transform.trans, deltaTime) -- (the 0.25 s swim sample, after bounds)
     Steering.DoorStep(self, transform, deltaTime)
+    -- A stop order still permits getting out of water and returning inside the combat area. Ground combat, cover,
+    -- supply and anti-armour decisions otherwise keep their aiming/fire while translation stays at zero.
+    if self.order.kind == 'stop' and not outside and not self.steer.water.swimming
+        and not Water.InWater(feet.x, feet.y, feet.z) and not Melee.IsLocked(self) then
+        move.forward, move.strafe, move.sprint, move.jump = 0, 0, false, false
+    end
     Perf.Stop("waterDoors", tailStart)
     tailStart = Perf.Start()
     self:NoteIdle(transform, branch, mode, deltaTime, alive)

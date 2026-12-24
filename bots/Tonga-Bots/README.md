@@ -44,13 +44,13 @@ Tonga-Bots人机插件的Tonga-Pilot随附版本，是基于Tonga-Bots-base（ [
 
 | 短名 | 完整名称 | 调高后的效果 |
 | --- | --- | --- |
-| `attack` | `AttackPressure` | 减少留守名额，交火中更愿意继续接近旗点或突袭目标。 |
-| `battle` | `BattleAttraction` | 向本队近期发现较多敌人或正在争夺的旗点增派人手，可顺路接近交火区，更愿意跟进枪声和失去视野的目标。 |
-| `range` | `EngagementDistance` | 拉远步兵接敌与开火距离。普通目标的搜索上限在 0、50、100 时分别为 45、100、155 米，开火还受武器有效距离和弹药影响。 |
+| `attack` | `AttackPressure` | 减少留守名额，交火中更愿意继续接近旗点或突袭目标，并沿可达路径缩短与可见步兵敌人的距离。 |
+| `battle` | `BattleAttraction` | 偏向本队已知交火区，途中支援附近战斗，并主动接近可见步兵敌人。小规模对局也响应近期单个目击。 |
+| `range` | `EngagementDistance` | 拉远步兵接敌与停步交战距离。普通目标的搜索上限在 0、50、100 时分别为 45、100、155 米，所有步兵枪械均使用接近距离，开火还受武器有效距离和弹药影响。 |
 | `flank` | `FlankingAbility` | 优先选择敌情较少的旗点，提高侧路概率和横向偏移，有可靠朝向信息时尝试绕到敌后。 |
 | `defense` | `DefenseCommitment` | 增派守军，扩大回援、拆弹及部分模式下的防守响应范围。 |
 | `focus` | `ObjectiveDiscipline` | 更长时间坚持原任务，减少被枪声、失去视野的目标和追击载具分散注意力。 |
-| `squad` | `SquadCohesion` | 更倾向于和小队成员进攻同一旗点，更紧密地护送真人队长，更偏向小队部署和支援。 |
+| `squad` | `SquadCohesion` | 更倾向于和小队成员进攻同一旗点，更紧密地护送真人队长和支援同小队成员，不改写小队部署概率。 |
 | `awareness` | `Awareness` | 扩大视野和听觉范围，缩短发现敌人的时间，延长对刚失去视野目标的记忆。 |
 | `reaction` | `ReactionSpeed` | 缩短发现敌人后的开火准备、瞄准稳定和部分车载武器的反应时间。 |
 | `aim` | `Marksmanship` | 减少步兵瞄准偏差和连发时累积的误差。保留游戏本身的武器散布。 |
@@ -68,11 +68,11 @@ Tonga-Bots人机插件的Tonga-Pilot随附版本，是基于Tonga-Bots-base（ [
 | 短名 | 完整名称 | 取值和默认值 |
 | --- | --- | --- |
 | `respawn` | `RespawnDelay` | 非负秒数，默认 1。游戏部署许可和排队仍可能带来额外等待。 |
-| `giveup` | `GiveUpSeconds` | 非负秒数，默认 15。等待救援时可延长，最终决战和空降模式守方保留专用规则。 |
-| `spawn` | `SquadSpawnChance` | 0 到 1 的小队部署基础概率，默认 0.5。部署位置、前线压力、紧急部署和登岸规则仍适用。 |
-| `order` | `DefaultOrder` | 默认 `objective` 执行模式目标，`roam` 自由游走，`stop` 停止常规目标移动。交火、自救、支援和脱离危险仍可触发移动。 |
+| `giveup` | `GiveUpSeconds` | 非负秒数，默认 15，空降守方同样使用设定值。救援者赶来时最多再等 25 秒，最终决战保留不主动放弃的规则。 |
+| `spawn` | `SquadSpawnChance` | 0 到 1 的常规小队部署尝试概率，默认 0.5，前线压力和凝聚力不改写该概率。有效安全位置、紧急部署、登岸和出生失败保底规则仍适用。 |
+| `order` | `DefaultOrder` | 默认 `objective` 执行模式目标，`roam` 自由游走，`stop` 使步兵停止常规平移并继续还击。水中脱险、返回战区、已锁定近战及已乘坐载具保留各自移动规则。 |
 
-设置从下一次相关决策开始生效。旗点分配约每秒更新一次，兵种和出生点在下一次部署时选择。已有载具行程和正在按住交互键的任务可以继续。设置定义见 [Behavior.lua](Server/Behavior.lua)，聊天入口见 [Commands.lua](Server/Commands.lua)。
+设置从下一次相关决策开始生效。旗点分配约每秒更新一次，兵种和出生点在下一次部署时选择。降低载具意愿会取消不再符合原随机选择的步行取车，已乘坐载具和正在按住交互键的任务可以继续。步兵主动接近复用现有异步寻路，受生命值、压制、换弹、掩体、护送、防守、占点和可达性限制，增加移动也会增加暴露。设置定义见 [Behavior.lua](Server/Behavior.lua)，接近策略见 [Pressure.lua](Server/Combat/Pressure.lua)，聊天入口见 [Commands.lua](Server/Commands.lua)。
 
 ## 安装与验证
 
@@ -80,7 +80,7 @@ Tonga-Bots人机插件的Tonga-Pilot随附版本，是基于Tonga-Bots-base（ [
 2. 在 `plugins\modlist.txt` 中单独写一行 **`Tonga-Bots`**。若写成仓库名 `Tonga-Bots-pro`，TONGA 会跳过插件，人机生成和 `!bots` 指令都会失效。
 3. 重启服务器并进入地图。检查日志中是否出现 `[Tonga-Bots] loaded`，再输入 `!bots help` 确认命令已注册。默认配置会等待真人加载，部分环境需要先部署士兵。
 
-**离线验证**　安装 Python 3 和 [Luau CLI](https://github.com/luau-lang/luau/releases) 后，在仓库根目录运行 `python tests/run_behavior.py`，也可将 Luau 可执行文件的路径作为首个参数。测试加载实际插件模块，用模拟的聊天、文件、地图和玩家接口验证权限、重启恢复、两队隔离、分兵、绕后及战斗支援决策。
+**离线验证**　安装 Python 3 和 [Luau CLI](https://github.com/luau-lang/luau/releases) 后，在本插件目录运行 `python tests/run_behavior.py` 和 `python tests/run_combat.py`，也可将 Luau 可执行文件的路径作为首个参数。测试加载实际插件模块，用模拟的聊天、文件、地图和玩家接口验证权限、重启恢复、两队隔离、分兵、绕后、战斗支援及完整 `Combat.Update` / `Bot.Update` 移动优先级。`tests/run_manager_control.py` 覆盖人数和倒地、重生计时，`tests/run_bridge.py` 覆盖启动器通信。在 Tonga-Pilot 仓库根目录可用 `python scripts/check-bots.py <Luau工具目录>` 运行全部检查。
 
 **实服验证**　在有多个可攻旗点的征服地图中，用 `!bots behavior get all battle` 记录原值。固定另一队，先后调高一队的 `battle` 和 `flank`，对比接敌后的旗点人数与侧路选择。完成后按记录恢复。可用 `!bots perf` 查看服务器耗时，用 `!bots report <问题描述>` 保存现场报告。离线测试不覆盖真实地图寻路、游戏引擎动作和满服性能。
 

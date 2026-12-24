@@ -225,8 +225,10 @@ The launcher is intended for non-commercial community use. *Battlefield V* and r
 
 ## Star History
 
-<p align="center">
-  <a href="https://star-history.com/#OldCat-CN/Tonga-Pilot&amp;Date">
-    <img src="https://api.star-history.com/svg?repos=OldCat-CN/Tonga-Pilot&amp;type=Date" alt="Tonga-Pilot Star History" width="800">
-  </a>
-</p>
+<a href="https://www.star-history.com/?type=date&repos=OldCat-CN%2FTonga-Pilot">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=OldCat-CN/Tonga-Pilot&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=OldCat-CN/Tonga-Pilot&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=OldCat-CN/Tonga-Pilot&type=date&legend=top-left" />
+ </picture>
+</a>

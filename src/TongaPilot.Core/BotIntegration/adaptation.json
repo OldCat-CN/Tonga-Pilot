@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "referenceCommit": "01304ca2a5b014244a95e9f971097a87c18716ac",
   "features": [
     "behaviorCommands",
@@ -364,11 +364,11 @@
         },
         {
           "before": "    end\n    table.sort(names)\n    load()\n\n    Events:Subscribe(\"Player:Chat\", function(player, channel, text)\n        local command, word, args = text:match(\"^%s*(%S+)%s*(%S*)%s*(.-)%s*$\")\n",
-          "after": "    end\n    table.sort(names)\n    load()\n    Behavior.Refresh()\n\n    Events:Subscribe(\"Player:Chat\", function(player, channel, text)\n        local command, word, args = text:match(\"^%s*(%S+)%s*(%S*)%s*(.-)%s*$\")\n"
+          "after": "    end\n    table.sort(names)\n    load()\n    Commands.BeginLauncherSession()\n    Behavior.Refresh()\n\n    Events:Subscribe(\"Player:Chat\", function(player, channel, text)\n        local command, word, args = text:match(\"^%s*(%S+)%s*(%S*)%s*(.-)%s*$\")\n"
         },
         {
           "before": "    end)\nend\n\nreturn Commands\n",
-          "after": "    end)\nend\n\n-- Trusted local launcher bridge shares the same persistence path as chat changes.\nfunction Commands.SaveBehavior()\n    save()\nend\n\nreturn Commands\n"
+          "after": "    end)\nend\n\n-- Trusted local launcher bridge shares the same persistence path as chat changes.\nfunction Commands.SaveBehavior()\n    save()\nend\n\n-- A launcher lifetime resets only the 20 behavior settings, once per instance.\n-- The receipt survives plugin reloads so changes made within the same launcher remain usable.\nlocal launcherSession = nil\nfunction Commands.BeginLauncherSession()\n    local raw = File:Read(\"tpv-launch-session.txt\")\n    local id = raw and raw:match(\"^TPV1 (%x+)\\n$\")\n    if not id or #id ~= 32 or raw == launcherSession then return false end\n    if File:Read(\"tpv-active-session.txt\") == raw then\n        launcherSession = raw\n        return false\n    end\n    local backup = {}\n    for _, key in ipairs(Behavior.Keys) do\n        backup[key] = { global = Behavior.Value(\"global\", key),\n            one = Behavior.Override(1, key), two = Behavior.Override(2, key) }\n    end\n    local ok = pcall(function()\n        for _, key in ipairs(Behavior.Keys) do\n            Behavior.Set(\"all\", key, Behavior.Default(key))\n        end\n        save()\n        File:Write(\"tpv-active-session.txt\", raw)\n    end)\n    if not ok then\n        for key, value in pairs(backup) do\n            Behavior.Set(\"global\", key, value.global)\n            Behavior.Set(1, key, value.one)\n            Behavior.Set(2, key, value.two)\n        end\n        Behavior.Refresh()\n        Log.Warn(\"launcher behavior reset could not be saved; retrying next tick\")\n        return nil\n    end\n    launcherSession = raw\n    Log.Notice(\"launcher restarted: all 20 behavior settings restored to upstream defaults\")\n    return true\nend\n\nreturn Commands\n"
         }
       ]
     },

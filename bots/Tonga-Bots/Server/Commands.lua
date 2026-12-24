@@ -375,6 +375,7 @@ function Commands.Install(botManager)
     end
     table.sort(names)
     load()
+    Commands.BeginLauncherSession()
     Behavior.Refresh()
 
     Events:Subscribe("Player:Chat", function(player, channel, text)
@@ -396,6 +397,44 @@ end
 -- Trusted local launcher bridge shares the same persistence path as chat changes.
 function Commands.SaveBehavior()
     save()
+end
+
+-- A launcher lifetime resets only the 20 behavior settings, once per instance.
+-- The receipt survives plugin reloads so changes made within the same launcher remain usable.
+local launcherSession = nil
+function Commands.BeginLauncherSession()
+    local raw = File:Read("tpv-launch-session.txt")
+    local id = raw and raw:match("^TPV1 (%x+)\n$")
+    if not id or #id ~= 32 or raw == launcherSession then return false end
+    if File:Read("tpv-active-session.txt") == raw then
+        launcherSession = raw
+        return false
+    end
+    local backup = {}
+    for _, key in ipairs(Behavior.Keys) do
+        backup[key] = { global = Behavior.Value("global", key),
+            one = Behavior.Override(1, key), two = Behavior.Override(2, key) }
+    end
+    local ok = pcall(function()
+        for _, key in ipairs(Behavior.Keys) do
+            Behavior.Set("all", key, Behavior.Default(key))
+        end
+        save()
+        File:Write("tpv-active-session.txt", raw)
+    end)
+    if not ok then
+        for key, value in pairs(backup) do
+            Behavior.Set("global", key, value.global)
+            Behavior.Set(1, key, value.one)
+            Behavior.Set(2, key, value.two)
+        end
+        Behavior.Refresh()
+        Log.Warn("launcher behavior reset could not be saved; retrying next tick")
+        return nil
+    end
+    launcherSession = raw
+    Log.Notice("launcher restarted: all 20 behavior settings restored to upstream defaults")
+    return true
 end
 
 return Commands

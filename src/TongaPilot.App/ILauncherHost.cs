@@ -34,6 +34,7 @@ internal interface ILauncherHost
     RuntimeSettingsSnapshot? RuntimeSettings { get; }
     RuntimeConsoleFeedback? RuntimeConsoleFeedback { get; }
 
+    void PrepareBotBehaviorSession(string instanceDirectory);
     Task<bool> EnsureRuntimeAsync();
     Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);
     Task LeaveJoinedRoomAsync();

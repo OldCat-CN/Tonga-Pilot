@@ -23,7 +23,7 @@ for path in files:
     if result.returncode:
         raise SystemExit(result.stdout + result.stderr)
 print(f"PASS compiled {len(files)} Lua source files")
-for test in ("run_behavior.py", "run_combat.py", "run_bridge.py", "run_manager_control.py"):
+for test in ("run_behavior.py", "run_combat.py", "run_bridge.py", "run_session.py", "run_manager_control.py"):
     subprocess.run([sys.executable, str(root / "tests/TongaBots" / test), str(cli / "luau.exe")], check=True)
 translations = {}
 for path in (root / "src" / "TongaPilot.Core" / "Localization").glob("en-US*.json"):

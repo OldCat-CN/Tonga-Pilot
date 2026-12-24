@@ -27,6 +27,7 @@ local settings = {
     { key = "DefaultOrder", alias = "order", unit = "order" },
 }
 Behavior.Keys = {}
+local originalDefaults = { RespawnDelay = 1, GiveUpSeconds = 15, SquadSpawnChance = 0.5, DefaultOrder = "objective" }
 local sliders = {}
 local lookup, units = {}, {}
 local overrides = { {}, {} }
@@ -36,8 +37,7 @@ local orders = { objective = true, roam = true, stop = true }
 for _, setting in ipairs(settings) do
     -- Preserve an older user Config.lua when the launcher upgrades the plugin.
     if Config[setting.key] == nil then
-        Config[setting.key] = ({ seconds = setting.key == "RespawnDelay" and 1 or 15,
-            probability = 0.5, order = "objective" })[setting.unit] or 50
+        Config[setting.key] = originalDefaults[setting.key] or 50
     end
     table.insert(Behavior.Keys, setting.key)
     lookup[setting.key:lower()] = setting.key
@@ -80,6 +80,10 @@ function Behavior.Parse(key, text)
         return n
     end
     return n <= 100 and n == math.floor(n) and n or nil
+end
+
+function Behavior.Default(key)
+    return originalDefaults[key] or 50
 end
 
 function Behavior.Override(team, key)

@@ -77,7 +77,7 @@ internal sealed class BotBehaviorPage : AppPage
             _root.RowStyles.Add(new RowStyle(i == 4 ? SizeType.Percent : SizeType.AutoSize, i == 4 ? 100 : 0));
         _root.Controls.Add(new Label { Text = "Bot 行为", Font = UiTheme.PageTitleFont,
             ForeColor = UiTheme.TextPrimary, AutoSize = true, Margin = new Padding(0, 0, 0, 6) }, 0, 0);
-        _root.Controls.Add(new Label { Text = "20 项行为控制 · 中点为默认 · 确认后由游戏插件回报结果",
+        _root.Controls.Add(new Label { Text = "20 项行为控制 · 重启启动器恢复默认 · 确认后由游戏插件回报结果",
             ForeColor = UiTheme.TextMuted, AutoSize = true, Margin = new Padding(0, 0, 0, 8) }, 0, 1);
 
         var setup = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4,
@@ -267,6 +267,7 @@ internal sealed class BotBehaviorPage : AppPage
         try
         {
             SaveToSettings();
+            Host.PrepareBotBehaviorSession(_instance.Text.Trim());
             await action(cancellation.Token);
         }
         catch (OperationCanceledException) { SetStatus("操作已取消，结果尚未确认。重新进入房主对局后读取当前值。", UiTheme.Warning); }

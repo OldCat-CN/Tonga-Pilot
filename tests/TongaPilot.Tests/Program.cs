@@ -76,6 +76,7 @@ internal static partial class Program
         await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
         await RunAsync("map rotation text normalization", RotationTextParsing);
         await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
+        await RunAsync("Bot behavior launcher restart marker", BotBehaviorLaunchSessionTests);
         await RunAsync("bot behavior confirmed values and team drafts", BotBehaviorEditorTests);
         await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
         await RunAsync("Bot room control bridge", BotControlBridgeTests);

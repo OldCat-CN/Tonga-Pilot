@@ -89,6 +89,9 @@ function Bridge.Update(deltaTime)
     elapsed += deltaTime
     if elapsed < 0.25 then return end
     elapsed = 0
+    local changed = Commands.BeginLauncherSession()
+    if changed == nil then return end
+    if changed then ticket, expires = nil, 0 end
     local raw = File:Read(requestFile)
     if not raw then return end
     File:Delete(requestFile) -- Consume once, including malformed/replayed requests.

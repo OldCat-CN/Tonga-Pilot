@@ -15,7 +15,7 @@ public sealed class BotPluginAdaptationException(string relativePath, string rea
 /// </summary>
 public static class BotPluginAdapter
 {
-    public const int Version = 1;
+    public const int Version = 2;
     private const string ResourcePrefix = "TongaPilot.Core.BotIntegration.";
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private sealed record Edit(string Before, string After);

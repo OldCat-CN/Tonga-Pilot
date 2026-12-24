@@ -198,5 +198,6 @@
   "本地基线已是最新": "Local baseline is up to date",
   "本地基线发现更新": "Local baseline update available",
   "上游适配不兼容，当前插件未替换": "Upstream integration is incompatible. Existing plugin kept.",
-  "更新失败，请检查网络和启动器文件": "Update failed. Check the network and launcher files."
+  "更新失败，请检查网络和启动器文件": "Update failed. Check the network and launcher files.",
+  "20 项行为控制 · 重启启动器恢复默认 · 确认后由游戏插件回报结果": "20 behavior controls · Launcher restart restores defaults · Changes require plugin confirmation"
 }

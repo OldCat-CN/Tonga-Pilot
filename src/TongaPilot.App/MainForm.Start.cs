@@ -494,6 +494,7 @@ public sealed partial class MainForm
             installing = true;
             var installed = await Task.Run(
                 () => BotPluginInstaller.Install(bundled, instance, identity), cancellation.Token);
+            PrepareBotBehaviorSession(instance);
             _settings.BotServerInstancePath = instance;
             _settings.Save(_paths.LauncherSettingsPath);
             _log.Info($"Tonga-Bots installed to {installed.PluginDirectory}. Identity: " +
@@ -828,6 +829,7 @@ public sealed partial class MainForm
             return (null, null, false, null);
         try
         {
+            PrepareBotBehaviorSession(instance);
             return (instance, InspectBotPluginTarget(instance), false, null);
         }
         catch (Exception ex)

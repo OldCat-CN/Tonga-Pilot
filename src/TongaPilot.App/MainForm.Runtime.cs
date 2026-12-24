@@ -246,6 +246,7 @@ public sealed partial class MainForm
                     _settings.BfvPath = running.Path;
                 }
 
+                PrepareBotBehaviorSessions();
                 _log.Info($"BFV is already running (PID {running.Pid}, Tonga.dll=" +
                           $"{DescribeTongaState(running.TongaModuleState)}, EAAC={eaacActive}).");
                 ResolvePendingLaunch("BFV is already running");
@@ -257,6 +258,7 @@ public sealed partial class MainForm
                     return false;
                 if (!EnsureRuntimeDllPath())
                     return false;
+                PrepareBotBehaviorSessions();
 
                 var installKind = BfvLocator.DetectInstallKind(_gamePath);
                 var configuredMethod = BfvLaunchOptions.Normalize(_settings.LaunchMethod);

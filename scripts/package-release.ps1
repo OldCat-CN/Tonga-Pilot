@@ -97,6 +97,7 @@ function Find-TongaPilotReleaseNotesFile {
         [Parameter(Mandatory = $true)]
         [string]$Version,
         [Parameter(Mandatory = $true)]
+        [AllowEmptyString()]
         [string]$Suffix
     )
 

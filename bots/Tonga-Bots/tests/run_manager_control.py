@@ -1,4 +1,4 @@
-"""Exercise BotManager queue limits and team-specific maintained targets."""
+"""Compare original automatic refill rules and test minimal manual Bot adapters."""
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as temporary:
         "local sources = {}\n"
         + 'sources["Config"] = [====[' + config + ']====]\n'
         + 'sources["BotManager"] = [====[' + manager + ']====]\n'
+        + 'sources["UpstreamManager"] = [====[' + (root.parent / "Tonga-Bots-base/Server/BotManager.lua").read_text(encoding="utf-8-sig") + ']====]\n'
         + (root / "tests/manager_control.luau").read_text(encoding="utf-8"),
         encoding="utf-8",
     )

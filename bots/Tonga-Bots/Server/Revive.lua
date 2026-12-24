@@ -219,7 +219,6 @@ function Revive.Assign(bots, alive, deltaTime)
             for _, bot in ipairs(bots) do
                 local ignored = bot.reviveIgnoreId == id and Clock.now < (bot.reviveIgnoreUntil or 0)
                 if not bot.revive and not bot.passive and bot.player.teamId == target.team and bot.player.id ~= id
-                    and not (bot.order and bot.order.kind == 'stop')
                     and not ignored and bot:Soldier()
                     and not (bot.drive and (bot.drive.phase == "walking" or bot.drive.phase == "swimming"))
                     and not isHoldingInteract(bot)

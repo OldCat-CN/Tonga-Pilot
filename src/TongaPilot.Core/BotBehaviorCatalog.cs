@@ -62,13 +62,13 @@ public static class BotBehaviorCatalog
 {
     public static IReadOnlyList<BotBehaviorDefinition> All { get; } = Array.AsReadOnly(new[]
     {
-        new BotBehaviorDefinition("AttackPressure", "进攻积极性", "提高后增加进攻兵力，并在交战中沿可达路径接近敌人。占点、防守与生存任务仍有优先级。", "战略与协同", "50"),
-        new BotBehaviorDefinition("BattleAttraction", "交火欲望", "提高后更偏向已知交战区域，允许途中支援附近战斗，并在可见敌人前主动接近。", "战略与协同", "50"),
-        new BotBehaviorDefinition("EngagementDistance", "交火距离", "提高后扩大选敌范围并在更远处停步交战。各类步兵枪械均使用接近距离，伤害与弹速不变。", "战斗与生存", "50"),
-        new BotBehaviorDefinition("FlankingAbility", "绕侧能力", "提高后更偏向敌人较少的旗帜，并增加侧翼和敌后路径的选择倾向。", "战略与协同", "50"),
+        new BotBehaviorDefinition("AttackPressure", "进攻积极性", "提高后减少留守名额，并调整原有攻旗和突袭目标推进阈值。", "战略与协同", "50"),
+        new BotBehaviorDefinition("BattleAttraction", "交火欲望", "提高后增强原有争夺旗点评分、枪声响应和失去视野后的追踪倾向。", "战略与协同", "50"),
+        new BotBehaviorDefinition("EngagementDistance", "交火距离", "提高后扩大选敌范围，并调整自动武器和副武器的原有超距判断。", "战斗与生存", "50"),
+        new BotBehaviorDefinition("FlankingAbility", "绕侧能力", "提高后调整原有侧翼路线的尝试概率、距离和落点评分。", "战略与协同", "50"),
         new BotBehaviorDefinition("DefenseCommitment", "防守意愿", "提高后分配更多兵力守旗，已到达目标的个体也会更坚持防守。", "战略与协同", "50"),
         new BotBehaviorDefinition("ObjectiveDiscipline", "目标专注度", "提高后优先完成当前任务，减少追逐远处敌人和偏离目标。", "战略与协同", "50"),
-        new BotBehaviorDefinition("SquadCohesion", "小队凝聚力", "提高后更愿意跟随队长和队友，减少独自分散。", "战略与协同", "50"),
+        new BotBehaviorDefinition("SquadCohesion", "小队凝聚力", "提高后增强跟随真人队长、同小队救援与补给的原有倾向。", "战略与协同", "50"),
         new BotBehaviorDefinition("Awareness", "战场警觉性", "提高后扩大观察范围，并增强对附近威胁的发现倾向。", "战斗与生存", "50"),
         new BotBehaviorDefinition("ReactionSpeed", "反应速度", "提高后缩短发现敌人后的反应等待时间。", "战斗与生存", "50"),
         new BotBehaviorDefinition("Marksmanship", "射击精度", "提高后减小瞄准与每发射击的角度误差，减缓连发偏差增长。武器自身散布保持原样。", "战斗与生存", "50"),
@@ -79,9 +79,9 @@ public static class BotBehaviorCatalog
         new BotBehaviorDefinition("AntiVehicleWillingness", "反载具意愿", "提高后优先寻找并追击敌方载具，增加使用反载具装备的倾向。", "支援与载具", "50"),
         new BotBehaviorDefinition("VehicleUtilization", "载具使用意愿", "提高后更愿意寻找、驾驶和乘坐可用载具。", "支援与载具", "50"),
         new BotBehaviorDefinition("RespawnDelay", "重生等待时间", "阵亡后最早尝试重生的秒数，仍需等待部署队列和游戏许可。中点为 1 秒，右端为 30 秒。", "出生与命令", "1", 30),
-        new BotBehaviorDefinition("GiveUpSeconds", "放弃救援等待时间", "倒地后的基础等待秒数，中点为 15 秒，右端为 120 秒。救援途中可延长，最终决战不主动放弃。", "出生与命令", "15", 120),
-        new BotBehaviorDefinition("SquadSpawnChance", "小队部署概率", "常规小队部署尝试概率，中点为 50%。需要安全队友或信标，紧急部署另有保底规则。", "出生与命令", "0.5", 1),
-        new BotBehaviorDefinition("DefaultOrder", "默认行动命令", "左端步兵停步还击，中点争夺目标，右端游走。脱离水面、返回战区和已进入载具另有规则。", "出生与命令", "objective")
+        new BotBehaviorDefinition("GiveUpSeconds", "放弃救援等待时间", "倒地后的基础等待秒数，中点为 15 秒，右端为 120 秒。空降守方固定等候 25 秒，最终决战不主动放弃。", "出生与命令", "15", 120),
+        new BotBehaviorDefinition("SquadSpawnChance", "小队部署概率", "原有小队部署基础概率，中点为 50%。前线压力可提高实际尝试概率，紧急与失败保底规则保留。", "出生与命令", "0.5", 1),
+        new BotBehaviorDefinition("DefaultOrder", "默认行动命令", "左端选择上游停止命令，中点争夺目标，右端游走。救援、战斗、载具和紧急任务仍按原有优先级执行。", "出生与命令", "objective")
     });
 
     public static BotBehaviorDefinition Get(string key) =>

@@ -1,88 +1,37 @@
-# Tonga-Bots-to-Tonga-Pilot
+# Tonga-Bots for Tonga-Pilot
 
-Tonga-Bots人机插件的Tonga-Pilot随附版本，是基于Tonga-Bots-base（ [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 分支，
-基准提交为 [`f5f27f6421ba2a6d610e51403421359d59c663a8`](https://github.com/MarneBF/Tonga-Bots/commit/f5f27f6421ba2a6d610e51403421359d59c663a8)
-（2026-12-18 UTC，#64），[插件清单](plugin.json) 沿用上游名称 `Tonga-Bots` 和版本号 `0.1.0`）所适配得到的Tonga-Pilot随附版人机插件，相对于Tonga-Bots-base通过脚本添加了!bots behavior系列指令，并对接了启动器中对应的bot行为滑块组件。
+本目录以 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的纯上游基线为基础，基线提交为 `01304ca2a5b014244a95e9f971097a87c18716ac`。增加行为参数、`!bots behavior` 指令、启动器滑块桥接与新增/移除 Bot 调用适配，插件名称和版本号沿用上游。来源见 [SOURCE.md](../SOURCE.md)。
 
 ## 运行时调整 Bot 行为
 
-在游戏聊天框中输入 `!bots behavior help`。支持按阵营调整，也可以统一调整双方。下面每行是一条独立指令。
+在聊天框输入 `!bots behavior help`，可查询或调整全局和双方参数。
 
 ```text
-!bots behavior set team1 battle 85
-!bots behavior set team1 flank 80
-!bots behavior set team2 range 70
-!bots behavior set all supply 75
-!bots behavior set team2 engineer 80
-!bots behavior set team2 antitank 90
+!bots behavior settings team1
+!bots behavior set team1 battle 80
 !bots behavior get all battle
+!bots behavior reset team1 battle
+!bots behavior reset all
 ```
 
-这组设置让一队倾向于向交火密集的区域集中，并尝试从侧后方接近。二队会尝试更远距离接敌，更积极地修理友军载具和追击敌方装甲。双方都会更主动地补给。
+所有玩家可以查看，写入及重置沿用 `Shared/Config.lua` 的 `Admins` 权限。默认空名单允许任何玩家修改。参数保存到插件 `data/settings.txt`，队伍覆盖按当前队伍编号生效。原有 `!bots set` 与 `!bots reset` 保持兼容。
 
-**权限和保存**　所有玩家都能查看。写入和重置沿用 [Shared/Config.lua](Shared/Config.lua) 中的 `Admins`。**默认空名单允许任何玩家修改**，公开服建议填写管理员的游戏名。指令会将改动保存到插件的 `data/settings.txt`。换图或重启后仍有效。队伍设置跟随当前队伍编号，攻守互换时也按编号生效。
+16 项倾向取 0–100 的整数，默认 50，调节原有决策中的概率、阈值、距离、人数或等待时间。完整 20 项参数见 [Bot 行为控制](../../docs/Bot行为控制.md)。
 
-### 查询、修改和恢复
+- 进攻、交火欲望、绕侧、防守、目标专注和小队凝聚作用于原有攻守分配、争夺旗点评分、侧路、回援、任务保持和队友支援。
+- 交火距离、警觉、反应、精度和掩体意识调整原有战斗计算。自动武器与副武器保留原超距分支，半自动与栓动武器保留原开火距离规则。
+- 救援、补给、工程、反载具和载具使用调整原支援行为范围、人数及频率，已有任务继续按原优先级执行。
+- 重生等待默认 1 秒，放弃救援等待默认 15 秒。空降守方固定 25 秒，最终决战不主动放弃，已有救援者赶来时保留延长等待。
+- 小队部署基础概率默认 0.5。前线压力仍可向 max(基础概率, 0.85) 提高实际概率，紧急、登陆和失败保底继续生效。
+- 默认命令保留 `objective`、`roam`、`stop`。停止命令沿用原分支优先级，救援、交战、取车和紧急动作可先于常规目标移动执行。
 
-| 指令 | 作用 |
-| --- | --- |
-| `!bots behavior settings` | 查看全局 20 项行为设置。末尾加 `team1`、`team2` 或 `all` 可查看对应范围，`*` 标出队伍单独设置的值。 |
-| `!bots behavior get all range` | 同时查看全局和两队的实际交火距离设置。 |
-| `!bots behavior set global range 65` | 设置全局值，保留两队已有的单独设置。 |
-| `!bots behavior set 1 range 80` | 只覆盖一队。队伍可写 `team1`、`team2` 或 `1`、`2`。 |
-| `!bots behavior set all range 65` | 覆盖全局值并清除两队该项的单独设置。 |
-| `!bots behavior reset team1 range` | 取消一队的该项设置，恢复继承全局值。省略参数名则取消一队全部行为覆盖。 |
-| `!bots behavior reset global range` | 让全局设置恢复为配置文件里的值，保留两队单独设置。 |
-| `!bots behavior reset all range` | 双方及全局的该项都恢复为配置文件里的值。 |
-| `!bots behavior reset all` | 恢复全部 20 项行为设置。其他配置（如 Bot 数量）保持不变。 |
+手动新增、按数量或 ID 移除后，按当前两队人数与待加入名额重设本局维持目标，取消未完成的开局填充。新增复用原队列并受 `Config.MaxBots` 限制，移除复用原删除逻辑。真人腾位继续生效，换图后恢复配置中的上游自动人数。
 
-命令和参数名不区分大小写，短名与完整名称均可用于 `behavior`。原有 `!bots set EngagementDistance 65` 和 `!bots reset EngagementDistance` 仍操作全局值。`!bots reset all` 则重置所有可修改的服务器设置，包括队伍覆盖。
+## 安装与离线检查
 
-### 16 项行为调节
+将插件放入服务器实例的 `plugins/Tonga-Bots`，保留 `data`，在 `plugins/modlist.txt` 登记 `Tonga-Bots` 后重新加载。启动器安装入口会备份旧源码并保留配置和数据。
 
-取值为 **0 到 100 的整数，默认 50**。调高和调低分别增强和减弱相应倾向。实际行动受模式、兵种、装备、视线、可达路线及当前任务限制，0 和 100 也不保证完全禁止或必定执行某个动作。
-
-| 短名 | 完整名称 | 调高后的效果 |
-| --- | --- | --- |
-| `attack` | `AttackPressure` | 减少留守名额，交火中更愿意继续接近旗点或突袭目标，并沿可达路径缩短与可见步兵敌人的距离。 |
-| `battle` | `BattleAttraction` | 偏向本队已知交火区，途中支援附近战斗，并主动接近可见步兵敌人。小规模对局也响应近期单个目击。 |
-| `range` | `EngagementDistance` | 拉远步兵接敌与停步交战距离。普通目标的搜索上限在 0、50、100 时分别为 45、100、155 米，所有步兵枪械均使用接近距离，开火还受武器有效距离和弹药影响。 |
-| `flank` | `FlankingAbility` | 优先选择敌情较少的旗点，提高侧路概率和横向偏移，有可靠朝向信息时尝试绕到敌后。 |
-| `defense` | `DefenseCommitment` | 增派守军，扩大回援、拆弹及部分模式下的防守响应范围。 |
-| `focus` | `ObjectiveDiscipline` | 更长时间坚持原任务，减少被枪声、失去视野的目标和追击载具分散注意力。 |
-| `squad` | `SquadCohesion` | 更倾向于和小队成员进攻同一旗点，更紧密地护送真人队长和支援同小队成员，不改写小队部署概率。 |
-| `awareness` | `Awareness` | 扩大视野和听觉范围，缩短发现敌人的时间，延长对刚失去视野目标的记忆。 |
-| `reaction` | `ReactionSpeed` | 缩短发现敌人后的开火准备、瞄准稳定和部分车载武器的反应时间。 |
-| `aim` | `Marksmanship` | 减少步兵瞄准偏差和连发时累积的误差。保留游戏本身的武器散布。 |
-| `cover` | `CoverDiscipline` | 更主动找掩体、利用蹲姿与卧姿，受压制时更早考虑烟雾掩护。 |
-| `revive` | `ReviveWillingness` | 扩大救援半径，交火时更愿意坚持救援。保留兵种和同小队限制。 |
-| `supply` | `ResupplyWillingness` | 更早判断缺弹或需要治疗，扩大寻求和提供补给的范围，提高投包、放箱频率。 |
-| `engineer` | `EngineeringWillingness` | 支援兵会考虑更远、损伤更轻的友军载具，提高修筑工事和建造任务的人数上限。 |
-| `antitank` | `AntiVehicleWillingness` | 敌方有乘员装甲时增加突击兵倾向，扩大追击范围，增加同时反击同一载具的人手。保留火箭弹近距安全限制。 |
-| `vehicle` | `VehicleUtilization` | 更常尝试驾驶，扩大找车、搭乘和使用炮位的范围，提高总部坦克部署上限。 |
-
-**交火与绕侧如何配合**　在有多个可攻旗点时，单独调高 `battle` 偏向交火密集的旗点，单独调高 `flank` 偏向薄弱旗点。两者同时较高时，队伍倾向于参与主战场，个体更多地尝试侧后接近。旗点敌情使用本队近 12 秒的目击记录及争夺状态，目击同一敌人多次只计一次。没有足够情报时沿用常规分配。只有一个进攻目标时，绕侧主要影响接近路线。正式小队命令、占领、救援和不可达区域等限制仍然有效。
-
-### 4 项原有参数
-
-| 短名 | 完整名称 | 取值和默认值 |
-| --- | --- | --- |
-| `respawn` | `RespawnDelay` | 非负秒数，默认 1。游戏部署许可和排队仍可能带来额外等待。 |
-| `giveup` | `GiveUpSeconds` | 非负秒数，默认 15，空降守方同样使用设定值。救援者赶来时最多再等 25 秒，最终决战保留不主动放弃的规则。 |
-| `spawn` | `SquadSpawnChance` | 0 到 1 的常规小队部署尝试概率，默认 0.5，前线压力和凝聚力不改写该概率。有效安全位置、紧急部署、登岸和出生失败保底规则仍适用。 |
-| `order` | `DefaultOrder` | 默认 `objective` 执行模式目标，`roam` 自由游走，`stop` 使步兵停止常规平移并继续还击。水中脱险、返回战区、已锁定近战及已乘坐载具保留各自移动规则。 |
-
-设置从下一次相关决策开始生效。旗点分配约每秒更新一次，兵种和出生点在下一次部署时选择。降低载具意愿会取消不再符合原随机选择的步行取车，已乘坐载具和正在按住交互键的任务可以继续。步兵主动接近复用现有异步寻路，受生命值、压制、换弹、掩体、护送、防守、占点和可达性限制，增加移动也会增加暴露。设置定义见 [Behavior.lua](Server/Behavior.lua)，接近策略见 [Pressure.lua](Server/Combat/Pressure.lua)，聊天入口见 [Commands.lua](Server/Commands.lua)。
-
-## 安装与验证
-
-1. 停止服务器。将仓库中的 `plugin.json`、`Server`、`Shared` 和 `Client` 放入服务器的 `plugins\Tonga-Bots\`，保留已有的 `data\`。使用独立实例时，以实例目录为准。
-2. 在 `plugins\modlist.txt` 中单独写一行 **`Tonga-Bots`**。若写成仓库名 `Tonga-Bots-pro`，TONGA 会跳过插件，人机生成和 `!bots` 指令都会失效。
-3. 重启服务器并进入地图。检查日志中是否出现 `[Tonga-Bots] loaded`，再输入 `!bots help` 确认命令已注册。默认配置会等待真人加载，部分环境需要先部署士兵。
-
-**离线验证**　安装 Python 3 和 [Luau CLI](https://github.com/luau-lang/luau/releases) 后，在本插件目录运行 `python tests/run_behavior.py` 和 `python tests/run_combat.py`，也可将 Luau 可执行文件的路径作为首个参数。测试加载实际插件模块，用模拟的聊天、文件、地图和玩家接口验证权限、重启恢复、两队隔离、分兵、绕后、战斗支援及完整 `Combat.Update` / `Bot.Update` 移动优先级。`tests/run_manager_control.py` 覆盖人数和倒地、重生计时，`tests/run_bridge.py` 覆盖启动器通信。在 Tonga-Pilot 仓库根目录可用 `python scripts/check-bots.py <Luau工具目录>` 运行全部检查。
-
-**实服验证**　在有多个可攻旗点的征服地图中，用 `!bots behavior get all battle` 记录原值。固定另一队，先后调高一队的 `battle` 和 `flank`，对比接敌后的旗点人数与侧路选择。完成后按记录恢复。可用 `!bots perf` 查看服务器耗时，用 `!bots report <问题描述>` 保存现场报告。离线测试不覆盖真实地图寻路、游戏引擎动作和满服性能。
+在 Tonga-Pilot 仓库根目录运行 `python scripts/check-bots.py <Luau工具目录>` 可只读核对源码、编译 Lua 并运行行为、原交战与目标分配、补员和桥接测试。检查不启动 BFV，也不连接真实 RCON。
 
 ## Upstream overview
 

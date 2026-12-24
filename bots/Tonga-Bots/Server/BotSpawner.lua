@@ -68,6 +68,7 @@ local FRONTLINE_SATURATION_PER_OBJ = 6 -- allies per active frontline objective 
 local FRONTLINE_SATURATION_CAP = 16 -- max saturation divisor on large multi-flag maps
 local FRONTLINE_CONTESTED_BONUS = 0.35 -- pressure added when an active objective is contested, armed, or recently lost
 local FRONTLINE_SECTOR_BONUS = 0.35 -- pressure added in sector modes while hostile objectives remain
+local FRONTLINE_SQUAD_CHANCE_MAX = 0.85 -- max squad-spawn probability under full frontline pressure
 local FRONTLINE_BEACON_MAX_DIST = 180.0 -- m: max distance from an active objective for priority squad-beacon deploy
 local FRONTLINE_SPAWN_METRIC_DIST = 140.0 -- m: max distance from an active objective counted as a frontline spawn
 local FRONTLINE_MATE_SPREAD = 25.0 -- m: distance band for choosing randomly among the two frontmost teammate candidates
@@ -208,11 +209,6 @@ local function hasNearbyEnemy(position, teamId, minDist)
 end
 
 local BotSpawner = {}
-
-function BotSpawner.ShouldTrySquadSpawn(bot, available)
-    local chance = Behavior.For(bot.player.teamId).spawn
-    return available and chance > 0 and math.random() < chance
-end
 
 -- What a spawn spot's rays stop on (Steering's obstacle flags): the world, not soldiers.
 local OBSTACLE_FLAGS = bit32.bor(RayCastFlags.CheckDetailMesh, RayCastFlags.DontCheckWater, RayCastFlags.DontCheckRagdoll,
@@ -447,7 +443,6 @@ local function classesByNeed(player)
         end
     end
     local anti = Behavior.For(player.teamId).antitank
-    -- Rebalance all four shares together, and only when enemy armour is actually crewed.
     if targets == ARMOUR_CLASS_TARGETS and anti ~= 0 then
         targets = { Assault = 0.50 + anti * 0.18, Medic = 0.22 - anti * 0.06,
             Support = 0.20 - anti * 0.07, Recon = 0.08 - anti * 0.05 }
@@ -1193,8 +1188,7 @@ local function spawnTransform(bot)
             end
         end
     end
-    local profile = Behavior.For(teamId)
-    local baseChance = profile.spawn
+    local baseChance = Behavior.For(teamId).spawn
     local beaconTried = false
     if shipBorne and not firstSectorDefender and player.squadId ~= 0 then
         local transform, mate = besideTeammate(player, true, nil, hqs, personalTargets, nil, nil, triedMates, probeBudget)
@@ -1206,10 +1200,12 @@ local function spawnTransform(bot)
                 { ashoreOnly = hqs, orderTarget = hasOrderTarget }, personalTargets
         end
     end
-    -- The slider is the actual probability of the ordinary attempt. Pressure and cohesion influence destination
-    -- ranking elsewhere, and must not silently turn 50% into 85% or 100% into a guarantee of a valid spawn.
+    local squadTarget = math.max(baseChance, FRONTLINE_SQUAD_CHANCE_MAX)
+    local effectiveSquadChance = (baseChance > 0 and pressure > 0)
+        and (baseChance + (squadTarget - baseChance) * pressure)
+        or baseChance
     local canSquad = not firstSectorDefender and (#flags > 0 or sectorMode) and baseChance > 0
-    local squadSpawn = BotSpawner.ShouldTrySquadSpawn(bot, canSquad)
+    local squadSpawn = canSquad and math.random() < effectiveSquadChance
     -- Frontline squad beacons follow SquadSpawnChance so a squad's whole wave does not pile onto one beacon.
     if squadSpawn and (pressure > 0 or hasOrderTarget) and not beaconTried and player.squadId ~= 0 then
         local ok, where, tried = trySquadBeacon(bot, teamId, personalTargets, shipBorne and hqs or nil, true)

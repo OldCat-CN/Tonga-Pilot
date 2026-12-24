@@ -342,12 +342,12 @@ function commands.add(player, args)
         reply(player, "usage: " .. PREFIX .. " add <count> [team 1 or 2]")
         return
     end
-    local added, target = BotManager.QueueAdd(count, team)
+    local added = BotManager.QueueManualAdd(count, team)
     if added == 0 then
-        reply(player, string.format("team or server limit reached (32 per team, MaxBots %d)", Config.MaxBots))
+        reply(player, string.format("already at MaxBots (%d)", Config.MaxBots))
         return
     end
-    reply(player, string.format("%d bot(s) joining one at a time - keeping up to %d", added, target))
+    reply(player, string.format("%d bot(s) joining one at a time - automatic population target updated", added))
 end
 
 function commands.kickall(player)

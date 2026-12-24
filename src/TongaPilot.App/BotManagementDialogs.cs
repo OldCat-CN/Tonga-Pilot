@@ -23,10 +23,10 @@ internal static class BotManagementDialogs
     }
 
     public static BotCountChoice? ShowAdd(IWin32Window owner) =>
-        Show(owner, "新增 Bot", "每队上限 32 人，含真人。均衡时优先补充人少的一方。");
+        Show(owner, "新增 Bot", "新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。");
 
     public static BotCountChoice? ShowRemove(IWin32Window owner) =>
-        Show(owner, "移除 Bot", "只移除 Bot。均衡分配优先从人数较多的一方移除。");
+        Show(owner, "移除 Bot", "只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。");
 
     private static BotCountChoice? Show(IWin32Window owner, string action, string hint)
     {

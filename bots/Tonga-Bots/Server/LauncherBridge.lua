@@ -72,7 +72,7 @@ local function applyBotControl(id, lines)
     if action == "add" then
         local targetTeam = team
         if team == 0 then targetTeam = nil end
-        local added = BotManager.QueueAdd(count, targetTeam)
+        local added = BotManager.QueueManualAdd(count, targetTeam)
         respond(id, "ok", "added=" .. tostring(added) .. "\n")
         return
     end

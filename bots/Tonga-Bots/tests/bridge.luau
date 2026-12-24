@@ -34,22 +34,10 @@ local teamPlayers = { 31, 30 }
 local queuedTeam, queuedCount, requestedTeam, removedId = nil, 0, nil, nil
 local manager = {
     GetBots = function() return liveBots end,
-    QueueAdd = function(count, team)
-        requestedTeam = team
-        local accepted = 0
-        for _ = 1, count do
-            local target = team
-            if target ~= 1 and target ~= 2 then
-                if teamPlayers[1] <= teamPlayers[2] and teamPlayers[1] < 32 then target = 1
-                elseif teamPlayers[2] < 32 then target = 2
-                elseif teamPlayers[1] < 32 then target = 1 end
-            end
-            if not target or teamPlayers[target] >= 32 then break end
-            teamPlayers[target] += 1
-            queuedCount += 1
-            queuedTeam = target
-            accepted += 1
-        end
+    QueueManualAdd = function(count, team)
+        requestedTeam, queuedTeam = team, team
+        local accepted = math.max(0, math.min(count, legacy.MaxBots - #liveBots - queuedCount))
+        queuedCount += accepted
         return accepted
     end,
     RemoveById = function(id)
@@ -130,19 +118,10 @@ response = request("bots " .. lease, "list\n")
 assert(response:find("bot|17|1|426f7420416c706861", 1, true))
 _, lease = request("probe")
 response = request("bots " .. lease, "add 2 2\n")
-assert(response:find("added=2", 1, true) and queuedCount == 2 and queuedTeam == 2 and requestedTeam == 2)
-_, lease = request("probe")
-response = request("bots " .. lease, "add 2 2\n")
-assert(response:find("added=0", 1, true) and teamPlayers[2] == 32 and queuedCount == 2)
-_, lease = request("probe")
-response = request("bots " .. lease, "add 1 0\n")
-assert(response:find("added=1", 1, true) and teamPlayers[1] == 32 and queuedTeam == 1 and requestedTeam == nil)
-_, lease = request("probe")
-response = request("bots " .. lease, "add 1 0\n")
-assert(response:find("added=0", 1, true) and teamPlayers[1] == 32 and teamPlayers[2] == 32)
+assert(response:find("added=2", 1, true) and queuedCount == 2 and requestedTeam == 2)
 _, lease = request("probe")
 response = request("bots " .. lease, "remove 17\n")
-assert(response:find("removed=1", 1, true) and removedId == 17 and teamPlayers[1] == 31 and teamPlayers[2] == 32)
+assert(response:find("removed=1", 1, true) and removedId == 17 )
 _, lease = request("probe")
 response = request("bots " .. lease, "remove 2 1\n")
 assert(response:find("removed=2|2|0", 1, true))
@@ -154,7 +133,7 @@ response = request("bots " .. lease, "remove 3 0\n")
 assert(response:find("removed=1|0|1", 1, true))
 _, lease = request("probe")
 response = request("bots " .. lease, "add 999 4\n")
-assert(response:find(" error", 1, true) and queuedCount == 3)
+assert(response:find(" error", 1, true) and queuedCount == 2)
 _, lease = request("probe")
 response = request("bots " .. lease, "remove 1 4\n")
 assert(response:find(" error", 1, true))
@@ -163,5 +142,14 @@ for _, invalid in ipairs({ "remove 0 2", "remove 33 1", "remove 2 -1", "remove 1
     response = request("bots " .. lease, invalid .. "\n")
     assert(response:find(" error", 1, true), invalid)
 end
-print("PASS launcher Bot list, per-team cap, balanced add, counted removal and validation")
+local savedMax = legacy.MaxBots
+legacy.MaxBots = queuedCount + #liveBots + 1
+_, lease = request("probe")
+response = request("bots " .. lease, "add 32 1\n")
+assert(response:find("added=1", 1, true) and queuedCount == 3)
+_, lease = request("probe")
+response = request("bots " .. lease, "add 1 1\n")
+assert(response:find("added=0", 1, true) and queuedCount == 3)
+legacy.MaxBots = savedMax
+print("PASS launcher Bot list, manual target add and MaxBots limit, counted removal and validation")
 print("PASS launcher bridge scenarios")

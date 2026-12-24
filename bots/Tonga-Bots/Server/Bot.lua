@@ -48,7 +48,8 @@ function Bot.new(player)
     self.deadTime = 0.0     -- seconds since its soldier died (or since it was created without one)
     self.downTime = 0.0     -- seconds its soldier has been downed (man-down), waiting for a revive
     -- What it is told to do: objective (the mode's objectives) / roam / goto (position) / stop.
-    self.order = { kind = Behavior.For(player.teamId).order }
+    self.behaviorOrder = Behavior.For(self.player.teamId).order
+    self.order = { kind = self.behaviorOrder }
     self.objective = nil    -- Objectives state (per life; a few draws are kept per bot)
     self:ResetLife()
     return self
@@ -110,7 +111,8 @@ function Bot:ForgetLevel()
     self.calm = false
     -- (Clear any developer-test overrides so a mid-test map change never leaves a bot locked.)
     self.passive, self.buildTest, self.vehicleTestDrive = nil, nil, nil
-    self.order = { kind = Behavior.For(self.player.teamId).order }
+    self.behaviorOrder = Behavior.For(self.player.teamId).order
+    self.order = { kind = self.behaviorOrder }
     -- (The old map's: its last inside spot, a deploy on a gone spawner, Final Stand / Outpost / squad / plane state.)
     self.bounds, self.tankDeploy, self.finalStand, self.outpostHold, self.squadLead, self.airborne = nil, nil, nil, nil, nil, nil
     self.spawnedOnLevel = nil
@@ -240,30 +242,17 @@ function Bot:Update(deltaTime, soldier, alive)
         return
     end
     local profile = Behavior.For(self.player.teamId)
-    -- Test scripts own their temporary goto orders. Keep the vehicle roll across slider edits.
-    if self.order.kind ~= "goto" and self.order.kind ~= profile.order and not Objectives.IsHoldingInteract(self) then
-        Objectives.StopPushing(self)
-        -- Retire the old flag, escort and temporary routes when leaving objective play.
-        if self.order.kind == "objective" then
-            self.objective = Objectives.NewState()
-        end
-        Navigator.Reset(self)
-        if self.drive and self.drive.phase == "walking" then
-            Driving.Forget(self)
-        end
-        self.order.kind = profile.order
-        self.roamGoal = nil
-        if self.order.kind == 'stop' then
-            Revive.Reset(self)
-            self.cover.active = false
+    if self.behaviorOrder ~= profile.order then
+        self.behaviorOrder = profile.order
+        if self.order.kind ~= 'goto' then
+            self.order.kind = profile.order
+            self.roamGoal = nil
+            Navigator.Reset(self)
         end
     end
     if self.vehicleChance ~= profile.vehicleChance and not self.player.inVehicle then
         self.vehicleChance = profile.vehicleChance
         self.wantsVehicle = self.vehicleRoll < self.vehicleChance
-        if not self.wantsVehicle and self.drive and self.drive.phase == 'walking' then
-            Driving.Forget(self)
-        end
     end
     local start = Perf.Start()
     local transform = soldier.worldTransform
@@ -337,15 +326,14 @@ function Bot:Update(deltaTime, soldier, alive)
         -- Close to a downed teammate (within 20 m) or already reviving: finish the job with an enemy in view - otherwise
         -- a reviver in a firefight never arrives and the teammate bleeds out.
         reviveUnderFire = function()
-            if self.order.kind == 'stop' or (self.bounds and self.bounds.outside) then
+            if self.bounds and self.bounds.outside then
                 return false
             end
             local r = self.revive
             if not r then
                 return false
             end
-            local reach = REVIVE_UNDER_FIRE_RANGE * (1 + 0.70 * profile.revive)
-            if not r.started and (r.position.x - feet.x) ^ 2 + (r.position.z - feet.z) ^ 2 >= reach ^ 2 then
+            if not r.started and (r.position.x - feet.x) ^ 2 + (r.position.z - feet.z) ^ 2 >= (REVIVE_UNDER_FIRE_RANGE * (1 + 0.70 * profile.revive)) ^ 2 then
                 r.stallFighting = (r.stallFighting or 0) + deltaTime -- (fighting, the teammate too far: Revive's stall reason)
                 return false
             end
@@ -358,7 +346,7 @@ function Bot:Update(deltaTime, soldier, alive)
         end,
         -- No enemy in view: to the downed teammate before the armed objective, a throw, the cover hold or the watch.
         revive = function()
-            if self.order.kind == 'stop' or (self.bounds and self.bounds.outside) then
+            if self.bounds and self.bounds.outside then
                 return false
             end
             if self.revive and Revive.Update(self, soldier, transform, deltaTime) then
@@ -410,7 +398,7 @@ function Bot:Update(deltaTime, soldier, alive)
         -- Walking to a vehicle to drive or ride (Movement/Driving.lua).
         branch = "driving"
         Stats.Add("movingTicks")
-    elseif self.order.kind ~= 'stop' and not self.passive and Supplies.SeekAmmo(self, soldier, transform, deltaTime) then
+    elseif not self.passive and Supplies.SeekAmmo(self, soldier, transform, deltaTime) then
         -- Low on ammo: to a supplier (Supplies.lua).
         branch = "seek ammo"
         Stats.Add("movingTicks")
@@ -453,12 +441,6 @@ function Bot:Update(deltaTime, soldier, alive)
     local tailStart = Perf.Start()
     Water.Sample(self, self.steer.water, transform.trans, deltaTime) -- (the 0.25 s swim sample, after bounds)
     Steering.DoorStep(self, transform, deltaTime)
-    -- A stop order still permits getting out of water and returning inside the combat area. Ground combat, cover,
-    -- supply and anti-armour decisions otherwise keep their aiming/fire while translation stays at zero.
-    if self.order.kind == 'stop' and not outside and not self.steer.water.swimming
-        and not Water.InWater(feet.x, feet.y, feet.z) and not Melee.IsLocked(self) then
-        move.forward, move.strafe, move.sprint, move.jump = 0, 0, false, false
-    end
     Perf.Stop("waterDoors", tailStart)
     tailStart = Perf.Start()
     self:NoteIdle(transform, branch, mode, deltaTime, alive)

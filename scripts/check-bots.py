@@ -12,6 +12,7 @@ behavior = (plugin / "Server/Behavior.lua").read_text(encoding="utf-8-sig")
 core_keys = re.findall(r'new BotBehaviorDefinition\("([A-Za-z]+)"', catalog)
 lua_keys = re.findall(r'key = "([A-Za-z]+)", alias = ', behavior)
 assert len(core_keys) == len(lua_keys) == 20 and set(core_keys) == set(lua_keys), "Launcher/plugin behavior keys differ"
+subprocess.run([sys.executable, str(plugin / "tests/check_upstream.py")], check=True)
 print("PASS all 20 launcher controls match canonical plugin behavior keys")
 cli = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 if cli is None:

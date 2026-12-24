@@ -24,6 +24,8 @@ def main():
             for module in MODULES:
                 source = (ROOT / (module + ".lua")).read_text(encoding="utf-8-sig")
                 out.write(f'sources["{Path(module).name}"] = [====[{source}]====]\n')
+            upstream = (ROOT.parent / "Tonga-Bots-base/Server/Objectives/Director.lua").read_text(encoding="utf-8-sig")
+            out.write('sources["UpstreamDirector"] = [====[' + upstream + ']====]\n')
             out.write((ROOT / "tests/behavior.luau").read_text(encoding="utf-8"))
         return subprocess.call([sys.argv[1] if len(sys.argv) > 1 else "luau", str(suite)])
 

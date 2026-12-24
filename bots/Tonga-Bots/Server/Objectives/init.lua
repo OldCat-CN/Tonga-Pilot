@@ -2,7 +2,6 @@
 -- Per tick: BeginTick once, then per bot Think before combat (returns where it heads), Commit when an enemy is in
 -- view (keep at the objective anyway), and Move when combat leaves the bot to its order.
 
-local Behavior = require('../Behavior')
 local Clock = require('../Clock')
 local Stats = require('../Stats')
 local Log = require('../Log')
@@ -10,8 +9,6 @@ local Perception = require('../Combat/Perception')
 local Vehicles = require('../Vehicles')
 local Navigator = require('../Movement/Navigator')
 local Steering = require('../Movement/Steering')
-local Bounds = require('../Movement/Bounds')
-local Water = require('../Movement/Water')
 local BadGoals = require('../Movement/BadGoals')
 local GameMode = require('GameMode')
 local Points = require('Points')
@@ -108,8 +105,6 @@ function Objectives.NewState(previous)
         defenderRole = previous and previous.defenderRole or false, -- garrison role (a fifth of the bots; the director's guards once it runs)
         directorKey = previous and previous.directorKey or nil,
         directorRole = previous and previous.directorRole or 0,
-        directorRevision = 0,
-        navBlockedKey = nil, navBlockedAt = 0.0, navBlockedGoal = nil,
         directorBest = math.huge,
         directorProgressAt = Clock.now,
         retreating = false, retreatTimer = 0.0, retreatPickTimer = 0.0, retreatTo = nil,
@@ -391,19 +386,6 @@ end
 
 -- No objective: hunt the nearest enemy on a navmesh path. True when there was one.
 function Objectives.Hunt(bot, transform, deltaTime, alive)
-    local team = bot.player.teamId
-    local profile = Behavior.For(team)
-    if profile.battle > 0 then
-        local fight = Perception.Hotspot(team) or Perception.NearestSpotted(team, transform.trans, 6, 300 * profile.battle)
-        local distance = fight and vector.magnitude(fight - transform.trans)
-        if distance and distance > 10 and distance < 300 * profile.battle
-            and not Bounds.IsOutside(fight, team) and not Water.IsDeep(fight)
-            and not BadGoals.TargetUnreachable(bot, fight) then
-            bot.objective.activity = "heading to reported fighting"
-            Navigator.NavigateTo(bot, transform, fight, deltaTime, true, true)
-            return true
-        end
-    end
     local enemy = Perception.Find(alive, bot.combat.targetId)
     if not enemy then
         return false

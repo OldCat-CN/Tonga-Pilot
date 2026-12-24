@@ -22,24 +22,6 @@ end
 -- (Declared before the functions below use it - after them it would be a nil global.)
 local OBSTACLE_FLAGS = bit32.bor(RayCastFlags.CheckDetailMesh, RayCastFlags.DontCheckWater, RayCastFlags.DontCheckRagdoll,
     RayCastFlags.DontCheckCharacter, RayCastFlags.DontCheckPhantoms)
-local ESCAPE_LOCK_TIME = 8.0 -- s: after a recovery move, require a fresh route before releasing the final objective
-local ESCAPE_MAX_TIME = 18.0 -- s: keep an intermediate cave-exit candidate active before ordinary recovery resumes
-
--- Tell the objective layer that this bot's current flag route failed. The next objective tick can choose another flag
--- instead of handing the same final destination straight back to Navigator.
-local function noteObjectiveBlocked(bot, goal)
-    local objective = bot and bot.objective
-    local flag = objective and objective.flag
-    if not flag or not flag.key or not flag.goal or not goal or flag.goalFor ~= flag.key then
-        return
-    end
-    if flatDistance(goal, flag.goal) > 3.5 then
-        return
-    end
-    objective.navBlockedKey = flag.key
-    objective.navBlockedAt = Clock.now
-    objective.navBlockedGoal = flag.goal
-end
 
 -- Something low/medium on the line from feet to point to vault/mantle over (fence, sandbags, low wall up to ~2.0 m):
 -- waist- or chest-high blocked, clear at VAULT_CLEAR, navmesh just past it. Returns spot, direction, key; or nil.
@@ -161,12 +143,6 @@ local function checkPath(bot, nav, feet)
         from = to
     end
     if marks > 0 then
-        if LocalNav.InvalidateSquadPath then
-            LocalNav.InvalidateSquadPath(bot, nav.goal)
-        end
-        noteObjectiveBlocked(bot, nav.goal)
-        nav.directBlocked = true
-        nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
         nav.path = {}
         nav.retryTimer = 0
         nav.stuck = true
@@ -522,96 +498,6 @@ local FLOOR_MISMATCH_DY = 1.85 -- m vertical gap treated as a different floor (m
 local PATH_END_NEAR_DIST = 4.5 -- m goal distance below which end-of-path uses the longer retry cooldown
 local PATH_END_NEAR_RETRY = 1.25 -- s retry cooldown when reaching end of path near the goal
 local PATH_END_RETRY = 0.45 -- s retry cooldown when reaching end of a partial path farther from the goal
-local PARTIAL_END_SAFE_DIST = 4.5 -- m: a partial path may finish only when its end is this close to the requested goal
-local DIRECT_FALLBACK_MAX_DIST = 8.0 -- m: verified no-path straight movement is only a short-range fallback
-local DIRECT_CHECK_TTL = 0.4 -- s: cache the rare no-path ray check while the bot and goal remain nearly stationary
-local PATH_REQUEST_TIMEOUT = 2.5 -- s: cancel a path request that never resolves, then retry or enter recovery
-
-local function activateEscapeCandidate(bot, candidate)
-    local nav = bot.nav
-    local st = bot.steer
-    nav.escapePoint = candidate.point
-    nav.escapeUntil = Clock.now + ESCAPE_MAX_TIME
-    nav.directBlocked = true
-    nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-    if candidate.kind == "probe" then
-        markTrapped(bot, 15.0)
-    end
-    st.backtrackTo = candidate.point
-    st.backtrackTimer = 5.0
-    st.backtrackWater = false
-    st.detourTimer = 0
-    Stats.Add(candidate.kind == "probe" and "navEscapeProbeBacktracks" or "navEscapeCrumbBacktracks")
-    Log.Limited("escape candidate", string.format("%s: validated %s candidate [%.1f, %.1f, %.1f] with a complete route to the objective",
-        bot.name, candidate.kind, candidate.point.x, candidate.point.y, candidate.point.z))
-end
-
-local function beginEscapeCandidateTest(bot, goal)
-    local nav = bot.nav
-    local index = (nav.escapeCandidateIndex or 0) + 1
-    local candidate = nav.escapeCandidates and nav.escapeCandidates[index]
-    nav.escapeCandidateIndex = index
-    if not candidate then
-        nav.escapeCandidates, nav.escapeCandidateIndex = nil, 0
-        nav.escapeProbeGoal, nav.escapeProbeRequest, nav.escapeProbeAge = nil, 0, 0
-        nav.escapeProbeCandidate = nil
-        nav.escapeProbeFailedUntil = Clock.now + 2.0
-        nav.directBlocked = true
-        nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-        noteObjectiveBlocked(bot, goal)
-        Stats.Add("navEscapeCandidatesFailed")
-        Log.Limited("escape candidates exhausted", string.format("%s: no escape candidate has a complete route to the objective, holding position and releasing the flag route", bot.name))
-        return false
-    end
-    nav.escapeProbeGoal = vector.create(goal.x, goal.y, goal.z)
-    nav.escapeProbeAge = 0
-    nav.escapeProbeCandidate = candidate
-    nav.escapeProbeRequest = NavMesh:RequestPath(candidate.point, goal, math.random(1, 1073741823)) or 0
-    Stats.Add("navEscapeCandidateTests")
-    if nav.escapeProbeRequest == 0 then
-        return beginEscapeCandidateTest(bot, goal)
-    end
-    return true
-end
-
-local function updateEscapeCandidateTest(bot, goal, deltaTime)
-    local nav = bot.nav
-    if not nav.escapeProbeRequest or nav.escapeProbeRequest == 0 then
-        return false
-    end
-    if nav.escapeProbeGoal and flatDistance(nav.escapeProbeGoal, goal) > 8.0 then
-        NavMesh:CancelPath(nav.escapeProbeRequest)
-        nav.escapeProbeRequest = 0
-        nav.escapeCandidates, nav.escapeCandidateIndex = nil, 0
-        nav.escapeProbeCandidate, nav.escapeProbeGoal, nav.escapeProbeAge = nil, nil, 0
-        return false
-    end
-    nav.escapeProbeAge = (nav.escapeProbeAge or 0) + deltaTime
-    local state, waypoints = NavMesh:TakePath(nav.escapeProbeRequest)
-    -- A recovery search is time-bounded separately from ordinary path requests so an unusable sample cannot hold a bot
-    -- in place for the full navigation retry interval.
-    local escapeTestTimeout = 0.65
-    if state == "pending" and nav.escapeProbeAge < escapeTestTimeout then
-        return true
-    end
-    if state == "pending" then
-        NavMesh:CancelPath(nav.escapeProbeRequest)
-        state, waypoints = "failed", nil
-        Stats.Add("navEscapeCandidateTimeouts")
-    end
-    nav.escapeProbeRequest = 0
-    local candidate = nav.escapeProbeCandidate
-    nav.escapeProbeCandidate, nav.escapeProbeAge = nil, 0
-    -- A partial path still ends inside a disconnected section. Only a complete path counts as a verified exit.
-    if state == "ready" and waypoints and #waypoints > 0 and candidate then
-        nav.escapeCandidates, nav.escapeCandidateIndex = nil, 0
-        nav.escapeProbeGoal = nil
-        activateEscapeCandidate(bot, candidate)
-        return false
-    end
-    beginEscapeCandidateTest(bot, goal)
-    return nav.escapeProbeRequest ~= 0
-end
 
 -- Level generation incremented on Level:Loaded so per-bot level state (failedDoors, usedDoors, floorLock*, areaBypass*) resets cleanly.
 local levelGen = 0
@@ -671,12 +557,9 @@ end
 local function newState()
     return {
         request = 0,
-        requestAge = 0.0,
         requestFrom = nil,
         path = {},
         index = 1,
-        pathState = nil,
-        pathGoal = nil,
         goal = nil,
         goalBefore = nil,
         requestCooldown = 0.0,
@@ -691,16 +574,6 @@ local function newState()
         doorExit = nil, -- active approach and crossing of a door selected by Doors.FindExit
         doorExitCheck = 0.0, -- next off-navmesh check while there is no path
         doorExitWanted = false, -- long-stuck just now (Steering): look for a door within 6 m, with a path too
-        directCheckAt = 0.0,
-        directCheckFrom = nil,
-        directCheckGoal = nil,
-        directCheckSafe = false,
-        badRouteMarkAt = 0.0,
-        wallCheckWanted = false,
-        noDirectUntil = 0.0,
-        directBlocked = false,
-        escapePoint = nil,
-        escapeUntil = 0.0,
         levelGen = levelGen,
     }
 end
@@ -728,11 +601,6 @@ local function clearLevelState(nav)
     nav.areaCutAt = nil
     nav.areaCutTimer = 0
     nav.areaCutStub = false
-    nav.pathState, nav.pathGoal = nil, nil
-    nav.directCheckAt, nav.directCheckFrom, nav.directCheckGoal, nav.directCheckSafe = 0, nil, nil, false
-    nav.badRouteMarkAt, nav.wallCheckWanted = 0, false
-    nav.noDirectUntil, nav.escapePoint, nav.escapeUntil = 0, nil, 0
-    nav.directBlocked = false
     nav.levelGen = levelGen
 end
 
@@ -761,148 +629,86 @@ function Navigator.Reset(bot)
         return
     end
     -- The request, path, goal, route and door exit go; the lane, failed count and bad goals stay with the bot.
-    nav.request, nav.requestAge, nav.requestFrom = 0, 0, nil
+    nav.request, nav.requestFrom = 0, nil
     nav.path, nav.index = {}, 1
-    nav.pathState, nav.pathGoal = nil, nil
     nav.goal = nil
     nav.liveGoal = nil
     nav.deadEndGoal = nil
-    nav.directCheckAt, nav.directCheckFrom, nav.directCheckGoal, nav.directCheckSafe = 0, nil, nil, false
-    nav.wallCheckWanted = false
-    nav.noDirectUntil, nav.escapePoint, nav.escapeUntil = 0, nil, 0
-    nav.directBlocked = false
     nav.stuck = false
     nav.doorExitWanted = false
     nav.route, nav.routeWant = nil, nil
     clearLevelState(nav)
 end
 
--- Used only after a path is absent or a partial path reaches its end. Keep wall rays off the normal path-following tick.
-local function directFallbackSafe(bot, nav, feet, goal)
-    -- A recovery or a failed geometry check owns the next movement decision. Releasing the short-distance fallback
-    -- here turns a cave-mouth recovery into a fresh walk straight at the outside flag.
-    if nav.stuck or nav.directBlocked or Clock.now < (nav.noDirectUntil or 0) then
-        return false
-    end
-    if flatDistance(feet, goal) > DIRECT_FALLBACK_MAX_DIST or math.abs(feet.y - goal.y) > FLOOR_MISMATCH_DY
-        or Water.IsDeep(goal) then
-        return false
-    end
-    if nav.directCheckAt > Clock.now and nav.directCheckFrom and nav.directCheckGoal
-        and flatDistance(feet, nav.directCheckFrom) < 0.75 and flatDistance(goal, nav.directCheckGoal) < 1.5 then
-        return nav.directCheckSafe
-    end
-
-    local safe = NavMesh:CanGoStraight(feet, goal)
-    if safe then
-        local chestFrom = feet + vector.create(0, 1.2, 0)
-        local chestTo = goal + vector.create(0, 1.2, 0)
-        local kneeFrom = feet + vector.create(0, 0.5, 0)
-        local kneeTo = goal + vector.create(0, 0.5, 0)
-        safe = RaycastManager:Raycast(chestFrom, chestTo, OBSTACLE_FLAGS) == nil
-            and RaycastManager:Raycast(kneeFrom, kneeTo, OBSTACLE_FLAGS) == nil
-    end
-    local team = bot.player and bot.player.teamId
-    if safe and team and Game:IsOutsideCombatArea(goal, team) then
-        safe = false
-    end
-    nav.directCheckAt = Clock.now + DIRECT_CHECK_TTL
-    nav.directCheckFrom, nav.directCheckGoal, nav.directCheckSafe = feet, goal, safe
-    return safe
-end
-
--- Share only repeated failures, keeping the cost and influence local to recovery events.
-local function markBadRoute(bot, nav, feet)
-    if Clock.now < (nav.badRouteMarkAt or 0) then
-        return
-    end
-    local team = bot.player and bot.player.teamId
-    if not team then
-        return
-    end
-    nav.badRouteMarkAt = Clock.now + 10.0
-    LocalNav.NoteChokeSpot(team, feet, 1.0)
-    if LocalNav.InvalidateSquadPath then
-        LocalNav.InvalidateSquadPath(bot, nav.goal)
-    end
-    nav.directBlocked = true
-    nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-    Stats.Add("navBadRouteMarks")
-end
-
 -- Pulls a bot out of a NavMesh dead-end pocket / disconnected island along its own walked breadcrumbs, or — when no
 -- breadcrumb sits outside the pocket (e.g. spawned directly into a corner) — probes 8 directions for an open same-floor
--- navmesh corridor 8-20 m away and steers out toward it.
-local function startEscapeMoveValidated(bot, feet, goal)
-    local st, nav = bot and bot.steer, bot and bot.nav
-    if not st or not nav or st.backtrackTimer > 0 or not goal
-        or (nav.escapeProbeRequest and nav.escapeProbeRequest ~= 0)
-        or Clock.now < (nav.escapeProbeFailedUntil or 0) then
+-- navmesh corridor 4-10 m away and steers out toward it.
+local function startEscapeMove(bot, feet)
+    local st = bot and bot.steer
+    if not st or st.backtrackTimer > 0 then
         return false
     end
-    local candidates, seen = {}, {}
-    local function addCandidate(point, kind)
-        local key = string.format("%d:%d:%d", math.floor(point.x * 2), math.floor(point.y * 2), math.floor(point.z * 2))
-        if seen[key] then return end
-        local distance = flatDistance(feet, point)
-        if distance < 2.5 or distance > 26 or math.abs(point.y - feet.y) > 2.5 or Water.IsDeep(point) then return end
-        local team = bot.player and bot.player.teamId
-        if team and Game:IsOutsideCombatArea(point, team) then return end
-        if RaycastManager:RaycastHits(OBSTACLE_FLAGS,
-            vector.create(feet.x, feet.y + 1.2, feet.z), vector.create(point.x, feet.y + 1.2, point.z), 0.98) ~= false then return end
-        seen[key] = true
-        local goalDistance = flatDistance(point, goal)
-        table.insert(candidates, { point = point, kind = kind, goalDistance = goalDistance,
-            progress = distance + flatDistance(feet, goal) - goalDistance })
-    end
-    if st.crumbs then
+    if st.crumbs and #st.crumbs >= 2 then
+        local bestCrumb = nil
         for ci = #st.crumbs, 1, -1 do
-            local crumb = st.crumbs[ci]
-            local distance = flatDistance(feet, crumb)
-            if distance >= 3 and distance <= 24 then addCandidate(crumb, "crumb") end
-        end
-    end
-    local bearing = math.atan2(goal.z - feet.z, goal.x - feet.x)
-    local offsets = { 0, 0.7853982, -0.7853982, 1.5707963, -1.5707963, 2.3561945, -2.3561945, 3.1415927 }
-    for _, offset in ipairs(offsets) do
-        local angle = bearing + offset
-        for _, distance in ipairs({ 8, 12, 16, 20 }) do
-            local x, z = feet.x + math.cos(angle) * distance, feet.z + math.sin(angle) * distance
-            local snap = NavMesh:Snap(vector.create(x, feet.y + 0.5, z))
-            if snap and math.abs(snap.y - feet.y) <= 1.8 and flatDistance(snap, vector.create(x, feet.y, z)) <= 1.5 then
-                addCandidate(snap, "probe")
+            local c = st.crumbs[ci]
+            local cd = flatDistance(feet, c)
+            if cd >= 4.0 and cd <= 16.0 and math.abs(c.y - feet.y) <= 2.5 then
+                bestCrumb = c
+                break
+            elseif not bestCrumb and cd >= 2.0 and cd < 4.0 and math.abs(c.y - feet.y) <= 2.0 then
+                bestCrumb = c
             end
         end
+        if bestCrumb then
+            st.backtrackTo = bestCrumb
+            st.backtrackTimer = 3.5
+            st.backtrackWater = false
+            st.detourTimer = 0
+            return true, "crumb"
+        end
     end
-    table.sort(candidates, function(a, b)
-        if math.abs(a.progress - b.progress) > 1 then return a.progress > b.progress end
-        return a.goalDistance < b.goalDistance
-    end)
-    while #candidates > 6 do
-        table.remove(candidates)
+    -- No usable breadcrumb outside the pocket: probe 6 directions with lightweight RaycastHits (zero hit-table allocs)
+    -- and exit early as soon as a clear >= 7.5 m same-floor corridor is found (slashes worst-case spike by ~65%!).
+    local startAng = math.random() * 6.2831853
+    local chestFrom = vector.create(feet.x, feet.y + 1.2, feet.z)
+    local bestSpot, bestDist = nil, 0.0
+    for i = 0, 5 do
+        local ang = startAng + 1.0471976 * i
+        local ux, uz = math.cos(ang), math.sin(ang)
+        for _, dist in ipairs({ 8.5, 5.0 }) do
+            local tx, tz = feet.x + ux * dist, feet.z + uz * dist
+            if RaycastManager:RaycastHits(OBSTACLE_FLAGS, chestFrom, vector.create(tx, feet.y + 1.2, tz), 0.98) == false then
+                local snap = NavMesh:Snap(vector.create(tx, feet.y + 0.5, tz))
+                if snap and math.abs(snap.y - feet.y) <= 1.8 and not Water.IsDeep(snap) then
+                    local sd = flatDistance(snap, feet)
+                    if sd >= 3.5 and sd > bestDist then
+                        bestSpot, bestDist = snap, sd
+                    end
+                end
+                break
+            end
+        end
+        if bestDist >= 7.5 then
+            break
+        end
     end
-    if #candidates == 0 then
-        noteObjectiveBlocked(bot, goal)
-        nav.escapeProbeFailedUntil = Clock.now + 2
-        return false
+    if bestSpot then
+        markTrapped(bot, 15.0)
+        st.backtrackTo = bestSpot
+        st.backtrackTimer = 3.5
+        st.backtrackWater = false
+        st.detourTimer = 0
+        Stats.Add("navEscapeProbeBacktracks")
+        return true, "probe"
     end
-    nav.escapeCandidates, nav.escapeCandidateIndex = candidates, 0
-    nav.directBlocked = true
-    nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-    if nav.request ~= 0 then
-        NavMesh:CancelPath(nav.request)
-        nav.request, nav.requestAge = 0, 0
-    end
-    nav.path, nav.pathState, nav.pathGoal = {}, nil, nil
-    beginEscapeCandidateTest(bot, goal)
-    return true, "testing"
+    return false
 end
 
 -- A finished search: resume at the segment nearest the bot (it moved during the search), measured to the line, not the
 -- points (paths only have corner points). 12 m+ from all of it: stale, request again.
 local function takeFinished(bot, nav, feet, goal, state, waypoints)
     nav.request = 0
-    nav.requestAge = 0
     if state == "ready" or state == "partial" then
         local deadEnd = false
         if state == "partial" and #waypoints > 0 then
@@ -910,14 +716,15 @@ local function takeFinished(bot, nav, feet, goal, state, waypoints)
             if flatDistance(finish, feet) < 3.0 and flatDistance(goal, feet) > 12.0 and flatDistance(finish, goal) > 10.0 then
                 deadEnd = true
             end
-            -- A micro partial path ending beside the bot is not a usable route. Keep treating it as a dead end after
-            -- repeated requests so the bot never converts it into a straight walk toward a disconnected goal.
+            -- Two tries (an escape on the second) per goal. After that the goal is off the navmesh from here (a roof,
+            -- an islet): take the path as before, or the bot backtracks and comes back forever.
             if deadEnd then
                 if nav.deadEndGoal and flatDistance(nav.deadEndGoal, goal) < 2.0 then
                     nav.deadEnds = (nav.deadEnds or 0) + 1
                 else
                     nav.deadEndGoal, nav.deadEnds = goal, 1
                 end
+                deadEnd = nav.deadEnds <= 2
             end
         end
         if deadEnd then
@@ -926,20 +733,13 @@ local function takeFinished(bot, nav, feet, goal, state, waypoints)
             -- re-requests while walking straight into the wall.
             nav.path = {}
             nav.failed += 1
-            nav.retryTimer = math.min(0.5 + nav.failed * 0.4, 1.5)
-            nav.directBlocked = true
-            nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-            noteObjectiveBlocked(bot, goal)
-            if LocalNav.InvalidateSquadPath then
-                LocalNav.InvalidateSquadPath(bot, goal)
-            end
+            nav.retryTimer = math.min(1.5 + nav.failed * 0.75, 4.0)
             Stats.Add("pathsPartial")
             Stats.Add("pathsPartialDeadEnd")
             -- (No obstacle lifting here: the marks near the bot are what its stuck handling just placed.)
-            if not (bot.steer.water and (bot.steer.water.crossing or bot.steer.water.swimming)) then
+            if nav.failed >= 2 and not (bot.steer.water and (bot.steer.water.crossing or bot.steer.water.swimming)) then
                 markTrapped(bot, 15.0)
-                markBadRoute(bot, nav, feet)
-                local escaped, kind = startEscapeMoveValidated(bot, feet, goal)
+                local escaped, kind = startEscapeMove(bot, feet)
                 if escaped and kind == "crumb" then
                     Stats.Add("navPartialDeadEndBacktracks")
                 end
@@ -970,22 +770,15 @@ local function takeFinished(bot, nav, feet, goal, state, waypoints)
             if #waypoints > 0 and nearestDistance < 12 then
                 nav.path = waypoints
                 nav.index = nearest
-                nav.pathState, nav.pathGoal = state, goal
                 nav.shortcutLastIdx = nil
                 Stats.Add(state == "ready" and "pathsReady" or "pathsPartial")
-                if Config.PathWallMarks or nav.wallCheckWanted then
+                if Config.PathWallMarks then
                     checkPath(bot, nav, feet)
                 end
-                nav.wallCheckWanted = false
                 if #nav.path > 0 then
                     local start = Perf.Start()
                     checkArea(bot, nav, feet)
                     Perf.Stop("pathAreaCheck", start)
-                end
-                if #nav.path > 0 and state == "ready" and not nav.escapePoint then
-                    -- A complete path that survived geometry and bounds checks is allowed to release the recovery lock.
-                    nav.directBlocked = false
-                    nav.noDirectUntil = 0
                 end
                 if #nav.path > 0 then
                     considerWindow(bot, nav, feet)
@@ -995,33 +788,14 @@ local function takeFinished(bot, nav, feet, goal, state, waypoints)
                 end
             else
                 nav.path = {}
-                nav.pathState, nav.pathGoal = nil, nil
                 nav.stuck = true
                 Stats.Add("pathsStale")
             end
         end
     else
         nav.path = {}
-        nav.pathState, nav.pathGoal = nil, nil
-        nav.retryTimer = 0.5
+        nav.retryTimer = 3.0
         nav.failed += 1
-        nav.directBlocked = true
-        nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-        noteObjectiveBlocked(bot, goal)
-        if LocalNav.InvalidateSquadPath then
-            LocalNav.InvalidateSquadPath(bot, goal)
-        end
-        -- A failed search is already evidence that the final objective is not a safe steering target. Start recovery
-        -- on the first failure when it is beyond the short direct-fallback range instead of waiting for a second A* try.
-        if flatDistance(goal, feet) > DIRECT_FALLBACK_MAX_DIST
-            and not (bot.steer.water and (bot.steer.water.crossing or bot.steer.water.swimming)) then
-            local escaped, kind = startEscapeMoveValidated(bot, feet, goal)
-            if escaped and kind == "crumb" then
-                Stats.Add("navFailedBacktracks")
-            elseif not escaped then
-                nav.doorExitWanted = true
-            end
-        end
         Stats.Add("pathsFailed")
         local onMesh = NavMesh:Snap(feet)
         Log.Limited("path failed", string.format("%s: no path from [%.1f, %.1f, %.1f] (%s) to [%.1f, %.1f, %.1f] %.0f m away", bot.name,
@@ -1040,7 +814,6 @@ local function takeFinished(bot, nav, feet, goal, state, waypoints)
             and not Water.InWater(feet.x, feet.y, feet.z) then
             if nav.failed >= 2 then
                 markTrapped(bot, 15.0)
-                markBadRoute(bot, nav, feet)
             end
             local offD = flatDistance(onMesh, feet)
             if offD >= 1.0 and offD <= 8.0 and math.abs(onMesh.y - feet.y) < 2.6 then
@@ -1052,7 +825,7 @@ local function takeFinished(bot, nav, feet, goal, state, waypoints)
                 bot.steer.backtrackTimer = 2.5
                 bot.steer.backtrackWater = false
                 nav.meshRecoverCooldown = 5.0
-            elseif nav.failed >= 2 and startEscapeMoveValidated(bot, feet, goal) then
+            elseif nav.failed >= 2 and startEscapeMove(bot, feet) then
                 -- On a disconnected NavMesh island or dead-end pocket: pull back out along breadcrumbs or open corridor.
                 Stats.Add("navNoPathBacktracks")
                 nav.meshRecoverCooldown = 5.0
@@ -1165,7 +938,7 @@ local function followDoorExit(bot, nav, transform, feet, goal, deltaTime)
             end
             nav.doorExitCheck = 6.0
             Stats.Add("doorExitTimeouts")
-            startEscapeMoveValidated(bot, feet, goal)
+            startEscapeMove(bot, feet)
         end
         Log.Limited("door exit end", string.format("%s: door exit at [%.1f, %.1f] %s, %.1f m from the point past it", bot.name,
             exit.door.x, exit.door.z, reached and "done - through it" or (stalled and "stalled after 4.5 s" or "given up after 12 s"), toExit))
@@ -1205,12 +978,6 @@ end
 function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, moving)
     local nav = bot.nav
     if nav.levelGen ~= levelGen then
-        if nav.request ~= 0 then
-            NavMesh:CancelPath(nav.request)
-        end
-        nav.request, nav.requestAge = 0, 0
-        nav.path, nav.pathState, nav.pathGoal = {}, nil, nil
-        nav.goal, nav.goalBefore = nil, nil
         clearLevelState(nav)
     end
     local feet = transform.trans
@@ -1219,56 +986,10 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
     goal = Water.DryGoal(bot, feet, goal)
     local team = bot.player and bot.player.teamId
     local realGoal = goal
-    -- A recovery candidate is an intermediate destination. Keep it in control until the bot reaches it, then force a
-    -- fresh route to the real objective. This prevents a backtrack that reaches a cave mouth from immediately turning
-    -- back toward the flag on the next tick.
-    if nav.escapePoint then
-        if flatDistance(feet, nav.escapePoint) < 1.5 then
-            nav.escapePoint = nil
-            nav.escapeUntil = 0
-            nav.directBlocked = true
-            nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-            noteObjectiveBlocked(bot, realGoal)
-            nav.stuck = true
-            nav.wallCheckWanted = true
-            nav.retryTimer = 0
-            nav.requestCooldown = 0
-            if bot.steer then
-                bot.steer.backtrackTimer = 0
-                bot.steer.backtrackTo = nil
-            end
-        elseif Clock.now < (nav.escapeUntil or 0) then
-            goal = nav.escapePoint
-        else
-            nav.escapePoint = nil
-            nav.escapeUntil = 0
-        end
-    end
     nav.retryTimer -= deltaTime
     nav.requestCooldown -= deltaTime
     nav.meshRecoverCooldown = math.max(0, (nav.meshRecoverCooldown or 0) - deltaTime)
     nav.areaCutTimer = math.max(0, (nav.areaCutTimer or 0) - deltaTime)
-
-    if (nav.escapeProbeRequest and nav.escapeProbeRequest ~= 0)
-        or (Clock.now < (nav.escapeProbeFailedUntil or 0) and not nav.escapePoint) then
-        if updateEscapeCandidateTest(bot, realGoal, deltaTime) then
-            nav.path = {}
-            bot.steer.progressMark = nil
-            Stats.Add("pathWaitTicks")
-            return
-        end
-        if nav.escapePoint then
-            goal = nav.escapePoint
-        elseif Clock.now < (nav.escapeProbeFailedUntil or 0) then
-            nav.path = {}
-            bot.steer.progressMark = nil
-            return
-        end
-    end
-
-    if nav.request ~= 0 then
-        nav.requestAge = (nav.requestAge or 0) + deltaTime
-    end
 
     -- Reset per-objective bypass retries whenever the bot switches to a different objective, even if no bypass is active.
     if nav.areaBypassGoal and flatDistance(realGoal, nav.areaBypassGoal) > AREA_BYPASS_GOAL_CHANGE then
@@ -1375,37 +1096,7 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
             BadGoals.OnPathResult(bot, nav, feet, requestGoal, state, waypoints or {}, nav.requestMoving)
             takeFinished(bot, nav, feet, requestGoal, state, waypoints)
             goal = nav.areaBypass or realGoal
-            if nav.escapePoint then
-                goal = nav.escapePoint
-            end
-        elseif nav.requestAge >= PATH_REQUEST_TIMEOUT then
-            NavMesh:CancelPath(nav.request)
-            nav.request, nav.requestAge = 0, 0
-            nav.failed += 1
-            nav.retryTimer = 0.5
-            nav.directBlocked = true
-            nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-            noteObjectiveBlocked(bot, realGoal)
-            if flatDistance(realGoal, feet) > DIRECT_FALLBACK_MAX_DIST
-                and not nav.escapePoint
-                and not (bot.steer.water and (bot.steer.water.crossing or bot.steer.water.swimming)) then
-                local escaped = startEscapeMoveValidated(bot, feet, realGoal)
-                if not escaped then
-                    nav.doorExitWanted = true
-                end
-            end
-            Stats.Add("pathRequestTimeouts")
-            Log.Limited("path request timeout", string.format("%s: path request timed out near [%.1f, %.1f, %.1f]", bot.name,
-                feet.x, feet.y, feet.z))
         end
-    end
-
-    if (nav.escapeProbeRequest and nav.escapeProbeRequest ~= 0)
-        or (Clock.now < (nav.escapeProbeFailedUntil or 0) and not nav.escapePoint) then
-        nav.path = {}
-        bot.steer.progressMark = nil
-        Stats.Add("pathWaitTicks")
-        return
     end
 
     -- Re-plan when the goal moved by more than 6 m or a quarter of the way to it; with a path to walk at most every 1.5 s,
@@ -1415,16 +1106,15 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
     local emptyRetry = #nav.path == 0 and nav.retryTimer <= 0
     local throttled = (#nav.path > 0 and not nav.stuck and nav.requestCooldown > 0)
         or (#nav.path == 0 and nav.failed >= 2 and nav.requestCooldown > 0.5)
-    if nav.request == 0 and not nav.escapeProbeRequest and not throttled and (goalMoved or nav.stuck or emptyRetry) then
+    if nav.request == 0 and not throttled and (goalMoved or nav.stuck or emptyRetry) then
         -- Try reusing a fresh same-objective squad corridor before issuing a redundant NavMesh search.
         local reusedPath, reusedIdx = nil, nil
-        if not moving and not nav.stuck and not nav.directBlocked and goalDistance > 10 then
+        if not moving and not nav.stuck and goalDistance > 10 then
             reusedPath, reusedIdx = LocalNav.TryReuseSquadPath(bot, feet, goal)
         end
         if reusedPath then
             nav.path = reusedPath
             nav.index = reusedIdx
-            nav.pathState, nav.pathGoal = "ready", goal
             nav.shortcutLastIdx = nil
             nav.requestFrom = feet
             nav.goal = goal
@@ -1433,13 +1123,8 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
             nav.waitTimer = 0
             nav.failed = 0
             nav.stuck = false
-            nav.directBlocked = false
-            nav.noDirectUntil = 0
         else
             Stats.Add(nav.stuck and "repathStuck" or goalMoved and "repathGoalMoved" or "repathRetry")
-            if nav.stuck then
-                nav.wallCheckWanted = true
-            end
             nav.requestCooldown = 1.5
             -- Slightly off the navmesh: search from the nearest navmesh point at the bot's level (from the bot's own spot
             -- the search fails, and it would walk straight at the goal).
@@ -1450,7 +1135,6 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
                 Stats.Add("pathsFromNearestMesh")
             end
             nav.request = NavMesh:RequestPath(from, goal, math.random(1, 1073741823))
-            nav.requestAge = 0
             nav.requestFrom = from
             nav.goal = goal
             nav.requestMoving = moving == true
@@ -1458,7 +1142,6 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
             -- A goal that only shifted keeps the old path until the new one comes; one somewhere else drops it.
             if goalMoved and (not nav.goalBefore or flatDistance(goal, nav.goalBefore) > 20) then
                 nav.path = {}
-                nav.pathState, nav.pathGoal = nil, nil
             end
             nav.goalBefore = goal
             nav.waitTimer = 0
@@ -1470,7 +1153,7 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
         nav.onStairs = false
         bot.steer.onStairs = false
         -- The feet can enter deep water between swim samples. A pending path must still steer at the destination.
-        local waiting = nav.request ~= 0 or (nav.escapeProbeRequest and nav.escapeProbeRequest ~= 0)
+        local waiting = nav.request ~= 0 and nav.waitTimer < 1.5 and goalDistance > 8
         local wetMove = bot.steer.water and (bot.steer.water.swimming or bot.steer.water.crossing
             or (waiting and Water.InWater(feet.x, feet.y, feet.z)))
         -- Walking straight at a near goal with no path yet: take a window on the straight line, once per goal.
@@ -1488,8 +1171,8 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
                     Windows.Explain(feet, goal)))
             end
         end
-        -- A pending search stays stationary on dry land. The bounded request timeout above retries stalled searches
-        -- without sending bots through walls while the engine is still resolving the route.
+        -- Waiting for a path: hold for up to 1.5 s on dry land (walking straight at a far goal meanwhile sent bots
+        -- into houses), then walk straight at the goal; swimmers/crossers keep swimming instead of treading water.
         if waiting and not wetMove then
             nav.waitTimer += deltaTime
             bot.steer.progressMark = nil
@@ -1557,14 +1240,7 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
                 end
             end
         end
-        local recoveryMove = bot.steer.backtrackTimer > 0 and bot.steer.backtrackTo ~= nil
-        if wetMove or recoveryMove or directFallbackSafe(bot, nav, feet, goal) then
-            steerToGoal(bot, transform, goal, goal, deltaTime, allowSprint, false, moving)
-        else
-            bot.steer.progressMark = nil
-            Steering.Hold(bot)
-            Stats.Add("navNoPathHold")
-        end
+        steerToGoal(bot, transform, goal, goal, deltaTime, allowSprint, false, moving)
         return
     end
     nav.waitTimer = 0
@@ -1618,7 +1294,7 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
                     bot.steer.onStairs = false
                     Stats.Add("navFloorLockRepaths")
                     if nav.floorLockCount >= 2 then
-                        startEscapeMoveValidated(bot, feet, realGoal)
+                        startEscapeMove(bot, feet)
                     end
                     return
                 end
@@ -1646,38 +1322,6 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
 
     local waypoint = nav.path[nav.index]
     if nav.index == #nav.path and flatDistance(waypoint, feet) < WAYPOINT_REACH and math.abs(waypoint.y - feet.y) <= FLOOR_MISMATCH_DY then
-        local pathGoal = nav.pathGoal or nav.goal or goal
-        local pathWasPartial = nav.pathState == "partial"
-        local waterActive = bot.steer.water and (bot.steer.water.swimming or bot.steer.water.crossing)
-        local pathGoalChanged = flatDistance(pathGoal, goal) > 2.0
-        local partialTooShort = pathWasPartial and flatDistance(waypoint, pathGoal) > PARTIAL_END_SAFE_DIST
-        local changedGoalUnsafe = pathGoalChanged and (waterActive ~= true) and not directFallbackSafe(bot, nav, feet, goal)
-        local partialEndUnsafe = pathWasPartial and not waterActive and not directFallbackSafe(bot, nav, feet, goal)
-        if partialTooShort or changedGoalUnsafe or partialEndUnsafe then
-            nav.path = {}
-            nav.pathState, nav.pathGoal = nil, nil
-            nav.index = 1
-            nav.failed += 1
-            nav.retryTimer = PATH_END_RETRY
-            nav.directBlocked = true
-            nav.noDirectUntil = math.max(nav.noDirectUntil or 0, Clock.now + ESCAPE_LOCK_TIME)
-            noteObjectiveBlocked(bot, pathGoal)
-            nav.stuck = false
-            Stats.Add(pathWasPartial and "pathsPartialDeadEnd" or "pathsStale")
-            if not (bot.steer.water and (bot.steer.water.crossing or bot.steer.water.swimming)) then
-                markTrapped(bot, 15.0)
-                markBadRoute(bot, nav, feet)
-                local escaped = startEscapeMoveValidated(bot, feet, realGoal)
-                if not escaped then
-                    nav.doorExitWanted = true
-                end
-            end
-            Log.Limited("partial path end", string.format("%s: path ended %.1f m from its request target [%.1f, %.1f, %.1f] - retrying without an unsafe straight fallback",
-                bot.name, flatDistance(waypoint, pathGoal), pathGoal.x, pathGoal.y, pathGoal.z))
-            bot.steer.progressMark = nil
-            Steering.Hold(bot)
-            return
-        end
         -- End of a (partial) path: straight for the goal, with a brief retry cooldown so bots already inside the
         -- goal's arrival radius do not spam A* every tick. If this path was truncated at a concave OOB line,
         -- request a lateral in-bounds bypass instead of walking straight into Bounds.
@@ -1686,7 +1330,6 @@ function Navigator.NavigateTo(bot, transform, goal, deltaTime, allowSprint, movi
             nav.areaBypassWanted = true
         end
         nav.path = {}
-        nav.pathState, nav.pathGoal = nil, nil
         nav.retryTimer = goalDistance < PATH_END_NEAR_DIST and PATH_END_NEAR_RETRY or PATH_END_RETRY
         nav.onStairs = false
         bot.steer.onStairs = false

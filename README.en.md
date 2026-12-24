@@ -41,6 +41,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 ## Key Features
 
+- **Upstream Bot behavior** preserves the original combat, navigation and objective decisions. The 20 controls adjust existing parameters. Manual population management can override automatic refill targets for the current level.
+
 The bundled runtime filters forbidden equipment while constructing deployment requests, preventing disabled infantry weapons from remaining in vehicle deployment requests. Class rules now use BFV's native kit numbering while preserving the meaning of existing profiles. In-game selection restrictions are partially implemented through native selectable outputs for weapons, gadgets, classes, and land/air vehicle kits. Each client needs the updated runtime. Separate boat and transport lists, arbitrary combinations that disable every required slot, and grey styling across every screen are outside complete coverage. See the [deployment restriction design](docs/装备禁用与部署修复.md).
 
 - **One-click launch**: Click “Start Game” to launch the game through Steam/EA. After a successful connection, room, console, settings, and administration features unlock; they lock again if the connection drops.
@@ -49,10 +51,10 @@ The bundled runtime filters forbidden equipment while constructing deployment re
 - **Room console**: After creating a room, open the Room Console to change room settings, adjust tickets and round time, send updated settings, restart the round, disable the pre-round phase, view the player list, and switch sides, kick players, or close the room. The Room Console provides entries for map rotation, server settings, and the console. Logs are available in the console.
 - **Map rotation preview**: 20 maps are available; Twisted Steel and Panzerstorm also have separate US versions. The Map Rotation page uses embedded map thumbnails to show the next map and the rest of the rotation queue.
 - **LAN play**: Create, discover, and join LAN rooms on the same private IPv4 subnet. The host can change live settings, start a map, restart the round, manage players (switch sides/kick), and close the room.
-- **Bot count management**: Add or remove multiple bots at once within a room. Target options are “Balance teams”, “Allies”, or “Axis”. A specific faction only adjusts that team; when adding, each team can have at most 32 players, including human players.
+- **Bot count management** adds or removes multiple bots with balanced or specific-team targeting. The result becomes the current level population target, so the previous automatic target cannot undo manual changes. Humans still receive room and a new level restores the configured automatic count.
 - **Bot plugin status and updates**: Install, uninstall, and update the bot plugin with one click; custom bot plugin repositories are supported.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
-- **Bot behavior tuning** supports 20 visual controls for both teams or either team individually. Entering a hosted match automatically reads live values while preserving unapplied team drafts. Attack pressure and battle attraction can move infantry toward visible enemies along reachable paths. Engagement distance also applies to semi-automatic and bolt-action weapons. Install the updated integrated plugin and create a new hosted match, then confirm changes or restore defaults during play. See [Bot Behavior](docs/Bot行为控制.md), available in Simplified Chinese.
+- **Bot behavior tuning** provides 20 controls for both teams or either team. Entering a hosted match reads live values while retaining unapplied drafts. Parameters adjust existing upstream algorithms and preserve original thresholds at defaults. Install the updated bundled plugin and create a new hosted match, then confirm changes or restore defaults during play. See [Bot Behavior](docs/Bot行为控制.md), available in Simplified Chinese.
 - **Language support** covers Simplified Chinese and English through the single language selector in the bottom status bar.
 
 ---

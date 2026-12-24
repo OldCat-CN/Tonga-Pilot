@@ -399,7 +399,7 @@ local function refreshDamagedCache()
                     end
                     local vTransform = v.entity.transform
                     local vPos = vTransform and vTransform.trans or v.position
-                    if vPos and hp > 0 and maxHp > 0 and (hp / maxHp) < REPAIR_STOP_FRAC
+                    if vPos and hp > 0 and maxHp > 0 and (hp / maxHp) < REPAIR_START_FRAC + 0.07 * math.max(0, Behavior.For(1).engineer, Behavior.For(2).engineer)
                         and (maxHp - hp) >= MIN_DAMAGE_HP then
                         local liveTeam, human = liveCrewInfo(v.entity, crewTeam)
                         if liveTeam ~= 0 and not Bounds.IsOutside(vPos, liveTeam)

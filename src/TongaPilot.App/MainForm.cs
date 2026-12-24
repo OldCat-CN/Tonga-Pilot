@@ -157,16 +157,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         _settings.Language = LauncherLocalization.NormalizeLanguage(_settings.Language);
         LauncherLocalization.SetLanguage(_settings.Language);
         _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath);
-        if (!_settings.TongaDllPathExplicit &&
-            IsSamePath(_settings.TongaDllPath, _paths.InstalledRuntimeDllPath) &&
-            File.Exists(_paths.LauncherRuntimeDllPath))
-        {
-            // Older versions auto-saved the %APPDATA% runtime path as the
-            // configured path. Prefer the copy now shipped beside the launcher.
-            _settings.TongaDllPath = string.Empty;
-        }
-
-        _runtimeDllPath = _paths.FindRuntimeDll(_settings.TongaDllPath);
+        _runtimeDllPath = _paths.FindConfiguredRuntimeDll(
+            _settings.TongaDllPath, _settings.TongaDllPathExplicit);
         if (_gamePath is not null)
             _settings.BfvPath = _gamePath;
         if (_runtimeDllPath is not null)

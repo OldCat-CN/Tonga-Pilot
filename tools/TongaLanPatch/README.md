@@ -13,6 +13,7 @@
 - 追加 GameSettings 写入与官方分类 `mainsettings` 回读钩子后的第三阶段输出为 **9,434,624** 字节，SHA-256：
   `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。
 - 1.3.2 部署与名单修复的最终输出为 **9,437,184** 字节，SHA-256 为 `0BBA5F4C1D1C41C1B49054F36C561B72EC779C26CDCA5393B4B7798D3420A7EA`。
+- 当前 1.3.6 从同一个第三阶段输入重新构建，输出为 **9,437,696** 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。
 
 ## LAN 补丁行为
 
@@ -114,24 +115,26 @@ gcc -O2 -mno-red-zone -fno-stack-protector -fno-ident `
 
 GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName`/`SettingType` 为准；本目录的 49 个镜像节点均已与该资产清单核对。最终输出按启动器官方分类返回 47 个官方字段；构建工具会校验基础哈希、两个设置调用点与 `mainsettings` 序列化调用点的原始字节、最终 PE 布局和全部调用目标回读。
 
-## 1.3.2 装备禁用与部署请求
+## 装备禁用与部署请求
 
 第四阶段以第三阶段输出为输入，使用 Clang 18.1.8 的 `x86_64-w64-windows-gnu` 目标编译 `restrictions_runtime.c`，向 `.tglan` 追加代码与只读字符串。构建脚本校验完整输入哈希、PE 布局、装备注册 CALL 的原目标、REL32 重定位和允许变更的字节范围。COFF 读取器同时支持短节名与字符串表长节名。
 
 ```text
 python -B tools/TongaLanPatch/build_restrictions_runtime.py --base Tonga-V9-LAN-reset-GameSettings.dll --output runtime/Tonga.dll --compiler <path-to-clang.exe>
 python -B tools/TongaLanPatch/test_restrictions_runtime.py
+python -B tools/TongaLanPatch/test_restrictions_native.py --game-snapshot <verified-offline-BFV-snapshot>
+python -B tools/TongaLanPatch/test_restrictions_install.py --game-snapshot <verified-offline-BFV-snapshot>
 python -B tools/TongaLanPatch/test_talent_reset.py
 ```
 
 测试使用 Unicorn 2.1.4，仅作为开发机离线测试依赖，不加入启动器或发布包。
 
-- 装备注册 CALL 位于运行时 RVA `0x2941C0`。新 wrapper 先保留原注册，再校验四个 BFV 函数入口和五个调用点，注册装备限制、步兵构造、载具构造、名单状态四个钩子。V9 继续统一启用钩子，原有专长注册与跳转保持不变。
-- 只在确认的部署构造路径启用禁用品移除，并在三个原生移除检查中把禁止结果 1 转为移除结果 2。服务器限制函数在其他位置的结果保持原样，库存和存档流程保持不变。
-- 名单钩子在原生调度完成后，对禁用品收紧可选择输出。覆盖武器、道具、兵种和陆空载具 kit。界面绑定、原生刷新、其他载具类别及不同客户端的限制见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
-- 新增 27 项离线测试通过，原有专长重置 27 项继续通过。两次独立构建的最终文件大小和哈希一致。
+- 装备注册 CALL 位于运行时 RVA `0x2941C0`。wrapper 先保留原注册，再校验四个 BFV 函数入口和八个调用点，注册装备限制、步兵构造、载具构造、名单状态四个钩子。V9 继续统一启用钩子，原有专长注册与跳转保持不变。
+- 1.3.6 补齐三条网络配装同步路径，步兵共覆盖四条已确认的网络提交路径，另保留载具部署和乘员回退。三个原生移除检查把禁止结果 1 转为移除结果 2。服务器限制函数在其他位置的结果保持原样，库存和存档流程保持不变。
+- 具体武器和道具使用 `UnlockAssetBase` 的真实 ClassId 范围，分类条目独立解析 class GUID。名单钩子在原生调度完成后，同时收紧禁用品的有效性与可选择输出，保留拥有和已装备状态。混合分类保留允许选项，未知数据保留原生状态。分类枚举上限、界面绑定、刷新、载具类别及不同客户端的限制见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
+- 40 项补丁测试、10 项原生快照测试、独立 MinHook 注册启用测试和原有 27 项专长测试通过。快照测试使用外部提供且哈希匹配的 BFV 3635338 文件，不随仓库分发，也不读取真实进程。安装测试模拟 Windows API，执行运行时现有的注册器、MinHook、队列启用、中继和原函数查找。
 
-最终 `.tglan` 虚拟大小为 `0x2609`，原始大小为 `0x2800`，`SizeOfImage` 为 `0x911000`。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。
+最终 `.tglan` 虚拟大小为 `0x2809`，原始大小为 `0x2A00`，`SizeOfImage` 为 `0x911000`。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。
 
 ## 离线桩测试
 

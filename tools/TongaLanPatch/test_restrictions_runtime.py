@@ -22,8 +22,14 @@ LOOKUP, SET_BOOL = 0x101000, 0x14056E430
 STOP, STACK = 0x102000, 0x11EFF8
 ENTITY, ITEM, ASSET, SYNCED, REGISTRY, VTABLE, PROPERTY, VALUE = (
     0x104000, 0x105000, 0x106000, 0x107000, 0x108000, 0x109000, 0x10A000, 0x10B000)
-TYPES = {0x144D77620: (10, 13), 0x144D77CA0: (20, 22), 0x144D77120: (30, 32),
-         0x144F41FC0: (100, 105), 0x144D54B60: (110, 110), 0x144D549E0: (120, 120)}
+# Names and ClassId bounds decoded from BFV 3635338's TypeInfo records.
+# SoldierWeaponUnlockAsset is ID 450 alone. It is not the generic unlock base.
+TYPES = {0x144D77620: (4129, 4132), 0x144D776A0: (4128, 4132),
+         0x144D77CA0: (4115, 4117), 0x144D77120: (4134, 4138),
+         0x144E86660: (432, 450), 0x144F41FC0: (450, 450),
+         0x144D54B60: (330, 330), 0x144D549E0: (332, 332)}
+VALID_PROPERTY, VALID_VALUE = 0x10D000, 0x10E000
+SYNC_CALLERS = (0x140B81A85, 0x140B87F4C, 0x140BD381D, 0x1409B9AD0)
 
 
 class RestrictionTests(unittest.TestCase):
@@ -81,7 +87,7 @@ class RestrictionTests(unittest.TestCase):
             self.writes.append((rcx, self.get(rdx, "<B")))
             self.put(self.get(self.get(rcx) + 0x38), self.get(rdx, "<B"), "<B")
         elif address == self.stubs[0]:
-            cpu.reg_write(UC_X86_REG_RAX, self.rule)
+            cpu.reg_write(UC_X86_REG_RAX, self.asset_rules.get(rcx, self.rule))
         elif address in self.stubs[1:3]:
             count = 6 if address == self.stubs[1] else 7
             args = [cpu.reg_read(reg) for reg in (UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8, UC_X86_REG_R9)]
@@ -92,6 +98,7 @@ class RestrictionTests(unittest.TestCase):
         elif address == self.stubs[3]:
             self.native_calls += 1
             self.put(VALUE, self.native_selectable, "<B")
+            self.put(VALID_VALUE, self.native_valid, "<B")
 
     def setUp(self):
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -104,7 +111,8 @@ class RestrictionTests(unittest.TestCase):
         self.map(0x100000, 0x20000)
         self.registrations, self.writes, self.lookups, self.forwarded = [], [], [], []
         self.originals, self.assets = {}, {}
-        self.rule, self.native_selectable, self.native_calls = 0, 1, 0
+        self.asset_rules = {}
+        self.rule, self.native_selectable, self.native_valid, self.native_calls = 0, 1, 1, 0
         self.stubs = [0x103000 + i * 16 for i in range(4)]
         for address in (REGISTER, RESOLVE, LOOKUP, SET_BOOL, *self.stubs):
             self.code(address)
@@ -113,6 +121,7 @@ class RestrictionTests(unittest.TestCase):
             self.code(address, bytes.fromhex(prefix))
         for caller, target in ((0x140AA4DEB, TARGETS[0]), (0x140AA4E70, TARGETS[0]),
                                (0x140AA50D4, TARGETS[0]), (0x140B81A85, TARGETS[1]),
+                               *((caller, TARGETS[1]) for caller in SYNC_CALLERS[1:]),
                                (0x140B81E99, TARGETS[2])):
             self.code(caller - 5, b"\xe8" + struct.pack("<i", target - caller))
         at = self.pe.rva_to_offset(0x2941C0)
@@ -135,13 +144,16 @@ class RestrictionTests(unittest.TestCase):
         self.put(ENTITY + 0x90, ITEM)
         self.put(ENTITY + 0xB0, PROPERTY)
         self.put(PROPERTY + 0x38, VALUE)
+        self.put(ENTITY + 0xA8, VALID_PROPERTY)
+        self.put(VALID_PROPERTY + 0x38, VALID_VALUE)
+        self.put(0x144669308, 0)
 
     def roster(self):
         before = bytes(self.cpu.mem_read(ENTITY, 0x100))
         self.call(self.hooks[TARGETS[3]], ENTITY)
         self.assertEqual(self.native_calls, 1)
         self.assertEqual(bytes(self.cpu.mem_read(ENTITY, 0x100)), before,
-                         "preserve validity, ownership, equipped state and other native outputs")
+                         "preserve entity pointers, ownership and equipped state")
         return self.get(VALUE, "<B")
 
     def equipment(self, ui_type, asset_type, offset, child_id=None):
@@ -177,6 +189,22 @@ class RestrictionTests(unittest.TestCase):
         self.assertEqual(self.call(self.hooks[TARGETS[1]], *args, caller=0x140B81A85), 0x987654321)
         self.assertEqual(self.forwarded, [[1, 2, 3, 4, 1, 1]])
 
+    def test_all_network_loadout_syncs_remove_disabled(self):
+        for caller in SYNC_CALLERS:
+            self.call(self.hooks[TARGETS[1]], 1, 2, 3, 4, 0, 0, caller=caller)
+            self.assertEqual(self.forwarded[-1], [1, 2, 3, 4, 0, 1])
+
+    def test_each_network_callsite_is_guarded(self):
+        for caller in SYNC_CALLERS[1:]:
+            with self.subTest(caller=hex(caller)):
+                original = bytes(self.cpu.mem_read(caller - 5, 5))
+                self.code(caller - 5, b"\x90" * 5)
+                self.cpu.ctl_remove_cache(self.install, self.install + 4096)
+                self.registrations.clear()
+                self.call(self.install, 1, 2)
+                self.assertEqual(self.registrations, [(1, 2)])
+                self.code(caller - 5, original)
+
     def test_infantry_preview_preserves_flags(self):
         for flag in (0, 1):
             self.call(self.hooks[TARGETS[1]], 1, 2, 3, 4, 0, flag)
@@ -194,13 +222,14 @@ class RestrictionTests(unittest.TestCase):
             self.assertEqual(self.forwarded[-1], [1, 2, 3, 4, 5, 0, flag])
 
     def test_forbidden_weapon_instance_selection(self):
-        self.equipment(0x144D77620, 0x144F41FC0, 0x38, 11)
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38, 4131)
         self.rule = 1
         self.assertEqual(self.roster(), 0)
-        self.assertEqual(self.writes, [(ENTITY + 0xB0, 0)])
+        self.assertEqual(self.writes, [(ENTITY + 0xA8, 0), (ENTITY + 0xB0, 0)])
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 0)
 
     def test_forbidden_gadget_selection(self):
-        self.equipment(0x144D77620, 0x144F41FC0, 0x38, 12)
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38, 4132)
         self.rule = 2
         self.assertEqual(self.roster(), 0)
 
@@ -260,7 +289,7 @@ class RestrictionTests(unittest.TestCase):
         self.assertEqual(self.roster(), 1)
 
     def test_land_air_vehicle_selection_and_restore(self):
-        self.equipment(0x144D77120, 0x144D549E0, 0x28, 31)
+        self.equipment(0x144D77120, 0x144D549E0, 0x28, 4136)
         for category in (0, 1):
             self.put(ASSET + 0x30, category, "<I")
             self.put(SYNCED + 0xE6 + category, 0, "<B")
@@ -281,12 +310,105 @@ class RestrictionTests(unittest.TestCase):
         self.put(0x14464C1F0, 0)
         self.assertEqual(self.roster(), 1)
 
-    def test_no_selection_output_does_not_write(self):
+    def test_missing_selection_output_still_updates_validity(self):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38)
         self.rule = 1
         self.put(ENTITY + 0xB0, 0)
         self.assertEqual(self.roster(), 1)
-        self.assertFalse(self.writes)
+        self.assertEqual(self.writes, [(ENTITY + 0xA8, 0)])
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 0)
+
+    def test_plain_unlock_and_weapon_unlock_use_base_range(self):
+        for class_id in (432, 439, 446, 449, 450):
+            self.equipment(0x144D77620, 0x144E86660, 0x38)
+            self.typed(ASSET, 0x144E86660, class_id)
+            self.rule = 1
+            self.native_calls = 0
+            self.assertEqual(self.roster(), 0)
+
+    def test_equipped_forbidden_item_invalidates_validity_too(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38)
+        self.rule, self.native_selectable = 1, 0
+        self.assertEqual(self.roster(), 0)
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 0)
+
+    def test_reenabled_item_restores_native_validity(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38)
+        self.rule = 1
+        self.roster()
+        self.rule, self.native_calls = 0, 0
+        self.assertEqual(self.roster(), 1)
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 1)
+
+    def weapon_class(self):
+        self.typed(ITEM, 0x144D776A0)
+        self.put(ITEM + 0x28, 0x1111)
+        self.assets[0x1111] = 0x10F000
+        self.put(0x144669308, 0x110000)
+        self.put(0x110020, 0x110100)
+        self.put(0x110120, 0x110208)
+        self.put(0x110204, 1, "<I")
+        self.put(0x110208, 0x110300)
+        self.put(0x110328, 0x110408)
+        self.put(0x110404, 1, "<I")
+        self.put(0x110408, 0x2222)
+        self.assets[0x2222] = ASSET
+        self.typed(ASSET, 0x144F41FC0)
+        self.put(ASSET + 0xE0, 0x10F000)
+
+    def test_bare_weapon_class_resolves_concrete_unlock(self):
+        self.weapon_class()
+        self.rule = 1
+        self.assertEqual(self.roster(), 0)
+        self.assertIn(ITEM + 0x28, self.lookups)
+        self.assertNotIn(ITEM + 0x38, self.lookups)
+
+    def test_allowed_weapon_class_stays_available(self):
+        self.weapon_class()
+        self.assertEqual(self.roster(), 1)
+
+    def test_mixed_weapon_class_keeps_allowed_variant_available(self):
+        self.weapon_class()
+        self.rule = 1
+        self.put(0x110404, 2, "<I")
+        self.put(0x110418, 0x3333)
+        self.assets[0x3333] = 0x111000
+        self.typed(0x111000, 0x144F41FC0)
+        self.put(0x111000 + 0xE0, 0x10F000)
+        self.asset_rules[0x111000] = 0
+        self.assertEqual(self.roster(), 1)
+
+    def test_unrelated_weapon_class_is_untouched(self):
+        self.weapon_class()
+        self.rule = 1
+        self.put(ASSET + 0xE0, 0x10F100)
+        self.assertEqual(self.roster(), 1)
+
+    def test_bare_class_without_database_is_untouched(self):
+        self.weapon_class()
+        self.rule = 1
+        self.put(0x144669308, 0)
+        self.assertEqual(self.roster(), 1)
+
+    def test_class_database_array_limits(self):
+        self.weapon_class()
+        self.rule = 1
+        self.put(0x110404, 4097, "<I")
+        self.assertEqual(self.roster(), 1)
+
+    def test_incomplete_class_database_keeps_native_state(self):
+        self.weapon_class()
+        self.rule = 1
+        self.put(0x110404, 2, "<I")
+        self.put(0x110418, 0x9999)
+        self.assertEqual(self.roster(), 1)
+
+    def test_missing_class_rule_keeps_native_state(self):
+        self.weapon_class()
+        self.rule = 1
+        self.put(0x110204, 2, "<I")
+        self.put(0x110210, 0)
+        self.assertEqual(self.roster(), 1)
 
     def test_reenabled_weapon_restores_native_selection(self):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38)

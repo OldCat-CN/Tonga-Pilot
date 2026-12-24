@@ -823,7 +823,10 @@ public sealed partial class MainForm
     private bool EnsureRuntimeDllPath()
     {
         var selectedByDialog = false;
-        var path = _paths.FindRuntimeDll(_dllPathBox.Text);
+        var enteredPath = _dllPathBox.Text.Trim();
+        var explicitlySelected = _settings.TongaDllPathExplicit ||
+            (!string.IsNullOrEmpty(enteredPath) && !IsSamePath(enteredPath, _runtimeDllPath));
+        var path = _paths.FindConfiguredRuntimeDll(enteredPath, explicitlySelected);
         if (path is null)
         {
             UiMessageBox.Show(this,
@@ -848,8 +851,8 @@ public sealed partial class MainForm
         _runtimeDllPath = path;
         _dllPathBox.Text = path;
         _settings.TongaDllPath = path;
-        if (selectedByDialog)
-            _settings.TongaDllPathExplicit = true;
+        _settings.TongaDllPathExplicit = selectedByDialog ||
+            (explicitlySelected && IsSamePath(path, enteredPath));
         UpdateDllHashLabel();
         return true;
     }

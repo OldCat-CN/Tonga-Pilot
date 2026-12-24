@@ -125,7 +125,13 @@ public sealed partial class MainForm
         AddPathRow(root, row++, "bfv.exe 路径", _bfvPathBox, _autoFindBfvButton, _browseBfvButton);
 
         _dllPathBox = new UiTextBox { Dock = DockStyle.Fill };
-        _dllPathBox.Leave += (_, _) => UpdateDllHashLabel();
+        _dllPathBox.Leave += (_, _) =>
+        {
+            var enteredPath = _dllPathBox.Text.Trim();
+            if (!IsSamePath(enteredPath, _runtimeDllPath))
+                _settings.TongaDllPathExplicit = !string.IsNullOrEmpty(enteredPath);
+            UpdateDllHashLabel();
+        };
         _useDefaultDllButton = UiFactory.MakeSmallButton("使用默认版本");
         _useDefaultDllButton.Click += (_, _) => UseDefaultDll();
         _browseDllButton = UiFactory.MakeSmallButton("浏览...");
@@ -603,7 +609,7 @@ public sealed partial class MainForm
         return Loc.T("来源: 自定义路径");
     }
 
-    private static bool IsSamePath(string left, string right)
+    private static bool IsSamePath(string? left, string? right)
     {
         if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right))
             return false;

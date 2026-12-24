@@ -111,6 +111,9 @@ public sealed class AppPaths
 
     public static AppPaths Default => new();
 
+    public string? FindConfiguredRuntimeDll(string? savedPath, bool explicitlySelected)
+        => FindRuntimeDll(explicitlySelected ? savedPath : null);
+
     public string? FindRuntimeDll(string? explicitPath = null)
     {
         if (!string.IsNullOrWhiteSpace(explicitPath) && File.Exists(explicitPath))

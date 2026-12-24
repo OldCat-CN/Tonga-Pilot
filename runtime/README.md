@@ -4,9 +4,9 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Tonga.dll` | 9,437,184 字节 | `0BBA5F4C1D1C41C1B49054F36C561B72EC779C26CDCA5393B4B7798D3420A7EA` |
+| `Tonga.dll` | 9,437,696 字节 | `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301` |
 
-1.3.2 在已校验的 GameSettings 运行时之上，通过 `build_restrictions_runtime.py` 追加部署请求过滤和原生名单可选择状态钩子。输入为 9,434,624 字节、SHA-256 `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。补丁保留服务器装备验证和库存存档，只在已定位的部署构造路径剔除禁用装备。具体覆盖范围和边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
+1.3.6 从已校验的 GameSettings 运行时通过 `build_restrictions_runtime.py` 重新生成部署请求过滤和原生名单状态钩子。输入为 9,434,624 字节、SHA-256 `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。步兵过滤覆盖四条已确认的网络提交路径，保留载具与乘员回退过滤。名单按通用 unlock 基类解析具体武器和道具，并补充分类条目判断，同时收紧有效性与可选择输出。服务器验证、库存存档及早期补丁阶段保持不变。具体覆盖范围和边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
 
 - 来源由 [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 基线开始，大小为 9,426,944 字节，SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。依次叠加本仓库 LAN 补丁、`build_talent_reset.py` 专长目标修复、`build_gamesettings_runtime.py` GameSettings 写入与回读，以及 `build_restrictions_runtime.py` 部署限制修复。
 - 补丁内容：新增 `.tglan` 代码节，在 host/client 网络线程入口读取 `%APPDATA%\TONGA\lan-mode.bin`，写入会话密钥/IV 与合成服务器 ID，并跳过 TONGA Rendezvous；未知、过期或不匹配的会话文件会让运行时原样调用原始线程。GameSettings 钩子把 `GameSettings.<SettingName>` 行写入 BFV 的 GameSettings 树，并在 `mainsettings` 的 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类中读取全部 47 个官方设置，其他行交回原路径。构建和验证命令见 `tools/TongaLanPatch/README.md`。

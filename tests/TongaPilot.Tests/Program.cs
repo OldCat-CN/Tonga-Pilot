@@ -667,6 +667,16 @@ internal static partial class Program
                     StringComparison.OrdinalIgnoreCase),
                 "an explicit Tonga.dll path must win");
 
+            var oldRelease = Path.Combine(root, "old-release", "Tonga.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(oldRelease)!);
+            File.WriteAllText(oldRelease, "previous-runtime");
+            Check(paths.FindConfiguredRuntimeDll(oldRelease, false) == paths.LauncherRuntimeDllPath,
+                "an automatically saved old release path must not override the bundled runtime");
+            Check(paths.FindConfiguredRuntimeDll(oldRelease, true) == oldRelease,
+                "a manually chosen old runtime must remain an explicit user choice");
+            Check(paths.FindConfiguredRuntimeDll(Path.Combine(root, "missing.dll"), true) == paths.LauncherRuntimeDllPath,
+                "a missing explicit path keeps the existing bundled fallback");
+
             File.Delete(paths.LauncherRuntimeDllPath);
             Check(string.Equals(paths.FindRuntimeDll(), paths.InstalledRuntimeDllPath, StringComparison.OrdinalIgnoreCase),
                 "missing launcher Tonga.dll should fall back to %APPDATA%");

@@ -312,7 +312,15 @@ internal sealed class LauncherTabControl : Panel
             g.FillRectangle(brush, rect);
         }
 
-        using var font = new Font(Font.FontFamily, Font.Size + 5f, FontStyle.Bold, GraphicsUnit.Point);
+        var scale = Math.Max(1f, DeviceDpi / 96f);
+        var basePixelSize = Font.Unit == GraphicsUnit.Pixel
+            ? Font.Size
+            : Font.SizeInPoints * (96f / 72f) * scale;
+        using var font = new Font(
+            Font.FontFamily,
+            basePixelSize + 5f * (96f / 72f) * scale,
+            FontStyle.Bold,
+            GraphicsUnit.Pixel);
         var text = left ? "‹" : "›";
         TextRenderer.DrawText(
             g,

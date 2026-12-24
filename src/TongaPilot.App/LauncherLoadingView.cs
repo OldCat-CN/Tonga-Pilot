@@ -26,10 +26,10 @@ internal sealed class LauncherLoadingView : Control
     // All layout constants below are in 96-DPI design units. The view scales
     // geometry AND text with the same explicit UI scale (passed in from the
     // main window) so 125%/150%/200% rendering keeps the 100% design
-    // proportions. Text uses pixel-unit fonts derived from the UiTheme design
-    // tokens; point-unit fonts are resolved by GDI+ against the system DPI
-    // instead of the window's DeviceDpi, which made splash text render at the
-    // primary monitor's scale on a lower-DPI secondary monitor.
+    // proportions. Text uses pixel-unit fonts derived from the shared UiFonts
+    // design tokens; point-unit fonts are resolved by GDI+ against the system
+    // DPI instead of the window's DeviceDpi, which made splash text render at
+    // the primary monitor's scale on a lower-DPI secondary monitor.
     private const float TitleX = 149f;
     private const float TitleY = 51f;
     private const float IconX = 40f;
@@ -369,11 +369,11 @@ internal sealed class LauncherLoadingView : Control
     {
         public ScaledFonts(float uiScale)
         {
-            Tagline = Create(UiTheme.TechBoldFont, uiScale);
-            Title = Create(UiTheme.LoadingTitleFont, uiScale);
-            Version = Create(UiTheme.DisplaySmallFont, uiScale);
-            Subtitle = Create(UiTheme.SubtitleFont, uiScale);
-            Footer = Create(UiTheme.TechFont, uiScale);
+            Tagline = UiFonts.CreatePixelFont(UiFontKind.TechBold, uiScale);
+            Title = UiFonts.CreatePixelFont(UiFontKind.LoadingTitle, uiScale);
+            Version = UiFonts.CreatePixelFont(UiFontKind.DisplaySmall, uiScale);
+            Subtitle = UiFonts.CreatePixelFont(UiFontKind.Subtitle, uiScale);
+            Footer = UiFonts.CreatePixelFont(UiFontKind.Tech, uiScale);
         }
 
         public Font Tagline { get; }
@@ -381,13 +381,6 @@ internal sealed class LauncherLoadingView : Control
         public Font Version { get; }
         public Font Subtitle { get; }
         public Font Footer { get; }
-
-        private static Font Create(Font designFont, float uiScale)
-            => new(
-                designFont.FontFamily,
-                designFont.SizeInPoints * (96f / 72f) * uiScale,
-                designFont.Style,
-                GraphicsUnit.Pixel);
 
         public void Dispose()
         {

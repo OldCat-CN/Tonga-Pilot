@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 1.2.7（开发版本，最新 release 为 1.1.7）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 1.2.8（开发版本，最新 release 为 1.1.7）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -320,7 +320,7 @@
 
 - HUD / Sci-Fi FUI 主题：近黑蓝底、霓虹青蓝、1px 切角卡片/按钮、角标和边缘刻度。
 - 颜色、字号、按钮规格、输入高度集中在 `UiTheme`；普通按钮为自绘 `UiButton`，窗口控制为 `UiWindowButton`。
-- 字体：正文字体 Microsoft YaHei UI，技术标记/等宽字体 Consolas，标题 Bahnschrift。
+- 字体：正文字体 Microsoft YaHei UI，技术标记/等宽字体 Consolas，标题 Bahnschrift。1.2.8 起主界面、页面、对话框、自绘控件和启动页统一使用 `UiFonts` 按当前显示器 `DeviceDpi` 生成的像素字体集：`UiTheme` 的字号属性返回当前活动显示器的 `GraphicsUnit.Pixel` 字体，96-DPI 点字体仅保留在 `UiFonts` 内作为设计模板；`MainForm`、`HudDialog`、`LaunchMethodMenu` 在启动、激活和 `DpiChanged` 时维护活动 DPI，`UiTheme.ApplyToPage` 和 `MainForm` 递归刷新控件树字体。不要再把点字体直接赋给控件或用于几何测量，也不要在自绘控件中新建点字体；独立加载线程继续从同一设计 token 生成像素字体。
 - 全局背景图由 `LauncherBackdrop` 绘制并缓存；页面透明，HUD 叠加网格/扫描线/角标/刻度。背景缓存于完整窗口显示后按最终 DPI 客户区尺寸在后台生成；绘制时只从缓存复制 `Graphics` 当前可见脏区。0.13.1 起，实时拉伸期间先按新客户区比例从旧缓存生成一次低开销预览并复用，停止拖动后由 `MainForm.Chrome.cs` 在后台按最终尺寸重建并替换缓存，避免每个 `WM_SIZE` 都在 UI 线程同步执行高开销的整窗渲染；最终背景生成改用默认合成质量（不再使用会令整窗渐变耗时数百毫秒的 `HighQuality` 合成），预览缓冲区可跨尺寸复用。
 - 0.13.1 起主窗口在普通绘制和交互拉伸期间不保持 `WS_EX_COMPOSITED`。整窗离屏合成会在拉伸时重绘所有子窗口，实测帧耗时显著高于逐控件双缓冲；普通状态改为通过 `UiTheme.EnableDoubleBuffering` 为页面、透明布局容器、标签、按钮和自绘控件启用 WinForms 双缓冲（原生输入框、下拉框和列表保留自身绘制路径），并在 `OnResize` 只安排背景缓存刷新。1.2.1 起，`MainForm.SelectTab` 和功能页解锁/锁定批次只在切换期间临时启用 `WS_EX_COMPOSITED`，经 `SetWindowLongPtr`/`SetWindowPos(SWP_FRAMECHANGED)` 生效，并在 `Application.Idle`（本批失效均已绘制后）移除，避免子控件分步上屏，同时不把整窗合成成本带到拉伸循环。页面切换显式使新页面整棵子树失效，标签容器只重绘自身而不再次失效子树；功能页解锁/锁定批量暂停布局并整窗失效。0.8.2 修复的 150% DPI 下解锁/切页后控件补画问题继续通过上述失效逻辑覆盖。
 - 1.2.3 起交互拉伸性能：`UiInteractiveResize` 跟踪 `WM_ENTERSIZEMOVE`/`WM_EXITSIZEMOVE`。多行 `UiTextBox` 在拖动期间保持内部原生 EDIT 的旧 bounds，不触发自动换行和滚动条重排，拖动结束后一次性布局；单行文本框仍实时调整内部 EDIT。`CardOverlayCache` 在拉伸时允许按相同样式从最近的精确缓存缩放生成临时预览，所有 `LauncherCardPanel` 及 `CachedSurfacePainter` 的透明子控件共享此路径；交互结束后清理预览并失效卡片，恢复按当前尺寸/DPI 的精确位图。原生 EDIT 仍不使用 WinForms 双缓冲，不得把多行文本的稳定显示重新改成每帧 resize 内部窗口。

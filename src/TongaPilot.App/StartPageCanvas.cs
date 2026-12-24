@@ -151,6 +151,14 @@ internal sealed class StartPageCanvas : Control
         Invalidate();
     }
 
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+        UiFonts.SetActiveDpi(DeviceDpi);
+        Relayout();
+        Invalidate();
+    }
+
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);

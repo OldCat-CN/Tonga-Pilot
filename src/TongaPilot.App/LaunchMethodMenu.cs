@@ -52,6 +52,7 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
         bool steamAvailable,
         string? customUri)
     {
+        UiFonts.SetActiveDpi(ownerDpi);
         _scale = Math.Max(1f, ownerDpi / 96f);
         _current = current;
         _steamAvailable = steamAvailable;
@@ -59,6 +60,7 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
         CustomUri = _initialCustomUri;
 
         AutoScaleMode = AutoScaleMode.None;
+        Font = UiTheme.BodyFont;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;

@@ -30,6 +30,8 @@ internal sealed class HudDialog : Form
 
     public HudDialog(IWin32Window? owner, string title, Size clientSize, Color? accent = null)
     {
+        if (owner is Control ownerControl)
+            UiFonts.SetActiveDpi(ownerControl.DeviceDpi);
         _accent = accent ?? UiTheme.Accent;
         AppIcon.Apply(this);
         Text = title;
@@ -49,6 +51,18 @@ internal sealed class HudDialog : Form
         Padding = new Padding(8);
         DoubleBuffered = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        DpiChanged += (_, _) =>
+        {
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
+        };
+        Activated += (_, _) =>
+        {
+            if (DeviceDpi == UiFonts.ActiveDpi)
+                return;
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
+        };
 
         var root = new TableLayoutPanel
         {
@@ -125,6 +139,13 @@ internal sealed class HudDialog : Form
             if (DialogResult == DialogResult.None)
                 DialogResult = DefaultCloseResult;
         };
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
     }
 
     protected override void OnPaint(PaintEventArgs e)

@@ -197,8 +197,16 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
+        Activated += (_, _) =>
+        {
+            if (DeviceDpi == UiFonts.ActiveDpi)
+                return;
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
+        };
         DpiChanged += (_, _) =>
         {
+            UiFonts.SetActiveDpi(DeviceDpi);
             if (!_shellInitialized)
             {
                 // WinForms applies its own WM_DPICHANGED bounds after the
@@ -213,6 +221,7 @@ public sealed partial class MainForm : Form, ILauncherHost
                 return;
             }
 
+            UiFonts.ApplyToTree(this);
             _pages.NotifyDpiChanged();
             UpdateMaximizedBounds();
             SchedulePagePrewarm();
@@ -222,6 +231,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
         if (!_shellInitialized)
             ApplyLoadingWindowMetrics();
     }
@@ -933,6 +944,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             AutoScaleDimensions = new SizeF(96F, 96F);
             PerformAutoScale();
             ResumeLayout(true);
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
             PerformLayout();
             if (WindowState == FormWindowState.Normal)
                 CenterToScreen();
@@ -1055,6 +1068,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         // Make sure the compact window size survived initial DPI handling. This
         // window is the taskbar entry; the visible loading window is hosted by
         // its own STA thread and uses the same bounds.
+        UiFonts.SetActiveDpi(DeviceDpi);
         ApplyLoadingWindowMetrics();
         try
         {

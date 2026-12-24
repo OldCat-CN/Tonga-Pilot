@@ -310,9 +310,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
                     ? Loc.T("提交未知")
                     : ShortCommit(_installedCommit);
         _localValue.Text = local;
-        _localValue.Font = _installed && !_unavailable && _installedCommit is not null
-            ? UiTheme.MonoValueFont
-            : UiTheme.BodyFont;
+        _localValue.Font = LocalValueFont;
         _localValue.ForeColor = _unavailable || !_installed
             ? UiTheme.TextMuted
             : _installedCommit is null
@@ -320,7 +318,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
                 : UiTheme.TextPrimary;
 
         _latestValue.Text = _latestCommit is null ? "—" : ShortCommit(_latestCommit);
-        _latestValue.Font = _latestCommit is null ? UiTheme.BodyFont : UiTheme.MonoValueFont;
+        _latestValue.Font = LatestValueFont;
         _latestValue.ForeColor = _latestCommit is null ? UiTheme.TextMuted : UiTheme.TextPrimary;
         _toolTip.SetToolTip(_localValue, _installedCommit is null
             ? string.Empty
@@ -350,6 +348,14 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         NotifyCanvasStateChanged();
     }
 
+    private Font LocalValueFont =>
+        _installed && !_unavailable && _installedCommit is not null
+            ? UiTheme.MonoValueFont
+            : UiTheme.BodyFont;
+
+    private Font LatestValueFont =>
+        _latestCommit is null ? UiTheme.BodyFont : UiTheme.MonoValueFont;
+
     private void NotifyCanvasStateChanged() => StateChanged?.Invoke(this, EventArgs.Empty);
 
     internal float MeasureCanvas(float width, float scale)
@@ -364,8 +370,8 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
 
         var infoHeight = Math.Max(
             Math.Max(
-                TextRenderer.MeasureText(_localValue.Text, _localValue.Font).Height,
-                TextRenderer.MeasureText(_latestValue.Text, _latestValue.Font).Height),
+                TextRenderer.MeasureText(_localValue.Text, LocalValueFont).Height,
+                TextRenderer.MeasureText(_latestValue.Text, LatestValueFont).Height),
             TextRenderer.MeasureText(Loc.T("本机"), UiTheme.BodyFont).Height);
         var statusHeight = Math.Max(
             TextRenderer.MeasureText(_statusLabel.Text, UiTheme.BodyFont).Height,
@@ -415,8 +421,8 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
 
         var infoHeight = Math.Max(
             Math.Max(
-                TextRenderer.MeasureText(_localValue.Text, _localValue.Font).Height,
-                TextRenderer.MeasureText(_latestValue.Text, _latestValue.Font).Height),
+                TextRenderer.MeasureText(_localValue.Text, LocalValueFont).Height,
+                TextRenderer.MeasureText(_latestValue.Text, LatestValueFont).Height),
             TextRenderer.MeasureText(Loc.T("本机"), UiTheme.BodyFont).Height);
         _canvasInfo = new RectangleF(
             content.Left,
@@ -491,7 +497,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         DrawSingleLine(
             graphics,
             _localValue.Text,
-            _localValue.Font,
+            LocalValueFont,
             new RectangleF(localValueX, info.Top, Math.Max(0f, info.Width / 2f - (localValueX - info.Left)), info.Height),
             _localValue.ForeColor);
 
@@ -507,7 +513,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         DrawSingleLine(
             graphics,
             _latestValue.Text,
-            _latestValue.Font,
+            LatestValueFont,
             new RectangleF(latestValueX, info.Top, Math.Max(0f, info.Right - latestValueX), info.Height),
             _latestValue.ForeColor);
 

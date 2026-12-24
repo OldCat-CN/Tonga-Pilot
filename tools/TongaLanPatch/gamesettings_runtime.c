@@ -15,11 +15,21 @@
  * the room-settings wrapper at 0x18090C000. The patched callers enter this
  * hook first. Known GameSettings keys are written directly into the runtime
  * tree; every other line calls the original wrapper unchanged.
+ *
+ * The same stage also extends TONGA's mainsettings JSON so the launcher can
+ * read Compass, Transport and Water back from the GameSettings tree. The
+ * getter's serializer call at 0x180277382 is redirected to
+ * settings_readback_hook, which adds misc/compass and vehicles/transport/water
+ * to the JSON object before calling the original serializer at 0x180012AE0.
+ * TONGA's JSON object operator[] helper is at 0x18000A660. Existing JSON
+ * booleans use tag 4 at offset +0 and the value at +8.
  */
 typedef unsigned char *Object;
 typedef unsigned long long Address;
 typedef int (*RoomSettingsFn)(void *, const char *, const char *, Address);
 extern int original_room_settings(void *, const char *, const char *, Address);
+extern void *json_at(void *root, const char *key);
+extern void original_json_serialize(void *destination, void *root);
 
 static int compare_key(const char *a, const char *b) {
     for (;;) {
@@ -161,4 +171,37 @@ int gamesettings_hook(void *root, const char *name, const char *value, Address f
     if (!is_gamesettings(name))
         return original_room_settings(root, name, value, flags);
     return gamesettings_apply(name, value, 0x1446690e0ULL, 0x144669070ULL, 0x1446690a8ULL);
+}
+
+static int read_bool_setting(const char *name) {
+    Object location = find_value(0x1446690e0ULL, name);
+    return location ? (*(unsigned char *)location != 0) : 0;
+}
+
+static void set_json_bool(Object root, const char *group, const char *field, int value) {
+    Object settings;
+    Object parent;
+    Object item;
+
+    /* mainsettings object: {"settings":{"misc":{...},"vehicles":{...}},...} */
+    settings = (Object)json_at(root, "settings");
+    if (!settings) return;
+    parent = (Object)json_at(settings, group);
+    if (!parent) return;
+    item = (Object)json_at(parent, field);
+    if (!item) return;
+
+    *(unsigned char *)item = 4; /* TONGA JSON bool tag */
+    *(unsigned long long *)(item + 8) = value ? 1ULL : 0ULL;
+}
+
+void settings_readback_hook(void *destination, void *root) {
+    set_json_bool(root, "misc", "compass",
+                  read_bool_setting("GameSettings.EnableCompass"));
+    set_json_bool(root, "vehicles", "transport",
+                  read_bool_setting("GameSettings.Vehicle_AllowTransportLand") &&
+                  read_bool_setting("GameSettings.Vehicle_AllowTransportSea"));
+    set_json_bool(root, "vehicles", "water",
+                  read_bool_setting("GameSettings.Vehicle_AllowCombatSea"));
+    original_json_serialize(destination, root);
 }

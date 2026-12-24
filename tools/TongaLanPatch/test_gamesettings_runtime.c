@@ -33,6 +33,17 @@ int original_room_settings(void *root, const char *name, const char *value, Addr
     return 7;
 }
 
+void *json_at(void *root, const char *key) {
+    (void)root;
+    (void)key;
+    return 0;
+}
+
+void original_json_serialize(void *destination, void *root) {
+    (void)destination;
+    (void)root;
+}
+
 static int check(int condition, const char *label) {
     if (!condition) {
         printf("FAIL: %s\n", label);

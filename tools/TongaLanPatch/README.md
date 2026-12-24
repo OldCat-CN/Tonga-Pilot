@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复和 GameSettings 写入钩子的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复和 GameSettings 写入/回读钩子的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读。
 
 ## 基线
 
@@ -10,8 +10,8 @@
 - LAN 阶段的输出也是专长修复的输入，取自 0.25.1 提交 `b8ff473` 的 `runtime/Tonga.dll`，9,427,968 字节，SHA-256 为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`。
 - 两阶段（LAN + 专长重置）的中间输出为 **9,430,528** 字节，SHA-256：
   `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`。
-- 追加 GameSettings 写入钩子后的最终输出为 **9,431,552** 字节，SHA-256：
-  `E7E4AB0B939D8BFEDFF45232D2D2205F730F5C8F49285F375B080F9C94F71E9E`。
+- 追加 GameSettings 写入与 `mainsettings` 回读钩子后的最终输出为 **9,432,064** 字节，SHA-256：
+  `C8F5114A0D24817DC2FE0DE6061E9D709EC6902DD984B3AD7DF37A32A793CC3C`。
 
 ## LAN 补丁行为
 
@@ -82,14 +82,15 @@ python -B tools/TongaLanPatch/test_talent_reset.py
 
 独立测试在隔离的模拟器中执行 DLL 的注册、首次绑定、重置及配装回调，使用合成数据并模拟原请求处理、画面重绘和文件存储。27 项测试涵盖首件武器和载具、两件有效装备间双向切换、空缓存、取消、重建、冲突和失效引用。逐字节比较整个模拟库存，并核对交给存档的装备和槽位。测试不启动游戏，不读写真实配装。
 
-### 1.2.7 GameSettings 写入
+### 1.2.7/1.2.9 GameSettings 写入与回读
 
-第三阶段以两阶段输出（9,430,528 字节、SHA-256 `03A2996C...`）为输入，向 `.tglan` 末尾追加 `gamesettings_runtime.c`，并把两个 `serversettings`/`consolecmd` 公共执行路径的 `lea` 加载点改写为 `gamesettings_hook`：
+第三阶段以两阶段输出（9,430,528 字节、SHA-256 `03A2996C...`）为输入，向 `.tglan` 末尾追加 `gamesettings_runtime.c`，并把两个 `serversettings`/`consolecmd` 公共执行路径的 `lea` 加载点改写为 `gamesettings_hook`，同时把 `mainsettings` getter 的序列化调用改为 `settings_readback_hook`：
 
 - 设置执行路径的两个 `lea` 调用点（RVA `0x286A1F`、`0x28BE5A`）原来都指向 RVA `0x90C000` 的公共包装函数；现在指向 `.tglan` 中的钩子。非 `GameSettings.` 键仍调用原包装函数 `0x90C000`。
 - BFV 的 GameSettings 树：bool `0x1446690E0`、int `0x144669070`、float `0x1446690A8`；根在 `+0x18`，节点左/右指针在 `+0x00/+0x08`，键名在 `+0x20`，值在 `+0x28`。这些树按**降序**字符串顺序排列，查找时必须让更小的查询键走右子树。
 - 钩子只接管前缀为 `GameSettings.` 的行，按 bool、int、float 顺序在树中查找已有节点并写入解析后的值；找不到则返回失败，不向树中插入未知键。值支持布尔、整数和十进制/指数浮点。
-- 该阶段的注入代码直接使用上述 BFV 绝对地址，不产生 PE 绝对重定位；`build_gamesettings_runtime.py` 将 `.tglan` 的虚拟大小和原始大小扩展到 0x11A0/0x1200，并更新 `SizeOfCode` 与 `SizeOfImage`（0x910000）。
+- 回读：`mainsettings` getter 在 RVA `0x277382` 调用 JSON 序列化器（原目标 RVA `0x180012AE0`）；现在先进入 `settings_readback_hook`。钩子用 TONGA 的 JSON 对象访问器（RVA `0x18000A660`）在 `settings/misc` 添加 `compass`、在 `settings/vehicles` 添加 `transport` 和 `water`，再调用原序列化器。`transport` 取 `Vehicle_AllowTransportLand` 与 `Vehicle_AllowTransportSea` 的逻辑与；布尔节点按 TONGA JSON 的 `+0x00` 类型标签 4、`+0x08` 值写入。
+- 该阶段的注入代码直接使用上述 BFV 绝对地址，不产生 PE 绝对重定位；`build_gamesettings_runtime.py` 将 `.tglan` 的虚拟大小和原始大小扩展到 0x13B0/0x1400，并更新 `SizeOfCode` 与 `SizeOfImage`（0x910000）。
 - 构建命令（使用 w64devkit GCC 14.2.0；基础文件需保留在未覆盖的位置）：
 
 ```powershell
@@ -108,9 +109,9 @@ gcc -O2 -mno-red-zone -fno-stack-protector -fno-ident `
 .\test_gamesettings_runtime.exe
 ```
 
-预期输出 `runtime GameSetting hook tests passed`。测试覆盖降序多节点查找、bool/int/float 写入、缺失键拒绝，以及非 GameSettings 键回退到原包装函数。
+预期输出 `runtime GameSetting hook tests passed`。测试覆盖降序多节点查找、bool/int/float 写入、缺失键拒绝，以及非 GameSettings 键回退到原包装函数；回读钩子额外通过构建工具的回读目标校验和 BFV 实机 `mainsettings` 值核对。
 
-GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName`/`SettingType` 为准；本目录的 49 个镜像节点均已与该资产清单核对。构建工具会校验基础哈希、两个调用点的原始字节、最终 PE 布局和调用目标回读。
+GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName`/`SettingType` 为准；本目录的 49 个镜像节点均已与该资产清单核对。构建工具会校验基础哈希、两个设置调用点与 `mainsettings` 序列化调用点的原始字节、最终 PE 布局和全部调用目标回读。
 
 ## 离线桩测试
 
@@ -133,7 +134,7 @@ tools\TongaLanPatch\test_lan_runtime.exe
 
 ## 离线验证范围
 
-- 离线验证覆盖：基线哈希校验、输出 PE 结构、`.tglan` 节、两个 LAN `lea` 目标、两个设置执行 `lea` 目标、无新增绝对重定位、C 桩的 host/client/回退/过期/目标匹配逻辑，以及 GameSettings 降序树、bool/int/float 写入和回退逻辑；`.tglan` 虚拟/原始节大小、`SizeOfCode`、`SizeOfImage` 和最终调用目标会由 `build_gamesettings_runtime.py` 回读。
+- 离线验证覆盖：基线哈希校验、输出 PE 结构、`.tglan` 节、两个 LAN `lea` 目标、两个设置执行 `lea` 目标、无新增绝对重定位、C 桩的 host/client/回退/过期/目标匹配逻辑，以及 GameSettings 降序树、bool/int/float 写入和回退逻辑；`.tglan` 虚拟/原始节大小、`SizeOfCode`、`SizeOfImage`、两个设置调用点和 `mainsettings` 序列化调用目标会由 `build_gamesettings_runtime.py` 回读。
 - `.tglan` 代码未生成 `.pdata`/`.xdata`；专长重置会调用游戏原有处理函数，若发生跨帧异常展开可能缺少栈展开信息。
 - 该补丁依赖 V9 的具体 RVA 和 BFV GameSettings 树地址；升级基线或 BFV 版本时必须重新逆向确认 `root`、session、worker、导入槽位、GameSettings 树/节点布局与字符串排序，并同步更新 `build_lan_runtime.py`、`build_talent_reset.py` 和 `build_gamesettings_runtime.py` 中的常量。GameSettings 节点名和类型同时以 `Gameplay/GameRemixerDatabase` 的资产清单核对。
 

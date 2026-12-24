@@ -245,7 +245,7 @@ public static class ServerSettingsCatalog
         Bool("SyncedSoldierSettings.AimAssistRotationEnabled", Other, "瞄准辅助自动旋转", "", "",
             defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedSoldierSettings.AimAssistSlowdownEnabled", Other, "瞄准辅助减速", "misc", "aim assist slowdown", true),
-        Bool("Official.Other.Compass", Other, "指南针", "", "", defaultBoolean: true,
+        Bool("Official.Other.Compass", Other, "指南针", "misc", "compass", defaultBoolean: true,
             rawKey: "GameSettings.EnableCompass"),
         Bool("SyncedGame.EnableFriendlyFire", Other, "友军伤害", "misc", "friendly fire"),
         Bool("BFServer.EnableKillCam", Other, "击杀镜头", "misc", "kill cam", true),
@@ -276,9 +276,9 @@ public static class ServerSettingsCatalog
         // Official Vehicles (BFV order).
         Bool("SyncedBFSettings.EnableAirVehicles", Vehicles, "空中载具", "vehicles", "air vehicles", true),
         Bool("SyncedBFSettings.EnableLandVehicles", Vehicles, "地面载具", "vehicles", "land vehicles", true),
-        Bool("Official.Vehicles.Transport", Vehicles, "运输载具", "", "", defaultBoolean: true,
+        Bool("Official.Vehicles.Transport", Vehicles, "运输载具", "vehicles", "transport", defaultBoolean: true,
             rawKey: "GameSettings.Vehicle_AllowTransportLand"),
-        Bool("Official.Vehicles.Water", Vehicles, "水上载具", "", "", defaultBoolean: true,
+        Bool("Official.Vehicles.Water", Vehicles, "水上载具", "vehicles", "water", defaultBoolean: true,
             rawKey: "GameSettings.Vehicle_AllowCombatSea"),
 
         // Official Weapons. BFV has separate Semi-Auto and Self Loading rifle

@@ -1959,7 +1959,7 @@ internal static partial class Program
               ServerSettingsCatalog.Extensions.Count == 5,
             "supported/official/extension catalog counts are wrong");
         Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52 &&
-              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 32 &&
+              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 35 &&
               ServerSettingsCatalog.Supported.All(definition => definition.RawKey is not null),
             "supported server settings keys and runtime fields must be unique");
         Check(definitions.Where(definition => !definition.IsSupported).All(definition => definition.RuntimeKey is null),
@@ -1995,21 +1995,23 @@ internal static partial class Program
         var compass = ServerSettingsCatalog.ById["Official.Other.Compass"];
         Check(compass.IsSupported &&
               compass.IsOfficial &&
-              compass.RuntimeKey is null &&
+              compass.RuntimeKey == "misc/compass" &&
               compass.RawKey == "GameSettings.EnableCompass" &&
-              !compass.HasRuntimeReadback,
-            "Compass must use the verified GameSetting key without structured readback");
+              compass.HasRuntimeReadback,
+            "Compass must use the verified GameSetting key and mainsettings readback field");
         var transport = ServerSettingsCatalog.ById["Official.Vehicles.Transport"];
         var water = ServerSettingsCatalog.ById["Official.Vehicles.Water"];
         Check(transport.IsSupported && transport.RawKey == "GameSettings.Vehicle_AllowTransportLand" &&
+              transport.RuntimeKey == "vehicles/transport" &&
               ServerSettingsCatalog.GameSettingKeysFor(transport).SequenceEqual(new[]
               {
                   "GameSettings.Vehicle_AllowTransportLand",
                   "GameSettings.Vehicle_AllowTransportSea"
               }) &&
               water.IsSupported && water.RawKey == "GameSettings.Vehicle_AllowCombatSea" &&
+              water.RuntimeKey == "vehicles/water" &&
               ServerSettingsCatalog.GameSettingKeysFor(water).SequenceEqual(new[] { "GameSettings.Vehicle_AllowCombatSea" }),
-            "Transport and Water must use their verified GameSetting nodes");
+            "Transport and Water must use their verified GameSetting nodes and readback fields");
         Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"].IsMappingUnverified,
@@ -2186,6 +2188,7 @@ internal static partial class Program
                     ["hud"] = false,
                     ["3d spotting"] = true,
                     ["disable pre-round"] = true,
+                    ["compass"] = true,
                     ["behemoths"] = true,
                     ["unknown setting"] = 3
                 },
@@ -2207,7 +2210,9 @@ internal static partial class Program
                 ["vehicles"] = new JsonObject
                 {
                     ["land vehicles"] = false,
-                    ["air vehicles"] = true
+                    ["air vehicles"] = true,
+                    ["transport"] = true,
+                    ["water"] = false
                 },
                 ["kits"] = new JsonObject
                 {
@@ -2235,6 +2240,13 @@ internal static partial class Program
               !singleAction &&
               !snapshot.Has(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"]),
             "BFV rifle runtime fields were mapped to the wrong raw keys");
+        Check(snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Other.Compass"], out var compassReadback) &&
+              compassReadback &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Transport"], out var transportReadback) &&
+              transportReadback &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Water"], out var waterReadback) &&
+              !waterReadback,
+            "Compass/Transport/Water runtime readback fields were not parsed");
         Check(snapshot.UnknownFields.Any(field => field.Contains("misc/unknown setting", StringComparison.Ordinal)) &&
               snapshot.UnknownFields.Any(field => field.Contains("extra/x", StringComparison.Ordinal)),
             "unknown runtime settings were not retained");

@@ -1,4 +1,4 @@
-"""Build the BFV Community Games GameSetting write hook on the current runtime."""
+"""Build the BFV GameSettings write and mainsettings readback runtime stage."""
 import argparse
 import hashlib
 import struct
@@ -10,6 +10,9 @@ from build_lan_runtime import Coff, PE, align, compile_payload
 BASE_SIZE = 9_430_528
 BASE_SHA256 = "03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817"
 ORIGINAL_ROOM_SETTINGS = 0x90C000
+JSON_AT = 0x00A660
+ORIGINAL_JSON_SERIALIZE = 0x012AE0
+READBACK_SERIALIZE_CALL = 0x277382
 PATCH_SITES = (0x286A1F, 0x28BE5A)
 SECTION_NAME = ".tglan"
 SECTION_VA = 0x90E000
@@ -42,9 +45,16 @@ def build(base: Path, output: Path, gcc: str):
         (s for s in coff.symbols.values() if s[0] == "gamesettings_hook"),
         None,
     )
-    if symbol_entry is None:
-        raise ValueError("Missing gamesettings_hook payload symbol")
+    readback_symbol = next(
+        (s for s in coff.symbols.values() if s[0] == "settings_readback_hook"),
+        None,
+    )
+    if symbol_entry is None or readback_symbol is None:
+        raise ValueError("Missing GameSettings payload symbols")
     _, entry, text_index = symbol_entry
+    _, readback_entry, readback_section = readback_symbol
+    if readback_section != text_index:
+        raise ValueError("Readback hook is not in the payload text section")
     text = coff.sections[text_index]
     if any(kind != 4 for _, _, kind in text["relocations"]):
         raise ValueError("Expected only image-relative calls and references")
@@ -53,7 +63,7 @@ def build(base: Path, output: Path, gcc: str):
         None,
     )
     if rdata_index is None:
-        raise ValueError("Missing float constant paragraph")
+        raise ValueError("Missing constant data paragraph")
     rdata = coff.sections[rdata_index]
 
     offset = align(section["vsize"], 16)
@@ -61,7 +71,11 @@ def build(base: Path, output: Path, gcc: str):
     rdata_rva = code_rva + align(len(text["data"]), 16)
     linked = coff.link(
         {text_index: code_rva, rdata_index: rdata_rva},
-        {"original_room_settings": ORIGINAL_ROOM_SETTINGS},
+        {
+            "original_room_settings": ORIGINAL_ROOM_SETTINGS,
+            "json_at": JSON_AT,
+            "original_json_serialize": ORIGINAL_JSON_SERIALIZE,
+        },
     )
     payload = linked[text_index].ljust(align(len(text["data"]), 16), b"\0") + linked[rdata_index]
     size = offset + len(payload)
@@ -82,27 +96,47 @@ def build(base: Path, output: Path, gcc: str):
         struct.pack_into("<I", data, pe.opt + 56, new_image_size)
 
     hook_rva = code_rva + entry
+    readback_hook_rva = code_rva + readback_entry
     for site in PATCH_SITES:
         offset = pe.rva_to_offset(site)
         if data[offset:offset + 3] != b"\x48\x8d\x05":
             raise ValueError(f"Unexpected room-settings call site at {site:#x}")
         struct.pack_into("<i", data, offset + 3, hook_rva - (site + 7))
 
+    call_offset = pe.rva_to_offset(READBACK_SERIALIZE_CALL)
+    if data[call_offset] != 0xE8:
+        raise ValueError("Unexpected mainsettings serializer call site")
+    original_target = READBACK_SERIALIZE_CALL + 5 + struct.unpack_from(
+        "<i", data, call_offset + 1
+    )[0]
+    if original_target != ORIGINAL_JSON_SERIALIZE:
+        raise ValueError("Unexpected mainsettings serializer target")
+    struct.pack_into(
+        "<i",
+        data,
+        call_offset + 1,
+        readback_hook_rva - (READBACK_SERIALIZE_CALL + 5),
+    )
+
     output.write_bytes(data)
     print(f"{len(data)} bytes, SHA-256 {hashlib.sha256(data).hexdigest().upper()}")
 
-    # Validate the final PE mapping and both call-site targets.
+    # Validate the final PE mapping and all patched call-site targets.
     final = PE(data)
     final_section = final.sections[-1]
     if final_section["vsize"] != size or final_section["size"] != raw_size:
         raise ValueError("Written section header does not match the payload")
-    if hook_rva != code_rva + entry:
+    if hook_rva != code_rva + entry or readback_hook_rva != code_rva + readback_entry:
         raise ValueError("Hook RVA mismatch")
     for site in PATCH_SITES:
         at = final.rva_to_offset(site)
         target = site + 7 + struct.unpack_from("<i", data, at + 3)[0]
         if target != hook_rva:
             raise ValueError(f"Patch site {site:#x} does not target the hook")
+    at = final.rva_to_offset(READBACK_SERIALIZE_CALL)
+    target = READBACK_SERIALIZE_CALL + 5 + struct.unpack_from("<i", data, at + 1)[0]
+    if target != readback_hook_rva:
+        raise ValueError("Main settings serializer does not target the readback hook")
 
 
 if __name__ == "__main__":

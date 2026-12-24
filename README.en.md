@@ -49,7 +49,6 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **LAN play**: Create, discover, and join LAN rooms on the same private IPv4 subnet. The host can change live settings, start a map, restart the round, manage players (switch sides/kick), and close the room.
 - **Bot count management**: Add or remove multiple bots at once within a room. Target options are “Balance teams”, “Allies”, or “Axis”. A specific faction only adjusts that team; when adding, each team can have at most 32 players, including human players.
 - **Bot plugin status and updates**: Install, uninstall, and update the bot plugin with one click; custom bot plugin repositories are supported.
-- **Launcher automatic updates**: The right side of the Start page shows the update time of the latest Release and displays release notes in Simplified Chinese or English according to the selected interface language; when a version has no notes in that language, the available original text is shown with a notice. Updates are checked on startup and can be checked manually; the settings page configures the update repository and automatic startup checks. Fully exit Battlefield V before updating. After download and verification, the launcher closes, replaces the launcher files and bundled `Tonga.dll`, and restarts automatically; on failure the existing files are kept or restored. Launcher settings/logs, the `bots\` plugin directory, the game directory, and `%APPDATA%\TONGA` are not modified.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Bot behavior tuning**: Provides 20 visual controls that can adjust both teams together or one team at a time; all sliders start at their default midpoint. After updating and installing the integrated plugin and creating a new hosted match, you can confirm and apply changes in-game, read current values, or restore defaults. See [Bot Behavior](docs/Bot行为控制.md); the linked document is in Simplified Chinese.
 - **Language support**: Simplified Chinese and English.
@@ -96,12 +95,12 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [x] Fixed crashes when kicking bots
 - [x] Room settings synced with the official Battlefield V configuration; removed leftover Battlefield 1 settings
 - [x] 20 bot behavior controls and per-team application
+- [x] Launcher automatic updates
 - [ ] In-match state controls
 - [ ] Assign vehicles to bots
 - [ ] Restrict weapons/vehicles for bots
 - [ ] Fix vehicle list loading
 - [ ] Bot vehicle yielding
-- [x] Launcher automatic updates
 - [ ] Mod support
 
 ---

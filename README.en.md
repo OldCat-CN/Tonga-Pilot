@@ -10,7 +10,6 @@
   <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.2.11-blue?style=flat" alt="version 1.2.11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/issues"><img src="https://img.shields.io/badge/issue-welcome-8b5cf6?style=flat" alt="Issue welcome"></a>
 </p>
 

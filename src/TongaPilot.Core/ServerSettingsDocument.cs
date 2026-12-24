@@ -51,7 +51,7 @@ public sealed class ServerSettingsDocument
                 continue;
             }
 
-            if (ServerSettingsCatalog.ByKey.ContainsKey(key))
+            if (ServerSettingsCatalog.ByRawKey.ContainsKey(key))
                 document.Values[key] = value;
             else
                 document.ExtraLines.Add(rawLine);
@@ -66,7 +66,11 @@ public sealed class ServerSettingsDocument
 
         var document = new ServerSettingsDocument();
         foreach (var definition in ServerSettingsCatalog.Supported)
-            document.Values[definition.Key] = profile.GetRaw(definition);
+        {
+            if (definition.RawKey is { } rawKey)
+                document.Values[rawKey] = profile.GetRaw(definition);
+        }
+
         document.ExtraLines.AddRange(profile.ExtraLines);
         return document;
     }
@@ -79,11 +83,14 @@ public sealed class ServerSettingsDocument
     public string Format()
     {
         var builder = new StringBuilder();
+        var emittedRawKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (var definition in ServerSettingsCatalog.Supported)
         {
-            if (!Values.TryGetValue(definition.Key, out var value) || string.IsNullOrWhiteSpace(value))
+            if (definition.RawKey is not { } rawKey || !emittedRawKeys.Add(rawKey))
                 continue;
-            builder.Append(definition.Key).Append(' ').Append(value.Trim()).Append('\n');
+            if (!Values.TryGetValue(rawKey, out var value) || string.IsNullOrWhiteSpace(value))
+                continue;
+            builder.Append(rawKey).Append(' ').Append(value.Trim()).Append('\n');
         }
 
         foreach (var line in ExtraLines)

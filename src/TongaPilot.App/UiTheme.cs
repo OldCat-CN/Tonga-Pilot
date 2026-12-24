@@ -79,18 +79,21 @@ internal static class UiTheme
     public const int CommandRailButtonHeight = 40;
     public const int InputHeight = 30;
 
-    public static readonly Font BodyFont = new(FontFamilyName, 9.5F, FontStyle.Regular, GraphicsUnit.Point);
-    public static readonly Font SubtitleFont = new(FontFamilyName, 11F, FontStyle.Regular, GraphicsUnit.Point);
-    public static readonly Font SectionFont = new(FontFamilyName, 11F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font PageTitleFont = new(DisplayFontFamilyName, 16.5F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font HeroFont = new(DisplayFontFamilyName, 28F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font LargeButtonFont = new(DisplayFontFamilyName, 12.5F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font MonoFont = new(MonoFontFamilyName, 9.5F, FontStyle.Regular, GraphicsUnit.Point);
-    public static readonly Font TechFont = new(MonoFontFamilyName, 8.25F, FontStyle.Regular, GraphicsUnit.Point);
-    public static readonly Font TechBoldFont = new(MonoFontFamilyName, 9.25F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font DisplaySmallFont = new(DisplayFontFamilyName, 11F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font LoadingTitleFont = new(DisplayFontFamilyName, 24F, FontStyle.Bold, GraphicsUnit.Point);
-    public static readonly Font MonoValueFont = new(MonoFontFamilyName, 14F, FontStyle.Bold, GraphicsUnit.Point);
+    // These resolve to pixel-unit fonts for the current monitor's DeviceDpi.
+    // Do not assign the point-unit design templates to controls or use them
+    // for measuring geometry; see UiFonts for the per-monitor font set.
+    public static Font BodyFont => UiFonts.Active[UiFontKind.Body];
+    public static Font SubtitleFont => UiFonts.Active[UiFontKind.Subtitle];
+    public static Font SectionFont => UiFonts.Active[UiFontKind.Section];
+    public static Font PageTitleFont => UiFonts.Active[UiFontKind.PageTitle];
+    public static Font HeroFont => UiFonts.Active[UiFontKind.Hero];
+    public static Font LargeButtonFont => UiFonts.Active[UiFontKind.LargeButton];
+    public static Font MonoFont => UiFonts.Active[UiFontKind.Mono];
+    public static Font TechFont => UiFonts.Active[UiFontKind.Tech];
+    public static Font TechBoldFont => UiFonts.Active[UiFontKind.TechBold];
+    public static Font DisplaySmallFont => UiFonts.Active[UiFontKind.DisplaySmall];
+    public static Font LoadingTitleFont => UiFonts.Active[UiFontKind.LoadingTitle];
+    public static Font MonoValueFont => UiFonts.Active[UiFontKind.MonoValue];
 
     private static readonly ConditionalWeakTable<Control, object> StyledControls = new();
     private static readonly ConditionalWeakTable<ListView, ColumnHeader> HeaderFillers = new();
@@ -154,6 +157,7 @@ internal static class UiTheme
     {
         if (page is not Form)
             page.BackColor = Color.Transparent;
+        UiFonts.ApplyToTree(page);
         EnableDoubleBuffering(page);
         ApplyTree(page);
     }
@@ -429,6 +433,7 @@ internal static class UiTheme
         {
             combo.DrawMode = DrawMode.OwnerDrawFixed;
             combo.ItemHeight = Math.Max(18, combo.Font.Height + 5);
+            combo.FontChanged += (_, _) => combo.ItemHeight = Math.Max(18, combo.Font.Height + 5);
             combo.DrawItem += (_, e) =>
             {
                 if (e.Index < 0)

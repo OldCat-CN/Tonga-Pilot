@@ -127,20 +127,6 @@ internal sealed class LanHostPage : AppPage
         _serverSettings.Dispose();
     }
 
-    private void SaveAppliedRules(HostSettings host)
-    {
-        try
-        {
-            var rules = Host.ServerSettingsProfile.Clone();
-            HostSettingsRuleSync.ApplyHostToRules(host, rules);
-            Host.SaveServerSettingsProfile(rules);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Could not save the applied LAN rule values: " + ex.Message);
-        }
-    }
-
     private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
 
     private void OnModeSuggested(string mode) => RunOnUi(() => _editor?.AddModeChoice(mode));
@@ -481,7 +467,8 @@ internal sealed class LanHostPage : AppPage
             _lifecycleTimer.Start();
 
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            SaveAppliedRules(host);
+            if (!await _serverSettings.ApplyForHostStartAsync(host))
+                Host.Log.Warn("Initial LAN server rules were not sent; the room was still created.");
             Host.LanSession.SetHosting(new LanRoomSnapshot(
                 host,
                 directory.Room.Id,

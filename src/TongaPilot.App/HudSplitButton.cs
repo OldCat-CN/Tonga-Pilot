@@ -71,6 +71,12 @@ internal sealed class HudSplitButton : Control
             OnClick(EventArgs.Empty);
     }
 
+    internal void PerformDropDownAction()
+    {
+        if (Enabled)
+            DropDownRequested?.Invoke(this, EventArgs.Empty);
+    }
+
     protected override AccessibleObject CreateAccessibilityInstance() =>
         new HudSplitButtonAccessibleObject(this);
 

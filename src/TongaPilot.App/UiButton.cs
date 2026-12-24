@@ -41,6 +41,17 @@ internal sealed class UiButton : Button
 
     public void NotifyThemeChanged() => Invalidate();
 
+    /// <summary>
+    /// Raises the normal click path for a button whose visual is rendered by
+    /// the start-page canvas while the button itself remains a hidden state
+    /// holder. Keyboard/accessibility handling for visible buttons is unchanged.
+    /// </summary>
+    internal void PerformCanvasAction()
+    {
+        if (Enabled)
+            OnClick(EventArgs.Empty);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaintBackground(e);

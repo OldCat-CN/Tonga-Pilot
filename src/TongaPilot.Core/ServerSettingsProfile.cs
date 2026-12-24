@@ -33,12 +33,7 @@ public sealed class ServerSettingsProfile
         ArgumentNullException.ThrowIfNull(document);
 
         var profile = CreateDefault();
-        foreach (var pair in document.Values)
-        {
-            if (ServerSettingsCatalog.ByKey.ContainsKey(pair.Key))
-                profile.Values[pair.Key] = pair.Value;
-        }
-
+        ApplyDocumentValues(profile, document.Values);
         profile.ExtraLines = new List<string>(document.ExtraLines);
         return profile;
     }
@@ -69,31 +64,94 @@ public sealed class ServerSettingsProfile
     public void SetBoolean(ServerSettingDefinition definition, bool value)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        Values[definition.Key] = ServerSettingsCatalog.SerializeBoolean(definition, value);
+        foreach (var target in ResolveRawKeyGroup(definition))
+            Values[target.Key] = ServerSettingsCatalog.SerializeBoolean(target, value);
     }
 
     public void SetPercent(ServerSettingDefinition definition, int value)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        Values[definition.Key] = ServerSettingsCatalog.FormatPercentValue(definition, value);
+        foreach (var target in ResolveRawKeyGroup(definition))
+            Values[target.Key] = ServerSettingsCatalog.FormatPercentValue(target, value);
     }
 
     public void ApplyDocument(ServerSettingsDocument document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        foreach (var pair in document.Values)
+        ApplyDocumentValues(this, document.Values);
+        ExtraLines = new List<string>(document.ExtraLines);
+    }
+
+    private static void ApplyDocumentValues(ServerSettingsProfile profile, IReadOnlyDictionary<string, string> values)
+    {
+        foreach (var pair in values)
         {
-            if (ServerSettingsCatalog.ByKey.ContainsKey(pair.Key))
-                Values[pair.Key] = pair.Value;
+            if (!ServerSettingsCatalog.ByRawKey.TryGetValue(pair.Key, out var definition))
+                continue;
+            foreach (var target in ResolveRawKeyGroup(definition))
+                profile.Values[target.Key] = pair.Value;
+        }
+    }
+
+    private static IReadOnlyList<ServerSettingDefinition> ResolveRawKeyGroup(ServerSettingDefinition definition)
+    {
+        if (definition.RawKey is { } rawKey &&
+            ServerSettingsCatalog.RawKeyGroups.TryGetValue(rawKey, out var group))
+        {
+            return group;
         }
 
-        ExtraLines = new List<string>(document.ExtraLines);
+        return new[] { definition };
     }
 
     public ServerSettingsDocument ToDocument() => ServerSettingsDocument.FromProfile(this);
 
     public string FormatText() => ToDocument().Format();
+
+    /// <summary>
+    /// TONGA transport text: the legacy SyncedBFSettings/Game lines used for the
+    /// structured readback, followed by the official GameSettings lines handled
+    /// by the runtime patch. FormatText remains the persisted/UI representation.
+    /// </summary>
+    public string FormatRuntimeText()
+    {
+        var builder = new StringBuilder(FormatText());
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var definition in ServerSettingsCatalog.Supported)
+        {
+            if (definition.RawKey is { } rawKey)
+                emitted.Add(rawKey);
+        }
+
+        foreach (var definition in ServerSettingsCatalog.Supported)
+        {
+            var keys = ServerSettingsCatalog.GameSettingKeysFor(definition);
+            if (keys.Count == 0)
+                continue;
+
+            var value = FormatGameSettingValue(definition);
+            foreach (var key in keys)
+            {
+                if (!emitted.Add(key))
+                    continue;
+                builder.Append(key).Append(' ').Append(value).Append('\n');
+            }
+        }
+
+        return builder.ToString();
+    }
+
+    private string FormatGameSettingValue(ServerSettingDefinition definition)
+    {
+        return definition.Kind switch
+        {
+            ServerSettingValueKind.Boolean => GetBoolean(definition) ? "1" : "0",
+            ServerSettingValueKind.Percent or ServerSettingValueKind.PercentFactor =>
+                ServerSettingsCatalog.FormatPercentValue(definition, GetPercent(definition)),
+            _ => throw new ArgumentOutOfRangeException(nameof(definition))
+        };
+    }
 
     public void Normalize()
     {
@@ -104,6 +162,18 @@ public sealed class ServerSettingsProfile
         {
             if (!Values.TryGetValue(definition.Key, out var raw) || string.IsNullOrWhiteSpace(raw))
                 Values[definition.Key] = ServerSettingsCatalog.DefaultRaw(definition);
+        }
+
+        // Keep shared raw keys (for example the gadget and weapon forms of
+        // EnableHandGrenades) on one value. The document writer emits each raw
+        // key once, so independent values would make one UI field stale.
+        foreach (var group in ServerSettingsCatalog.RawKeyGroups.Values)
+        {
+            var primary = group[0];
+            if (!Values.TryGetValue(primary.Key, out var raw) || string.IsNullOrWhiteSpace(raw))
+                continue;
+            foreach (var definition in group)
+                Values[definition.Key] = raw;
         }
 
         // Drop keys that belonged to the removed Battlefield 1 catalog so an
@@ -192,5 +262,19 @@ public static class HostSettingsRuleSync
         rules.SetBoolean(
             ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey],
             host.DisablePreRound);
+    }
+
+    /// <summary>
+    /// Creates the rules profile used for a room/map start: a clone of the
+    /// saved rules with the host editor's ticket count, round time and
+    /// pre-round values applied.
+    /// </summary>
+    public static ServerSettingsProfile PrepareForHost(HostSettings host, ServerSettingsProfile rules)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(rules);
+        var prepared = rules.Clone();
+        ApplyHostToRules(host, prepared);
+        return prepared;
     }
 }

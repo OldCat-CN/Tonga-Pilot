@@ -49,6 +49,24 @@ internal sealed class HudDialog : Form
         Padding = new Padding(8);
         DoubleBuffered = true;
         SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.ResizeRedraw, true);
+        DpiChanged += (_, _) =>
+        {
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try { BeginInvoke(new Action(RefreshUiFontsForCurrentDpi)); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+            }
+        };
+        Activated += (_, _) =>
+        {
+            if (DeviceDpi == UiFonts.ActiveDpi)
+                return;
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
+        };
 
         var root = new TableLayoutPanel
         {
@@ -125,6 +143,21 @@ internal sealed class HudDialog : Form
             if (DialogResult == DialogResult.None)
                 DialogResult = DefaultCloseResult;
         };
+    }
+
+    private void RefreshUiFontsForCurrentDpi()
+    {
+        if (IsDisposed)
+            return;
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
     }
 
     protected override void OnPaint(PaintEventArgs e)

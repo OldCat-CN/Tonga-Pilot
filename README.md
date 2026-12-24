@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.1.7-blue?style=flat" alt="version 1.1.7"></a>
+  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.2.11-blue?style=flat" alt="version 1.2.11"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
@@ -18,10 +18,10 @@
   简体中文 | <a href="README.en.md">English</a>
 </p>
 
-Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附的 LAN 补丁版运行时。界面为暗色 HUD 风格，支持简体中文与 English。
+Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附运行时。界面为暗色 HUD 风格，支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 `1.1.7`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。启动器自动更新已包含在 `1.1.7` release 中；已完成离线测试、官方 Release 清单检查和临时目录中的替换/重启验证，真实发布版本之间的端到端网络升级仍待验证。
+> **版本状态**：最新 release 版本 `1.2.11`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。启动器自动更新自 `1.1.7` release 起提供。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -43,15 +43,14 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 - **一键启动**：点击「启动游戏」通过Steam/EA启动游戏；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。
 - **在线服务器浏览**：自动加载 TONGA 公共服务器目录；列表显示地图缩略图、地图/模式、刷新率、房间状态、玩家数量、延迟与 NAT 指示。
-- **房间与服务器设置**：允许进行在线和局域网房间设置，服务器规则按《战地 5》官方社区游戏分为兵种、配备、其他、规则、载具、武器 6 类，展示 47 个官方设置项。
+- **房间与服务器设置**：允许进行在线和局域网房间设置，服务器规则按《战地 5》官方社区游戏分为兵种、配备、其他、规则、载具、武器 6 类，47 个官方设置项全部可编辑，并同步写入 BFV 的 GameSettings 配置；全部 47 项均支持运行时回读，创建房间和开始地图时会自动应用当前规则。回合时限支持官方 500% 上限。
 - **房间控制台**：创建房间后可进入房间控制台，修改房间设置、调整兵力值和回合时间、发送更新设置、重启回合、禁用准备阶段，查看实时房间日志和玩家列表，并进行换边、踢出或关闭房间。房间控制台提供地图轮换、服务器设置和完整控制台入口。
 - **地图轮换预览**：可选 20 张地图，扭曲钢铁和战车风暴还可单独选择美军版。地图轮换页用内嵌地图缩略图显示下一张地图和后续轮转队列。
 - **局域网联机**：在同一私有 IPv4 子网内创建、发现和加入局域网房间。房主可调整运行中设置、开始地图、重启回合、管理玩家（换边/踢出）和关闭房间。
 - **Bot 数量管理**支持在房间内一次新增或移除多个 Bot。目标可选“均衡分配”“同盟国”或“轴心国”。指定阵营只调整该队，新增时每队最多 32 人，包含真人。
 - **Bot 插件状态与更新**：支持一键安装/卸载/更新人机插件，支持自定义人机插件仓库。
-- **启动器自动更新**：启动页右侧显示最新 Release 的更新日志和更新时间；启动时自动检查，也可手动检查；设置页可配置更新仓库和启动时自动检查。更新前须完全退出 Battlefield V；下载并校验后，启动器会关闭当前窗口、替换程序文件和随附 `Tonga.dll`，再自动重新启动；失败时保留或回滚原文件。不会覆盖启动器设置/日志、`bots\` 人机插件目录、游戏目录或 `%APPDATA%\TONGA`。已完成离线测试、官方 Release 清单检查和临时目录中的替换/重启验证，真实新版本的端到端网络升级待验证。
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
-- **Bot 行为调节**支持 20 项可视化控制，可同时调节双方或单独调节一队，初始滑块均位于默认中点。更新并安装集成插件、重新创建房主对局后，可在游玩中确认应用，并读取局内值或恢复默认。当前仅完成离线测试，真实对局效果待验证。详见 [Bot 行为控制](docs/Bot行为控制.md)。
+- **Bot 行为调节**支持 20 项可视化控制，可同时调节双方或单独调节一队，初始滑块均位于默认中点。更新并安装集成插件、重新创建房主对局后，可在游玩中确认应用，并读取局内值或恢复默认。详见 [Bot 行为控制](docs/Bot行为控制.md)。
 - **语言支持**：支持简体中文与 English。
 
 ---
@@ -96,12 +95,12 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 踢除人机闪退修复
 - [x] 房间设置同步战地五官方配置，移除战地一残留设置项
 - [x] 20 项人机行为调节与分队应用
+- [x] 启动器自动更新
 - [ ] 局内状态控制
 - [ ] 指定人机下载具
 - [ ] 禁用指定武器/载具
 - [ ] 载具列表加载失效
 - [ ] 人机载具让位
-- [x] 启动器自动更新
 - [ ] Mod 支持
 
 ---
@@ -121,7 +120,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ├── updates\                 # 启动器自动更新的下载包、暂存目录和结果文件（由启动器管理）
 ├── profiles\
 │   ├── room.json            # 房间默认值（房间名称、地图、模式、人数、刷新率等；不含加入密码）
-│   └── server-settings.json # 31 项可编辑服务器规则及未知/自定义行（官方未实现项仅界面展示）
+│   └── server-settings.json # 52 项可编辑服务器规则及未知/自定义行
 └── logs\launcher.log        # 启动器诊断日志（不含密码与完整 RCON 负载）
 
 %APPDATA%\TONGA\             # TONGA 运行时自有数据（位置固定，启动器不迁移）
@@ -182,7 +181,7 @@ TongaPilot.sln
 
 脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
-两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版需要本机安装 .NET Desktop Runtime 8 或更高版本，自包含版可直接运行。完整的验证边界见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
+两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版需要本机安装 .NET Desktop Runtime 8 或更高版本，自包含版可直接运行。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
 ---
 
@@ -194,7 +193,7 @@ TongaPilot.sln
   - [架构与协同开发](docs/架构与协同开发.md) — 页面模块、在线/局域网解耦与版本协同
   - [CI 与合并验证](docs/CI与合并验证.md) — 自动化检查、分支保护与发布构建
   - [TONGA 运行时接口与行为约束](docs/TONGA运行时接口与行为约束.md) — 注入时序、控制协议与目录接口
-  - [局域网运行时模式](docs/局域网运行时模式.md) — 局域网补丁、会话文件与验证边界
+  - [局域网运行时模式](docs/局域网运行时模式.md) — 局域网补丁、会话文件与使用边界
   - [TongaLanPatch 构建说明](tools/TongaLanPatch/README.md) — V9 基线、补丁构建与哈希
   - [版本更新说明](docs/releases/版本更新说明.md) — 已发布 release 版本的更新内容汇总
   - [文档总览](docs/README.md) · [历史开发与验证记录](docs/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)

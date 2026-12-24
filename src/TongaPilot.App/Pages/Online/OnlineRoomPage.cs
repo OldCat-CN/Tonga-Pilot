@@ -537,6 +537,7 @@ internal sealed class OnlineRoomPage : AppPage
         {
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
             SaveAppliedRules(host);
+            await SendAppliedRulesForMapStartAsync();
             Host.Log.Info($"Start-map server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +
@@ -736,6 +737,21 @@ internal sealed class OnlineRoomPage : AppPage
         catch (Exception ex)
         {
             Host.Log.Warn("Could not save the applied rule values: " + ex.Message);
+        }
+    }
+
+    private async Task SendAppliedRulesForMapStartAsync()
+    {
+        try
+        {
+            var rules = Host.ServerSettingsProfile;
+            await Host.SendRconAsync(RconCommands.ServerSettings(rules.FormatRuntimeText()), Host.Lifetime);
+            Host.Log.Info($"Server rules sent for map start ({ServerSettingsCatalog.Supported.Count} known settings, " +
+                          $"{rules.ExtraLines.Count} extra lines).");
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not send server rules for map start: " + ex.Message);
         }
     }
 

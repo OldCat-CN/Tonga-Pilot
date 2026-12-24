@@ -1,6 +1,6 @@
 # CI 与合并验证
 
-本文说明 Tonga-Pilot 的自动验证、合并门禁和发布构建流程。当前 CI 只做可在 Windows 上重复执行的离线验证；真实 BFV/EAAC/RCON、真实双机局域网和 Windows 10/11 桌面环境验证仍然在受控的实机上手动完成。
+本文说明 Tonga-Pilot 的自动验证、合并门禁和发布构建流程。当前 CI 只做可在 Windows 上重复执行的离线验证。
 
 ## 1. 工作流
 
@@ -37,19 +37,13 @@ Actions 固定到完整 commit SHA（旁边注明版本），避免上游标签�
 
 release tag 仍由项目负责人手动创建；对外发布仍由负责人完成。构建产物会被 GitHub Actions 保留期限清理，不能作为长期唯一分发地址。发布工作流同样只有只读权限。
 
-## 2. 验证边界
+## 2. CI 覆盖范围
 
-CI 验证能证明编译、离线测试、WinForms 基本启动/渲染/退出、两种发布和发布产物完整性；它不能证明：
+CI 验证覆盖编译、离线测试、WinForms 基本启动/渲染/退出、两种发布和发布产物完整性。
 
-- Windows 10/11 特定桌面行为或所有 DPI 组合；
-- 页面业务流程、控件布局细节和真实目录/房间交互正确；
-- 真实 BFV 启动、EAAC 临时改名/恢复、注入和真实 RCON 行为；
-- 真实双机局域网进图或管理员命令的游戏内效果；
-- 尚未在仓库中定义自动化检查的版本号同步、文档同步或发布代码签名。
+`--live-env`、`--rcon-probe`、`--inject-selftest` 不属于 CI 验证，也不会在 workflow 中调用。UI 冒烟验证窗口创建、外壳就绪、启动页/设置页/帮助页的切换渲染和自动退出。
 
-`--live-env`、`--rcon-probe`、`--inject-selftest` 不属于 CI 验证，也不会在 workflow 中调用。涉及真实游戏环境的验证必须按 [AGENTS.md](../AGENTS.md) 由用户明确要求后单独执行。UI 冒烟也只验证窗口创建、外壳就绪、启动页/设置页/帮助页的切换渲染和自动退出，不替代真实环境验收。
-
-GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目支持范围中的 Windows 10/11；需要覆盖该差异时，应在实际支持的 Windows 10/11 机器上对候选版本补做手动冒烟。
+GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目支持范围中的 Windows 10/11。
 
 ## 3. 仓库外必须启用的保护
 
@@ -97,7 +91,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 - 版本号必须递增及设计文档版本同步的自动检查（README 仅在新增功能、现有表述需要修正或发布 release 时更新）；
 - 页面级 UI 测试、高 DPI 截图回归和异常/弹窗自动化；
 - 在线页与局域网页依赖方向、动态本地化覆盖等静态架构检查；
-- 真实 BFV/EAAC/RCON 的受控实机回归测试；
 - 发布产物的 Authenticode 代码签名和长期分发存储。
 
 增加这些检查时，应先保证它们在干净环境可重复、不会连接真实游戏或泄露本机数据，再纳入 `scripts/verify.ps1` 或单独的必需检查。

@@ -52,10 +52,12 @@ public sealed class ServerSettingGroupInfo
 /// One entry in the launcher's BFV server-settings surface. The UI grouping
 /// follows the official Community Games categories
 /// (Classes/Gadgets/Additional Toggles/Toolbox/Vehicles/Weapons).
-/// Runtime fields use the UI-facing names exposed by TONGA's structured
-/// settings object; raw keys use the ServerSettings.txt spelling. Official
-/// entries without a runtime field stay in the catalog as disabled
-/// placeholders and are never persisted or sent.
+/// Runtime fields for official entries use the official-category
+/// mainsettings paths (official/&lt;category&gt;/&lt;field&gt;); legacy TONGA fields
+/// remain as compatibility aliases. Raw keys use the ServerSettings.txt
+/// spelling. Extension entries retain legacy runtime paths. Entries without a
+/// runtime field still send raw keys; entries without either stay in the
+/// catalog as disabled placeholders and are never persisted or sent.
 /// </summary>
 public sealed class ServerSettingDefinition
 {
@@ -72,7 +74,11 @@ public sealed class ServerSettingDefinition
         bool defaultBoolean = false,
         int defaultPercent = 100,
         ServerSettingAvailability availability = ServerSettingAvailability.Implemented,
-        ServerSettingSource source = ServerSettingSource.Official)
+        ServerSettingSource source = ServerSettingSource.Official,
+        string? rawKey = null,
+        bool? showInPanel = null,
+        int maxPercent = 300,
+        string? legacyRuntimeKey = null)
     {
         Key = key;
         Group = group;
@@ -87,6 +93,12 @@ public sealed class ServerSettingDefinition
         DefaultPercent = defaultPercent;
         Availability = availability;
         Source = source;
+        RawKey = availability == ServerSettingAvailability.NotImplemented
+            ? null
+            : string.IsNullOrEmpty(rawKey) ? key : rawKey;
+        ShowInPanel = showInPanel ?? source == ServerSettingSource.Official;
+        MaxPercent = maxPercent;
+        LegacyRuntimeKey = legacyRuntimeKey;
     }
 
     public string Key { get; }
@@ -102,11 +114,22 @@ public sealed class ServerSettingDefinition
     public int DefaultPercent { get; }
     public ServerSettingAvailability Availability { get; }
     public ServerSettingSource Source { get; }
+    public string? RawKey { get; }
+    public bool ShowInPanel { get; }
+    public int MaxPercent { get; }
+
+    /// <summary>
+    /// The pre-refactor TONGA runtime field path for official settings. The
+    /// launcher still accepts it as a compatibility alias when talking to an
+    /// older or unpatched Tonga.dll; canonical readback uses RuntimeKey.
+    /// </summary>
+    public string? LegacyRuntimeKey { get; }
 
     public bool IsSupported => Availability != ServerSettingAvailability.NotImplemented;
     public bool IsOfficial => Source == ServerSettingSource.Official;
     public bool IsExtension => Source != ServerSettingSource.Official;
     public bool IsMappingUnverified => Availability == ServerSettingAvailability.MappingUnverified;
+    public bool HasRuntimeReadback => RuntimeKey is not null;
 
     public string? RuntimeKey => string.IsNullOrEmpty(RuntimeGroup) || string.IsNullOrEmpty(RuntimeField)
         ? null
@@ -138,6 +161,64 @@ public static class ServerSettingsCatalog
         new(Weapons, "武器")
     };
 
+    // BFV's official Community Games UI writes these GameSetting nodes in
+    // Gameplay/GameRemixerDatabase. Official readback now uses these nodes
+    // through the official categories; legacy SyncedBFSettings keys remain as
+    // compatibility aliases. The runtime patch handles the GameSettings.*
+    // lines; the original Key Value lines continue to go to BFV's console.
+    private static readonly Dictionary<string, string[]> GameSettingKeysByKey = new(StringComparer.Ordinal)
+    {
+        ["SyncedBFSettings.Kit3Enabled"] = new[] { "Generic_EnableAssaultKit" },
+        ["SyncedBFSettings.Kit4Enabled"] = new[] { "Generic_EnableMedicKit" },
+        ["SyncedBFSettings.Kit2Enabled"] = new[] { "Generic_EnableSupportKit" },
+        ["SyncedBFSettings.Kit1Enabled"] = new[] { "Generic_EnableScoutKit" },
+        ["SyncedBFSettings.EnableAntiVehicleLaunchers"] = new[] { "Generic_EnableAntiVehicleLaunchers" },
+        ["SyncedBFSettings.EnableAntiInfantryLaunchers"] = new[] { "Generic_EnableAntiInfantryLaunchers" },
+        ["SyncedBFSettings.EnableAmmoSupplyGadgets"] = new[] { "Generic_EnableAmmoSupplyGadgets" },
+        ["SyncedBFSettings.EnableHealingSupplyGadgets"] = new[] { "Generic_EnableHealingSupplyGadget" },
+        ["SyncedBFSettings.EnableSelfHealGadgets"] = new[] { "Generic_EnableSelfHealGadgets" },
+        ["SyncedBFSettings.EnableHandGrenades"] = new[] { "Generic_EnableHandGranades" },
+        ["SyncedBFSettings.EnableBuildTools"] = new[] { "Generic_EnableBuildTools" },
+        ["SyncedBFSettings.EnableReinforcementGadget"] = new[] { "Generic_EnableReinforcementGadget" },
+        ["SyncedBFSettings.EnableGadgets"] = new[] { "Gadgets_EnableGadgets" },
+        ["SyncedSoldierSettings.AimAssistRotationEnabled"] = new[] { "Generic_EnableAimAssistRotation" },
+        ["SyncedSoldierSettings.AimAssistSlowdownEnabled"] = new[] { "Generic_EnableAimAssistSlowdown" },
+        ["Official.Other.Compass"] = new[] { "EnableCompass" },
+        ["SyncedGame.EnableFriendlyFire"] = new[] { "EnableFriendlyFire" },
+        ["BFServer.EnableKillCam"] = new[] { "Generic_EnableKillCam" },
+        ["SyncedBFSettings.EnableMinimap"] = new[] { "EnableMinimap" },
+        ["SyncedGame.ForceReloadWholeMags"] = new[] { "Generic_EnableForceReloadWholeMags" },
+        ["SyncedGame.EnableRegenerateHealth"] = new[] { "Generic_EnableRegenerateHealth" },
+        ["SyncedBFSettings.EnableNameTag"] = new[] { "EnableNametags" },
+        ["SyncedBFSettings.OnlySquadLeaderSpawn"] = new[] { "Squad_EnableOnlySquadLeaderSpawn" },
+        ["SyncedGame.Enable3PVehicleCamera"] = new[] { "Generic_Enable3pVehicleCamera" },
+        ["SyncedBFSettings.NoHud"] = new[] { "EnableHUD" },
+        ["SyncedGame.BulletDamageModifier"] = new[] { "Generic_SetBulletDamageScale" },
+        ["SyncedBFSettings.TicketCountScale"] = new[] { "Generic_TicketCountScale" },
+        ["Server.SoldierRespawnTimeScale"] = new[] { "Generic_SetSoldierRespawnTimeScale" },
+        ["Server.VehicleRespawnTimeScale"] = new[] { "Generic_SetVehicleRespawnTimeScale" },
+        ["SyncedBFSettings.RoundTimeLimit"] = new[] { "Generic_RoundTimeLimit" },
+        ["SyncedBFSettings.EnableAirVehicles"] = new[] { "Vehicle_AllowCombatAir" },
+        ["SyncedBFSettings.EnableLandVehicles"] = new[] { "Vehicle_AllowCombatLand" },
+        ["Official.Vehicles.Transport"] = new[] { "Vehicle_AllowTransportLand", "Vehicle_AllowTransportSea" },
+        ["Official.Vehicles.Water"] = new[] { "Vehicle_AllowCombatSea" },
+        ["SyncedBFSettings.EnableAssaultRifles"] = new[] { "Generic_EnableAssaultRifles" },
+        ["SyncedBFSettings.EnableSemiAutoRifle"] = new[] { "Generic_EnableSemiAutoRifles" },
+        ["SyncedBFSettings.EnableBoltActionCarbines"] = new[] { "Generic_EnableBoltActionCarbines" },
+        ["SyncedBFSettings.EnableSubMachineGun"] = new[] { "Generic_EnableSubmachineGuns" },
+        ["SyncedBFSettings.EnableLightMachineGun"] = new[] { "Generic_EnableLightMachineGuns" },
+        ["SyncedBFSettings.EnableMediumMachineGuns"] = new[] { "Generic_EnableMediumMachineGuns" },
+        ["SyncedBFSettings.EnableShotguns"] = new[] { "Generic_EnableShotguns" },
+        ["SyncedBFSettings.EnableAntiMaterielRifles"] = new[] { "Generic_EnableAntiMaterielRifles" },
+        ["SyncedBFSettings.EnableSingleActionRifle"] = new[] { "Generic_EnableSingleActionRifles" },
+        ["SyncedBFSettings.EnablePistolCarbines"] = new[] { "Generic_EnablePistolCarbines" },
+        ["SyncedBFSettings.EnableSelfLoadingRifles"] = new[] { "Generic_EnableSelfLoadingRifles" },
+        ["SyncedBFSettings.EnableHandguns"] = new[] { "Generic_EnableHandguns" },
+        ["Official.Weapons.Grenades"] = new[] { "Generic_EnableHandGranades" },
+        ["SyncedBFSettings.EnableMeleeWeapons"] = new[] { "Generic_EnableMeleeWeapons" },
+        ["SyncedBFSettings.EnableExplosives"] = new[] { "Gadgets_EnableExplosives" }
+    };
+
     private static readonly ServerSettingDefinition[] Definitions =
     {
         // Official Classes (BFV order: Assault, Medic, Support, Recon).
@@ -147,25 +228,38 @@ public static class ServerSettingsCatalog
         Bool("SyncedBFSettings.Kit1Enabled", Classes, "侦察兵", "kits", "scouts", true,
             availability: ServerSettingAvailability.MappingUnverified),
 
-        // Official Gadgets: the runtime only exposes a single class-gadgets switch.
-        Placeholder("Official.Gadgets.AntiVehicleLauncher", Gadgets, "反载具发射器"),
-        Placeholder("Official.Gadgets.AntiInfantryLauncher", Gadgets, "反步兵发射器"),
-        Placeholder("Official.Gadgets.AmmoSupply", Gadgets, "弹药补给"),
-        Placeholder("Official.Gadgets.HealingSupply", Gadgets, "治疗补给"),
-        Placeholder("Official.Gadgets.SelfHeal", Gadgets, "自我治疗"),
-        Placeholder("Official.Gadgets.HandGrenades", Gadgets, "手榴弹（配备）"),
-        Placeholder("Official.Gadgets.BuildTool", Gadgets, "建造工具"),
-        Placeholder("Official.Gadgets.Reinforcements", Gadgets, "增援"),
+        // Official Gadgets: BFV exposes individual gadget toggles and a master
+        // switch. Legacy TONGA only reported the master switch; official-category
+        // readback reads each individual GameSetting node.
+        Bool("SyncedBFSettings.EnableAntiVehicleLaunchers", Gadgets, "反载具发射器", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableAntiInfantryLaunchers", Gadgets, "反步兵发射器", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableAmmoSupplyGadgets", Gadgets, "弹药补给", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableHealingSupplyGadgets", Gadgets, "治疗补给", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableSelfHealGadgets", Gadgets, "自我治疗", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableHandGrenades", Gadgets, "手榴弹（配备）", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableBuildTools", Gadgets, "建造工具", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableReinforcementGadget", Gadgets, "增援", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedBFSettings.EnableGadgets", Gadgets, "兵种配备（总开关）", "weapons", "class gadgets", true,
-            source: ServerSettingSource.TongaExtension),
+            source: ServerSettingSource.TongaExtension, showInPanel: true),
 
         // Official Additional Toggles (Fall Update list, including HUD).
-        Placeholder("Official.Other.AimAssistAutoRotation", Other, "瞄准辅助自动旋转"),
+        Bool("SyncedSoldierSettings.AimAssistRotationEnabled", Other, "瞄准辅助自动旋转", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedSoldierSettings.AimAssistSlowdownEnabled", Other, "瞄准辅助减速", "misc", "aim assist slowdown", true),
-        Placeholder("Official.Other.Compass", Other, "指南针"),
+        Bool("Official.Other.Compass", Other, "指南针", "misc", "compass", defaultBoolean: true,
+            rawKey: "GameSettings.EnableCompass"),
         Bool("SyncedGame.EnableFriendlyFire", Other, "友军伤害", "misc", "friendly fire"),
         Bool("BFServer.EnableKillCam", Other, "击杀镜头", "misc", "kill cam", true),
-        Placeholder("Official.Other.MiniMap", Other, "小地图"),
+        Bool("SyncedBFSettings.EnableMinimap", Other, "小地图", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedGame.ForceReloadWholeMags", Other, "载入填满弹匣", "misc", "reload full mags"),
         Bool("SyncedGame.EnableRegenerateHealth", Other, "自动回复生命值", "misc", "regenerate health", true),
         Bool("SyncedBFSettings.EnableNameTag", Other, "名牌", "misc", "nametags", true),
@@ -180,36 +274,49 @@ public static class ServerSettingsCatalog
         Bool("Game.DisablePreRound", Other, "禁用准备阶段", "misc", "disable pre-round", true,
             source: ServerSettingSource.BfvHost),
 
-        // Official Toolbox scales (BFV order).
+        // Official Toolbox scales (BFV order). The official round-time choices
+        // include 500%, so that entry keeps its own upper bound.
         Factor("SyncedGame.BulletDamageModifier", Rules, "子弹伤害", "scales", "bullet damage"),
         Factor("SyncedBFSettings.TicketCountScale", Rules, "兵力值", "scales", "ticket count", defaultPercent: 199),
         Factor("Server.SoldierRespawnTimeScale", Rules, "重生时间", "scales", "respawn time"),
         Factor("Server.VehicleRespawnTimeScale", Rules, "载具重置时间", "scales", "vehicle respawn time"),
-        Percent("SyncedBFSettings.RoundTimeLimit", Rules, "回合时限", "scales", "round time limit"),
+        Percent("SyncedBFSettings.RoundTimeLimit", Rules, "回合时限", "scales", "round time limit", maxPercent: 500),
 
         // Official Vehicles (BFV order).
         Bool("SyncedBFSettings.EnableAirVehicles", Vehicles, "空中载具", "vehicles", "air vehicles", true),
         Bool("SyncedBFSettings.EnableLandVehicles", Vehicles, "地面载具", "vehicles", "land vehicles", true),
-        Placeholder("Official.Vehicles.Transport", Vehicles, "运输载具"),
-        Placeholder("Official.Vehicles.Water", Vehicles, "水上载具"),
+        Bool("Official.Vehicles.Transport", Vehicles, "运输载具", "vehicles", "transport", defaultBoolean: true,
+            rawKey: "GameSettings.Vehicle_AllowTransportLand"),
+        Bool("Official.Vehicles.Water", Vehicles, "水上载具", "vehicles", "water", defaultBoolean: true,
+            rawKey: "GameSettings.Vehicle_AllowCombatSea"),
 
-        // Official Weapons. Self Loading Rifles remains a placeholder because the
-        // only runtime field is already mapped to Semi-Auto Rifles (mapping
-        // unverified pending real BFV inspection).
-        Placeholder("Official.Weapons.AssaultRifles", Weapons, "突击步枪"),
-        Bool("SyncedBFSettings.EnableSemiAutoRifle", Weapons, "半自动步枪", "weapons", "self-loading rifles", true,
-            availability: ServerSettingAvailability.MappingUnverified),
-        Placeholder("Official.Weapons.BoltActionCarbines", Weapons, "栓动卡宾枪"),
+        // Official Weapons. BFV has separate Semi-Auto and Self Loading rifle
+        // categories. Legacy TONGA's "self-loading rifles" field follows
+        // EnableSemiAutoRifle; official-category readback uses distinct
+        // Generic_EnableSemiAutoRifles and Generic_EnableSelfLoadingRifles nodes.
+        Bool("SyncedBFSettings.EnableAssaultRifles", Weapons, "突击步枪", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableSemiAutoRifle", Weapons, "半自动步枪", "weapons", "self-loading rifles", true),
+        Bool("SyncedBFSettings.EnableBoltActionCarbines", Weapons, "栓动卡宾枪", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedBFSettings.EnableSubMachineGun", Weapons, "冲锋枪", "weapons", "smg", true),
         Bool("SyncedBFSettings.EnableLightMachineGun", Weapons, "轻机枪", "weapons", "lmg", true),
-        Placeholder("Official.Weapons.MMGs", Weapons, "中型机枪"),
+        Bool("SyncedBFSettings.EnableMediumMachineGuns", Weapons, "中型机枪", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedBFSettings.EnableShotguns", Weapons, "霰弹枪", "weapons", "shotgun", true),
-        Placeholder("Official.Weapons.AntiMaterielRifles", Weapons, "反器材步枪"),
-        Placeholder("Official.Weapons.BoltActionRifles", Weapons, "栓动步枪"),
-        Placeholder("Official.Weapons.PistolCarbines", Weapons, "手枪卡宾枪"),
-        Placeholder("Official.Weapons.SelfLoadingRifles", Weapons, "自动装填步枪"),
+        Bool("SyncedBFSettings.EnableAntiMaterielRifles", Weapons, "反器材步枪", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableSingleActionRifle", Weapons, "栓动步枪", "weapons", "single-action rifles", true),
+        Bool("SyncedBFSettings.EnablePistolCarbines", Weapons, "手枪卡宾枪", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
+        Bool("SyncedBFSettings.EnableSelfLoadingRifles", Weapons, "自动装填步枪", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedBFSettings.EnableHandguns", Weapons, "副武器/手枪", "weapons", "handgun", true),
-        Placeholder("Official.Weapons.Grenades", Weapons, "手榴弹"),
+        // BFV exposes only EnableHandGrenades; the gadget and weapon entries
+        // share that raw key and are kept in sync by ServerSettingsProfile.
+        Bool("Official.Weapons.Grenades", Weapons, "手榴弹", "", "",
+            defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified,
+            rawKey: "SyncedBFSettings.EnableHandGrenades"),
         Bool("SyncedBFSettings.EnableMeleeWeapons", Weapons, "近战武器", "weapons", "melee", true),
         Bool("SyncedBFSettings.EnableExplosives", Weapons, "爆炸物", "weapons", "explosives", true,
             source: ServerSettingSource.TongaExtension)
@@ -219,6 +326,19 @@ public static class ServerSettingsCatalog
     public static IReadOnlyList<ServerSettingDefinition> All { get; } = Definitions;
     public static IReadOnlyList<ServerSettingDefinition> Supported { get; } =
         Definitions.Where(definition => definition.IsSupported).ToArray();
+
+    public static IReadOnlyList<string> GameSettingKeysFor(ServerSettingDefinition definition)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!GameSettingKeysByKey.TryGetValue(definition.Key, out var names))
+            return Array.Empty<string>();
+
+        var keys = new string[names.Length];
+        for (var i = 0; i < names.Length; i++)
+            keys[i] = "GameSettings." + names[i];
+        return keys;
+    }
+
     public static IReadOnlyList<ServerSettingDefinition> Official { get; } =
         Definitions.Where(definition => definition.IsOfficial).ToArray();
     public static IReadOnlyList<ServerSettingDefinition> Extensions { get; } =
@@ -230,6 +350,20 @@ public static class ServerSettingsCatalog
     public static IReadOnlyDictionary<string, ServerSettingDefinition> ByRuntimeKey { get; } =
         Supported.Where(definition => definition.RuntimeKey is not null)
             .ToDictionary(definition => definition.RuntimeKey!, StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, ServerSettingDefinition> ByLegacyRuntimeKey { get; } =
+        Supported.Where(definition => definition.LegacyRuntimeKey is not null)
+            .ToDictionary(definition => definition.LegacyRuntimeKey!, StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, ServerSettingDefinition> ByRawKey { get; } =
+        Supported.Where(definition => definition.RawKey is not null)
+            .GroupBy(definition => definition.RawKey!, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, IReadOnlyList<ServerSettingDefinition>> RawKeyGroups { get; } =
+        Supported.Where(definition => definition.RawKey is not null)
+            .GroupBy(definition => definition.RawKey!, StringComparer.Ordinal)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<ServerSettingDefinition>)group.ToArray(),
+                StringComparer.Ordinal);
 
     public static IEnumerable<ServerSettingDefinition> InGroup(ServerSettingGroup group) =>
         Definitions.Where(definition => definition.Group == group);
@@ -239,6 +373,11 @@ public static class ServerSettingsCatalog
 
     public static IEnumerable<ServerSettingDefinition> ExtensionsInGroup(ServerSettingGroup group) =>
         Definitions.Where(definition => definition.Group == group && definition.IsExtension);
+
+    public static IEnumerable<ServerSettingDefinition> PanelInGroup(ServerSettingGroup group) =>
+        Definitions.Where(definition =>
+            definition.Group == group && definition.ShowInPanel &&
+            (definition.IsSupported || definition.IsOfficial));
 
     public static IEnumerable<ServerSettingDefinition> SupportedInGroup(ServerSettingGroup group) =>
         Supported.Where(definition => definition.Group == group);
@@ -294,7 +433,7 @@ public static class ServerSettingsCatalog
         var normalized = definition.Kind == ServerSettingValueKind.PercentFactor
             ? value * 100d
             : value;
-        if (normalized is < 0d or > 300d)
+        if (normalized < 0d || normalized > definition.MaxPercent)
             return false;
 
         percent = (int)Math.Round(normalized, MidpointRounding.AwayFromZero);
@@ -306,7 +445,7 @@ public static class ServerSettingsCatalog
         if (definition.Kind != ServerSettingValueKind.Percent)
             throw new ArgumentException("The definition is not an integer percentage setting.", nameof(definition));
 
-        return Math.Clamp(percent, 0, 300).ToString(CultureInfo.InvariantCulture);
+        return Math.Clamp(percent, 0, definition.MaxPercent).ToString(CultureInfo.InvariantCulture);
     }
 
     public static string FormatFactor(ServerSettingDefinition definition, int percent)
@@ -314,7 +453,7 @@ public static class ServerSettingsCatalog
         if (definition.Kind != ServerSettingValueKind.PercentFactor)
             throw new ArgumentException("The definition is not a factor percentage setting.", nameof(definition));
 
-        var value = Math.Clamp(percent, 0, 300) / 100d;
+        var value = Math.Clamp(percent, 0, definition.MaxPercent) / 100d;
         return value.ToString("0.000000", CultureInfo.InvariantCulture);
     }
 
@@ -347,6 +486,55 @@ public static class ServerSettingsCatalog
         return false;
     }
 
+    private static string OfficialRuntimeGroup(ServerSettingGroup group) =>
+        group switch
+        {
+            Classes => "official/classes",
+            Gadgets => "official/gadgets",
+            Other => "official/other",
+            Rules => "official/rules",
+            Vehicles => "official/vehicles",
+            Weapons => "official/weapons",
+            _ => throw new ArgumentOutOfRangeException(nameof(group))
+        };
+
+    private static string OfficialRuntimeField(string key)
+    {
+        if (key == "Official.Vehicles.Transport")
+            return "Vehicle_AllowTransport";
+        if (GameSettingKeysByKey.TryGetValue(key, out var names) && names.Length > 0)
+            return names[0];
+        return key;
+    }
+
+    private static string? LegacyRuntimeKey(string sourceRuntimeGroup, string sourceRuntimeField) =>
+        !string.IsNullOrEmpty(sourceRuntimeGroup) && !string.IsNullOrEmpty(sourceRuntimeField)
+            ? sourceRuntimeGroup + "/" + sourceRuntimeField
+            : null;
+
+    private static void ResolveRuntimeReadback(
+        string key,
+        ServerSettingGroup group,
+        ServerSettingSource source,
+        string sourceRuntimeGroup,
+        string sourceRuntimeField,
+        out string runtimeGroup,
+        out string runtimeField,
+        out string? legacyRuntimeKey)
+    {
+        if (source == ServerSettingSource.Official)
+        {
+            legacyRuntimeKey = LegacyRuntimeKey(sourceRuntimeGroup, sourceRuntimeField);
+            runtimeGroup = OfficialRuntimeGroup(group);
+            runtimeField = OfficialRuntimeField(key);
+            return;
+        }
+
+        legacyRuntimeKey = null;
+        runtimeGroup = sourceRuntimeGroup;
+        runtimeField = sourceRuntimeField;
+    }
+
     private static ServerSettingDefinition Bool(
         string key,
         ServerSettingGroup group,
@@ -358,38 +546,35 @@ public static class ServerSettingsCatalog
         bool polarityUnverified = false,
         bool experimental = false,
         ServerSettingAvailability availability = ServerSettingAvailability.Implemented,
-        ServerSettingSource source = ServerSettingSource.Official)
+        ServerSettingSource source = ServerSettingSource.Official,
+        string? rawKey = null,
+        bool? showInPanel = null)
     {
+        ResolveRuntimeReadback(
+            key,
+            group,
+            source,
+            runtimeGroup,
+            runtimeField,
+            out var effectiveRuntimeGroup,
+            out var effectiveRuntimeField,
+            out var legacyRuntimeKey);
         return new ServerSettingDefinition(
             key,
             group,
             label,
             ServerSettingValueKind.Boolean,
-            runtimeGroup,
-            runtimeField,
+            effectiveRuntimeGroup,
+            effectiveRuntimeField,
             isInverted: inverted,
             polarityUnverified: polarityUnverified,
             isExperimental: experimental,
             defaultBoolean: defaultBoolean,
             availability: availability,
-            source: source);
-    }
-
-    private static ServerSettingDefinition Placeholder(
-        string key,
-        ServerSettingGroup group,
-        string label)
-    {
-        return new ServerSettingDefinition(
-            key,
-            group,
-            label,
-            ServerSettingValueKind.Boolean,
-            string.Empty,
-            string.Empty,
-            defaultBoolean: true,
-            availability: ServerSettingAvailability.NotImplemented,
-            source: ServerSettingSource.Official);
+            source: source,
+            rawKey: rawKey,
+            showInPanel: showInPanel,
+            legacyRuntimeKey: legacyRuntimeKey);
     }
 
     private static ServerSettingDefinition Percent(
@@ -400,18 +585,30 @@ public static class ServerSettingsCatalog
         string runtimeField,
         int defaultPercent = 100,
         ServerSettingAvailability availability = ServerSettingAvailability.Implemented,
-        ServerSettingSource source = ServerSettingSource.Official)
+        ServerSettingSource source = ServerSettingSource.Official,
+        int maxPercent = 300)
     {
+        ResolveRuntimeReadback(
+            key,
+            group,
+            source,
+            runtimeGroup,
+            runtimeField,
+            out var effectiveRuntimeGroup,
+            out var effectiveRuntimeField,
+            out var legacyRuntimeKey);
         return new ServerSettingDefinition(
             key,
             group,
             label,
             ServerSettingValueKind.Percent,
-            runtimeGroup,
-            runtimeField,
+            effectiveRuntimeGroup,
+            effectiveRuntimeField,
             defaultPercent: defaultPercent,
             availability: availability,
-            source: source);
+            source: source,
+            maxPercent: maxPercent,
+            legacyRuntimeKey: legacyRuntimeKey);
     }
 
     private static ServerSettingDefinition Factor(
@@ -422,17 +619,29 @@ public static class ServerSettingsCatalog
         string runtimeField,
         int defaultPercent = 100,
         ServerSettingAvailability availability = ServerSettingAvailability.Implemented,
-        ServerSettingSource source = ServerSettingSource.Official)
+        ServerSettingSource source = ServerSettingSource.Official,
+        int maxPercent = 300)
     {
+        ResolveRuntimeReadback(
+            key,
+            group,
+            source,
+            runtimeGroup,
+            runtimeField,
+            out var effectiveRuntimeGroup,
+            out var effectiveRuntimeField,
+            out var legacyRuntimeKey);
         return new ServerSettingDefinition(
             key,
             group,
             label,
             ServerSettingValueKind.PercentFactor,
-            runtimeGroup,
-            runtimeField,
+            effectiveRuntimeGroup,
+            effectiveRuntimeField,
             defaultPercent: defaultPercent,
             availability: availability,
-            source: source);
+            source: source,
+            maxPercent: maxPercent,
+            legacyRuntimeKey: legacyRuntimeKey);
     }
 }

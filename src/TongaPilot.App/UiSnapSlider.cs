@@ -7,9 +7,9 @@ using System.Windows.Forms;
 namespace TongaPilot;
 
 /// <summary>
-/// A percentage slider with integer snapping and explicit range labels. The
-/// original TONGA launcher exposes both ticket count and round time in the
-/// 0-300 % range; ticket count 0 means UNLIMITED. The track itself is custom
+/// A percentage slider with integer snapping and explicit range labels. Ticket
+/// count uses the original 0-300 % range; BFV's official round-time choices
+/// extend to 500 %. Ticket count 0 means UNLIMITED. The track itself is custom
 /// drawn so it follows the HUD theme instead of using the light native
 /// TrackBar.
 /// </summary>

@@ -41,6 +41,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
     private RuntimeSettingsSnapshot? _runtimeSettings;
+    private RuntimeConsoleFeedback? _runtimeConsoleFeedback;
 
     private bool _initializing = true;
     private bool _closing;
@@ -196,8 +197,16 @@ public sealed partial class MainForm : Form, ILauncherHost
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
+        Activated += (_, _) =>
+        {
+            if (DeviceDpi == UiFonts.ActiveDpi)
+                return;
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
+        };
         DpiChanged += (_, _) =>
         {
+            UiFonts.SetActiveDpi(DeviceDpi);
             if (!_shellInitialized)
             {
                 // WinForms applies its own WM_DPICHANGED bounds after the
@@ -212,15 +221,36 @@ public sealed partial class MainForm : Form, ILauncherHost
                 return;
             }
 
+            UiFonts.ApplyToTree(this);
             _pages.NotifyDpiChanged();
             UpdateMaximizedBounds();
             SchedulePagePrewarm();
+            // WinForms may rescale native child fonts while processing
+            // WM_DPICHANGED. Re-apply once the current message and that
+            // rescale have finished so the update-notes EDIT and other native
+            // controls never retain a font scaled to the wrong DPI.
+            if (IsHandleCreated && !IsDisposed)
+            {
+                try { BeginInvoke(new Action(RefreshUiFontsForCurrentDpi)); }
+                catch (ObjectDisposedException) { }
+                catch (InvalidOperationException) { }
+            }
         };
+    }
+
+    private void RefreshUiFontsForCurrentDpi()
+    {
+        if (_closing || IsDisposed)
+            return;
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
     }
 
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
+        UiFonts.SetActiveDpi(DeviceDpi);
+        UiFonts.ApplyToTree(this);
         if (!_shellInitialized)
             ApplyLoadingWindowMetrics();
     }
@@ -295,6 +325,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             RowCount = 3,
             BackColor = Color.Transparent
         };
+        _shellRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _shellRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _shellRoot.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -515,7 +546,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         else if (!_navigatingBack && previous is not null)
             _navigationHistory.Push(previous);
 
-        _prewarmer?.Cancel(page);
+        // Finish hidden handle/layout/cache warm-up before the new page becomes
+        // visible. The old page stays on screen while any remaining cache is
+        // built, instead of showing a partly painted new page.
+        _prewarmer?.WarmNow(page);
+        BeginAtomicUiFrame();
         _switchingPage = true;
         var selected = false;
         SuspendLayout();
@@ -927,6 +962,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             AutoScaleDimensions = new SizeF(96F, 96F);
             PerformAutoScale();
             ResumeLayout(true);
+            UiFonts.SetActiveDpi(DeviceDpi);
+            UiFonts.ApplyToTree(this);
             PerformLayout();
             if (WindowState == FormWindowState.Normal)
                 CenterToScreen();
@@ -1049,6 +1086,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         // Make sure the compact window size survived initial DPI handling. This
         // window is the taskbar entry; the visible loading window is hosted by
         // its own STA thread and uses the same bounds.
+        UiFonts.SetActiveDpi(DeviceDpi);
         ApplyLoadingWindowMetrics();
         try
         {
@@ -1349,6 +1387,7 @@ public sealed partial class MainForm : Form, ILauncherHost
 
             _botPluginCard?.RefreshLanguage();
             _launcherUpdateCard?.RefreshLanguage();
+            _startPageCanvas?.RefreshLanguage();
 
             // Pages own their localized dynamic text and preserve their own
             // map/mode selections. The shell never touches page controls.
@@ -1481,6 +1520,8 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
 
         _closing = true;
+        StopAtomicUiFrameCompositing();
+        UiInteractiveResize.End();
         ShutdownBackdropRefresh();
         StopFeaturePageBuild();
         CancelShellBuild();
@@ -1532,6 +1573,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
     RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);
+    RuntimeConsoleFeedback? ILauncherHost.RuntimeConsoleFeedback => Volatile.Read(ref _runtimeConsoleFeedback);
 
     Task<bool> ILauncherHost.EnsureRuntimeAsync() => EnsureRuntimeAsync();
 

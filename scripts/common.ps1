@@ -3,11 +3,11 @@
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# Static runtime distributed with the launcher (Tonga-Admin-V9 plus the tools/TongaLanPatch LAN and talent-reset patches).
+# Static runtime distributed with the launcher (Tonga-Admin-V9 plus the tools/TongaLanPatch LAN, talent-reset, and GameSettings patches).
 # When upgrading Tonga.dll, build it reproducibly from the approved baseline, update this file,
 # runtime/README.md and every document that records hashes, and document the source and validation results.
-$script:TongaPilotExpectedRuntimeDllSize = 9430528
-$script:TongaPilotExpectedRuntimeDllSha256 = '03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817'
+$script:TongaPilotExpectedRuntimeDllSize = 9434624
+$script:TongaPilotExpectedRuntimeDllSha256 = '33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8'
 
 function Get-TongaPilotRoot {
     [CmdletBinding()]

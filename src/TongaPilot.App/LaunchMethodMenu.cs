@@ -59,6 +59,7 @@ internal sealed class LaunchMethodMenu : Form, IMessageFilter
         CustomUri = _initialCustomUri;
 
         AutoScaleMode = AutoScaleMode.None;
+        Font = UiTheme.BodyFont;
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;

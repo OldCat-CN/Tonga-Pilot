@@ -47,14 +47,20 @@ internal static partial class Program
         var assetHash = new string('B', 64);
         var json = BuildLauncherUpdateManifestJson("1.0.1", "v1.0.1", runtimeHash, assetHash, "# notes\n- item");
         var manifest = LauncherReleaseManifest.Parse(json);
-        Check(manifest.Version == LauncherSemanticVersion.Parse("1.0.1") &&
+        var chineseNotes = manifest.ResolveNotes(LauncherLocalization.SimplifiedChinese);
+        var englishNotes = manifest.ResolveNotes(LauncherLocalization.English);
+        Check(manifest.SchemaVersion == LauncherReleaseManifest.LegacySchemaVersion &&
+              manifest.Version == LauncherSemanticVersion.Parse("1.0.1") &&
               manifest.Tag == "v1.0.1" &&
-              manifest.Notes.Contains("item", StringComparison.Ordinal) &&
+              chineseNotes.Text.Contains("item", StringComparison.Ordinal) &&
+              !chineseNotes.IsFallback &&
+              englishNotes.Text == chineseNotes.Text &&
+              englishNotes.IsFallback &&
               manifest.FindAsset("framework-dependent")?.FileName == "update.zip" &&
               manifest.FindAsset("self-contained") is null,
-            "a valid update manifest should parse and select assets by flavor");
+            "a valid schema 1 update manifest should parse, fall back for missing translations and select assets by flavor");
         Check(!LauncherReleaseManifest.TryParseSafe(
-                  json.Replace("\"schemaVersion\":1", "\"schemaVersion\":2"), out _),
+                  json.Replace("\"schemaVersion\":1", "\"schemaVersion\":3"), out _),
             "an unknown schema should be rejected");
         Check(!LauncherReleaseManifest.TryParseSafe(
                   json.Replace("\"tag\":\"v1.0.1\"", "\"tag\":\"v9.9.9\""), out _),
@@ -62,6 +68,110 @@ internal static partial class Program
         Check(!LauncherReleaseManifest.TryParseSafe(
                   json.Replace("\"update.zip\"", "\"../update.zip\""), out _),
             "an asset file with path segments should be rejected");
+
+        var notesI18n = "{\"zh-CN\":\"中文说明\",\"en-US\":\"English notes\"}";
+        var localizedV1 = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, "中文说明",
+            schemaVersion: LauncherReleaseManifest.LegacySchemaVersion,
+            notesI18nJson: notesI18n));
+        Check(localizedV1.ResolveNotes(LauncherLocalization.English).Text == "English notes" &&
+              !localizedV1.ResolveNotes(LauncherLocalization.English).IsFallback,
+            "schema 1 should accept localized notes alongside the legacy field");
+        var localizedV2 = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+            schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+            notesI18nJson: notesI18n));
+        Check(localizedV2.SchemaVersion == LauncherReleaseManifest.LocalizedSchemaVersion &&
+              localizedV2.LegacyNotes.Length == 0 &&
+              localizedV2.ResolveNotes(LauncherLocalization.SimplifiedChinese).Text == "中文说明" &&
+              localizedV2.ResolveNotes(LauncherLocalization.English).Text == "English notes",
+            "schema 2 should parse notesI18n without the legacy notes field");
+        Check(!LauncherReleaseManifest.TryParseSafe(BuildLauncherUpdateManifestJson(
+                  "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+                  schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion), out _),
+            "schema 2 without notesI18n should be rejected");
+        Check(!LauncherReleaseManifest.TryParseSafe(
+                  BuildLauncherUpdateManifestJson(
+                      "1.0.1", "v1.0.1", runtimeHash, assetHash, "legacy",
+                      schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+                      notesI18nJson: notesI18n).Replace(
+                      "\"assets\"",
+                      "\"notes\":\"legacy\",\"assets\"",
+                      StringComparison.Ordinal),
+                  out _),
+            "schema 2 with the legacy notes field should be rejected");
+        return Task.CompletedTask;
+    }
+
+    private static Task LauncherUpdateNotesLocalization()
+    {
+        var runtimeHash = new string('A', 64);
+        var assetHash = new string('B', 64);
+        var legacyOnly = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, "旧版中文说明"));
+        Check(legacyOnly.ResolveNotes(LauncherLocalization.SimplifiedChinese) is
+                  { Text: "旧版中文说明", Language: "zh-CN", IsFallback: false },
+            "Chinese UI should use the legacy notes without a fallback notice");
+
+        var legacyEnglish = legacyOnly.ResolveNotes(LauncherLocalization.English);
+        Check(legacyEnglish.Text == "旧版中文说明" &&
+              legacyEnglish.Language == LauncherLocalization.SimplifiedChinese &&
+              legacyEnglish.IsFallback,
+            "English UI should fall back to legacy Chinese notes with a fallback notice");
+
+        var localized = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, "旧版中文说明",
+            notesI18nJson: "{\"zh-CN\":\"中文说明\",\"en-US\":\"English notes\"}"));
+        var english = localized.ResolveNotes("en");
+        Check(english.Text == "English notes" && !english.IsFallback &&
+              localized.ResolveNotes(LauncherLocalization.SimplifiedChinese).Text == "中文说明",
+            "localized notes should follow the requested UI language, including language aliases");
+        var emptyEnglish = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, "旧版中文说明",
+            notesI18nJson: "{\"zh-CN\":\"中文\",\"en-US\":\"\"}"));
+        Check(emptyEnglish.ResolveNotes(LauncherLocalization.English) is
+                  { Text: "中文", IsFallback: true },
+            "an empty translation should fall back to localized Chinese notes");
+
+        var v2EnglishOnly = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+            schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+            notesI18nJson: "{\"en-US\":\"English only\"}"));
+        Check(v2EnglishOnly.ResolveNotes(LauncherLocalization.SimplifiedChinese) is
+                  { Text: "English only", Language: "en-US", IsFallback: true } &&
+              v2EnglishOnly.ResolveNotes(LauncherLocalization.English) is
+                  { Text: "English only", IsFallback: false },
+            "schema 2 should fall back to another available language when the requested one is absent");
+
+        var noNotes = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty));
+        var none = noNotes.ResolveNotes(LauncherLocalization.English);
+        Check(!none.HasText && !none.IsFallback,
+            "missing notes should not show a language fallback notice");
+
+        Check(!LauncherReleaseManifest.TryParseSafe(BuildLauncherUpdateManifestJson(
+                  "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+                  schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+                  notesI18nJson: "{\"en-US\":\"one\",\"EN-us\":\"two\"}"), out _),
+            "duplicate localized note languages should be rejected");
+        Check(!LauncherReleaseManifest.TryParseSafe(BuildLauncherUpdateManifestJson(
+                  "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+                  schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+                  notesI18nJson: "[]"), out _),
+            "notesI18n must be an object");
+        Check(!LauncherReleaseManifest.TryParseSafe(BuildLauncherUpdateManifestJson(
+                  "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+                  schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+                  notesI18nJson: "{\"en-US\":\"" +
+                      new string('x', LauncherReleaseManifest.MaxNotesCharacters + 1) + "\"}"), out _),
+            "a localized note over the character limit should be rejected");
+        var tooManyLanguages = string.Join(",", Enumerable.Range(0, LauncherReleaseManifest.MaxNotesLanguages + 1)
+            .Select(index => $"\"l{index}\":\"notes\""));
+        Check(!LauncherReleaseManifest.TryParseSafe(BuildLauncherUpdateManifestJson(
+                  "1.0.1", "v1.0.1", runtimeHash, assetHash, string.Empty,
+                  schemaVersion: LauncherReleaseManifest.LocalizedSchemaVersion,
+                  notesI18nJson: "{" + tooManyLanguages + "}"), out _),
+            "too many localized note languages should be rejected");
         return Task.CompletedTask;
     }
 
@@ -154,6 +264,7 @@ internal static partial class Program
                 "v" + executableVersion,
                 runtimeHash,
                 string.Empty,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                 new[] { new LauncherReleaseAsset("framework-dependent", "package.zip", archivePath.Length, new string('A', 64)) });
             var extracted = LauncherUpdatePackage.Extract(archivePath, Path.Combine(root, "staging"), manifest);
             Check(extracted.Any(file => file.RelativePath == "TongaPilotLauncher.exe") &&
@@ -170,6 +281,7 @@ internal static partial class Program
                 "v" + executableVersion.Major + "." + executableVersion.Minor + "." + (executableVersion.Patch + 1),
                 runtimeHash,
                 string.Empty,
+                new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase),
                 manifest.Assets);
             var versionRejected = false;
             try
@@ -309,16 +421,24 @@ internal static partial class Program
         string tag,
         string runtimeHash,
         string assetHash,
-        string notes)
+        string notes,
+        int schemaVersion = 1,
+        string? notesI18nJson = null)
     {
         var escapedNotes = notes
             .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace("\"", "\\\"", StringComparison.Ordinal)
             .Replace("\r\n", "\\n", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal);
+        var notesProperty = schemaVersion == LauncherReleaseManifest.LegacySchemaVersion
+            ? $"\"notes\":\"{escapedNotes}\","
+            : string.Empty;
+        var notesI18nProperty = notesI18nJson is null
+            ? string.Empty
+            : $"\"notesI18n\":{notesI18nJson},";
         return "{" +
-               $"\"schemaVersion\":1,\"version\":\"{version}\",\"tag\":\"{tag}\"," +
-               $"\"runtimeSha256\":\"{runtimeHash}\",\"notes\":\"{escapedNotes}\"," +
+               $"\"schemaVersion\":{schemaVersion},\"version\":\"{version}\",\"tag\":\"{tag}\"," +
+               $"\"runtimeSha256\":\"{runtimeHash}\",{notesProperty}{notesI18nProperty}" +
                "\"assets\":[{\"flavor\":\"framework-dependent\",\"file\":\"update.zip\"," +
                $"\"size\":{Encoding.UTF8.GetByteCount("verified update package")},\"sha256\":\"{assetHash}\"}}]}}";
     }

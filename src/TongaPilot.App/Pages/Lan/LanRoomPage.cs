@@ -457,6 +457,7 @@ internal sealed class LanRoomPage : AppPage
             LanRuntimeMode.ArmHost(Host.Paths, room.RoomId, room.GamePort, host.ServerName);
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
             SaveAppliedRules(host);
+            await SendAppliedRulesForMapStartAsync();
             Host.LanSession.UpdateHosting(host);
             _loadedRevision = Host.LanSession.Revision;
             Host.RoomRoster.Clear();
@@ -656,6 +657,21 @@ internal sealed class LanRoomPage : AppPage
         catch (Exception ex)
         {
             Host.Log.Warn("Could not save the applied LAN rule values: " + ex.Message);
+        }
+    }
+
+    private async Task SendAppliedRulesForMapStartAsync()
+    {
+        try
+        {
+            var rules = Host.ServerSettingsProfile;
+            await Host.SendRconAsync(RconCommands.ServerSettings(rules.FormatRuntimeText()), Host.Lifetime);
+            Host.Log.Info($"Server rules sent for map start ({ServerSettingsCatalog.Supported.Count} known settings, " +
+                          $"{rules.ExtraLines.Count} extra lines).");
+        }
+        catch (Exception ex)
+        {
+            Host.Log.Warn("Could not send server rules for map start: " + ex.Message);
         }
     }
 

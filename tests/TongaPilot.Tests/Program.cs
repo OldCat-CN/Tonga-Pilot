@@ -77,6 +77,7 @@ internal static partial class Program
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
         await RunAsync("launcher update manifest validation", LauncherUpdateManifestValidation);
+        await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
         await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
@@ -1953,12 +1954,13 @@ internal static partial class Program
         Check(definitions.Count == 52, "the catalog must show 47 official and 5 extension definitions");
         Check(definitions.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52,
             "all catalog ids must be unique");
-        Check(ServerSettingsCatalog.Supported.Count == 31 &&
+        Check(ServerSettingsCatalog.Supported.Count == 52 &&
               ServerSettingsCatalog.Official.Count == 47 &&
               ServerSettingsCatalog.Extensions.Count == 5,
             "supported/official/extension catalog counts are wrong");
-        Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 31 &&
-              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 31,
+        Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52 &&
+              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 52 &&
+              ServerSettingsCatalog.Supported.All(definition => definition.RawKey is not null),
             "supported server settings keys and runtime fields must be unique");
         Check(definitions.Where(definition => !definition.IsSupported).All(definition => definition.RuntimeKey is null),
             "unimplemented catalog entries must not have runtime fields");
@@ -1976,26 +1978,60 @@ internal static partial class Program
               ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
               ServerSettingsCatalog.OfficialInGroup(ServerSettingGroup.Weapons).Count() == 14,
             "official group counts do not match the BFV Community Games catalog");
+        Check(ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Classes).Count() == 4 &&
+              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Gadgets).Count() == 9 &&
+              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Other).Count() == 12 &&
+              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Rules).Count() == 5 &&
+              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
+              ServerSettingsCatalog.PanelInGroup(ServerSettingGroup.Weapons).Count() == 14,
+            "panel group counts must show all 47 supported official entries and the gadget master");
         Check(ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Classes).Count() == 4 &&
-              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Gadgets).Count() == 1 &&
-              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 12 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Gadgets).Count() == 9 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Other).Count() == 15 &&
               ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Rules).Count() == 5 &&
-              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Vehicles).Count() == 2 &&
-              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Weapons).Count() == 7,
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Vehicles).Count() == 4 &&
+              ServerSettingsCatalog.SupportedInGroup(ServerSettingGroup.Weapons).Count() == 15,
             "supported group counts are wrong");
-        var gadgetPlaceholder = ServerSettingsCatalog.ById["Official.Gadgets.AmmoSupply"];
-        Check(!gadgetPlaceholder.IsSupported &&
-              gadgetPlaceholder.IsOfficial &&
-              gadgetPlaceholder.RuntimeKey is null &&
-              !ServerSettingsCatalog.ByKey.ContainsKey(gadgetPlaceholder.Key),
-            "unimplemented official gadgets must stay disabled and non-persisted");
+        var compass = ServerSettingsCatalog.ById["Official.Other.Compass"];
+        Check(compass.IsSupported &&
+              compass.IsOfficial &&
+              compass.RuntimeKey == "official/other/EnableCompass" &&
+              compass.RawKey == "GameSettings.EnableCompass" &&
+              compass.HasRuntimeReadback,
+            "Compass must use the official-category readback field");
+        var transport = ServerSettingsCatalog.ById["Official.Vehicles.Transport"];
+        var water = ServerSettingsCatalog.ById["Official.Vehicles.Water"];
+        Check(transport.IsSupported && transport.RawKey == "GameSettings.Vehicle_AllowTransportLand" &&
+              transport.RuntimeKey == "official/vehicles/Vehicle_AllowTransport" &&
+              ServerSettingsCatalog.GameSettingKeysFor(transport).SequenceEqual(new[]
+              {
+                  "GameSettings.Vehicle_AllowTransportLand",
+                  "GameSettings.Vehicle_AllowTransportSea"
+              }) &&
+              water.IsSupported && water.RawKey == "GameSettings.Vehicle_AllowCombatSea" &&
+              water.RuntimeKey == "official/vehicles/Vehicle_AllowCombatSea" &&
+              ServerSettingsCatalog.GameSettingKeysFor(water).SequenceEqual(new[] { "GameSettings.Vehicle_AllowCombatSea" }),
+            "Transport and Water must use their verified GameSetting nodes and official-category readback fields");
+        Check(ServerSettingsCatalog.Official.All(definition =>
+                  definition.RuntimeKey is not null &&
+                  definition.RuntimeGroup == "official/" + definition.Group.ToString().ToLowerInvariant() &&
+                  ServerSettingsCatalog.GameSettingKeysFor(definition).Count > 0),
+            "every official setting must use an official-category runtime field");
+        Check(ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue("misc/hud", out var legacyHud) &&
+              legacyHud.Key == "SyncedBFSettings.NoHud" &&
+              ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue("weapons/self-loading rifles", out var legacySemiAuto) &&
+              legacySemiAuto.Key == "SyncedBFSettings.EnableSemiAutoRifle",
+            "legacy TONGA runtime fields must remain available as compatibility aliases");
         Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
-              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"].IsMappingUnverified,
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].IsMappingUnverified &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"].IsMappingUnverified,
             "known mapping-uncertain fields must be marked");
         Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].Source == ServerSettingSource.TongaExtension &&
               ServerSettingsCatalog.ByKey["Game.DisablePreRound"].Source == ServerSettingSource.BfvHost &&
-              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].IsExtension,
-            "extension and host settings must not be counted as official");
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].IsExtension &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableGadgets"].ShowInPanel &&
+              !ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMinimapSpotting"].ShowInPanel,
+            "extensions must keep their source and panel visibility policy");
 
         var noHud = ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"];
         Check(noHud.IsInverted, "known inverse UI semantics were not marked");
@@ -2004,10 +2040,27 @@ internal static partial class Program
         Check(!ServerSettingsCatalog.ByKey.ContainsKey("BFServer.BehemothsEnabled") &&
               !ServerSettingsCatalog.ByKey.ContainsKey("BFServer.EliteKitEnabled") &&
               !ServerSettingsCatalog.ByKey.ContainsKey("SyncedBFSettings.EnableWeaponsForAll") &&
-              !ServerSettingsCatalog.ByKey.ContainsKey("SyncedBFSettings.EnableSingleActionRifle") &&
               !ServerSettingsCatalog.ByKey.ContainsKey("SyncedBFSettings.EnableMapVoting") &&
               !ServerSettingsCatalog.ByKey.ContainsKey("SyncedGame.LockLatency"),
             "BF1-only server settings were not removed from the BFV catalog");
+
+        var assaultRifles = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"];
+        Check(assaultRifles.IsSupported &&
+              assaultRifles.RuntimeKey == "official/weapons/Generic_EnableAssaultRifles" &&
+              assaultRifles.RawKey == assaultRifles.Key && assaultRifles.IsMappingUnverified,
+            "official weapon categories must use official readback fields");
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"].RuntimeKey == "official/weapons/Generic_EnableSemiAutoRifles" &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].RuntimeKey == "official/weapons/Generic_EnableSelfLoadingRifles" &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSingleActionRifle"].RuntimeKey == "official/weapons/Generic_EnableSingleActionRifles",
+            "the BFV rifle categories were mapped to the wrong official fields");
+        var gadgetGrenades = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableHandGrenades"];
+        var weaponGrenades = ServerSettingsCatalog.ByKey["Official.Weapons.Grenades"];
+        Check(weaponGrenades.IsSupported &&
+              weaponGrenades.RawKey == gadgetGrenades.RawKey &&
+              gadgetGrenades.RuntimeKey == "official/gadgets/Generic_EnableHandGranades" &&
+              weaponGrenades.RuntimeKey == "official/weapons/Generic_EnableHandGranades" &&
+              ServerSettingsCatalog.RawKeyGroups[gadgetGrenades.Key].Count == 2,
+            "the gadget and weapon grenade entries must share one raw key but use category-specific official fields");
 
         var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
         var round = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
@@ -2019,6 +2072,11 @@ internal static partial class Program
               ServerSettingsCatalog.TryParsePercent(round, "101", out var parsedRound) &&
               parsedRound == 101,
             "round-time percentage conversion is wrong");
+        Check(ServerSettingsCatalog.FormatPercentValue(round, 500) == "500" &&
+              ServerSettingsCatalog.TryParsePercent(round, "500", out var parsedRoundMax) &&
+              parsedRoundMax == 500 &&
+              !ServerSettingsCatalog.TryParsePercent(round, "501", out _),
+            "round time must allow the official 500% maximum");
         Check(!ServerSettingsCatalog.TryParsePercent(ticket, "not-a-number", out _) &&
               !ServerSettingsCatalog.TryParsePercent(ticket, "301", out _),
             "invalid percentages must be rejected");
@@ -2032,8 +2090,32 @@ internal static partial class Program
             "direct boolean serialization is wrong");
 
         var profile = ServerSettingsProfile.CreateDefault();
-        Check(profile.Values.Count == 31 && profile.GetPercent(ticket) == 199,
-            "default profile must contain all 31 settings and preserve the launcher ticket default");
+        Check(profile.Values.Count == 52 && profile.GetPercent(ticket) == 199,
+            "default profile must contain all 52 settings and preserve the launcher ticket default");
+        var runtimeText = profile.FormatRuntimeText();
+        Check(runtimeText.Contains("GameSettings.EnableCompass 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Vehicle_AllowTransportLand 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Vehicle_AllowTransportSea 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Vehicle_AllowCombatSea 1\n", StringComparison.Ordinal) &&
+              runtimeText.Contains("GameSettings.Generic_EnableHandGranades 1\n", StringComparison.Ordinal),
+            "runtime transport text must mirror the official GameSetting nodes");
+        Check(runtimeText.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                  .Count(line => line.StartsWith("GameSettings.Generic_EnableHandGranades ", StringComparison.Ordinal)) == 1,
+            "shared GameSetting keys must be emitted only once");
+        Check(runtimeText.Contains("GameSettings.EnableHUD 1\n", StringComparison.Ordinal),
+            "HUD GameSetting must use the UI logical value, not the inverted NoHud value");
+        var gameSettingKeys = ServerSettingsCatalog.Supported
+            .SelectMany(ServerSettingsCatalog.GameSettingKeysFor)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        Check(gameSettingKeys.Length == 49, "the catalog must map 49 official GameSetting nodes");
+        var runtimeLines = runtimeText.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        foreach (var gameSettingKey in gameSettingKeys)
+        {
+            Check(runtimeLines.Count(line => line.StartsWith(gameSettingKey + " ", StringComparison.Ordinal)) == 1,
+                "runtime transport text must contain each GameSetting node once: " + gameSettingKey);
+        }
+        Check(runtimeLines.Length == 97, "runtime transport text must contain 51 legacy lines and 46 GameSetting mirrors");
         var preRound = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey];
         Check(profile.GetBoolean(preRound) && ServerSettingsCatalog.SerializeBoolean(preRound, true) == "1",
             "the default profile must enable DisablePreRound");
@@ -2045,27 +2127,40 @@ internal static partial class Program
         profile.Normalize();
         Check(!profile.Values.ContainsKey("SyncedGame.LockLatency"),
             "removed BF1 settings must be pruned from loaded profiles");
+        profile.SetBoolean(gadgetGrenades, false);
+        Check(!profile.GetBoolean(weaponGrenades),
+            "the shared hand-grenade key must keep both UI entries in sync");
+        var oneGrenadeLine = profile.FormatText()
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+            .Count(line => line.StartsWith("SyncedBFSettings.EnableHandGrenades ", StringComparison.Ordinal));
+        Check(oneGrenadeLine == 1,
+            "a shared raw key must be emitted only once");
 
         var document = ServerSettingsDocument.Parse(
             "\r\n# keep this comment\r\n" +
-            "SyncedBFSettings.RoundTimeLimit 101\r\n" +
+            "SyncedBFSettings.RoundTimeLimit 500\r\n" +
             "SyncedBFSettings.TicketCountScale 2.110000\r\n" +
             "SyncedBFSettings.TicketCountScale 1.500000\r\n" +
+            "SyncedBFSettings.EnableAssaultRifles 0\r\n" +
             "ServerSettings.CustomThing 7\r\n" +
             "// keep this too\r\n");
-        Check(document.Values[ServerSettingsCatalog.RoundTimeLimitKey] == "101" &&
-              document.Values[ServerSettingsCatalog.TicketCountScaleKey] == "1.500000",
+        Check(document.Values[ServerSettingsCatalog.RoundTimeLimitKey] == "500" &&
+              document.Values[ServerSettingsCatalog.TicketCountScaleKey] == "1.500000" &&
+              document.Values["SyncedBFSettings.EnableAssaultRifles"] == "0",
             "known keys must keep the last duplicate value");
         Check(document.ExtraLines.Any(line => line.Contains("ServerSettings.CustomThing 7", StringComparison.Ordinal)) &&
               document.ExtraLines.Any(line => line.Contains("# keep this comment", StringComparison.Ordinal)),
             "unknown lines and comments were not preserved");
 
         var imported = ServerSettingsProfile.FromDocument(document);
-        Check(imported.GetPercent(ticket) == 150 && imported.GetPercent(round) == 101,
-            "document import did not convert known percentages");
+        Check(imported.GetPercent(ticket) == 150 && imported.GetPercent(round) == 500 &&
+              !imported.GetBoolean(assaultRifles),
+            "document import did not convert known percentages or raw-only values");
         var formatted = imported.FormatText();
-        Check(formatted.Contains("SyncedBFSettings.RoundTimeLimit 101\n", StringComparison.Ordinal) &&
+        Check(formatted.Contains("SyncedBFSettings.RoundTimeLimit 500\n", StringComparison.Ordinal) &&
               formatted.Contains("SyncedBFSettings.TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
+              formatted.Contains("SyncedBFSettings.EnableAssaultRifles 0\n", StringComparison.Ordinal) &&
+              formatted.Contains("SyncedBFSettings.EnableSelfLoadingRifles 1\n", StringComparison.Ordinal) &&
               formatted.Contains("ServerSettings.CustomThing 7\n", StringComparison.Ordinal) &&
               !formatted.Contains("Official.", StringComparison.Ordinal),
             "formatted rules text lost known or preserved lines or included a placeholder");
@@ -2105,13 +2200,14 @@ internal static partial class Program
                     ["hud"] = false,
                     ["3d spotting"] = true,
                     ["disable pre-round"] = true,
+                    ["compass"] = true,
                     ["behemoths"] = true,
                     ["unknown setting"] = 3
                 },
                 ["scales"] = new JsonObject
                 {
                     ["vehicle respawn time"] = 1.25,
-                    ["round time limit"] = 101,
+                    ["round time limit"] = 500,
                     ["bullet damage"] = 0.5,
                     ["ticket count"] = 2.11,
                     ["respawn time"] = 0.9
@@ -2119,12 +2215,16 @@ internal static partial class Program
                 ["weapons"] = new JsonObject
                 {
                     ["melee"] = true,
-                    ["handgun"] = false
+                    ["handgun"] = false,
+                    ["self-loading rifles"] = true,
+                    ["single-action rifles"] = false
                 },
                 ["vehicles"] = new JsonObject
                 {
                     ["land vehicles"] = false,
-                    ["air vehicles"] = true
+                    ["air vehicles"] = true,
+                    ["transport"] = true,
+                    ["water"] = false
                 },
                 ["kits"] = new JsonObject
                 {
@@ -2144,8 +2244,21 @@ internal static partial class Program
         Check(snapshot.TryGetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], out var ticket) &&
               ticket == 211 &&
               snapshot.TryGetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], out var round) &&
-              round == 101,
+              round == 500,
             "runtime percentage mapping is wrong");
+        Check(snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"], out var semiAuto) &&
+              semiAuto &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSingleActionRifle"], out var singleAction) &&
+              !singleAction &&
+              !snapshot.Has(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"]),
+            "BFV rifle runtime fields were mapped to the wrong raw keys");
+        Check(snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Other.Compass"], out var compassReadback) &&
+              compassReadback &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Transport"], out var transportReadback) &&
+              transportReadback &&
+              snapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Water"], out var waterReadback) &&
+              !waterReadback,
+            "Compass/Transport/Water runtime readback fields were not parsed");
         Check(snapshot.UnknownFields.Any(field => field.Contains("misc/unknown setting", StringComparison.Ordinal)) &&
               snapshot.UnknownFields.Any(field => field.Contains("extra/x", StringComparison.Ordinal)),
             "unknown runtime settings were not retained");
@@ -2169,8 +2282,92 @@ internal static partial class Program
               mainHud,
             "the mainsettings shape was not parsed");
 
+        var officialPayload = new JsonObject
+        {
+            ["settings"] = new JsonObject
+            {
+                ["misc"] = new JsonObject { ["hud"] = true },
+                ["official"] = new JsonObject
+                {
+                    ["classes"] = new JsonObject { ["Generic_EnableAssaultKit"] = true },
+                    ["gadgets"] = new JsonObject { ["Generic_EnableAmmoSupplyGadgets"] = true },
+                    ["other"] = new JsonObject
+                    {
+                        ["EnableCompass"] = true,
+                        ["EnableHUD"] = false,
+                        ["EnableMinimap"] = true
+                    },
+                    ["rules"] = new JsonObject
+                    {
+                        ["Generic_SetBulletDamageScale"] = 0.5,
+                        ["Generic_RoundTimeLimit"] = 500,
+                        ["Generic_TicketCountScale"] = 1.5
+                    },
+                    ["vehicles"] = new JsonObject
+                    {
+                        ["Vehicle_AllowTransport"] = false,
+                        ["Vehicle_AllowCombatSea"] = true
+                    },
+                    ["weapons"] = new JsonObject
+                    {
+                        ["Generic_EnableSelfLoadingRifles"] = true,
+                        ["Generic_EnableHandGranades"] = false
+                    }
+                }
+            }
+        };
+        Check(RuntimeSettingsSnapshot.TryCreate(new RconMessage(officialPayload), out var officialSnapshot) &&
+              officialSnapshot.UnknownFields.Count == 0 &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit3Enabled"], out var officialAssault) &&
+              officialAssault &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAmmoSupplyGadgets"], out var officialAmmo) &&
+              officialAmmo &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Other.Compass"], out var officialCompass) &&
+              officialCompass &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMinimap"], out var officialMinimap) &&
+              officialMinimap &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], out var officialHud) &&
+              !officialHud &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Transport"], out var officialTransport) &&
+              !officialTransport &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Water"], out var officialWater) &&
+              officialWater &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"], out var officialSelfLoading) &&
+              officialSelfLoading &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Weapons.Grenades"], out var officialGrenades) &&
+              !officialGrenades,
+            "official-category runtime values were not parsed or did not override legacy aliases");
+        Check(officialSnapshot.TryGetPercent(ServerSettingsCatalog.ByKey["SyncedGame.BulletDamageModifier"], out var officialBullet) &&
+              officialBullet == 50 &&
+              officialSnapshot.TryGetPercent(ServerSettingsCatalog.ByKey["SyncedBFSettings.RoundTimeLimit"], out var officialRoundTime) &&
+              officialRoundTime == 500 &&
+              officialSnapshot.TryGetPercent(ServerSettingsCatalog.ByKey["SyncedBFSettings.TicketCountScale"], out var officialTickets) &&
+              officialTickets == 150,
+            "official-category numeric readback was not parsed");
+
         Check(!RuntimeSettingsSnapshot.TryCreate(new RconMessage(new JsonObject()), out _),
             "an empty payload must not produce a runtime settings snapshot");
+
+        var errorMessage = new RconMessage(new JsonObject
+        {
+            ["command"] = "error",
+            ["m_Value"] = "Invalid setting format: SyncedBFSettings.Broken"
+        });
+        Check(RuntimeConsoleFeedback.TryCreate(errorMessage, out var consoleError) &&
+              consoleError.IsError &&
+              consoleError.Value == "Invalid setting format: SyncedBFSettings.Broken",
+            "runtime console error responses were not captured");
+        var consoleValueMessage = new RconMessage(new JsonObject
+        {
+            ["command"] = "consoleval",
+            ["m_Value"] = "1"
+        });
+        Check(RuntimeConsoleFeedback.TryCreate(consoleValueMessage, out var consoleValue) &&
+              !consoleValue.IsError &&
+              consoleValue.Value == "1",
+            "runtime console value responses were not captured");
+        Check(!RuntimeConsoleFeedback.TryCreate(new RconMessage(new JsonObject { ["command"] = "settings" }), out _),
+            "unrelated runtime messages must not become console feedback");
         return Task.CompletedTask;
     }
 
@@ -2216,6 +2413,17 @@ internal static partial class Program
         Check(rules.GetPercent(ticket) == 150 && rules.GetPercent(round) == 80 &&
               !rules.GetBoolean(preRound),
             "host quick fields did not update the canonical rules profile");
+        var preparedForHost = HostSettingsRuleSync.PrepareForHost(host, rules);
+        var preparedForHostText = preparedForHost.FormatRuntimeText();
+        Check(preparedForHost.GetPercent(ticket) == 150 && preparedForHost.GetPercent(round) == 80 &&
+              !preparedForHost.GetBoolean(preRound) &&
+              preparedForHostText.Contains("SyncedBFSettings.TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("SyncedBFSettings.RoundTimeLimit 80\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("GameSettings.Generic_TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("GameSettings.Generic_RoundTimeLimit 80\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("Game.DisablePreRound 0\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("GameSettings.Generic_EnableAssaultRifles 1\n", StringComparison.Ordinal),
+            "host-prepared rules must carry host values into raw and GameSetting mirrors");
 
         var roundTrip = LauncherRoomProfile.FromHostSettings(host);
         Check(roundTrip.ServerName == room.ServerName && roundTrip.Level == room.Level &&

@@ -20,6 +20,7 @@ internal sealed class UiTextBox : UserControl
     private string _hintText = string.Empty;
     private bool _hovered;
     private bool _displayOnly;
+    private bool _editLayoutDeferred;
 
     public UiTextBox()
     {
@@ -57,6 +58,7 @@ internal sealed class UiTextBox : UserControl
         _edit.MouseEnter += (_, _) => SetHovered(true);
         _edit.MouseLeave += (_, _) => SetHovered(false);
         Controls.Add(_edit);
+        UiInteractiveResize.Ended += OnInteractiveResizeEnded;
 
         FontChanged += (_, _) => ApplyFont();
         ForeColorChanged += (_, _) => ApplyForeColor();
@@ -216,6 +218,16 @@ internal sealed class UiTextBox : UserControl
         if (_edit is null || _edit.IsDisposed)
             return;
 
+        // Resizing a wrapped multiline EDIT reflows all text and repaints its
+        // scrollbar on every mouse tick. Keep the old child bounds while the
+        // interactive resize loop is active and apply the final layout once.
+        if (_edit.Multiline && UiInteractiveResize.IsActive)
+        {
+            _editLayoutDeferred = true;
+            return;
+        }
+
+        _editLayoutDeferred = false;
         var scale = Math.Max(1f, DeviceDpi / 96f);
         var border = Math.Max(1, (int)Math.Round(1f * scale));
         var horizontal = _edit.Multiline
@@ -305,6 +317,19 @@ internal sealed class UiTextBox : UserControl
         base.OnMouseDown(e);
         if (e.Button == MouseButtons.Left && Enabled)
             _edit.Focus();
+    }
+
+    private void OnInteractiveResizeEnded(object? sender, EventArgs e)
+    {
+        if (!IsDisposed && _editLayoutDeferred)
+            PerformLayout();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            UiInteractiveResize.Ended -= OnInteractiveResizeEnded;
+        base.Dispose(disposing);
     }
 
     private void SetHovered(bool hovered)

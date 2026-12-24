@@ -32,6 +32,7 @@ internal interface ILauncherHost
     LanRoomSession LanSession { get; }
     RconRoomRoster RoomRoster { get; }
     RuntimeSettingsSnapshot? RuntimeSettings { get; }
+    RuntimeConsoleFeedback? RuntimeConsoleFeedback { get; }
 
     Task<bool> EnsureRuntimeAsync();
     Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);

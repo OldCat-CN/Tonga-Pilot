@@ -118,11 +118,13 @@ internal sealed class LauncherTabControl : Panel
                 page.BringToFront();
                 EnsureSelectedVisible();
                 // 新页面第一次显示时，旧页面和父级容器已经形成有效区域；
-                // 明确把整棵子树标脏，避免依赖 ShowWindow 的隐式重绘。
+                // 明确把新页面整棵子树标脏一次，避免依赖 ShowWindow 的隐式重绘。
                 page.Invalidate(true);
             }
 
-            Invalidate(true);
+            // 只重绘容器自身（标签条/露出的背景）。再次 Invalidate(true)
+            // 会把已标脏的新页面所有子控件又标记一遍，切换时产生重复绘制。
+            Invalidate();
             SelectedIndexChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -310,7 +312,15 @@ internal sealed class LauncherTabControl : Panel
             g.FillRectangle(brush, rect);
         }
 
-        using var font = new Font(Font.FontFamily, Font.Size + 5f, FontStyle.Bold, GraphicsUnit.Point);
+        var scale = Math.Max(1f, DeviceDpi / 96f);
+        var basePixelSize = Font.Unit == GraphicsUnit.Pixel
+            ? Font.Size
+            : Font.SizeInPoints * (96f / 72f) * scale;
+        using var font = new Font(
+            Font.FontFamily,
+            basePixelSize + 5f * (96f / 72f) * scale,
+            FontStyle.Bold,
+            GraphicsUnit.Pixel);
         var text = left ? "‹" : "›";
         TextRenderer.DrawText(
             g,

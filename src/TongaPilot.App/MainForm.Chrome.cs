@@ -23,6 +23,16 @@ public sealed partial class MainForm
     private const int WmNcLButtonDown = 0x00A1;
     private const int WmEnterSizeMove = 0x0231;
     private const int WmExitSizeMove = 0x0232;
+    private const int GwlExStyle = -20;
+    private const long WsExComposited = 0x02000000L;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoMove = 0x0002;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoRedraw = 0x0008;
+    private const uint SwpNoActivate = 0x0010;
+    private const uint SwpFrameChanged = 0x0020;
+    private const uint AtomicFrameWindowPosFlags =
+        SwpNoSize | SwpNoMove | SwpNoZOrder | SwpNoRedraw | SwpNoActivate | SwpFrameChanged;
 
     private TableLayoutPanel _header = null!;
     private FlowLayoutPanel _actionBar = null!;
@@ -32,9 +42,27 @@ public sealed partial class MainForm
     private readonly System.Windows.Forms.Timer _backdropRefreshTimer = new() { Interval = 120 };
     private bool _interactiveSizeMove;
     private bool _backdropRenderInFlight;
+    private bool _atomicFrameComposited;
+    private bool _atomicFrameUnavailableLogged;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hWnd,
+        IntPtr hWndInsertAfter,
+        int x,
+        int y,
+        int cx,
+        int cy,
+        uint uFlags);
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
@@ -241,6 +269,84 @@ public sealed partial class MainForm
     {
         if (IsHandleCreated && WindowState == FormWindowState.Normal)
             MaximizedBounds = Screen.FromHandle(Handle).WorkingArea;
+    }
+
+    /// <summary>
+    /// Enables whole-window offscreen composition only for the short batch that
+    /// switches or gates pages. Per-control double buffering cannot stop
+    /// separate child windows from presenting in different frames; keeping
+    /// WS_EX_COMPOSITED for this batch makes the finished page appear at once.
+    /// The style is removed on Application.Idle, after all invalidations from
+    /// the switch have been painted, so ordinary repaint and interactive resize
+    /// keep the cheaper path.
+    /// </summary>
+    private void BeginAtomicUiFrame()
+    {
+        if (_closing || IsDisposed || !IsHandleCreated)
+            return;
+
+        if (!_atomicFrameComposited)
+        {
+            if (!TrySetWindowComposited(true))
+            {
+                if (!_atomicFrameUnavailableLogged)
+                {
+                    _atomicFrameUnavailableLogged = true;
+                    _log.Warn("Could not enable whole-window composition for page transitions; using per-control painting.");
+                }
+                return;
+            }
+
+            _atomicFrameComposited = true;
+        }
+
+        // Re-add the handler so a newer transition keeps composition enabled
+        // until the message queue drains again.
+        Application.Idle -= OnAtomicUiFrameIdle;
+        Application.Idle += OnAtomicUiFrameIdle;
+    }
+
+    private void OnAtomicUiFrameIdle(object? sender, EventArgs e)
+    {
+        Application.Idle -= OnAtomicUiFrameIdle;
+        if (!_atomicFrameComposited)
+            return;
+
+        _atomicFrameComposited = false;
+        if (!_closing && !IsDisposed && IsHandleCreated)
+            TrySetWindowComposited(false);
+    }
+
+    private void StopAtomicUiFrameCompositing()
+    {
+        Application.Idle -= OnAtomicUiFrameIdle;
+        if (!_atomicFrameComposited)
+            return;
+
+        _atomicFrameComposited = false;
+        if (!IsDisposed && IsHandleCreated)
+            TrySetWindowComposited(false);
+    }
+
+    private bool TrySetWindowComposited(bool enabled)
+    {
+        if (!IsHandleCreated || IsDisposed)
+            return false;
+
+        var style = GetWindowLongPtr(Handle, GwlExStyle).ToInt64();
+        var updated = enabled ? style | WsExComposited : style & ~WsExComposited;
+        if (updated != style)
+        {
+            SetWindowLongPtr(Handle, GwlExStyle, new IntPtr(updated));
+            if (!SetWindowPos(Handle, IntPtr.Zero, 0, 0, 0, 0, AtomicFrameWindowPosFlags))
+            {
+                SetWindowLongPtr(Handle, GwlExStyle, new IntPtr(style));
+                return false;
+            }
+        }
+
+        var observed = GetWindowLongPtr(Handle, GwlExStyle).ToInt64();
+        return ((observed & WsExComposited) != 0) == enabled;
     }
 
     private void InitializeBackdropRefresh()

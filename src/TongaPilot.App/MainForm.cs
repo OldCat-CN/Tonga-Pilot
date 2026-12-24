@@ -516,7 +516,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         else if (!_navigatingBack && previous is not null)
             _navigationHistory.Push(previous);
 
-        _prewarmer?.Cancel(page);
+        // Finish hidden handle/layout/cache warm-up before the new page becomes
+        // visible. The old page stays on screen while any remaining cache is
+        // built, instead of showing a partly painted new page.
+        _prewarmer?.WarmNow(page);
+        BeginAtomicUiFrame();
         _switchingPage = true;
         var selected = false;
         SuspendLayout();
@@ -1482,6 +1486,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
 
         _closing = true;
+        StopAtomicUiFrameCompositing();
         ShutdownBackdropRefresh();
         StopFeaturePageBuild();
         CancelShellBuild();

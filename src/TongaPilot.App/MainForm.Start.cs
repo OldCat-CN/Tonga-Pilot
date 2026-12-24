@@ -985,6 +985,9 @@ public sealed partial class MainForm
             ?? throw new InvalidOperationException("The main menu page is missing.");
         var featureViews = _pages.FeaturePages.Select(page => page.View).ToArray();
 
+        // Unlocking and locking change the page set, navigation chrome and
+        // status text together; compose that batch as one frame as well.
+        BeginAtomicUiFrame();
         if (show)
         {
             // Add the feature pages and select the main menu before removing

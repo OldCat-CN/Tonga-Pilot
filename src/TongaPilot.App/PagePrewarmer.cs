@@ -48,10 +48,29 @@ internal sealed class PagePrewarmer : IDisposable
         EnsureTimer();
     }
 
-    internal void Cancel(LauncherTabPage page)
+    /// <summary>
+    /// Finishes a queued page immediately while it is still hidden. Navigation
+    /// calls this before changing the selected page so remaining handle,
+    /// layout and overlay-cache work cannot race the first visible frame.
+    /// </summary>
+    internal void WarmNow(LauncherTabPage page)
     {
-        if (page is not null)
-            _queuedPages.Remove(page);
+        if (_disposed || page is null || page.IsDisposed || page.Visible || !_tabs.ContainsPage(page))
+            return;
+
+        _queuedPages.Remove(page);
+        if (_warmedPages.Contains(page))
+            return;
+
+        try
+        {
+            if (WarmPage(page))
+                _warmedPages.Add(page);
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Page warm-up before navigation failed: " + ex.Message);
+        }
     }
 
     internal void Reset()
@@ -124,8 +143,8 @@ internal sealed class PagePrewarmer : IDisposable
 
             try
             {
-                WarmPage(page);
-                _warmedPages.Add(page);
+                if (WarmPage(page))
+                    _warmedPages.Add(page);
             }
             catch (Exception ex)
             {
@@ -155,14 +174,15 @@ internal sealed class PagePrewarmer : IDisposable
         _timer.Stop();
     }
 
-    private void WarmPage(LauncherTabPage page)
+    private bool WarmPage(LauncherTabPage page)
     {
         var bounds = _tabs.DisplayRectangle;
         if (bounds.Width <= 0 || bounds.Height <= 0)
-            return;
+            return false;
 
         ControlPrewarm.Prepare(page, bounds);
         _warmPageVisuals?.Invoke(page);
+        return true;
     }
 
     private readonly struct ThumbnailJob

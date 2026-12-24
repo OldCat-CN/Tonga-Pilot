@@ -91,7 +91,7 @@ python -B tools/TongaLanPatch/test_talent_reset.py
 - 设置执行路径的两个 `lea` 调用点（RVA `0x286A1F`、`0x28BE5A`）原来都指向 RVA `0x90C000` 的公共包装函数；现在指向 `.tglan` 中的钩子。非 `GameSettings.` 键仍调用原包装函数 `0x90C000`。
 - BFV 的 GameSettings 树：bool `0x1446690E0`、int `0x144669070`、float `0x1446690A8`；根在 `+0x18`，节点左/右指针在 `+0x00/+0x08`，键名在 `+0x20`，值在 `+0x28`。这些树按**降序**字符串顺序排列，查找时必须让更小的查询键走右子树。
 - 钩子只接管前缀为 `GameSettings.` 的行，按 bool、int、float 顺序在树中查找已有节点并写入解析后的值；找不到则返回失败，不向树中插入未知键。值支持布尔、整数和十进制/指数浮点。
-- 回读：`mainsettings` getter 在 RVA `0x277382` 调用 JSON 序列化器（原目标 RVA `0x180012AE0`）；现在先进入 `settings_readback_hook`。钩子用 TONGA 的 JSON 对象访问器（RVA `0x18000A660`）创建 `settings/official`，按 `classes`/`gadgets`/`other`/`rules`/`vehicles`/`weapons` 添加全部 47 个官方设置字段；字段名主要是去掉 `GameSettings.` 前缀的 GameSettingNode 名，运输载具使用 `Vehicle_AllowTransport` 并取 `Vehicle_AllowTransportLand`/`Vehicle_AllowTransportSea` 的逻辑与。钩子从 GameSettings 树读取布尔/浮点值，按 TONGA JSON 的 `+0x00` 类型标签 4（bool）和 7（number/double）、`+0x08` 值写入。原 getter 的 `misc`/`scales`/`weapons`/`vehicles`/`kits` 分组保留，供旧运行时兼容。
+- 回读钩子位于 `mainsettings` getter 的 RVA `0x277382`。原目标 `0x180012AE0` 是 JSON 复制构造函数，构建工具中的 `original_json_serialize` 是保留的旧符号名。调用点先进入 `settings_readback_hook`，在发布前复制 JSON 对象时增补字段。钩子用 TONGA 的 JSON 对象访问器（`0x18000A660`）创建 `settings/official`，按 `classes`/`gadgets`/`other`/`rules`/`vehicles`/`weapons` 添加全部 47 个官方设置字段。字段名主要取自 GameSettingNode，运输载具使用 `Vehicle_AllowTransport`，值为陆地与水上运输开关的逻辑与。钩子从 GameSettings 树读取值，JSON 的类型标签位于 `+0x00`，bool 为 4，double 为 7，值位于 `+0x08`。原有兼容分组保留。
 - 该阶段的注入代码直接使用上述 BFV 绝对地址，不产生 PE 绝对重定位；`build_gamesettings_runtime.py` 将 `.tglan` 的虚拟大小和原始大小扩展到 0x1C70/0x1E00，并更新 `SizeOfCode` 与 `SizeOfImage`（0x910000）。
 - 构建命令（使用 w64devkit GCC 14.2.0；基础文件需保留在未覆盖的位置）：
 
@@ -131,7 +131,7 @@ python -B tools/TongaLanPatch/test_talent_reset.py
 
 - 装备注册 CALL 位于运行时 RVA `0x2941C0`。wrapper 先保留原注册，再校验四个 BFV 函数入口和八个调用点，注册装备限制、步兵构造、载具构造、名单状态四个钩子。V9 继续统一启用钩子，原有专长注册与跳转保持不变。
 - 1.3.6 补齐三条网络配装同步路径，步兵共覆盖四条已确认的网络提交路径，另保留载具部署和乘员回退。三个原生移除检查把禁止结果 1 转为移除结果 2。服务器限制函数在其他位置的结果保持原样，库存和存档流程保持不变。
-- 具体武器和道具使用 `UnlockAssetBase` 的真实 ClassId 范围，分类条目独立解析 class GUID。名单钩子在原生调度完成后，同时收紧禁用品的有效性与可选择输出，保留拥有和已装备状态。混合分类保留允许选项，未知数据保留原生状态。分类枚举上限、界面绑定、刷新、载具类别及不同客户端的限制见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
+- 具体武器和道具使用 `UnlockAssetBase` 的真实 ClassId 范围，分类条目独立解析 class GUID。名单钩子在原生调度完成后将两个布尔输出设为 false，保留拥有和已装备状态。这两个输出与管理员锁定界面的具体绑定没有确认，不能表述为完整原生禁选接入。混合分类保留允许选项，未知数据保留原生状态。分类枚举上限、刷新、载具类别及不同客户端的限制见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
 - 40 项补丁测试、10 项原生快照测试、独立 MinHook 注册启用测试和原有 27 项专长测试通过。快照测试使用外部提供且哈希匹配的 BFV 3635338 文件，不随仓库分发，也不读取真实进程。安装测试模拟 Windows API，执行运行时现有的注册器、MinHook、队列启用、中继和原函数查找。
 
 最终 `.tglan` 虚拟大小为 `0x2809`，原始大小为 `0x2A00`，`SizeOfImage` 为 `0x911000`。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。

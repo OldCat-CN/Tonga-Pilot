@@ -768,6 +768,8 @@ internal sealed class ServerSettingsPanel : UserControl
 
     private async Task ApplyAsync()
     {
+        if (!Enabled)
+            return;
         UpdateApplyAvailability();
         if (_applyButton?.Enabled != true)
         {
@@ -788,62 +790,60 @@ internal sealed class ServerSettingsPanel : UserControl
         if (!await _host.EnsureRuntimeAsync())
             return;
 
+        Enabled = false;
         try
         {
-            var text = _profile.FormatRuntimeText();
             _lastApplyAt = DateTimeOffset.Now;
-            await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
-            _host.Log.Info($"Server rules sent ({ServerSettingsCatalog.Supported.Count} known settings, " +
+            await _host.ApplyServerRulesAsync(_profile);
+            _host.Log.Info($"Server rules readback confirmed ({ServerSettingsCatalog.Supported.Count} known settings, " +
                           $"{_profile.ExtraLines.Count} extra lines).");
-            SetStatus("已发送服务器规则；请在运行时回读中确认，部分设置可能需下一回合生效。", UiTheme.Success);
+            SetStatus("运行时规则值已确认。客户端界面与对局效果需分别确认。", UiTheme.Success);
             RefreshRuntimeStatus();
         }
         catch (Exception ex)
         {
-            _host.Log.Error("Server rules send failed: " + ex.Message);
-            SetStatus("发送服务器规则失败。", UiTheme.Error);
-            UiMessageBox.Show(this, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("服务器设置"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+            _host.Log.Error("Server rules application was not confirmed: " + ex.Message);
+            SetStatus("服务器规则未获完整回读确认。", UiTheme.Warning);
+            if (!IsDisposed && _host.IsFeatureUiShown)
+                UiMessageBox.Show(this, Loc.T("服务器规则未获完整回读确认。已发送的设置不会自动撤销，请查看运行时当前设置。"),
+                    Loc.T("服务器设置"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            if (!IsDisposed)
+                Enabled = true;
         }
     }
 
-    internal async Task<bool> ApplyForHostStartAsync(HostSettings host)
+    internal async Task<HostStartResult> StartHostAsync(HostSettings host, Action? beforeServer = null)
     {
         ArgumentNullException.ThrowIfNull(host);
-
         var rules = HostSettingsRuleSync.PrepareForHost(host, ReadControlsIntoProfile());
+        Enabled = false;
         try
         {
-            _host.SaveServerSettingsProfile(rules);
-        }
-        catch (Exception ex)
-        {
-            _host.Log.Error("Could not save server rules profile: " + ex.Message);
-            SetStatus("保存服务器规则失败。", UiTheme.Error);
-            return false;
-        }
-
-        _profile = _host.ServerSettingsProfile.Clone();
-        _baseProfileSignature = _host.ServerSettingsProfile.FormatText();
-        RefreshControlsFromProfile();
-        SetDirty(false);
-        RefreshRuntimeStatus();
-
-        try
-        {
-            var text = _profile.FormatRuntimeText();
             _lastApplyAt = DateTimeOffset.Now;
-            await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
-            _host.Log.Info($"Server rules sent at host start ({ServerSettingsCatalog.Supported.Count} known settings, " +
-                          $"{_profile.ExtraLines.Count} extra lines).");
-            SetStatus("已发送服务器规则；请在运行时回读中确认，部分设置可能需下一回合生效。", UiTheme.Success);
-            return true;
+            var result = await _host.StartHostAsync(host, rules, beforeServer);
+            SetStatus(result.RulesConfirmed
+                    ? "运行时规则值已确认。客户端界面与对局效果需分别确认。"
+                    : "开图命令已发送，服务器规则回读未确认。",
+                result.RulesConfirmed ? UiTheme.Success : UiTheme.Warning);
+            return result;
         }
-        catch (Exception ex)
+        finally
         {
-            _host.Log.Error("Server rules send failed at host start: " + ex.Message);
-            SetStatus("发送服务器规则失败。", UiTheme.Error);
-            return false;
+            if (!IsDisposed)
+            {
+                Enabled = true;
+                if (string.Equals(_host.ServerSettingsProfile.FormatText(), rules.FormatText(), StringComparison.Ordinal))
+                {
+                    _profile = rules.Clone();
+                    _baseProfileSignature = rules.FormatText();
+                    RefreshControlsFromProfile();
+                    SetDirty(false);
+                }
+                RefreshRuntimeStatus();
+            }
         }
     }
 

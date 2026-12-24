@@ -373,17 +373,18 @@ internal sealed class OnlineRoomPage : AppPage
         SetBusy(true);
         try
         {
-            await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            SaveAppliedRules(host);
-            await SendAppliedRulesForMapStartAsync();
+            var result = await Host.StartHostAsync(host, Host.ServerSettingsProfile, Host.RoomRoster.Clear);
+            if (!Host.IsFeatureUiShown || !Host.IsRconAuthenticated)
+                return;
             Host.Log.Info($"Start-map server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +
                           $"disablePreRound={host.DisablePreRound}.");
             Host.RoomSession.UpdateHosting(host);
-            Host.RoomRoster.Clear();
             _loadedRevision = Host.RoomSession.Revision;
-            SetStatus("已发送开始地图命令。", UiTheme.Success);
+            SetStatus(result.RulesConfirmed ? "已发送开始地图命令。" : "开图命令已发送，服务器规则回读未确认。",
+                result.RulesConfirmed ? UiTheme.Success : UiTheme.Warning);
+            HostStartFeedback.ShowRulesFailure(View, Host, result);
         }
         catch (Exception ex)
         {
@@ -575,21 +576,6 @@ internal sealed class OnlineRoomPage : AppPage
         catch (Exception ex)
         {
             Host.Log.Warn("Could not save the applied rule values: " + ex.Message);
-        }
-    }
-
-    private async Task SendAppliedRulesForMapStartAsync()
-    {
-        try
-        {
-            var rules = Host.ServerSettingsProfile;
-            await Host.SendRconAsync(RconCommands.ServerSettings(rules.FormatRuntimeText()), Host.Lifetime);
-            Host.Log.Info($"Server rules sent for map start ({ServerSettingsCatalog.Supported.Count} known settings, " +
-                          $"{rules.ExtraLines.Count} extra lines).");
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Could not send server rules for map start: " + ex.Message);
         }
     }
 

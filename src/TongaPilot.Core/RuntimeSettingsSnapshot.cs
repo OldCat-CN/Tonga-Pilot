@@ -36,6 +36,12 @@ public sealed class RuntimeSettingsSnapshot
     public bool HasValues => _values.Count > 0;
 
     public static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot)
+        => TryCreate(message, out snapshot, roundPercent: true);
+
+    internal static bool TryCreateForConfirmation(RconMessage message, out RuntimeSettingsSnapshot snapshot)
+        => TryCreate(message, out snapshot, roundPercent: false);
+
+    private static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot, bool roundPercent)
     {
         snapshot = null!;
         if (message is null)
@@ -77,7 +83,7 @@ public sealed class RuntimeSettingsSnapshot
                             continue;
                         }
 
-                        if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
+                        if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw, roundPercent))
                             values[definition.Key] = raw;
                     }
                 }
@@ -90,7 +96,7 @@ public sealed class RuntimeSettingsSnapshot
                 var runtimeKey = groupPair.Key + "/" + fieldPair.Key;
                 if (ServerSettingsCatalog.ByRuntimeKey.TryGetValue(runtimeKey, out var definition))
                 {
-                    if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
+                    if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw, roundPercent))
                         values[definition.Key] = raw;
                 }
                 else if (ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue(runtimeKey, out var legacyDefinition))
@@ -99,7 +105,7 @@ public sealed class RuntimeSettingsSnapshot
                     // compatibility. Prefer official category values, but use
                     // the legacy alias when an older runtime has no official
                     // group (or as a fallback for a missing official field).
-                    if (TryConvertRuntimeValue(legacyDefinition, fieldPair.Value, out var raw))
+                    if (TryConvertRuntimeValue(legacyDefinition, fieldPair.Value, out var raw, roundPercent))
                         legacyValues[legacyDefinition.Key] = raw;
                 }
                 else
@@ -178,7 +184,8 @@ public sealed class RuntimeSettingsSnapshot
     private static bool TryConvertRuntimeValue(
         ServerSettingDefinition definition,
         JsonNode? node,
-        out string raw)
+        out string raw,
+        bool roundPercent)
     {
         raw = string.Empty;
 
@@ -208,6 +215,13 @@ public sealed class RuntimeSettingsSnapshot
 
         if (percent < 0d || percent > definition.MaxPercent)
             return false;
+
+        if (!roundPercent)
+        {
+            var rawNumber = definition.Kind == ServerSettingValueKind.PercentFactor ? percent / 100d : percent;
+            raw = rawNumber.ToString("G17", CultureInfo.InvariantCulture);
+            return true;
+        }
 
         var rounded = (int)Math.Round(percent, MidpointRounding.AwayFromZero);
         raw = ServerSettingsCatalog.FormatPercentValue(definition, rounded);

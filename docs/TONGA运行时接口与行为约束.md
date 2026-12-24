@@ -1,10 +1,10 @@
 # TONGA 运行时接口与行为约束
 
-当前代码版本为 1.3.6，最新 release 为 1.2.11。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。LAN 流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前代码版本为 1.3.7，最新 release 为 1.2.11。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。LAN 流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
-1.3.6 随附运行时在四条已确认的步兵网络提交路径及载具部署路径中过滤禁用品，包含乘员回退与额外装备列表。名单钩子解析通用 unlock 基类与独立武器分类，同时收紧有效性和可选择输出。服务器校验和磁盘库存保持原样，各客户端需加载此阶段运行时。具体覆盖、界面绑定和固定游戏版本限制见 [装备禁用与部署修复](装备禁用与部署修复.md)。
+1.3.6 随附运行时在四条已确认的步兵网络提交路径及载具部署路径中过滤禁用品，包含乘员回退与额外装备列表。名单钩子解析通用 unlock 基类与独立武器分类，同时收紧两个原生布尔输出。两个输出不构成原生管理员锁定界面的完整实现。服务器校验和磁盘库存保持原样，各客户端需加载此阶段运行时。具体覆盖、界面绑定和固定游戏版本限制见 [装备禁用与部署修复](装备禁用与部署修复.md)。
 
 - TONGA 启动器界面与 `Tonga.dll` 运行时是两个独立部分；Tonga-Pilot 替代的是启动器外壳，不替代 `Tonga.dll`。
 - 运行仍依赖本机 BFV、`Tonga.dll`、Steam/EA 官方启动链（或玩家自定义的协议处理程序）和 TONGA 官方服务；启动器不包含可独立运行的服务器运行时。
@@ -41,10 +41,19 @@
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
 - 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。
-- 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。启动器把这些回复保存在内存中，服务器设置页在应用后显示最近一条；不把 `m_Value` 写入日志，避免控制台命令中的敏感内容进入日志文件。`serversettings` 会按行执行：普通 raw/console 行交给原运行时，`GameSettings.<SettingName>` 行由随附运行时的 GameSettings 钩子写入 BFV 的 GameSettings 树；运行时日志会分别记录每行成功或失败。回读方面，随附运行时在 `mainsettings` 序列化前注入 `official` 分组，按启动器官方分类 `official/{classes,gadgets,other,rules,vehicles,weapons}` 返回全部 47 个官方设置（布尔和规则数值）；旧版 `misc`/`scales`/`weapons`/`vehicles`/`kits` 分组保留，供旧运行时兼容。房间创建时先发送 `server` 命令（其中包含兵力、回合时限和禁用准备阶段），随后自动发送当前规则 profile（含 `GameSettings.*` 镜像），再进入地图；开始地图时同样发送当前规则 profile，使进入地图前官方配置与主机字段一致。
+- 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。启动器把这些回复保存在内存中，服务器设置页在应用后显示最近一条；不把 `m_Value` 写入日志，避免控制台命令中的敏感内容进入日志文件。`serversettings` 会按行执行：普通 raw/console 行交给原运行时，`GameSettings.<SettingName>` 行由随附运行时的 GameSettings 钩子写入 BFV 的 GameSettings 树；运行时日志会分别记录每行成功或失败。回读方面，随附运行时在 `mainsettings` 序列化前注入 `official` 分组，按启动器官方分类 `official/{classes,gadgets,other,rules,vehicles,weapons}` 返回全部 47 个官方设置（布尔和规则数值）；旧版 `misc`/`scales`/`weapons`/`vehicles`/`kits` 分组保留，供旧运行时兼容。房间创建和开始地图共用 `HostStartSequence`，在发送开图请求前捕获、校验并保存完整规则。保存失败或 LAN 准备失败时不发送 `server`。运行时仍按 `server`、`serversettings` 的顺序执行，随后等待新的完整 `mainsettings`，逐项比较全部 52 个定义。默认等待 10 秒，超时、缺失、不同值和断线会产生明确失败结果。已经发送开图请求后，规则失败不会撤销该请求，也不会仅因回读失败丢弃房间控制和 LAN 广播。地图加载是异步的，该流程没有进图前完整应用保证。
 - 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 - 在线加入命令没有与 `client` 一一对应的成功回复。启动器显示“已发送加入请求”或“已发送观战请求”，保持本地会话用于退出和控制台导航，不据此宣称游戏已经连接。
+
+### 开图与规则确认的边界
+
+- 本项目使用 TONGA 本机控制、原生设置执行及直接写入 GameSettings 的补丁，没有实现 EA 官方社区游戏管理员服务 API。规则名称、规则值和客户端管理员锁分别属于不同层次。
+- `server` 自带兵力、回合时限及准备阶段等字段。完整规则仍是后续独立命令。普通房主路径与 `-tserver` 专用服务器初始化路径独立，不能直接互换。
+- 无房间时执行完整规则曾触发 BFV 闪退，历史记录见 1.2.11 开发说明。当前完整规则发布器包含直接解引用多个设置对象的路径，因此不将两条命令简单交换顺序。
+- 确认只接受本次订阅后收到的完整 `mainsettings`，不使用缓存 greeting 或普通 `settings`。数值比较保留原始精度并容忍浮点表示误差，显示层仍按整数百分比展示。缺失或不同值会继续等待至超时。
+- 这是本机设置值核对。协议没有请求编号，迟到的旧同值消息不能与新消息严格区分。未知自定义行、远端复制、引擎消费时机、客户端列表锁和游戏内实际效果不由此确认。
+- 中心外壳通过中立服务串行化开图与规则应用，期间拒绝其他页面控制命令交错，返回大厅等待该操作结束。运行时 keepalive 不受此锁影响。断线后的延续流程不得重新建立房主界面状态。
 
 ## 4. 公共目录与外部服务
 

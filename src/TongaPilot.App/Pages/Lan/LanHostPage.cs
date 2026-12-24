@@ -435,26 +435,34 @@ internal sealed class LanHostPage : AppPage
 
         _hostBusy = true;
         UpdateButtons();
+        var replacingBroadcast = false;
         try
         {
             if (!await Host.EnsureRuntimeAsync())
                 return;
             Host.Navigate(PageIds.LanSetup);
 
-            StopLanHostBroadcast(null);
-            Host.RoomRoster.Clear();
-            var directory = new LanDirectoryHost(
-                adapterItem.Adapter,
-                host.ServerName,
-                presenceProvider: () => BuildLanPresence(host));
-            _directoryHost = directory;
-            LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);
-            directory.Start();
-            _lifecycleTimer.Start();
-
-            await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            if (!await _serverSettings.ApplyForHostStartAsync(host))
-                Host.Log.Warn("Initial LAN server rules were not sent; the room was still created.");
+            LanDirectoryHost? directory = null;
+            var result = await _serverSettings.StartHostAsync(host, () =>
+            {
+                replacingBroadcast = true;
+                StopLanHostBroadcast(null);
+                directory = new LanDirectoryHost(
+                    adapterItem.Adapter, host.ServerName,
+                    presenceProvider: () => BuildLanPresence(host));
+                _directoryHost = directory;
+                LanRuntimeMode.ArmHost(Host.Paths, directory.Room.Id, directory.Room.GamePort, host.ServerName);
+                directory.Start();
+                _lifecycleTimer.Start();
+                Host.RoomRoster.Clear();
+            });
+            if (!Host.IsFeatureUiShown || !Host.IsRconAuthenticated)
+            {
+                StopLanHostBroadcast(null);
+                return;
+            }
+            if (directory is null)
+                throw new InvalidOperationException("The LAN host was not prepared.");
             Host.LanSession.SetHosting(new LanRoomSnapshot(
                 host,
                 directory.Room.Id,
@@ -466,10 +474,12 @@ internal sealed class LanHostPage : AppPage
             Host.Log.Info("LAN room broadcast started.");
             Host.Log.Info("LAN runtime mode armed for the host room.");
             Host.Navigate(PageIds.LanRoom);
+            HostStartFeedback.ShowRulesFailure(View, Host, result);
         }
         catch (SocketException ex)
         {
-            StopLanHostBroadcast(null);
+            if (replacingBroadcast)
+                StopLanHostBroadcast(null);
             Host.Log.Error("Could not start the LAN directory: " + ex.Message);
             SetStatus("创建局域网房间失败。");
             if (!View.IsDisposed)
@@ -481,7 +491,8 @@ internal sealed class LanHostPage : AppPage
         }
         catch (Exception ex)
         {
-            StopLanHostBroadcast(null);
+            if (replacingBroadcast)
+                StopLanHostBroadcast(null);
             Host.Log.Error("Could not create the LAN room: " + ex.Message);
             SetStatus("创建局域网房间失败。");
             if (!View.IsDisposed)

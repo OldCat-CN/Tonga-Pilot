@@ -454,18 +454,23 @@ internal sealed class LanRoomPage : AppPage
             // A running host worker only reads lan-mode.bin when it starts. A
             // room can outlive the file's 15-minute window, so refresh the
             // session before asking the runtime to restart the map.
-            LanRuntimeMode.ArmHost(Host.Paths, room.RoomId, room.GamePort, host.ServerName);
-            await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            SaveAppliedRules(host);
-            await SendAppliedRulesForMapStartAsync();
+            var result = await Host.StartHostAsync(host, Host.ServerSettingsProfile,
+                () =>
+                {
+                    LanRuntimeMode.ArmHost(Host.Paths, room.RoomId, room.GamePort, host.ServerName);
+                    Host.RoomRoster.Clear();
+                });
+            if (!Host.IsFeatureUiShown || !Host.IsRconAuthenticated)
+                return;
             Host.LanSession.UpdateHosting(host);
             _loadedRevision = Host.LanSession.Revision;
-            Host.RoomRoster.Clear();
             Host.Log.Info($"LAN start-map server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +
                           $"disablePreRound={host.DisablePreRound}.");
-            SetStatus("已发送开始地图命令。", UiTheme.Success);
+            SetStatus(result.RulesConfirmed ? "已发送开始地图命令。" : "开图命令已发送，服务器规则回读未确认。",
+                result.RulesConfirmed ? UiTheme.Success : UiTheme.Warning);
+            HostStartFeedback.ShowRulesFailure(View, Host, result);
         }
         catch (Exception ex)
         {
@@ -657,21 +662,6 @@ internal sealed class LanRoomPage : AppPage
         catch (Exception ex)
         {
             Host.Log.Warn("Could not save the applied LAN rule values: " + ex.Message);
-        }
-    }
-
-    private async Task SendAppliedRulesForMapStartAsync()
-    {
-        try
-        {
-            var rules = Host.ServerSettingsProfile;
-            await Host.SendRconAsync(RconCommands.ServerSettings(rules.FormatRuntimeText()), Host.Lifetime);
-            Host.Log.Info($"Server rules sent for map start ({ServerSettingsCatalog.Supported.Count} known settings, " +
-                          $"{rules.ExtraLines.Count} extra lines).");
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Could not send server rules for map start: " + ex.Message);
         }
     }
 

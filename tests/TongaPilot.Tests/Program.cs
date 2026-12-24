@@ -58,6 +58,9 @@ internal static partial class Program
         await RunAsync("TCP listener lookup", TcpListenerLookup);
         await RunAsync("RCON auth, greeting, console and keepalive", RconHappyPath);
         await RunAsync("RCON auth-phase greeting handler", RconAuthMessageHandler);
+        await RunAsync("host start saves before server and then confirms rules", HostStartOrdering);
+        await RunAsync("host start preserves preparation and post-send failure phases", HostStartFailures);
+        await RunAsync("RCON complete server rules readback confirmation", ServerRulesReadbackConfirmation);
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);
         await RunAsync("module state of current process", CurrentProcessModuleState);

@@ -27,6 +27,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly LauncherSettings _settings;
     private LauncherRoomProfile _roomProfile;
     private ServerSettingsProfile _serverSettingsProfile;
+    private readonly SemaphoreSlim _hostSettingsOperation = new(1, 1);
     private readonly List<string> _configLoadErrors = new();
     private readonly LauncherLog _log;
     private readonly HttpClient _http;
@@ -1574,7 +1575,54 @@ public sealed partial class MainForm : Form, ILauncherHost
         var rcon = _rcon;
         if (rcon is null || !rcon.IsAuthenticated)
             throw new InvalidOperationException("The TONGA control connection is not authenticated.");
-        await rcon.SendAsync(command, cancellationToken == default ? _lifetime.Token : cancellationToken);
+        var token = cancellationToken == default ? _lifetime.Token : cancellationToken;
+        if (!await _hostSettingsOperation.WaitAsync(0, token))
+            throw new InvalidOperationException("A room or server rules operation is already in progress.");
+        try
+        {
+            await rcon.SendAsync(command, token);
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
+    }
+
+    async Task<HostStartResult> ILauncherHost.StartHostAsync(HostSettings host, ServerSettingsProfile rules, Action? beforeServer)
+    {
+        var rcon = _rcon;
+        if (rcon?.IsAuthenticated != true)
+            throw new InvalidOperationException("The TONGA control connection is not authenticated.");
+        if (!await _hostSettingsOperation.WaitAsync(0, _lifetime.Token))
+            throw new InvalidOperationException("A room or server rules operation is already in progress.");
+        try
+        {
+            return await HostStartSequence.RunAsync(host, rules,
+                ((ILauncherHost)this).SaveServerSettingsProfile,
+                (profile, token) => rcon.ApplyServerRulesAsync(profile, token),
+                rcon.SendAsync, beforeServer, _lifetime.Token);
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
+    }
+
+    async Task ILauncherHost.ApplyServerRulesAsync(ServerSettingsProfile rules)
+    {
+        var rcon = _rcon;
+        if (rcon?.IsAuthenticated != true)
+            throw new InvalidOperationException("The TONGA control connection is not authenticated.");
+        if (!await _hostSettingsOperation.WaitAsync(0, _lifetime.Token))
+            throw new InvalidOperationException("A room or server rules operation is already in progress.");
+        try
+        {
+            await rcon.ApplyServerRulesAsync(rules, _lifetime.Token);
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
     }
 
     void ILauncherHost.Navigate(string pageId) => ShowFeaturePage(pageId);
@@ -1582,15 +1630,15 @@ public sealed partial class MainForm : Form, ILauncherHost
     void ILauncherHost.SaveRoomProfile(LauncherRoomProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _roomProfile = profile;
         LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
+        _roomProfile = profile;
     }
 
     void ILauncherHost.SaveServerSettingsProfile(ServerSettingsProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _serverSettingsProfile = profile;
         ServerSettingsProfileStore.Save(_paths.ServerSettingsProfilePath, profile);
+        _serverSettingsProfile = profile;
     }
 
     private LauncherRoomProfile LoadRoomProfile()

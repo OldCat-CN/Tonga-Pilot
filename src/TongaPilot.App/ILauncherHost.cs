@@ -37,6 +37,8 @@ internal interface ILauncherHost
     void PrepareBotBehaviorSession(string instanceDirectory);
     Task<bool> EnsureRuntimeAsync();
     Task SendRconAsync(JsonObject command, CancellationToken cancellationToken = default);
+    Task<HostStartResult> StartHostAsync(HostSettings host, ServerSettingsProfile rules, Action? beforeServer = null);
+    Task ApplyServerRulesAsync(ServerSettingsProfile rules);
     Task LeaveJoinedRoomAsync();
     void Navigate(string pageId);
     void SaveRoomProfile(LauncherRoomProfile profile);

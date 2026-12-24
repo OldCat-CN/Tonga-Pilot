@@ -285,6 +285,8 @@ internal sealed class OnlineHostPage : AppPage
         catch (Exception ex)
         {
             Host.Log.Error("Could not save room defaults: " + ex.Message);
+            if (!showSuccess)
+                throw;
             if (showSuccess)
             {
                 UiMessageBox.Show(View, Loc.T("无法保存配置，请检查文件权限后重试。"),
@@ -295,6 +297,8 @@ internal sealed class OnlineHostPage : AppPage
 
     private async Task StartHostAsync()
     {
+        if (!_startButton.Enabled)
+            return;
         var host = ReadSettings(out var error);
         if (host is null || error is not null)
         {
@@ -313,27 +317,33 @@ internal sealed class OnlineHostPage : AppPage
         if (!await Host.EnsureRuntimeAsync())
             return;
 
+        _startButton.Enabled = false;
         try
         {
             if (_saveToConfig.Checked)
                 SaveHostSettingsToRoomProfile(showSuccess: false);
 
-            Host.RoomRoster.Clear();
-            await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            if (!await _serverSettings.ApplyForHostStartAsync(host))
-                Host.Log.Warn("Initial server rules were not sent; the room was still created.");
+            var result = await _serverSettings.StartHostAsync(host, Host.RoomRoster.Clear);
+            if (!Host.IsFeatureUiShown || !Host.IsRconAuthenticated)
+                return;
             Host.Log.Info($"Server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +
                           $"disablePreRound={host.DisablePreRound}.");
             Host.RoomSession.SetHosting(host);
             Host.Navigate(PageIds.RoomConsole);
+            HostStartFeedback.ShowRulesFailure(View, Host, result);
         }
         catch (Exception ex)
         {
             Host.Log.Error("Could not send the server command: " + ex.Message);
             UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
                 Loc.T("启动在线对战"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            if (!View.IsDisposed)
+                _startButton.Enabled = true;
         }
     }
 }

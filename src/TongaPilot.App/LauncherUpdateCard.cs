@@ -34,6 +34,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     private readonly Label _latestValue = new();
     private readonly Label _sourceLabel = new();
     private readonly Label _notesHeading = new();
+    private readonly Label _notesNotice = new();
     private readonly Label _updatedLabel = new();
     private readonly Label _detailLabel = new();
     private readonly UiTextBox _notes = new();
@@ -74,12 +75,12 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 8,
+            RowCount = 9,
             BackColor = Color.Transparent,
             Margin = new Padding(0)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 5; i++)
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -240,6 +241,15 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         notesHeadingRow.Controls.Add(_updatedLabel, 1, 0);
         layout.Controls.Add(notesHeadingRow, 0, 3);
 
+        _notesNotice.AutoSize = true;
+        _notesNotice.MaximumSize = new Size(320, 0);
+        _notesNotice.ForeColor = UiTheme.Warning;
+        _notesNotice.Font = UiTheme.BodyFont;
+        _notesNotice.Margin = new Padding(0, 0, 0, 5);
+        _notesNotice.UseMnemonic = false;
+        _notesNotice.Visible = false;
+        layout.Controls.Add(_notesNotice, 0, 4);
+
         _notes.Multiline = true;
         _notes.ReadOnly = true;
         _notes.DisplayOnly = true;
@@ -249,7 +259,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _notes.Font = UiTheme.BodyFont;
         _notes.MinimumSize = new Size(100, 120);
         _notes.AccessibleName = Loc.T("版本更新日志");
-        layout.Controls.Add(_notes, 0, 4);
+        layout.Controls.Add(_notes, 0, 5);
 
         var progressRow = new TableLayoutPanel
         {
@@ -273,7 +283,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _detailLabel.Margin = new Padding(0);
         _detailLabel.MaximumSize = new Size(280, 0);
         progressRow.Controls.Add(_detailLabel, 0, 1);
-        layout.Controls.Add(progressRow, 0, 5);
+        layout.Controls.Add(progressRow, 0, 6);
 
         var actions = new FlowLayoutPanel
         {
@@ -294,7 +304,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _cancelButton.Click += (_, _) => CancelRequested?.Invoke(this, EventArgs.Empty);
         actions.Controls.Add(_cancelButton);
         UiTheme.CenterFlowChildren(actions);
-        layout.Controls.Add(actions, 0, 6);
+        layout.Controls.Add(actions, 0, 7);
 
         var footerHint = new Label
         {
@@ -307,7 +317,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
             Margin = new Padding(0, 8, 0, 0),
             UseMnemonic = false
         };
-        layout.Controls.Add(footerHint, 0, 7);
+        layout.Controls.Add(footerHint, 0, 8);
 
         Controls.Add(layout);
         SetRepository(_repository);
@@ -337,9 +347,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _messageColor = UiTheme.TextMuted;
         _latestValue.Text = "—";
         _manifestUpdatedAtUtc = null;
-        _notes.Text = Loc.T("检查更新后在此显示版本更新日志。");
-        _notesHeading.Tag = "更新日志";
-        _notesHeading.Text = Loc.T("更新日志");
+        RefreshNotes();
         RefreshUpdatedLabel();
         ApplyState();
     }
@@ -364,9 +372,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _manifestUpdatedAtUtc = manifestUpdatedAtUtc;
         _updateAvailable = updateAvailable && asset is not null;
         _latestValue.Text = "v" + manifest.Version;
-        _notesHeading.Tag = null;
-        _notesHeading.Text = Loc.F("v{0} 更新日志", manifest.Version.ToString());
-        _notes.Text = FormatReleaseNotes(manifest.Notes);
+        RefreshNotes();
         RefreshUpdatedLabel();
         _progressActive = false;
         _progressPercent = null;
@@ -468,19 +474,32 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     public void RefreshLanguage()
     {
         RefreshSourceLabel();
+        RefreshNotes();
+        RefreshUpdatedLabel();
+        ApplyState();
+    }
+
+    private void RefreshNotes()
+    {
         if (_manifest is null)
         {
             _notesHeading.Tag = "更新日志";
             _notesHeading.Text = Loc.T("更新日志");
             _notes.Text = Loc.T("检查更新后在此显示版本更新日志。");
+            _notesNotice.Text = string.Empty;
+            _notesNotice.Visible = false;
+            return;
         }
-        else
-        {
-            _notesHeading.Text = Loc.F("v{0} 更新日志", _manifest.Version.ToString());
-            _notes.Text = FormatReleaseNotes(_manifest.Notes);
-        }
-        RefreshUpdatedLabel();
-        ApplyState();
+
+        _notesHeading.Tag = null;
+        _notesHeading.Text = Loc.F("v{0} 更新日志", _manifest.Version.ToString());
+        var notes = _manifest.ResolveNotes(LauncherLocalization.CurrentLanguage);
+        _notes.Text = FormatReleaseNotes(notes.Text);
+        var showNotice = notes.IsFallback && notes.HasText;
+        _notesNotice.Text = showNotice
+            ? Loc.T("此版本暂无当前语言的更新说明，以下显示可用的原文。")
+            : string.Empty;
+        _notesNotice.Visible = showNotice;
     }
 
     private void RefreshUpdatedLabel()

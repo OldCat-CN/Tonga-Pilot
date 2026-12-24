@@ -11,23 +11,41 @@
       - Tonga-Pilot-<version>-win-x64-self-contained.zip
       - update-manifest.json
       - SHA256SUMS.txt
+      - release-body.md (GitHub Release description helper; not an uploaded asset)
 
     This script does not build, publish, or modify the launcher version, source files, project
     configuration, or the two release source directories.
 
     ZIP entries are stored at the archive root. Root-level runtime files settings.json and
-    launcher.log are excluded. The update-manifest.json notes value comes from -NotesPath. When
-    it is omitted, the script looks for docs\releases\v<version>.md and docs\releases\<version>.md.
-    If no notes file is found, notes is empty and a warning is written to the console.
+    launcher.log are excluded. The update-manifest.json notesI18n object contains Simplified
+    Chinese notes from -NotesPath and English notes from -EnglishNotesPath. When a path is
+    omitted, the script looks for docs\releases\v<version>.md (Chinese) or
+    docs\releases\v<version>.en.md (English); the version-only file names are also accepted.
+    A missing or empty notes file produces an empty entry and a warning in the console.
+
+    The manifest currently still publishes schemaVersion 1 for compatibility with older
+    launchers. Its legacy "notes" field mirrors the Simplified Chinese text and is pending
+    removal in Tonga-Pilot 1.5.0. Starting with 1.5.0 the manifest switches to schemaVersion 2
+    and contains only "notesI18n".
+
+    release-body.md places the Simplified Chinese notes first and, when available, the English
+    notes inside a collapsed <details> block. GitHub Release pages cannot switch language per
+    viewer, so this file is a ready-to-paste bilingual release description. The launcher does
+    not read it; it uses the manifest notesI18n entries instead.
 
     This file is intentionally ASCII-only. Windows PowerShell 5.1 can misread a BOM-less UTF-8
     script as the system ANSI code page, corrupting localized strings and causing parser errors.
     Do not add non-ASCII text to this script.
 
 .PARAMETER NotesPath
-    Player-facing update notes in Markdown. Relative paths are resolved against the repository
-    root. When omitted, the script tries docs\releases\v<version>.md and
+    Player-facing Simplified Chinese update notes in Markdown. Relative paths are resolved
+    against the repository root. When omitted, the script tries docs\releases\v<version>.md and
     docs\releases\<version>.md.
+
+.PARAMETER EnglishNotesPath
+    Player-facing English update notes in Markdown. Relative paths are resolved against the
+    repository root. When omitted, the script tries docs\releases\v<version>.en.md and
+    docs\releases\<version>.en.md.
 
 .PARAMETER OutputDirectory
     Directory for the generated assets. Defaults to dist\release. Relative paths are resolved
@@ -48,6 +66,8 @@
 param(
     [string]$NotesPath = '',
 
+    [string]$EnglishNotesPath = '',
+
     [string]$OutputDirectory = ''
 )
 
@@ -67,6 +87,51 @@ function Resolve-TongaPilotReleasePath {
     }
 
     return [System.IO.Path]::GetFullPath((Join-Path $Root $Path))
+}
+
+function Find-TongaPilotReleaseNotesFile {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root,
+        [Parameter(Mandatory = $true)]
+        [string]$Version,
+        [Parameter(Mandatory = $true)]
+        [string]$Suffix
+    )
+
+    foreach ($candidate in @(
+        (Join-Path $Root "docs\releases\v$Version$Suffix.md"),
+        (Join-Path $Root "docs\releases\$Version$Suffix.md"))) {
+        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
+            return $candidate
+        }
+    }
+
+    return $null
+}
+
+function Read-TongaPilotReleaseNotes {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Path,
+        [Parameter(Mandatory = $true)]
+        [string]$Language
+    )
+
+    $rawNotes = Get-Content -LiteralPath $Path -Raw -Encoding UTF8
+    $notesText = ([string]$rawNotes).Trim()
+    $notesText = $notesText -replace "`r`n", "`n"
+    $notesText = $notesText -replace "`r", "`n"
+    if ([string]::IsNullOrWhiteSpace($notesText)) {
+        Write-Host "  WARNING: $Language update notes file is empty: $Path" -ForegroundColor Yellow
+    }
+    else {
+        Write-TongaPilotSuccess "Using $Language update notes: $Path"
+    }
+
+    return $notesText
 }
 
 function New-TongaPilotReleaseZip {
@@ -209,32 +274,37 @@ if (-not [string]::IsNullOrWhiteSpace($NotesPath)) {
     $notesFile = $notesCandidate
 }
 else {
-    foreach ($candidate in @(
-        (Join-Path $root "docs\releases\v$version.md"),
-        (Join-Path $root "docs\releases\$version.md"))) {
-        if (Test-Path -LiteralPath $candidate -PathType Leaf) {
-            $notesFile = $candidate
-            break
-        }
+    $notesFile = Find-TongaPilotReleaseNotesFile -Root $root -Version $version -Suffix ''
+}
+
+$englishNotesFile = $null
+if (-not [string]::IsNullOrWhiteSpace($EnglishNotesPath)) {
+    $englishNotesCandidate = Resolve-TongaPilotReleasePath -Root $referenceRoot -Path $EnglishNotesPath
+    if (-not (Test-Path -LiteralPath $englishNotesCandidate -PathType Leaf)) {
+        throw "English update notes file not found: $englishNotesCandidate"
     }
+    $englishNotesFile = $englishNotesCandidate
+}
+else {
+    $englishNotesFile = Find-TongaPilotReleaseNotesFile -Root $root -Version $version -Suffix '.en'
 }
 
 $notesText = ''
 if ($null -ne $notesFile) {
-    $rawNotes = Get-Content -LiteralPath $notesFile -Raw -Encoding UTF8
-    $notesText = ([string]$rawNotes).Trim()
-    $notesText = $notesText -replace "`r`n", "`n"
-    $notesText = $notesText -replace "`r", "`n"
-    if ([string]::IsNullOrWhiteSpace($notesText)) {
-        Write-Host "  WARNING: Update notes file is empty: $notesFile" -ForegroundColor Yellow
-    }
-    else {
-        Write-TongaPilotSuccess "Using update notes: $notesFile"
-    }
+    $notesText = Read-TongaPilotReleaseNotes -Path $notesFile -Language 'Simplified Chinese'
 }
 else {
-    Write-Host '  WARNING: No update notes file found; update-manifest.json notes will be empty.' -ForegroundColor Yellow
+    Write-Host '  WARNING: No Simplified Chinese update notes file found; notesI18n[zh-CN] and legacy notes will be empty.' -ForegroundColor Yellow
     Write-Host '           Pass -NotesPath or create docs\releases\v<version>.md.' -ForegroundColor Yellow
+}
+
+$englishNotesText = ''
+if ($null -ne $englishNotesFile) {
+    $englishNotesText = Read-TongaPilotReleaseNotes -Path $englishNotesFile -Language 'English'
+}
+else {
+    Write-Host '  WARNING: No English update notes file found; notesI18n[en-US] will be empty and the launcher falls back to Chinese.' -ForegroundColor Yellow
+    Write-Host '           Pass -EnglishNotesPath or create docs\releases\v<version>.en.md.' -ForegroundColor Yellow
 }
 
 Remove-TongaPilotOutputDirectory -Root $root -OutputDirectory $releaseOutput
@@ -261,12 +331,21 @@ foreach ($target in $targets) {
     Write-TongaPilotSuccess "Created $zipName ($($zipFile.Length) bytes, SHA-256 $zipHash)"
 }
 
+# Schema version 1 remains the published format until Tonga-Pilot 1.5.0.
+# TODO(Tonga-Pilot 1.5.0): switch to schemaVersion 2 and remove the legacy "notes" field.
+$manifestSchemaVersion = 1
+$notesI18n = [ordered]@{
+    'zh-CN' = $notesText
+    'en-US' = $englishNotesText
+}
+
 $manifest = [ordered]@{
-    schemaVersion  = 1
+    schemaVersion  = $manifestSchemaVersion
     version        = $version
     tag            = "v$version"
     runtimeSha256  = $runtime.Sha256
-    notes          = $notesText
+    notes          = $notesText  # Pending removal in 1.5.0; schema v2 keeps only notesI18n.
+    notesI18n      = $notesI18n
     assets         = @($assets)
 }
 $manifestPath = Join-Path $releaseOutput 'update-manifest.json'
@@ -277,6 +356,32 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $manifestJson + [Environment]::NewLine,
     $utf8NoBom)
 Write-TongaPilotSuccess 'Created update-manifest.json'
+
+$releaseBodyPath = Join-Path $releaseOutput 'release-body.md'
+$releaseBodyParts = @()
+if (-not [string]::IsNullOrWhiteSpace($notesText)) {
+    $releaseBodyParts += $notesText
+    if (-not [string]::IsNullOrWhiteSpace($englishNotesText)) {
+        $releaseBodyParts += (
+            "<details>`n<summary>English</summary>`n`n" +
+            $englishNotesText +
+            "`n`n</details>")
+    }
+}
+elseif (-not [string]::IsNullOrWhiteSpace($englishNotesText)) {
+    $releaseBodyParts += $englishNotesText
+}
+
+if ($releaseBodyParts.Count -gt 0) {
+    [System.IO.File]::WriteAllText(
+        $releaseBodyPath,
+        (($releaseBodyParts -join "`n`n") + "`n"),
+        $utf8NoBom)
+    Write-TongaPilotSuccess 'Created release-body.md'
+}
+else {
+    Write-Host '  WARNING: release-body.md was not created because both notes entries are empty.' -ForegroundColor Yellow
+}
 
 $checksumEntries = @()
 foreach ($asset in $assets) {
@@ -307,4 +412,5 @@ Get-ChildItem -LiteralPath $releaseOutput -File |
     ForEach-Object { Write-Host ("  {0}  ({1} bytes)" -f $_.Name, $_.Length) }
 Write-Host ''
 Write-Host 'Next: upload both ZIPs, update-manifest.json and SHA256SUMS.txt to the same GitHub Release.'
-Write-Host 'If update-manifest.json notes is empty, pass -NotesPath and run again.'
+Write-Host 'Paste release-body.md into the GitHub Release description (not as an asset).'
+Write-Host 'If a notes entry is empty, pass -NotesPath / -EnglishNotesPath and run again.'

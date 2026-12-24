@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.1，最新 release 版本为 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.2，最新 release 版本为 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
 
 - 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
 - 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。
@@ -78,7 +78,8 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 版本号变化时同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
 - README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”，不记录待验证、未验证或需要用户进一步验证的事项。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
-- 玩家向版本更新说明汇总在 `docs/releases/版本更新说明.md`；每个版本另建 `docs/releases/v<version>.md`，`scripts/package-release.ps1` 默认读取后者。
+- 玩家向版本更新说明汇总在 `docs/releases/版本更新说明.md`；每个版本另建 `docs/releases/v<version>.md`（简体中文源）和 `docs/releases/v<version>.en.md`（英文），`scripts/package-release.ps1` 默认读取两者，写入清单的 `notesI18n`，并生成中文在前、英文可折叠的 `release-body.md` 供 GitHub Release 正文使用。
+- 更新清单当前发布 `schemaVersion` 1：保留待删除的兼容字段 `notes`（简体中文），同时写入 `notesI18n`。1.5.0 起把 `schemaVersion` 升到 2，删除 `notes`，只保留 `notesI18n`；当前启动器同时接受 schema 1 和 2。
 
 ## 提交、推送与 PR
 

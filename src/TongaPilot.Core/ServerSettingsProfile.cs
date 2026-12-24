@@ -263,4 +263,18 @@ public static class HostSettingsRuleSync
             ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey],
             host.DisablePreRound);
     }
+
+    /// <summary>
+    /// Creates the rules profile used for a room/map start: a clone of the
+    /// saved rules with the host editor's ticket count, round time and
+    /// pre-round values applied.
+    /// </summary>
+    public static ServerSettingsProfile PrepareForHost(HostSettings host, ServerSettingsProfile rules)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        ArgumentNullException.ThrowIfNull(rules);
+        var prepared = rules.Clone();
+        ApplyHostToRules(host, prepared);
+        return prepared;
+    }
 }

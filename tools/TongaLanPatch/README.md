@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复和 GameSettings 写入/回读钩子的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复和 GameSettings 写入/回读钩子的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。
 
 ## 基线
 
@@ -10,8 +10,8 @@
 - LAN 阶段的输出也是专长修复的输入，取自 0.25.1 提交 `b8ff473` 的 `runtime/Tonga.dll`，9,427,968 字节，SHA-256 为 `F9DE6F29EF810AC6B08CED019985982086B2CDBD2EF2AF4D8C3854857975ABB1`。
 - 两阶段（LAN + 专长重置）的中间输出为 **9,430,528** 字节，SHA-256：
   `03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817`。
-- 追加 GameSettings 写入与 `mainsettings` 回读钩子后的最终输出为 **9,432,064** 字节，SHA-256：
-  `C8F5114A0D24817DC2FE0DE6061E9D709EC6902DD984B3AD7DF37A32A793CC3C`。
+- 追加 GameSettings 写入与官方分类 `mainsettings` 回读钩子后的最终输出为 **9,434,624** 字节，SHA-256：
+  `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。
 
 ## LAN 补丁行为
 
@@ -82,15 +82,15 @@ python -B tools/TongaLanPatch/test_talent_reset.py
 
 独立测试在隔离的模拟器中执行 DLL 的注册、首次绑定、重置及配装回调，使用合成数据并模拟原请求处理、画面重绘和文件存储。27 项测试涵盖首件武器和载具、两件有效装备间双向切换、空缓存、取消、重建、冲突和失效引用。逐字节比较整个模拟库存，并核对交给存档的装备和槽位。测试不启动游戏，不读写真实配装。
 
-### 1.2.7/1.2.9 GameSettings 写入与回读
+### 1.2.7–1.2.11 GameSettings 写入与官方分类回读
 
 第三阶段以两阶段输出（9,430,528 字节、SHA-256 `03A2996C...`）为输入，向 `.tglan` 末尾追加 `gamesettings_runtime.c`，并把两个 `serversettings`/`consolecmd` 公共执行路径的 `lea` 加载点改写为 `gamesettings_hook`，同时把 `mainsettings` getter 的序列化调用改为 `settings_readback_hook`：
 
 - 设置执行路径的两个 `lea` 调用点（RVA `0x286A1F`、`0x28BE5A`）原来都指向 RVA `0x90C000` 的公共包装函数；现在指向 `.tglan` 中的钩子。非 `GameSettings.` 键仍调用原包装函数 `0x90C000`。
 - BFV 的 GameSettings 树：bool `0x1446690E0`、int `0x144669070`、float `0x1446690A8`；根在 `+0x18`，节点左/右指针在 `+0x00/+0x08`，键名在 `+0x20`，值在 `+0x28`。这些树按**降序**字符串顺序排列，查找时必须让更小的查询键走右子树。
 - 钩子只接管前缀为 `GameSettings.` 的行，按 bool、int、float 顺序在树中查找已有节点并写入解析后的值；找不到则返回失败，不向树中插入未知键。值支持布尔、整数和十进制/指数浮点。
-- 回读：`mainsettings` getter 在 RVA `0x277382` 调用 JSON 序列化器（原目标 RVA `0x180012AE0`）；现在先进入 `settings_readback_hook`。钩子用 TONGA 的 JSON 对象访问器（RVA `0x18000A660`）在 `settings/misc` 添加 `compass`、在 `settings/vehicles` 添加 `transport` 和 `water`，再调用原序列化器。`transport` 取 `Vehicle_AllowTransportLand` 与 `Vehicle_AllowTransportSea` 的逻辑与；布尔节点按 TONGA JSON 的 `+0x00` 类型标签 4、`+0x08` 值写入。
-- 该阶段的注入代码直接使用上述 BFV 绝对地址，不产生 PE 绝对重定位；`build_gamesettings_runtime.py` 将 `.tglan` 的虚拟大小和原始大小扩展到 0x13B0/0x1400，并更新 `SizeOfCode` 与 `SizeOfImage`（0x910000）。
+- 回读：`mainsettings` getter 在 RVA `0x277382` 调用 JSON 序列化器（原目标 RVA `0x180012AE0`）；现在先进入 `settings_readback_hook`。钩子用 TONGA 的 JSON 对象访问器（RVA `0x18000A660`）创建 `settings/official`，按 `classes`/`gadgets`/`other`/`rules`/`vehicles`/`weapons` 添加全部 47 个官方设置字段；字段名主要是去掉 `GameSettings.` 前缀的 GameSettingNode 名，运输载具使用 `Vehicle_AllowTransport` 并取 `Vehicle_AllowTransportLand`/`Vehicle_AllowTransportSea` 的逻辑与。钩子从 GameSettings 树读取布尔/浮点值，按 TONGA JSON 的 `+0x00` 类型标签 4（bool）和 7（number/double）、`+0x08` 值写入。原 getter 的 `misc`/`scales`/`weapons`/`vehicles`/`kits` 分组保留，供旧运行时兼容。
+- 该阶段的注入代码直接使用上述 BFV 绝对地址，不产生 PE 绝对重定位；`build_gamesettings_runtime.py` 将 `.tglan` 的虚拟大小和原始大小扩展到 0x1C70/0x1E00，并更新 `SizeOfCode` 与 `SizeOfImage`（0x910000）。
 - 构建命令（使用 w64devkit GCC 14.2.0；基础文件需保留在未覆盖的位置）：
 
 ```powershell
@@ -109,9 +109,9 @@ gcc -O2 -mno-red-zone -fno-stack-protector -fno-ident `
 .\test_gamesettings_runtime.exe
 ```
 
-预期输出 `runtime GameSetting hook tests passed`。测试覆盖降序多节点查找、bool/int/float 写入、缺失键拒绝，以及非 GameSettings 键回退到原包装函数；回读钩子额外通过构建工具的回读目标校验和 BFV 实机 `mainsettings` 值核对。
+预期输出 `runtime GameSetting hook tests passed`。测试覆盖降序多节点查找、bool/int/float 写入、缺失键拒绝，以及非 GameSettings 键回退到原包装函数；回读钩子额外通过构建工具的回读目标校验、启动器目录字段一致性和 BFV 实机 `mainsettings` 官方分类值核对。
 
-GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName`/`SettingType` 为准；本目录的 49 个镜像节点均已与该资产清单核对。构建工具会校验基础哈希、两个设置调用点与 `mainsettings` 序列化调用点的原始字节、最终 PE 布局和全部调用目标回读。
+GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName`/`SettingType` 为准；本目录的 49 个镜像节点均已与该资产清单核对。最终输出按启动器官方分类返回 47 个官方字段；构建工具会校验基础哈希、两个设置调用点与 `mainsettings` 序列化调用点的原始字节、最终 PE 布局和全部调用目标回读。
 
 ## 离线桩测试
 

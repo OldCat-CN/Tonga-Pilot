@@ -845,6 +845,46 @@ internal sealed class ServerSettingsPanel : UserControl
         }
     }
 
+    internal async Task<bool> ApplyForHostStartAsync(HostSettings host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+
+        var rules = HostSettingsRuleSync.PrepareForHost(host, ReadControlsIntoProfile());
+        try
+        {
+            _host.SaveServerSettingsProfile(rules);
+        }
+        catch (Exception ex)
+        {
+            _host.Log.Error("Could not save server rules profile: " + ex.Message);
+            SetStatus("保存服务器规则失败。", UiTheme.Error);
+            return false;
+        }
+
+        _profile = _host.ServerSettingsProfile.Clone();
+        _baseProfileSignature = _host.ServerSettingsProfile.FormatText();
+        RefreshControlsFromProfile();
+        SetDirty(false);
+        RefreshRuntimeStatus();
+
+        try
+        {
+            var text = _profile.FormatRuntimeText();
+            _lastApplyAt = DateTimeOffset.Now;
+            await _host.SendRconAsync(RconCommands.ServerSettings(text), _host.Lifetime);
+            _host.Log.Info($"Server rules sent at host start ({ServerSettingsCatalog.Supported.Count} known settings, " +
+                          $"{_profile.ExtraLines.Count} extra lines).");
+            SetStatus("已发送服务器规则；请在运行时回读中确认，部分设置可能需下一回合生效。", UiTheme.Success);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _host.Log.Error("Server rules send failed at host start: " + ex.Message);
+            SetStatus("发送服务器规则失败。", UiTheme.Error);
+            return false;
+        }
+    }
+
     private void ReloadFromHost(bool confirmUnsaved)
     {
         if (confirmUnsaved && _dirty &&

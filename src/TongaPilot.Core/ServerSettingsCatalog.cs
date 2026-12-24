@@ -52,12 +52,12 @@ public sealed class ServerSettingGroupInfo
 /// One entry in the launcher's BFV server-settings surface. The UI grouping
 /// follows the official Community Games categories
 /// (Classes/Gadgets/Additional Toggles/Toolbox/Vehicles/Weapons).
-/// Runtime fields use the UI-facing names exposed by TONGA's structured
-/// settings object; raw keys use the ServerSettings.txt spelling. Some BFV
-/// settings have no structured runtime field and can still be sent as raw
-/// keys, with readback limited to the field name. Official entries that have
-/// neither a runtime field nor a raw key stay in the catalog as disabled
-/// placeholders and are never persisted or sent.
+/// Runtime fields for official entries use the official-category
+/// mainsettings paths (official/&lt;category&gt;/&lt;field&gt;); legacy TONGA fields
+/// remain as compatibility aliases. Raw keys use the ServerSettings.txt
+/// spelling. Extension entries retain legacy runtime paths. Entries without a
+/// runtime field still send raw keys; entries without either stay in the
+/// catalog as disabled placeholders and are never persisted or sent.
 /// </summary>
 public sealed class ServerSettingDefinition
 {
@@ -77,7 +77,8 @@ public sealed class ServerSettingDefinition
         ServerSettingSource source = ServerSettingSource.Official,
         string? rawKey = null,
         bool? showInPanel = null,
-        int maxPercent = 300)
+        int maxPercent = 300,
+        string? legacyRuntimeKey = null)
     {
         Key = key;
         Group = group;
@@ -97,6 +98,7 @@ public sealed class ServerSettingDefinition
             : string.IsNullOrEmpty(rawKey) ? key : rawKey;
         ShowInPanel = showInPanel ?? source == ServerSettingSource.Official;
         MaxPercent = maxPercent;
+        LegacyRuntimeKey = legacyRuntimeKey;
     }
 
     public string Key { get; }
@@ -115,6 +117,13 @@ public sealed class ServerSettingDefinition
     public string? RawKey { get; }
     public bool ShowInPanel { get; }
     public int MaxPercent { get; }
+
+    /// <summary>
+    /// The pre-refactor TONGA runtime field path for official settings. The
+    /// launcher still accepts it as a compatibility alias when talking to an
+    /// older or unpatched Tonga.dll; canonical readback uses RuntimeKey.
+    /// </summary>
+    public string? LegacyRuntimeKey { get; }
 
     public bool IsSupported => Availability != ServerSettingAvailability.NotImplemented;
     public bool IsOfficial => Source == ServerSettingSource.Official;
@@ -153,9 +162,9 @@ public static class ServerSettingsCatalog
     };
 
     // BFV's official Community Games UI writes these GameSetting nodes in
-    // Gameplay/GameRemixerDatabase. Keep the legacy SyncedBFSettings keys for
-    // TONGA's structured readback, and mirror every supported setting to the
-    // official GameSettings store. The runtime patch handles the GameSettings.*
+    // Gameplay/GameRemixerDatabase. Official readback now uses these nodes
+    // through the official categories; legacy SyncedBFSettings keys remain as
+    // compatibility aliases. The runtime patch handles the GameSettings.*
     // lines; the original Key Value lines continue to go to BFV's console.
     private static readonly Dictionary<string, string[]> GameSettingKeysByKey = new(StringComparer.Ordinal)
     {
@@ -220,8 +229,8 @@ public static class ServerSettingsCatalog
             availability: ServerSettingAvailability.MappingUnverified),
 
         // Official Gadgets: BFV exposes individual gadget toggles and a master
-        // switch. TONGA only reports the master switch in its structured model;
-        // individual toggles can still be sent as raw keys.
+        // switch. Legacy TONGA only reported the master switch; official-category
+        // readback reads each individual GameSetting node.
         Bool("SyncedBFSettings.EnableAntiVehicleLaunchers", Gadgets, "反载具发射器", "", "",
             defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedBFSettings.EnableAntiInfantryLaunchers", Gadgets, "反步兵发射器", "", "",
@@ -282,9 +291,9 @@ public static class ServerSettingsCatalog
             rawKey: "GameSettings.Vehicle_AllowCombatSea"),
 
         // Official Weapons. BFV has separate Semi-Auto and Self Loading rifle
-        // categories. Live BFV readback proves that TONGA's legacy
-        // "self-loading rifles" field follows EnableSemiAutoRifle; the BFV
-        // Self Loading Rifles key has no structured field and is sent raw.
+        // categories. Legacy TONGA's "self-loading rifles" field follows
+        // EnableSemiAutoRifle; official-category readback uses distinct
+        // Generic_EnableSemiAutoRifles and Generic_EnableSelfLoadingRifles nodes.
         Bool("SyncedBFSettings.EnableAssaultRifles", Weapons, "突击步枪", "", "",
             defaultBoolean: true, availability: ServerSettingAvailability.MappingUnverified),
         Bool("SyncedBFSettings.EnableSemiAutoRifle", Weapons, "半自动步枪", "weapons", "self-loading rifles", true),
@@ -341,6 +350,9 @@ public static class ServerSettingsCatalog
     public static IReadOnlyDictionary<string, ServerSettingDefinition> ByRuntimeKey { get; } =
         Supported.Where(definition => definition.RuntimeKey is not null)
             .ToDictionary(definition => definition.RuntimeKey!, StringComparer.Ordinal);
+    public static IReadOnlyDictionary<string, ServerSettingDefinition> ByLegacyRuntimeKey { get; } =
+        Supported.Where(definition => definition.LegacyRuntimeKey is not null)
+            .ToDictionary(definition => definition.LegacyRuntimeKey!, StringComparer.Ordinal);
     public static IReadOnlyDictionary<string, ServerSettingDefinition> ByRawKey { get; } =
         Supported.Where(definition => definition.RawKey is not null)
             .GroupBy(definition => definition.RawKey!, StringComparer.Ordinal)
@@ -474,6 +486,55 @@ public static class ServerSettingsCatalog
         return false;
     }
 
+    private static string OfficialRuntimeGroup(ServerSettingGroup group) =>
+        group switch
+        {
+            Classes => "official/classes",
+            Gadgets => "official/gadgets",
+            Other => "official/other",
+            Rules => "official/rules",
+            Vehicles => "official/vehicles",
+            Weapons => "official/weapons",
+            _ => throw new ArgumentOutOfRangeException(nameof(group))
+        };
+
+    private static string OfficialRuntimeField(string key)
+    {
+        if (key == "Official.Vehicles.Transport")
+            return "Vehicle_AllowTransport";
+        if (GameSettingKeysByKey.TryGetValue(key, out var names) && names.Length > 0)
+            return names[0];
+        return key;
+    }
+
+    private static string? LegacyRuntimeKey(string sourceRuntimeGroup, string sourceRuntimeField) =>
+        !string.IsNullOrEmpty(sourceRuntimeGroup) && !string.IsNullOrEmpty(sourceRuntimeField)
+            ? sourceRuntimeGroup + "/" + sourceRuntimeField
+            : null;
+
+    private static void ResolveRuntimeReadback(
+        string key,
+        ServerSettingGroup group,
+        ServerSettingSource source,
+        string sourceRuntimeGroup,
+        string sourceRuntimeField,
+        out string runtimeGroup,
+        out string runtimeField,
+        out string? legacyRuntimeKey)
+    {
+        if (source == ServerSettingSource.Official)
+        {
+            legacyRuntimeKey = LegacyRuntimeKey(sourceRuntimeGroup, sourceRuntimeField);
+            runtimeGroup = OfficialRuntimeGroup(group);
+            runtimeField = OfficialRuntimeField(key);
+            return;
+        }
+
+        legacyRuntimeKey = null;
+        runtimeGroup = sourceRuntimeGroup;
+        runtimeField = sourceRuntimeField;
+    }
+
     private static ServerSettingDefinition Bool(
         string key,
         ServerSettingGroup group,
@@ -489,13 +550,22 @@ public static class ServerSettingsCatalog
         string? rawKey = null,
         bool? showInPanel = null)
     {
+        ResolveRuntimeReadback(
+            key,
+            group,
+            source,
+            runtimeGroup,
+            runtimeField,
+            out var effectiveRuntimeGroup,
+            out var effectiveRuntimeField,
+            out var legacyRuntimeKey);
         return new ServerSettingDefinition(
             key,
             group,
             label,
             ServerSettingValueKind.Boolean,
-            runtimeGroup,
-            runtimeField,
+            effectiveRuntimeGroup,
+            effectiveRuntimeField,
             isInverted: inverted,
             polarityUnverified: polarityUnverified,
             isExperimental: experimental,
@@ -503,7 +573,8 @@ public static class ServerSettingsCatalog
             availability: availability,
             source: source,
             rawKey: rawKey,
-            showInPanel: showInPanel);
+            showInPanel: showInPanel,
+            legacyRuntimeKey: legacyRuntimeKey);
     }
 
     private static ServerSettingDefinition Percent(
@@ -517,17 +588,27 @@ public static class ServerSettingsCatalog
         ServerSettingSource source = ServerSettingSource.Official,
         int maxPercent = 300)
     {
+        ResolveRuntimeReadback(
+            key,
+            group,
+            source,
+            runtimeGroup,
+            runtimeField,
+            out var effectiveRuntimeGroup,
+            out var effectiveRuntimeField,
+            out var legacyRuntimeKey);
         return new ServerSettingDefinition(
             key,
             group,
             label,
             ServerSettingValueKind.Percent,
-            runtimeGroup,
-            runtimeField,
+            effectiveRuntimeGroup,
+            effectiveRuntimeField,
             defaultPercent: defaultPercent,
             availability: availability,
             source: source,
-            maxPercent: maxPercent);
+            maxPercent: maxPercent,
+            legacyRuntimeKey: legacyRuntimeKey);
     }
 
     private static ServerSettingDefinition Factor(
@@ -541,16 +622,26 @@ public static class ServerSettingsCatalog
         ServerSettingSource source = ServerSettingSource.Official,
         int maxPercent = 300)
     {
+        ResolveRuntimeReadback(
+            key,
+            group,
+            source,
+            runtimeGroup,
+            runtimeField,
+            out var effectiveRuntimeGroup,
+            out var effectiveRuntimeField,
+            out var legacyRuntimeKey);
         return new ServerSettingDefinition(
             key,
             group,
             label,
             ServerSettingValueKind.PercentFactor,
-            runtimeGroup,
-            runtimeField,
+            effectiveRuntimeGroup,
+            effectiveRuntimeField,
             defaultPercent: defaultPercent,
             availability: availability,
             source: source,
-            maxPercent: maxPercent);
+            maxPercent: maxPercent,
+            legacyRuntimeKey: legacyRuntimeKey);
     }
 }

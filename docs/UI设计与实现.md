@@ -1,6 +1,6 @@
 # Tonga-Pilot UI 设计与实现
 
-当前版本为 1.2.10（开发版本，最新 release 为 1.1.7）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
+当前版本为 1.2.11（开发版本，最新 release 为 1.1.7）。本文描述启动器当前 UI 的结构、页面设计、交互规则和实现约束。整体架构见 [整体设计与实现](整体设计与实现.md)，模块边界和协作约定见 [架构与协同开发](架构与协同开发.md)。
 
 ## 1. UI 架构
 
@@ -269,14 +269,14 @@
 
 ### 5.7 服务器设置
 
-- 0.18.0 起分类按《战地 5》官方社区游戏顺序为兵种、配备、其他、规则、载具、武器 6 类，展示 47 个官方项。1.2.9 起 47 项官方设置全部可编辑，其中 30 项使用 `Tonga.dll` 结构化字段回读、17 项通过原始 BFV 键或 GameSettings 键发送（无结构化回读）；指南针、运输载具和水上载具通过官方 GameSettingNode 接入，并通过 `mainsettings` 新字段回读。0.18.2 起面板不再显示 Tonga 扩展区；1.2.0 起仅 `SyncedBFSettings.EnableGadgets` 作为“配备”组总开关例外显示，其余 4 个扩展/主机字段仍保留在规则 profile 中，其中 `Game.DisablePreRound` 由房间设置左侧的主机复选框维护。已移除机械巨兽、精英兵种、制式步枪、单动式步枪、无上限弹匣、永久迷雾、地图投票、延迟锁定、观战延迟和队伍平衡等战地一遗留项。独立页面使用左侧分类栏；嵌入房间设置页的紧凑面板使用横向分类按钮，内容区复选框仍为两列。
+- 0.18.0 起分类按《战地 5》官方社区游戏顺序为兵种、配备、其他、规则、载具、武器 6 类，展示 47 个官方项。1.2.9 起 47 项官方设置全部可编辑；1.2.11 起全部使用 `Tonga.dll` 的 `mainsettings` 官方分类字段回读（`official/{classes,gadgets,other,rules,vehicles,weapons}`）；指南针、运输载具和水上载具以及此前仅有 raw/GameSettings 键的 17 项都包含在内。0.18.2 起面板不再显示 Tonga 扩展区；1.2.0 起仅 `SyncedBFSettings.EnableGadgets` 作为“配备”组总开关例外显示，其余 4 个扩展/主机字段仍保留在规则 profile 中，其中 `Game.DisablePreRound` 由房间设置左侧的主机复选框维护。已移除机械巨兽、精英兵种、制式步枪、单动式步枪、无上限弹匣、永久迷雾、地图投票、延迟锁定、观战延迟和队伍平衡等战地一遗留项。独立页面使用左侧分类栏；嵌入房间设置页的紧凑面板使用横向分类按钮，内容区复选框仍为两列。
 - 0.17.0 起服务器设置页面不再有“原始文本”分类，也不提供原始文本编辑、解析到表单或旧 `ServerSettings.txt` 导入按钮；原始文本/文件兼容 API 只保留在 Core。`ServerSettingsPanel` 同时用于独立页面、在线房间设置右侧和局域网房间设置右侧，三个入口共享启动器规则 profile 和未保存保护。
 - 独立服务器设置页仅房主可进入：需要存在在线或局域网房主会话；没有房主会话时 `CanEnter` 拒绝导航并提示。0.18.1 起主菜单不再提供本页入口，独立页只由在线/局域网房间控制页的“服务器设置”按钮打开。在线和局域网房间设置页右侧的嵌入式面板仍可在创建房间前调整本地规则。
-- 数据源：面板构造/重新载入时读取启动器规则 profile（`%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`）；`%APPDATA%\TONGA\ServerSettings.txt` 不再由界面读取或作为保存位置。可发送但无结构化字段的项在悬停提示中说明“仅通过原始键发送，暂无运行时结构化回读”；指南针、运输载具和水上载具已有 `mainsettings` 回读，会同时通过 `GameSettings.*` 镜像行写入官方配置。映射存疑项仍可编辑并在悬停提示中说明。
+- 数据源：面板构造/重新载入时读取启动器规则 profile（`%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`）；`%APPDATA%\TONGA\ServerSettings.txt` 不再由界面读取或作为保存位置。1.2.11 起所有 47 项官方设置均有 `mainsettings` 官方分类回读；旧版 `misc`/`scales`/`weapons`/`vehicles`/`kits` 字段仍作为兼容别名解析。映射存疑项仍可编辑并在悬停提示中说明。
 - 官方布尔项使用复选框；规则默认使用 0–300% 滑块和数值框，回合时限允许官方 500% 上限；拖动/键盘/滚轮按 10% 吸附，数值框保留 1% 精确输入（兵力值 0 显示“无限制”，回合时间为整数百分比，其余规则在文件中写倍率）。布尔值的原始键极性差异（如 HUD/NoHud）在目录层处理；共享同一 raw key 的复选框（“手榴弹（配备）”和武器“手榴弹”）保持联动。实验性和极性存疑项在悬停提示中说明。`Game.DisablePreRound` 默认启用。分类标题只显示分类名，不再附带“官方 x/y 已对接”等计数。
-- 顶部操作：`保存规则`（写启动器 profile，不要求 RCON）、`应用到主机`（仅检测到在线或局域网房主会话且 RCON 已认证时可用；先保存再发送 `serversettings`，发送文本包含 legacy 行与 `GameSettings.<SettingName>` 镜像行）、`重新载入`、`恢复默认`。`应用到主机` 确认后发送，状态明确区分“已发送”与“游戏内已生效”，并显示运行时返回的最近 `consoleval`/`error` 信息（只保存在内存，不写入日志）；没有活动主机时按钮禁用。紧凑面板隐藏无主机提示文字，独立设置页保留提示；只有存在未保存修改时才显示“有未保存的修改”。
+- 顶部操作：`保存规则`（写启动器 profile，不要求 RCON）、`应用到主机`（仅检测到在线或局域网房主会话且 RCON 已认证时可用；先保存再发送 `serversettings`，发送文本包含 legacy 行与 `GameSettings.<SettingName>` 镜像行）、`重新载入`、`恢复默认`。`应用到主机` 确认后发送，状态明确区分“已发送”与“游戏内已生效”，并显示运行时返回的最近 `consoleval`/`error` 信息（只保存在内存，不写入日志）；没有活动主机时按钮禁用。紧凑面板隐藏无主机提示文字，独立设置页保留提示；只有存在未保存修改时才显示“有未保存的修改”。创建房间和开始地图时，页面在 `server` 命令后自动发送当前规则 profile（含 `GameSettings.*` 镜像），不要求先手动点击应用；`应用到主机` 仍用于后续实时调整。
 - 未保存保护：有修改时重新载入、其他页面更新规则 profile 后返回页面时需要确认；关闭启动器时 `AppPage.ConfirmClose` 提供“保存并退出/不保存退出/取消”；不把未保存修改自动写回文件。`恢复默认` 只重置规则 profile 中的 52 项设置并保留未知/自定义行。
-- 运行时回读：`settings`/`mainsettings`（含认证 greeting）由 `RuntimeSettingsSnapshot` 捕获；页头按 `RuntimeKey` 映射显示可用项数（当前 30 个官方项）、与本地已保存值不同的数量及最多 4 个差异标签；仅有 raw key 的 17 个官方项无法结构化回读，不计入可用项和差异统计。指南针、运输载具和水上载具分别通过 `misc/compass`、`vehicles/transport`、`vehicles/water` 回读；其中运输载具同时检查陆运与海运两个 GameSetting 节点，二者任一关闭时回读为关闭。尚未收到消息时显示“尚未读取”，不伪造当前值。已移除的战地一字段仍作为未知字段保留；隐藏的 Tonga 扩展字段仍可被快照识别，但不再出现在表单，也不计入页头差异统计。
+- 运行时回读：`settings`/`mainsettings`（含认证 greeting）由 `RuntimeSettingsSnapshot` 捕获；页头按 `RuntimeKey` 映射显示可用项数（当前 47 个官方项）、与本地已保存值不同的数量及最多 4 个差异标签。官方 47 项全部通过 `official/<category>/<field>` 回读，不再有官方 raw-only 项；旧版 TONGA 字段作为兼容别名用于旧运行时。运输载具同时检查陆运与海运两个 GameSetting 节点，二者任一关闭时回读为关闭。尚未收到消息时显示“尚未读取”，不伪造当前值。已移除的战地一字段仍作为未知字段保留；隐藏的 Tonga 扩展字段仍可被快照识别，但不再出现在表单，也不计入页头差异统计。
 - 兵力和回合值与主机页共用规则 profile；主机页/房间控制页在实际应用 `server` 或 `updateserver` 后会同步刷新宿主表单对应的规则值，并在保存时写入两个 profile。房间设置的“主持者观战”等价于 `m_IsSpectator`，表示主持者以旁观者身份加入，不是“允许观战”开关。
 - 语言切换只更新标签、分类按钮、工具提示和状态，不重建控件、不丢失当前分类或草稿；所有官方项、分类和悬停文案都有英文条目，新增 tools 叠加英文词典 `en-US.tools.json`。
 
@@ -352,7 +352,7 @@
 - 启动器自动更新卡片、设置页更新仓库/自动检查、启动页日志和助手更新流程已实现；未知安装 flavor 或旧版本（缺少 flavor 元数据）不显示 `立即更新`。更新只替换安装目录中的发布程序和随附 `Tonga.dll`，不覆盖设置、日志、`bots/` 人机插件目录、游戏目录或 `%APPDATA%\TONGA`。清单检查、下载校验、包安全展开、计划序列化和替换/回滚有离线测试，官方最新 release 清单检查可在本机网络验证；v1 不实现替换成功后新 exe 启动即崩溃的自动回滚。
 - 启动等待无固定总超时；只控制端口自动发现有 30 秒限时。
 - 控制台只显示日志/摘要；不替代 BFV 引擎控制台。
-- 管理页仍没有玩家列表；在线和局域网房主控制页只展示运行时主动推送的玩家，不等同于可随时查询的完整名单。服务器设置只使用结构化表单（官方 6 类/47 项全部可编辑；规则 profile 共保留 52 项，其中 30 项官方和 5 项扩展有结构化回读，17 项官方只发送 raw/GameSettings 键），原始文本和旧文件导入 API 仅保留在 Core；运行时结构化消息可能只覆盖部分字段，差异仅作提示。
+- 管理页仍没有玩家列表；在线和局域网房主控制页只展示运行时主动推送的玩家，不等同于可随时查询的完整名单。服务器设置只使用结构化表单（官方 6 类/47 项全部可编辑且均有官方分类回读；规则 profile 共保留 52 项，其中 47 项官方和 5 项扩展均有结构化回读），原始文本和旧文件导入 API 仅保留在 Core；运行时结构化消息可能只覆盖部分字段，差异仅作提示。
 - 在线列表表头不可排序，筛选不持久化；复制链接没有可见成功提示。
 - 在线和局域网房间控制的玩家列表依赖运行时推送，初始队伍只在收到 `switchteam` 推送后才显示。队伍标记按 `m_Level` / `m_Mode` 映射，若当前运行时未推送这些字段或地图不在映射表内，只显示中性的同盟国/轴心国，不保证具体阵营。
 - 局域网房间列表的玩家数来自房主启动器从 RCON 推送观察到的名单，可能不完整或延迟；最大人数来自房主设置。v2 LL1 Offer 不与旧启动器兼容，旧版无法发现新版房主。
@@ -399,7 +399,7 @@
 | [MapCatalog.cs](../src/TongaPilot.App/MapCatalog.cs)、[BattlefieldMapCatalog.cs](../src/TongaPilot.Core/BattlefieldMapCatalog.cs) | BFV 地图路径与中文名称、模式显示名、固定列表内部值读取、地图缩略图别名归一化 |
 | [RotationPage.cs](../src/TongaPilot.App/Pages/Tools/RotationPage.cs) | 地图轮换编辑/校验/发送、固定下拉与右侧可视化布局 |
 | [RotationPreviewControl.cs](../src/TongaPilot.App/RotationPreviewControl.cs) | 下一张地图缩略图与轮转队列的自绘预览控件 |
-| [ServerSettingsPanel.cs](../src/TongaPilot.App/ServerSettingsPanel.cs) | 可复用的官方 6 类/47 项服务器设置面板（47 项官方全部可编辑；配备总开关例外显示；独立页与房间设置页右侧共用）、规则 profile 保存/发送、GameSetting 镜像发送、运行时回读差异和 consoleval/error 回执提示 |
+| [ServerSettingsPanel.cs](../src/TongaPilot.App/ServerSettingsPanel.cs) | 可复用的官方 6 类/47 项服务器设置面板（47 项官方全部可编辑；配备总开关例外显示；独立页与房间设置页右侧共用）、规则 profile 保存/发送、官方分类回读与 GameSetting 镜像发送、运行时回读差异和 consoleval/error 回执提示 |
 | [ServerSettingsPage.cs](../src/TongaPilot.App/Pages/Tools/ServerSettingsPage.cs) | 独立服务器设置页外壳，承载 `ServerSettingsPanel` |
 | [ConsolePage.cs](../src/TongaPilot.App/Pages/Tools/ConsolePage.cs) | 日志/RCON 摘要和控制台命令 |
 | [AdminPage.cs](../src/TongaPilot.App/Pages/Tools/AdminPage.cs) | 玩家管理命令 |

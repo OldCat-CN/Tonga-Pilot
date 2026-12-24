@@ -409,7 +409,8 @@ internal sealed class OnlineHostPage : AppPage
 
             Host.RoomRoster.Clear();
             await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            SaveAppliedRules(host);
+            if (!await _serverSettings.ApplyForHostStartAsync(host))
+                Host.Log.Warn("Initial server rules were not sent; the room was still created.");
             Host.Log.Info($"Server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +

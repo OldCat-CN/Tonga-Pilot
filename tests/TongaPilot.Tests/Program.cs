@@ -1959,7 +1959,7 @@ internal static partial class Program
               ServerSettingsCatalog.Extensions.Count == 5,
             "supported/official/extension catalog counts are wrong");
         Check(ServerSettingsCatalog.Supported.Select(definition => definition.Key).Distinct(StringComparer.Ordinal).Count() == 52 &&
-              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 35 &&
+              ServerSettingsCatalog.Supported.Select(definition => definition.RuntimeKey).Where(key => key is not null).Distinct(StringComparer.Ordinal).Count() == 52 &&
               ServerSettingsCatalog.Supported.All(definition => definition.RawKey is not null),
             "supported server settings keys and runtime fields must be unique");
         Check(definitions.Where(definition => !definition.IsSupported).All(definition => definition.RuntimeKey is null),
@@ -1995,23 +1995,33 @@ internal static partial class Program
         var compass = ServerSettingsCatalog.ById["Official.Other.Compass"];
         Check(compass.IsSupported &&
               compass.IsOfficial &&
-              compass.RuntimeKey == "misc/compass" &&
+              compass.RuntimeKey == "official/other/EnableCompass" &&
               compass.RawKey == "GameSettings.EnableCompass" &&
               compass.HasRuntimeReadback,
-            "Compass must use the verified GameSetting key and mainsettings readback field");
+            "Compass must use the official-category readback field");
         var transport = ServerSettingsCatalog.ById["Official.Vehicles.Transport"];
         var water = ServerSettingsCatalog.ById["Official.Vehicles.Water"];
         Check(transport.IsSupported && transport.RawKey == "GameSettings.Vehicle_AllowTransportLand" &&
-              transport.RuntimeKey == "vehicles/transport" &&
+              transport.RuntimeKey == "official/vehicles/Vehicle_AllowTransport" &&
               ServerSettingsCatalog.GameSettingKeysFor(transport).SequenceEqual(new[]
               {
                   "GameSettings.Vehicle_AllowTransportLand",
                   "GameSettings.Vehicle_AllowTransportSea"
               }) &&
               water.IsSupported && water.RawKey == "GameSettings.Vehicle_AllowCombatSea" &&
-              water.RuntimeKey == "vehicles/water" &&
+              water.RuntimeKey == "official/vehicles/Vehicle_AllowCombatSea" &&
               ServerSettingsCatalog.GameSettingKeysFor(water).SequenceEqual(new[] { "GameSettings.Vehicle_AllowCombatSea" }),
-            "Transport and Water must use their verified GameSetting nodes and readback fields");
+            "Transport and Water must use their verified GameSetting nodes and official-category readback fields");
+        Check(ServerSettingsCatalog.Official.All(definition =>
+                  definition.RuntimeKey is not null &&
+                  definition.RuntimeGroup == "official/" + definition.Group.ToString().ToLowerInvariant() &&
+                  ServerSettingsCatalog.GameSettingKeysFor(definition).Count > 0),
+            "every official setting must use an official-category runtime field");
+        Check(ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue("misc/hud", out var legacyHud) &&
+              legacyHud.Key == "SyncedBFSettings.NoHud" &&
+              ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue("weapons/self-loading rifles", out var legacySemiAuto) &&
+              legacySemiAuto.Key == "SyncedBFSettings.EnableSemiAutoRifle",
+            "legacy TONGA runtime fields must remain available as compatibility aliases");
         Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit1Enabled"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].IsMappingUnverified &&
               ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"].IsMappingUnverified,
@@ -2035,20 +2045,22 @@ internal static partial class Program
             "BF1-only server settings were not removed from the BFV catalog");
 
         var assaultRifles = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAssaultRifles"];
-        Check(assaultRifles.IsSupported && assaultRifles.RuntimeKey is null &&
+        Check(assaultRifles.IsSupported &&
+              assaultRifles.RuntimeKey == "official/weapons/Generic_EnableAssaultRifles" &&
               assaultRifles.RawKey == assaultRifles.Key && assaultRifles.IsMappingUnverified,
-            "raw-key-only BFV settings must stay editable without a structured field");
-        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"].RuntimeKey == "weapons/self-loading rifles" &&
-              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].RuntimeKey is null &&
-              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSingleActionRifle"].RuntimeKey == "weapons/single-action rifles",
-            "the BFV rifle categories were mapped to the wrong runtime fields");
+            "official weapon categories must use official readback fields");
+        Check(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSemiAutoRifle"].RuntimeKey == "official/weapons/Generic_EnableSemiAutoRifles" &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"].RuntimeKey == "official/weapons/Generic_EnableSelfLoadingRifles" &&
+              ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSingleActionRifle"].RuntimeKey == "official/weapons/Generic_EnableSingleActionRifles",
+            "the BFV rifle categories were mapped to the wrong official fields");
         var gadgetGrenades = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableHandGrenades"];
         var weaponGrenades = ServerSettingsCatalog.ByKey["Official.Weapons.Grenades"];
         Check(weaponGrenades.IsSupported &&
               weaponGrenades.RawKey == gadgetGrenades.RawKey &&
-              weaponGrenades.RuntimeKey is null &&
+              gadgetGrenades.RuntimeKey == "official/gadgets/Generic_EnableHandGranades" &&
+              weaponGrenades.RuntimeKey == "official/weapons/Generic_EnableHandGranades" &&
               ServerSettingsCatalog.RawKeyGroups[gadgetGrenades.Key].Count == 2,
-            "the gadget and weapon grenade entries must share one raw key");
+            "the gadget and weapon grenade entries must share one raw key but use category-specific official fields");
 
         var ticket = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
         var round = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
@@ -2270,6 +2282,69 @@ internal static partial class Program
               mainHud,
             "the mainsettings shape was not parsed");
 
+        var officialPayload = new JsonObject
+        {
+            ["settings"] = new JsonObject
+            {
+                ["misc"] = new JsonObject { ["hud"] = true },
+                ["official"] = new JsonObject
+                {
+                    ["classes"] = new JsonObject { ["Generic_EnableAssaultKit"] = true },
+                    ["gadgets"] = new JsonObject { ["Generic_EnableAmmoSupplyGadgets"] = true },
+                    ["other"] = new JsonObject
+                    {
+                        ["EnableCompass"] = true,
+                        ["EnableHUD"] = false,
+                        ["EnableMinimap"] = true
+                    },
+                    ["rules"] = new JsonObject
+                    {
+                        ["Generic_SetBulletDamageScale"] = 0.5,
+                        ["Generic_RoundTimeLimit"] = 500,
+                        ["Generic_TicketCountScale"] = 1.5
+                    },
+                    ["vehicles"] = new JsonObject
+                    {
+                        ["Vehicle_AllowTransport"] = false,
+                        ["Vehicle_AllowCombatSea"] = true
+                    },
+                    ["weapons"] = new JsonObject
+                    {
+                        ["Generic_EnableSelfLoadingRifles"] = true,
+                        ["Generic_EnableHandGranades"] = false
+                    }
+                }
+            }
+        };
+        Check(RuntimeSettingsSnapshot.TryCreate(new RconMessage(officialPayload), out var officialSnapshot) &&
+              officialSnapshot.UnknownFields.Count == 0 &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.Kit3Enabled"], out var officialAssault) &&
+              officialAssault &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableAmmoSupplyGadgets"], out var officialAmmo) &&
+              officialAmmo &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Other.Compass"], out var officialCompass) &&
+              officialCompass &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMinimap"], out var officialMinimap) &&
+              officialMinimap &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], out var officialHud) &&
+              !officialHud &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Transport"], out var officialTransport) &&
+              !officialTransport &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Vehicles.Water"], out var officialWater) &&
+              officialWater &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableSelfLoadingRifles"], out var officialSelfLoading) &&
+              officialSelfLoading &&
+              officialSnapshot.TryGetBoolean(ServerSettingsCatalog.ByKey["Official.Weapons.Grenades"], out var officialGrenades) &&
+              !officialGrenades,
+            "official-category runtime values were not parsed or did not override legacy aliases");
+        Check(officialSnapshot.TryGetPercent(ServerSettingsCatalog.ByKey["SyncedGame.BulletDamageModifier"], out var officialBullet) &&
+              officialBullet == 50 &&
+              officialSnapshot.TryGetPercent(ServerSettingsCatalog.ByKey["SyncedBFSettings.RoundTimeLimit"], out var officialRoundTime) &&
+              officialRoundTime == 500 &&
+              officialSnapshot.TryGetPercent(ServerSettingsCatalog.ByKey["SyncedBFSettings.TicketCountScale"], out var officialTickets) &&
+              officialTickets == 150,
+            "official-category numeric readback was not parsed");
+
         Check(!RuntimeSettingsSnapshot.TryCreate(new RconMessage(new JsonObject()), out _),
             "an empty payload must not produce a runtime settings snapshot");
 
@@ -2338,6 +2413,17 @@ internal static partial class Program
         Check(rules.GetPercent(ticket) == 150 && rules.GetPercent(round) == 80 &&
               !rules.GetBoolean(preRound),
             "host quick fields did not update the canonical rules profile");
+        var preparedForHost = HostSettingsRuleSync.PrepareForHost(host, rules);
+        var preparedForHostText = preparedForHost.FormatRuntimeText();
+        Check(preparedForHost.GetPercent(ticket) == 150 && preparedForHost.GetPercent(round) == 80 &&
+              !preparedForHost.GetBoolean(preRound) &&
+              preparedForHostText.Contains("SyncedBFSettings.TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("SyncedBFSettings.RoundTimeLimit 80\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("GameSettings.Generic_TicketCountScale 1.500000\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("GameSettings.Generic_RoundTimeLimit 80\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("Game.DisablePreRound 0\n", StringComparison.Ordinal) &&
+              preparedForHostText.Contains("GameSettings.Generic_EnableAssaultRifles 1\n", StringComparison.Ordinal),
+            "host-prepared rules must carry host values into raw and GameSetting mirrors");
 
         var roundTrip = LauncherRoomProfile.FromHostSettings(host);
         Check(roundTrip.ServerName == room.ServerName && roundTrip.Level == room.Level &&

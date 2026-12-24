@@ -17,12 +17,13 @@
  * tree; every other line calls the original wrapper unchanged.
  *
  * The same stage also extends TONGA's mainsettings JSON so the launcher can
- * read Compass, Transport and Water back from the GameSettings tree. The
- * getter's serializer call at 0x180277382 is redirected to
- * settings_readback_hook, which adds misc/compass and vehicles/transport/water
- * to the JSON object before calling the original serializer at 0x180012AE0.
- * TONGA's JSON object operator[] helper is at 0x18000A660. Existing JSON
- * booleans use tag 4 at offset +0 and the value at +8.
+ * read every official setting back from the GameSettings tree. The getter's
+ * serializer call at 0x180277382 is redirected to settings_readback_hook,
+ * which adds settings/official/{classes,gadgets,other,rules,vehicles,weapons}
+ * before calling the original serializer at 0x180012AE0. TONGA's JSON object
+ * operator[] helper is at 0x18000A660. JSON booleans use tag 4 and JSON
+ * numbers use tag 7 at offset +0; both store their value at +8 (numbers are
+ * doubles).
  */
 typedef unsigned char *Object;
 typedef unsigned long long Address;
@@ -173,35 +174,130 @@ int gamesettings_hook(void *root, const char *name, const char *value, Address f
     return gamesettings_apply(name, value, 0x1446690e0ULL, 0x144669070ULL, 0x1446690a8ULL);
 }
 
+static Object find_game_setting(Address tree, const char *name) {
+    char full_name[96];
+    unsigned long i = 0;
+    const char *p = "GameSettings.";
+
+    while (*p && i < sizeof(full_name) - 1) full_name[i++] = *p++;
+    while (*name && i < sizeof(full_name) - 1) full_name[i++] = *name++;
+    full_name[i] = 0;
+    return find_value(tree, full_name);
+}
+
 static int read_bool_setting(const char *name) {
-    Object location = find_value(0x1446690e0ULL, name);
+    Object location = find_game_setting(0x1446690e0ULL, name);
     return location ? (*(unsigned char *)location != 0) : 0;
 }
 
-static void set_json_bool(Object root, const char *group, const char *field, int value) {
-    Object settings;
-    Object parent;
+static int read_float_setting(const char *name, double *value) {
+    Object location = find_game_setting(0x1446690a8ULL, name);
+    if (!location) return 0;
+    *value = (double)*(float *)location;
+    return 1;
+}
+
+static void add_bool(Object category, const char *node) {
     Object item;
-
-    /* mainsettings object: {"settings":{"misc":{...},"vehicles":{...}},...} */
-    settings = (Object)json_at(root, "settings");
-    if (!settings) return;
-    parent = (Object)json_at(settings, group);
-    if (!parent) return;
-    item = (Object)json_at(parent, field);
+    if (!category) return;
+    item = (Object)json_at(category, node);
     if (!item) return;
-
     *(unsigned char *)item = 4; /* TONGA JSON bool tag */
+    *(unsigned long long *)(item + 8) = read_bool_setting(node) ? 1ULL : 0ULL;
+}
+
+static void add_bool_and(Object category, const char *field, const char *node1, const char *node2) {
+    Object item;
+    int value;
+    if (!category) return;
+    item = (Object)json_at(category, field);
+    if (!item) return;
+    value = read_bool_setting(node1) && read_bool_setting(node2);
+    *(unsigned char *)item = 4;
     *(unsigned long long *)(item + 8) = value ? 1ULL : 0ULL;
 }
 
+static void add_number(Object category, const char *node) {
+    Object item;
+    double value;
+    if (!category) return;
+    if (!read_float_setting(node, &value)) return;
+    item = (Object)json_at(category, node);
+    if (!item) return;
+    *(unsigned char *)item = 7; /* TONGA JSON number tag; value is a double */
+    *(double *)(item + 8) = value;
+}
+
 void settings_readback_hook(void *destination, void *root) {
-    set_json_bool(root, "misc", "compass",
-                  read_bool_setting("GameSettings.EnableCompass"));
-    set_json_bool(root, "vehicles", "transport",
-                  read_bool_setting("GameSettings.Vehicle_AllowTransportLand") &&
-                  read_bool_setting("GameSettings.Vehicle_AllowTransportSea"));
-    set_json_bool(root, "vehicles", "water",
-                  read_bool_setting("GameSettings.Vehicle_AllowCombatSea"));
+    Object settings;
+    Object official;
+    Object category;
+
+    settings = (Object)json_at(root, "settings");
+    official = settings ? (Object)json_at(settings, "official") : 0;
+
+    /* Add each category and fill it before resolving the next category.
+       json_at mutates the parent object; keeping pointers to several sibling
+       values across later insertions can invalidate an earlier pointer. */
+    category = official ? (Object)json_at(official, "classes") : 0;
+    add_bool(category, "Generic_EnableAssaultKit");
+    add_bool(category, "Generic_EnableMedicKit");
+    add_bool(category, "Generic_EnableScoutKit");
+    add_bool(category, "Generic_EnableSupportKit");
+
+    category = official ? (Object)json_at(official, "gadgets") : 0;
+    add_bool(category, "Generic_EnableAmmoSupplyGadgets");
+    add_bool(category, "Generic_EnableAntiInfantryLaunchers");
+    add_bool(category, "Generic_EnableAntiVehicleLaunchers");
+    add_bool(category, "Generic_EnableBuildTools");
+    add_bool(category, "Generic_EnableHandGranades");
+    add_bool(category, "Generic_EnableReinforcementGadget");
+    add_bool(category, "Generic_EnableHealingSupplyGadget");
+    add_bool(category, "Generic_EnableSelfHealGadgets");
+
+    category = official ? (Object)json_at(official, "other") : 0;
+    add_bool(category, "Generic_EnableKillCam");
+    add_bool(category, "Generic_EnableAimAssistSlowdown");
+    add_bool(category, "Generic_EnableAimAssistRotation");
+    add_bool(category, "EnableNametags");
+    add_bool(category, "EnableHUD");
+    add_bool(category, "EnableMinimap");
+    add_bool(category, "EnableFriendlyFire");
+    add_bool(category, "Generic_Enable3pVehicleCamera");
+    add_bool(category, "Generic_EnableForceReloadWholeMags");
+    add_bool(category, "Squad_EnableOnlySquadLeaderSpawn");
+    add_bool(category, "EnableCompass");
+    add_bool(category, "Generic_EnableRegenerateHealth");
+
+    category = official ? (Object)json_at(official, "rules") : 0;
+    add_number(category, "Generic_TicketCountScale");
+    add_number(category, "Generic_RoundTimeLimit");
+    add_number(category, "Generic_SetVehicleRespawnTimeScale");
+    add_number(category, "Generic_SetSoldierRespawnTimeScale");
+    add_number(category, "Generic_SetBulletDamageScale");
+
+    category = official ? (Object)json_at(official, "vehicles") : 0;
+    add_bool(category, "Vehicle_AllowCombatLand");
+    add_bool(category, "Vehicle_AllowCombatAir");
+    add_bool(category, "Vehicle_AllowCombatSea");
+    add_bool_and(category, "Vehicle_AllowTransport",
+                 "Vehicle_AllowTransportLand", "Vehicle_AllowTransportSea");
+
+    category = official ? (Object)json_at(official, "weapons") : 0;
+    add_bool(category, "Generic_EnableSemiAutoRifles");
+    add_bool(category, "Generic_EnableSubmachineGuns");
+    add_bool(category, "Generic_EnableAntiMaterielRifles");
+    add_bool(category, "Generic_EnableHandguns");
+    add_bool(category, "Generic_EnableMeleeWeapons");
+    add_bool(category, "Generic_EnableLightMachineGuns");
+    add_bool(category, "Generic_EnableHandGranades");
+    add_bool(category, "Generic_EnablePistolCarbines");
+    add_bool(category, "Generic_EnableSingleActionRifles");
+    add_bool(category, "Generic_EnableBoltActionCarbines");
+    add_bool(category, "Generic_EnableAssaultRifles");
+    add_bool(category, "Generic_EnableShotguns");
+    add_bool(category, "Generic_EnableMediumMachineGuns");
+    add_bool(category, "Generic_EnableSelfLoadingRifles");
+
     original_json_serialize(destination, root);
 }

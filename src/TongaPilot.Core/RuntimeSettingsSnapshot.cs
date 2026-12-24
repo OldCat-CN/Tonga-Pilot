@@ -46,6 +46,7 @@ public sealed class RuntimeSettingsSnapshot
             return false;
 
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
+        var legacyValues = new Dictionary<string, string>(StringComparer.Ordinal);
         var unknown = new List<string>();
 
         foreach (var groupPair in settings)
@@ -57,19 +58,61 @@ public sealed class RuntimeSettingsSnapshot
                 continue;
             }
 
+            if (groupPair.Key == "official")
+            {
+                foreach (var categoryPair in group)
+                {
+                    if (categoryPair.Value is not JsonObject category)
+                    {
+                        unknown.Add("official/" + categoryPair.Key);
+                        continue;
+                    }
+
+                    foreach (var fieldPair in category)
+                    {
+                        var runtimeKey = "official/" + categoryPair.Key + "/" + fieldPair.Key;
+                        if (!ServerSettingsCatalog.ByRuntimeKey.TryGetValue(runtimeKey, out var definition))
+                        {
+                            unknown.Add(runtimeKey + " = " + RenderValue(fieldPair.Value));
+                            continue;
+                        }
+
+                        if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
+                            values[definition.Key] = raw;
+                    }
+                }
+
+                continue;
+            }
+
             foreach (var fieldPair in group)
             {
                 var runtimeKey = groupPair.Key + "/" + fieldPair.Key;
-                if (!ServerSettingsCatalog.ByRuntimeKey.TryGetValue(runtimeKey, out var definition))
+                if (ServerSettingsCatalog.ByRuntimeKey.TryGetValue(runtimeKey, out var definition))
                 {
-                    var rendered = fieldPair.Value?.ToJsonString(JsonHelpers.CompactOptions) ?? "null";
-                    unknown.Add(runtimeKey + " = " + rendered);
-                    continue;
+                    if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
+                        values[definition.Key] = raw;
                 }
-
-                if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
-                    values[definition.Key] = raw;
+                else if (ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue(runtimeKey, out var legacyDefinition))
+                {
+                    // A patched runtime also keeps TONGA's legacy groups for
+                    // compatibility. Prefer official category values, but use
+                    // the legacy alias when an older runtime has no official
+                    // group (or as a fallback for a missing official field).
+                    if (TryConvertRuntimeValue(legacyDefinition, fieldPair.Value, out var raw))
+                        legacyValues[legacyDefinition.Key] = raw;
+                }
+                else
+                {
+                    unknown.Add(runtimeKey + " = " + RenderValue(fieldPair.Value));
+                }
             }
+        }
+
+        foreach (var legacyPair in legacyValues)
+        {
+            if (!values.ContainsKey(legacyPair.Key))
+                values[legacyPair.Key] = legacyPair.Value;
         }
 
         if (values.Count == 0 && unknown.Count == 0)
@@ -127,7 +170,10 @@ public sealed class RuntimeSettingsSnapshot
         candidate.Any(pair => IsKnownGroup(pair.Key) && pair.Value is JsonObject);
 
     private static bool IsKnownGroup(string name) =>
-        name is "misc" or "scales" or "weapons" or "vehicles" or "kits";
+        name is "misc" or "scales" or "weapons" or "vehicles" or "kits" or "official";
+
+    private static string RenderValue(JsonNode? value) =>
+        value?.ToJsonString(JsonHelpers.CompactOptions) ?? "null";
 
     private static bool TryConvertRuntimeValue(
         ServerSettingDefinition definition,

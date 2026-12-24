@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.10，最新 release 版本为 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.2.11，最新 release 版本为 1.1.7；原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，并随 1.1.7 release 发布。
 
 - 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
 - 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。
@@ -19,7 +19,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 | `src/TongaPilot.Core/` | 与 UI 无关的核心逻辑：配置、协议、进程/文件、目录、设置与本地化等 |
 | `src/TongaPilot.App/` | WinForms 入口、外壳和功能页（`Pages/Online/`、`Pages/Lan/`、`Pages/Tools/`） |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
-| `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与回读钩子的源码、构建和基线说明 |
+| `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tests/TongaPilot.Tests/` | 只引用 Core 的离线控制台测试运行器 |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |

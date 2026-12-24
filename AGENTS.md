@@ -39,7 +39,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 - 版本号只从程序集元数据读取，不要在界面、User-Agent 或日志中硬编码。
 - 日志和错误中不得出现密码、令牌、完整认证帧、完整 RCON 负载或用户目录内容；`rcon_pass` 等秘密不得写入日志、异常、提交或文档。
 - 不提交 `dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
-- 行为、协议、配置、UI 流程或测试范围改变时，同步更新 `docs/` 下对应的设计文档；版本过程与验证记录写入 `docs/development/开发版本更新说明.md`。
+- 行为、协议、配置、UI 流程或测试范围改变时，同步更新 `docs/` 下对应的设计文档；版本过程与已完成的验证记录写入 `docs/development/开发版本更新说明.md`。
 
 ## 行为与安全底线
 
@@ -76,7 +76,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - `MAJOR`：仅在存在不兼容变更（配置格式、数据目录、协议或运行时要求）时升级；`MINOR`：每次 release 发布后的第一次修改升级并将 `DEV` 归零；`DEV`：每次代码、测试、脚本或项目配置修改递增。
 - 涉及代码、测试、脚本或项目配置的修改必须更新版本号；仅修改文档、README、注释等文本且不改变行为时不更新版本号。版本号以当前分支和最新远端版本为准，禁止重复使用同一版本号。
 - 版本号变化时同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
-- README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”和“真实环境已验证 / 仅离线测试 / 待验证”。
+- README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”，不记录待验证、未验证或需要用户进一步验证的事项。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
 - 玩家向版本更新说明汇总在 `docs/releases/版本更新说明.md`；每个版本另建 `docs/releases/v<version>.md`，`scripts/package-release.ps1` 默认读取后者。
 
@@ -95,4 +95,5 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 当前设计、协议、页面与运行时约束放在 `docs/`；历史过程、版本实施记录和验证日志放在 `docs/development/`，不要写进 README。
 - 新增或修改玩家可见功能时，同步更新 `README.md`、`README.en.md` 和 `docs/releases/版本更新说明.md`；仅文档或内部改动不更新 README。
 - 文档中的代码路径使用相对链接，不写本机绝对路径、密码、令牌或个人目录内容。
-- 文档必须区分“已自动化测试”“已在真实 BFV/TONGA 验证”和“仅离线测试/待验证”。
+- 文档不记录待验证、未验证、待实测、需用户进一步验证等遗留验证事项，也不保留“未验证项/待验证项”清单。文档只描述已实现行为、已确认约束和已完成的验证结论。
+- 修改代码后如存在需要用户进行的端到端验证或进一步验证内容，只在修改完成后的回复中说明，由用户验证并反馈；不要写入 README、`docs/`、`runtime/`、`tools/`、`scripts/`、`docs/development/` 或任何其他 `*.md` 文档。

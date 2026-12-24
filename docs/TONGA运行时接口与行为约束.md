@@ -38,10 +38,10 @@
 - 认证后每 10 秒发送 keepalive；认证失败不自动重试。
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
-- 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。完整实际消息形状与发送时机仍需真实抓包确认。
-- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送，连接前已在场的玩家是否补发仍需真实对局验证；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
+- 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。
+- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
-- 在线加入命令没有与 `client` 一一对应的成功回复，启动器目前把发送成功视为已加入；顶部“游戏中/观战中”状态不是运行时确认。客户端模式下是否推送 `playerstats`、入房完成和 `consolecmd disconnect` 退房效果仍需真实 BFV 验证。
+- 在线加入命令没有与 `client` 一一对应的成功回复，启动器目前把发送成功视为已加入；顶部“游戏中/观战中”状态不是运行时确认。
 
 ## 4. 公共目录与外部服务
 
@@ -58,10 +58,10 @@
 
 - `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`%APPDATA%\TONGA\Profiles`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。启动器的规则、房间默认值和日志不依赖迁移这些运行时文件。
 - `%APPDATA%\TONGA\lan-mode.bin` 是 0.10.0 启动器与 LAN 补丁运行时共享的 312 字节短期会话文件：启动器写入（15 分钟过期），运行时在工作线程启动时读取；在线 Rendezvous 路径不会读取或写入该文件。
-- `Tonga.cfg` 的 `preround` 兼容视图仍按原版 `NO_PREROUND` 语义解析（`1` 表示禁用准备阶段），但不再是启动器主机默认值的来源。启动器使用 `ServerSettingsProfile` 中的 `Game.DisablePreRound`，通过 `HostSettingsRuleSync` 映射到 `HostSettings.DisablePreRound`；原版切换运行中的准备阶段时会发送 `consolecmd` 的 `Game.DisablePreRound 1/0`。运行中切换的立即生效范围仍需在真实 BFV 中验证。
+- `Tonga.cfg` 的 `preround` 兼容视图仍按原版 `NO_PREROUND` 语义解析（`1` 表示禁用准备阶段），但不再是启动器主机默认值的来源。启动器使用 `ServerSettingsProfile` 中的 `Game.DisablePreRound`，通过 `HostSettingsRuleSync` 映射到 `HostSettings.DisablePreRound`；原版切换运行中的准备阶段时会发送 `consolecmd` 的 `Game.DisablePreRound 1/0`。
 - 启动器不再自动读写 `ServerSettings.txt`；服务器规则保存在 `%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`。0.18.0 起界面按 BFV 官方社区游戏 6 类展示 47 个官方项（其中 26 项已对接、21 项保留灰显占位）；目录和 profile 仍保留 5 个 Tonga 扩展项，但 0.18.2 起右侧面板不再显示扩展区，其中 `Game.DisablePreRound` 由房间设置左侧复选框维护。灰显项没有 raw key/runtime field，不发送。0.17.0 起移除原始文本分类、原始文本编辑和旧 `ServerSettings.txt` 导入入口；`ServerSettingsStore`/`ServerSettingsDocument` 仅保留为 Core 兼容 API。`Tonga.cfg` 主机字段仍可在设置页显式导入，且不导入加入密码或 RCON 密码。`Tonga.cfg` 仅保留 RCON 凭据窄写入（保留未知字段）。`Tonga.dll` 的文件位置与运行时数据根无关；运行时数据仍使用 `APPDATA`，日志的 `TONGA_LOG_DIR` 覆盖不属于配置隔离方案。
-- 0.17.0 从服务器设置目录移除机械巨兽、精英兵种、制式步枪、单动式步枪、无上限弹匣、永久迷雾、地图投票、延迟锁定、观战延迟和队伍平衡等战地一遗留项；旧 profile 在加载时会清理这些键，运行时若仍上报这些字段只作为未知字段保留。0.18.0 的官方分类和灰显占位只是启动器展示模型，底层仍只使用 `misc`/`scales`/`weapons`/`vehicles`/`kits` 五组字段；`RuntimeSettingsSnapshot` 仍按 `ByRuntimeKey` 中已对接的 31 项解析。`recon/scouts`、`self-loading rifles`、`class gadgets`、`explosives`、`minimap spotting` 等映射按设计标注为待实测，未验证前不改变运行时字段或极性。`Game.DisablePreRound` 默认启用，房间名称缺省为 `TongaPilot` + 四位随机数字。
-- 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd` `disconnect`，并等待运行时返回 `error`；若被拒绝则重试 TONGA 的 `Key Value` 形式 `disconnect 1`。两种命令形状都有离线测试，真实 BFV 中的返回大厅效果尚未验证；发送失败不会阻止启动器关闭房间。
+- 0.17.0 从服务器设置目录移除机械巨兽、精英兵种、制式步枪、单动式步枪、无上限弹匣、永久迷雾、地图投票、延迟锁定、观战延迟和队伍平衡等战地一遗留项；旧 profile 在加载时会清理这些键，运行时若仍上报这些字段只作为未知字段保留。0.18.0 的官方分类和灰显占位只是启动器展示模型，底层仍只使用 `misc`/`scales`/`weapons`/`vehicles`/`kits` 五组字段；`RuntimeSettingsSnapshot` 仍按 `ByRuntimeKey` 中已对接的 31 项解析。`recon/scouts`、`self-loading rifles`、`class gadgets`、`explosives`、`minimap spotting` 等映射保留存疑标注，不改变运行时字段或极性。`Game.DisablePreRound` 默认启用，房间名称缺省为 `TongaPilot` + 四位随机数字。
+- 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd` `disconnect`，并等待运行时返回 `error`；若被拒绝则重试 TONGA 的 `Key Value` 形式 `disconnect 1`。两种命令形状都有离线测试；发送失败不会阻止启动器关闭房间。
 - 原版 TONGA 启动器的 `ticketcount` 与 `roundtime` 都使用 0–300% 的滑块；`ticketcount` 为 0 时界面显示 `UNLIMITED`，`roundtime` 为 0 时显示 `0 %`。本版按该范围提供滑块：房间设置页拖动按 10% 吸附；服务器规则页拖动按 10% 吸附并保留 1% 数值输入。三个重叠值通过 `HostSettingsRuleSync` 在主机表单与规则 profile 间共用。
 - 只有 RCON 凭据窄写入等明确操作会更新 `Tonga.cfg`，必须保留未知字段及其原 JSON 类型；只更新明确修改的键。
 - 启动器自有数据默认位于 `%LOCALAPPDATA%\TongaPilot`：`settings.json`、`profiles\room.json`、`profiles\server-settings.json` 和 `logs\launcher.log`；不再探测程序目录写权限，显式便携数据目录仅作为 API/调用方选项保留。
@@ -72,10 +72,10 @@
 
 - 运行时版本、公开目录结构、登录/会合状态和游戏版本都可能变化；协议相关的修改必须保留命令构建测试和 mock RCON 测试。
 - 不要把历史定位地址、函数名、固定端口或内部标志位写入新代码；版本适配应通过显式字段、可配置路径和日志诊断完成。
-- 地图轮换、服务器设置、管理命令等文本/字段格式需要真实主机确认；未验证前只能描述为“已实现命令发送”，不能写成“游戏内已验证”。
+- 地图轮换、服务器设置、管理命令等文本/字段格式以当前运行时接口和命令构建代码为准。
 - 公共目录可能返回部分页或房间下线；列表实现必须保留分页、去重、部分失败提示和详情刷新。
-- 局域网运行时模式当前面向同一私有 IPv4 子网，需要双方使用同版 Tonga-Pilot 与支持 LAN 模式的运行时；会话密钥由 LL1 广播的房间 ID 派生，不构成秘密交换。0.14.0 起 LL1 Offer 为 v2 格式，仅当前版本互相兼容；字段、限制与旧版不兼容边界见 [局域网运行时模式](局域网运行时模式.md)。不要把它描述为跨子网、完全离线或完整 LAN 路由方案；真实双机验证仍属待验证项。
-- 专长重置属于随附运行时的本地配装流程。0.25.3 只处理游戏专长页发出的重置请求。关闭弹窗、预览装备和刷新列表均不触发重置。转交原请求前后须核对同一棵树、资产和实例，无法唯一定位时跳过本地清空。等级、解锁、存档格式与原有刷新回调保持不变。已验证离线回放，未验证新版本在实机中的操作时序。
+- 局域网运行时模式当前面向同一私有 IPv4 子网，需要双方使用同版 Tonga-Pilot 与支持 LAN 模式的运行时；会话密钥由 LL1 广播的房间 ID 派生，不构成秘密交换。0.14.0 起 LL1 Offer 为 v2 格式，仅当前版本互相兼容；字段、限制与旧版不兼容边界见 [局域网运行时模式](局域网运行时模式.md)。不要把它描述为跨子网、完全离线或完整 LAN 路由方案。
+- 专长重置属于随附运行时的本地配装流程。0.25.3 只处理游戏专长页发出的重置请求。关闭弹窗、预览装备和刷新列表均不触发重置。转交原请求前后须核对同一棵树、资产和实例，无法唯一定位时跳过本地清空。等级、解锁、存档格式与原有刷新回调保持不变。
 - 与官方运行时交互的功能，优先使用公开 API、本地 RCON 和明确的本机文件。除随附的 [TongaLanPatch](../tools/TongaLanPatch/README.md) 外，不要通过注入修改运行时内部状态来实现启动器功能；LAN 补丁依赖 Tonga-Admin-V9 的固定 RVA，升级基线时必须重新逆向确认并更新文档与哈希，不能在未知版本上直接套用偏移。
 
 ## Bot 插件控制
@@ -84,4 +84,4 @@
 
 0.20.8 在按数量移除前检查目标插件的 LauncherBridge 和 BotManager 是否调用及实现 RemoveCount。检测到旧版时不发送请求，也不会将移除数量作为 ID 重试。该检查针对磁盘上的源码，已加载的插件仍需退出 BFV 并重新开局才能更新。
 
-0.19.0 起 Bot 行为控制通过显式安装的 Lua 插件与当前插件 data 目录交换，不向 consolecmd 发送 !bots 聊天命令，不增加或假定 RCON 插件控制接口。0.20.0 在同一授权本机桥接上增加 Bot 列表、按队伍新增和单体移除，并可将 MarneBF/Tonga-Bots 上游提交三方合并至随附插件源码。收到与本次请求关联的成功回复后才展示操作结果。首次安装与更新需重新创建房主对局，暂停、超时或未加载插件时提示未确认。真实 BFV/TONGA 文件 API 与加载目录尚待实服验证，Tonga.dll 保持原字节内容。协议及离线覆盖见 [Bot 行为控制](Bot行为控制.md)。
+0.19.0 起 Bot 行为控制通过显式安装的 Lua 插件与当前插件 data 目录交换，不向 consolecmd 发送 !bots 聊天命令，不增加或假定 RCON 插件控制接口。0.20.0 在同一授权本机桥接上增加 Bot 列表、按队伍新增和单体移除，并可将 MarneBF/Tonga-Bots 上游提交三方合并至随附插件源码。收到与本次请求关联的成功回复后才展示操作结果。首次安装与更新需重新创建房主对局，暂停、超时或未加载插件时提示未确认。Tonga.dll 保持原字节内容。协议及离线覆盖见 [Bot 行为控制](Bot行为控制.md)。

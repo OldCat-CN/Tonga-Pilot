@@ -730,6 +730,10 @@ internal static partial class Program
                       "正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。") ==
                   "The game is starting or connecting. Wait for the current process to finish before installing or updating the bot plugin.",
                 "bot plugin wait prompt was not translated");
+            Check(LauncherLocalization.T("一键更新") == "One-click update" &&
+                  LauncherLocalization.T("更新完成") == "Updated" &&
+                  LauncherLocalization.T("安装完成") == "Installed",
+                "one-click Bot update text was not translated");
             Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&
                   LauncherLocalization.T("清理后台进程？") == "Clean Up Background Processes?" &&
                   LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==

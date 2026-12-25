@@ -312,7 +312,7 @@ public sealed partial class MainForm
         hero.Controls.Add(statusCard, 0, row++);
 
         _botPluginCard = new BotPluginStatusCard();
-        _botPluginCard.CheckRequested += async (_, _) => await CheckBotPluginUpdatesAsync(manual: true);
+        _botPluginCard.CheckRequested += async (_, _) => await OnBotPluginCardActionAsync();
         _botPluginCard.UninstallRequested += async (_, _) => await UninstallBotPluginAsync();
         hero.Controls.Add(_botPluginCard, 0, row++);
 
@@ -365,13 +365,25 @@ public sealed partial class MainForm
         return page;
     }
 
-    private async Task UpdateBundledBotsAsync()
+    private async Task OnBotPluginCardActionAsync()
+    {
+        if (_botPluginOperationRunning)
+            return;
+        if (IsBotPluginUpdateAvailable())
+        {
+            await UpdateBundledBotsAsync(onlineOnly: true);
+            return;
+        }
+        await CheckBotPluginUpdatesAsync(manual: true);
+    }
+
+    private async Task UpdateBundledBotsAsync(bool onlineOnly = false)
     {
         if (_updateBotsButton is null || _botPluginOperationRunning)
             return;
         if (_startGameButton is { Enabled: false })
         {
-            var caption = _updateBotsButton.Tag as string ?? "更新人机插件";
+            var caption = onlineOnly ? "一键更新" : _updateBotsButton.Tag as string ?? "更新人机插件";
             UiMessageBox.Show(this,
                 Loc.T("正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。"),
                 Loc.T(caption), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -388,7 +400,7 @@ public sealed partial class MainForm
         {
             UiMessageBox.Show(this,
                 Loc.T("请先完全退出 Battlefield V，再更新人机插件。"),
-                Loc.T("更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.T(onlineOnly ? "一键更新" : "更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -415,17 +427,21 @@ public sealed partial class MainForm
             _log.Warn("Bot target preflight failed: " + ex.Message);
             UiMessageBox.Show(this,
                 Loc.T("无法使用所选游戏目录，请检查目录和插件文件是否完整。"),
-                Loc.T("安装人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.T(onlineOnly ? "一键更新" : "安装人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             RefreshBotPluginLocalState();
             return;
         }
 
-        var legacyBridge = inspection.LauncherBridgePresent && !inspection.SupportsCountRemoval;
-        var choice = BotManagementDialogs.ShowInstall(
-            this, inspection.InstanceDirectory, inspection.IsInstalled, legacyBridge);
-        var useBundled = choice == DialogResult.No;
-        if (!useBundled && choice != DialogResult.Yes)
-            return;
+        var useBundled = false;
+        if (!onlineOnly)
+        {
+            var legacyBridge = inspection.LauncherBridgePresent && !inspection.SupportsCountRemoval;
+            var choice = BotManagementDialogs.ShowInstall(
+                this, inspection.InstanceDirectory, inspection.IsInstalled, legacyBridge);
+            useBundled = choice == DialogResult.No;
+            if (!useBundled && choice != DialogResult.Yes)
+                return;
+        }
 
         _botPluginOperationRunning = true;
         var operation = ++_botPluginOperationVersion;
@@ -519,8 +535,8 @@ public sealed partial class MainForm
             _botPluginCard.SetDetail(null);
             UpdateBotPluginActionLabel(true);
             _botPluginSuccessSource = inspection.IsInstalled
-                ? "更新完成 · 请重新创建房主对局"
-                : "安装完成 · 请重新创建房主对局";
+                ? "更新完成"
+                : "安装完成";
             _botPluginCard.SetStatus(_botPluginSuccessSource, StartOkColor);
         }
         catch (OperationCanceledException ex) when (!cancellation.IsCancellationRequested)
@@ -887,6 +903,7 @@ public sealed partial class MainForm
     {
         if (_botPluginCard is null || _botPluginCard.IsDisposed)
             return false;
+        RefreshBotPluginCardAction();
         if (_botPluginSuccessSource is not null)
         {
             _botPluginCard.SetStatus(_botPluginSuccessSource, StartOkColor);
@@ -943,6 +960,24 @@ public sealed partial class MainForm
             return;
         _botPluginCard.SetLocal(_botPluginBaseline?.Exists == true,
             _botPluginBaseline is { Verified: true } ? _botPluginBaseline.Commit : null);
+        RefreshBotPluginCardAction();
+    }
+
+    private bool IsBotPluginUpdateAvailable()
+    {
+        if (_botPluginCheckState != BotPluginCheckState.Succeeded || _botPluginBaseline is null)
+            return false;
+        if (_botPluginLatestCheck is not { } latest)
+            return false;
+        var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url;
+        return (latest with { Local = _botPluginBaseline, Repository = repository }).HasUpdate;
+    }
+
+    private void RefreshBotPluginCardAction()
+    {
+        if (_botPluginCard is null || _botPluginCard.IsDisposed)
+            return;
+        _botPluginCard.SetUpdateAvailable(IsBotPluginUpdateAvailable());
     }
 
     private string? ResolveBotInstanceDirectory()

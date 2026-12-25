@@ -29,6 +29,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     private bool _checking;
     private bool _operationBusy;
     private bool _canUninstall;
+    private bool _updateAvailable;
     private string? _baselineCommit;
     private string? _latestCommit;
     private string _statusSource = "";
@@ -54,6 +55,8 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     internal IReadOnlyList<StartPageButton> CanvasButtons => _canvasButtons;
 
     internal bool CanvasNeedsAnimation => _progressActive && _progressPercent is null;
+
+    internal string CheckActionCaption => _checkButton.Text;
 
     internal void PerformCanvasAction(StartPageAction action)
     {
@@ -208,6 +211,14 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         RefreshDynamicText();
     }
 
+    public void SetUpdateAvailable(bool available)
+    {
+        if (_updateAvailable == available)
+            return;
+        _updateAvailable = available;
+        RefreshDynamicText();
+    }
+
     public void SetOperationBusy(bool busy)
     {
         _operationBusy = busy;
@@ -327,8 +338,9 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
             ? string.Empty
             : Loc.F("完整提交：{0}", _latestCommit));
 
-        _checkButton.Tag = _checking ? "检查中…" : "检查更新";
-        _checkButton.Text = Loc.T(_checking ? "检查中…" : "检查更新");
+        var actionSource = _checking ? "检查中…" : _updateAvailable ? "一键更新" : "检查更新";
+        _checkButton.Tag = actionSource;
+        _checkButton.Text = Loc.T(actionSource);
         _checkButton.Enabled = !_checking && !_operationBusy;
         _uninstallButton.Tag = "卸载";
         _uninstallButton.Text = Loc.T("卸载");

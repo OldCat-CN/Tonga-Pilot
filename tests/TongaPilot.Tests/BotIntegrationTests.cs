@@ -262,10 +262,17 @@ internal static partial class Program
         {
             var missing = await updater.CheckForUpdateAsync(bundle);
             Check(!missing.IsCurrent && missing.Local is { Exists: false }, "check works without game or baseline");
+            Check(!missing.HasUpdate, "a missing baseline is a repair case, not a one-click update");
             WriteBotBaseline(root, files, commit);
-            Check((await updater.CheckForUpdateAsync(bundle)).IsCurrent, "verified baseline alone is latest");
+            var current = await updater.CheckForUpdateAsync(bundle);
+            Check(current.IsCurrent && !current.HasUpdate, "verified baseline alone is latest");
+            var foreignRepository = await new BotPluginUpdater(client,
+                repositoryUrl: "https://github.com/TestFork/Tonga-Bots").CheckForUpdateAsync(bundle);
+            Check(foreignRepository.HasUpdate && !foreignRepository.IsCurrent,
+                "a verified baseline from another repository offers an update");
             WriteFile(Path.Combine(root, "Tonga-Bots-base"), "Server/Changed.lua", "local changed = true\n");
-            Check(!(await updater.CheckForUpdateAsync(bundle)).IsCurrent, "dirty baseline cannot appear latest");
+            var dirty = await updater.CheckForUpdateAsync(bundle);
+            Check(!dirty.IsCurrent && !dirty.HasUpdate, "dirty baseline cannot appear latest or offer one-click update");
             var rejected = false;
             requests.Clear();
             try { await updater.PrepareBundledAsync(bundle); } catch (InvalidDataException) { rejected = true; }

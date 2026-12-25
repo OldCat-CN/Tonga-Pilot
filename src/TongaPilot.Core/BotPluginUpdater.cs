@@ -17,6 +17,12 @@ public sealed record BotPluginUpdateCheck(string Commit, string Source,
     public bool IsCurrent => Local is { Verified: true } &&
         string.Equals(Local.Repository, Repository, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(Local.Commit, Commit, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A verified local baseline in a known repository differs from the remote
+    /// main commit. Missing or invalid local files are a repair case instead.
+    /// </summary>
+    public bool HasUpdate => Local is { Exists: true, Verified: true } && !IsCurrent;
 }
 
 public enum BotPluginUpdateStage

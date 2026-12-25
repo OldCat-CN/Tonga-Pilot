@@ -822,6 +822,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     {
         try
         {
+            VerifyBotPluginStatusCardCaptions();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)
@@ -846,6 +847,23 @@ public sealed partial class MainForm : Form, ILauncherHost
             if (!IsDisposed)
                 Close();
         }
+    }
+
+    private static void VerifyBotPluginStatusCardCaptions()
+    {
+        using var card = new BotPluginStatusCard();
+        if (card.CheckActionCaption != Loc.T("检查更新"))
+            throw new InvalidOperationException("Bot plugin card must offer an update check before a result is known.");
+        card.SetUpdateAvailable(true);
+        if (card.CheckActionCaption != Loc.T("一键更新"))
+            throw new InvalidOperationException("Bot plugin card must offer one-click update when an update is available.");
+        card.SetCheckBusy(true);
+        if (card.CheckActionCaption != Loc.T("检查中…"))
+            throw new InvalidOperationException("Bot plugin card must show its checking state.");
+        card.SetCheckBusy(false);
+        card.SetUpdateAvailable(false);
+        if (card.CheckActionCaption != Loc.T("检查更新"))
+            throw new InvalidOperationException("Bot plugin card did not restore its check action.");
     }
 
     private void BindUiFromSources()

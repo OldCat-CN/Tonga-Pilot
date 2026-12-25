@@ -91,24 +91,31 @@ internal static partial class Program
                     var rules = (JsonObject)command["m_TPRulesV1"]!;
                     snapshots.Add(rules);
                     Check(rules.Count == 49 && !rules.ContainsKey("GameSettings.Unknown"), "invalid host setting set");
-                    Check((bool)rules["GameSettings.Generic_EnableMeleeWeapons"]! == enabled &&
-                          (bool)rules["GameSettings.EnableHUD"]! == enabled, "wrong polarity");
-                    Check((bool)rules["GameSettings.Vehicle_AllowTransportLand"]! == enabled &&
-                          (bool)rules["GameSettings.Vehicle_AllowTransportSea"]! == enabled &&
-                          (bool)rules["GameSettings.Vehicle_AllowCombatLand"]! &&
-                          (bool)rules["GameSettings.Vehicle_AllowCombatAir"]!, "vehicle categories crossed");
-                    Check((int)rules["GameSettings.Generic_TicketCountScale"]! == 180 &&
-                          (int)rules["GameSettings.Generic_RoundTimeLimit"]! == 250, "wrong wire unit");
+                    var flag = enabled ? "1" : "0";
+                    Check((string?)rules["GameSettings.Generic_EnableMeleeWeapons"] == flag &&
+                          (string?)rules["GameSettings.EnableHUD"] == flag, "wrong polarity");
+                    Check((string?)rules["GameSettings.Vehicle_AllowTransportLand"] == flag &&
+                          (string?)rules["GameSettings.Vehicle_AllowTransportSea"] == flag &&
+                          (string?)rules["GameSettings.Vehicle_AllowCombatLand"] == "1" &&
+                          (string?)rules["GameSettings.Vehicle_AllowCombatAir"] == "1", "vehicle categories crossed");
+                    Check((string?)rules["GameSettings.Generic_TicketCountScale"] == "180" &&
+                          (string?)rules["GameSettings.Generic_RoundTimeLimit"] == "250", "wrong wire unit");
                     var prepared = HostSettingsRuleSync.PrepareForHost(host, profile);
                     foreach (var definition in ServerSettingsCatalog.Supported)
                     foreach (var key in ServerSettingsCatalog.GameSettingKeysFor(definition))
                         Check(definition.Kind == ServerSettingValueKind.Boolean
-                            ? (bool)rules[key]! == prepared.GetBoolean(definition)
-                            : (int)rules[key]! == prepared.GetPercent(definition), "missing or wrong " + key);
+                            ? (string?)rules[key] == (prepared.GetBoolean(definition) ? "1" : "0")
+                            : (string?)rules[key] == prepared.GetPercent(definition).ToString(CultureInfo.InvariantCulture),
+                            "missing or wrong " + key);
+                    var frame = RconFraming.Encode(command);
+                    var decoded = (JsonObject)RconFraming.TryParse(frame.AsSpan(4))!;
+                    Check(((JsonObject)decoded["m_TPRulesV1"]!).All(pair =>
+                        pair.Value is JsonValue value && value.TryGetValue<string>(out var text)),
+                        "nested request scalars must use TONGA string values");
                     return Task.CompletedTask;
                 });
         }
-        Check(!(bool)snapshots[0]["GameSettings.Generic_EnableMeleeWeapons"]!, "map change mutated prior snapshot");
+        Check((string?)snapshots[0]["GameSettings.Generic_EnableMeleeWeapons"] == "0", "map change mutated prior snapshot");
         profile.Values[melee.Key] = "invalid";
         try
         {
@@ -266,8 +273,8 @@ internal static partial class Program
                 if ((string?)frame["command"] != "serversettings") continue;
                 Check((string?)frame["m_Value"] == expected.FormatRuntimeText(), "sent rules changed for " + scenario);
                 Check(frame["m_TPRulesV1"] is JsonObject snapshot && snapshot.Count == 49 &&
-                      (bool)snapshot["GameSettings.Generic_EnableMeleeWeapons"]! ==
-                      expected.GetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMeleeWeapons"]),
+                      (string?)snapshot["GameSettings.Generic_EnableMeleeWeapons"] ==
+                      (expected.GetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMeleeWeapons"]) ? "1" : "0"),
                       "runtime update and host request disagree");
                 rulesSeen.TrySetResult();
                 await releaseReply.Task.WaitAsync(deadline.Token);

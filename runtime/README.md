@@ -4,9 +4,9 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Tonga.dll` | 9,443,840 字节 | `2009D1F2EB442796665A21BF68AB141E6BC61EC9AC7167EA73C1AA1CD92BDA6E` |
+| `Tonga.dll` | 9,444,352 字节 | `8919E598C123ED21B2AA87AE589E6DBD3308D4CEE4FF0261999BCAD0E32802D6` |
 
-1.3.9 使用 [build_host_rules.py](../tools/TongaLanPatch/build_host_rules.py) 在 1.3.6 的已校验装备运行时上生成。输入为 9,437,696 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。普通房主的设置随开房请求送达，在服务器原生设置首次导出和刷新导出前应用，并保留原有初始化绑定、接收和刷新绑定。缺失或不一致的值不再被当成已禁用。装备过滤沿用第四阶段，具体边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
+1.3.10 使用 [build_host_rules.py](../tools/TongaLanPatch/build_host_rules.py) 在 1.3.6 的已校验装备运行时上生成。输入为 9,437,696 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。规则请求使用 TONGA 原有字符串标量格式，避免原生 JSON `false` 分支导致进程退出。普通房主的设置随开房请求送达，在服务器原生设置首次导出和刷新导出前应用，并保留原有初始化绑定、接收和刷新绑定。缺失或不一致的值不再被当成已禁用。装备过滤沿用第四阶段，具体边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
 
 - 来源由 [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 基线开始，大小为 9,426,944 字节，SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。依次叠加本仓库 LAN 补丁、`build_talent_reset.py` 专长目标修复、`build_gamesettings_runtime.py` GameSettings 写入与回读、`build_restrictions_runtime.py` 部署限制修复和 `build_host_rules.py` 房主规则接入。
 - 补丁内容：新增 `.tglan` 代码节，在 host/client 网络线程入口读取 `%APPDATA%\TONGA\lan-mode.bin`，写入会话密钥/IV 与合成服务器 ID，并跳过 TONGA Rendezvous；未知、过期或不匹配的会话文件会让运行时原样调用原始线程。GameSettings 钩子把 `GameSettings.<SettingName>` 行写入 BFV 的 GameSettings 树，并在 `mainsettings` 的 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类中读取全部 47 个官方设置，其他行交回原路径。构建和验证命令见 `tools/TongaLanPatch/README.md`。

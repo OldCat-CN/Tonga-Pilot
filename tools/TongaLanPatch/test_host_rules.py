@@ -94,11 +94,12 @@ class Host(Installation):
             self.exported.append(struct.unpack("<f", struct.pack("<I", bits))[0])
         cpu.reg_write(UC_X86_REG_RAX, result)
 
-    def prepare(self):
+    def prepare(self, json_fixtures=True):
         self.verify()
         self.items, self.records, self.locations = {}, {}, {}
         self.exported = []
-        for addr in (BASE + 0x12AE0, BASE + 0xA660, 0x141365800, 0x141365820, 0x1423E72F3,
+        json_calls = (BASE + 0x12AE0, BASE + 0xA660) if json_fixtures else ()
+        for addr in (*json_calls, 0x141365800, 0x141365820, 0x1423E72F3,
                      0x1423E72FF, 0x140566F40, 0x140569690, 0x14054B340, 0x14054B490,
                      *STREAM_BOUNDARIES):
             self.cpu.mem_write(addr, b"\xc3")

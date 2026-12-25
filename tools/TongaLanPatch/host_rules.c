@@ -114,20 +114,50 @@ static int take(Snapshot *snapshot, unsigned stage) {
     return ready != 0;
 }
 
+/* MSVC's string owns either an inline buffer or a heap buffer. Keep the
+ * JSON boundary compatible with TONGA's existing string-scalar requests. */
+static const char *request_text(Object value, Address *length) {
+    if (!value || *value != 3) return 0;
+    Object text = *(Object *)(value + 8);
+    if (!text) return 0;
+    *length = *(Address *)(text + 16);
+    return *(Address *)(text + 24) < 16 ? (const char *)text : *(const char **)text;
+}
+
+static int request_integer(Object item, unsigned limit, unsigned short *value) {
+    Address length = 0;
+    const char *text = request_text(item, &length);
+    if (!text || length < 1 || length > 3) return 0;
+    unsigned number = 0;
+    for (Address i = 0; i < length; i++) {
+        if (text[i] < '0' || text[i] > '9') return 0;
+        number = number * 10 + (unsigned)(text[i] - '0');
+    }
+    if (number > limit) return 0;
+    *value = (unsigned short)number;
+    return 1;
+}
+
 static int read_request(Object root, Snapshot *snapshot, int update) {
     if (!root || *root != 1) return 0;
     Object command = json_at(root, "command");
-    if (!command || *command != 3) return 0;
-    Object text = *(Object *)(command + 8);
-    if (!text || *(Address *)(text + 16) != (update ? 14 : 6)) return 0;
-    if (*(Address *)(text + 24) >= 16) text = *(Object *)text;
-    if (!text || compare_key((const char *)text, update ? "serversettings" : "server")) return 0;
+    Address length = 0;
+    const char *text = request_text(command, &length);
+    if (!text || length != (update ? 14 : 6) ||
+        compare_key(text, update ? "serversettings" : "server")) return 0;
     Object rules = json_at(root, "m_TPRulesV1");
     if (!rules || *rules != 1) return 0;
     for (unsigned i = 0; i < COUNT; i++) {
         const Field *field = fields + i;
         Object item = json_at(rules, field->key);
         if (!item) return 0;
+        if (*item == 3) {
+            unsigned limit = number(field) ? (field->kind == PERCENT ? 500u : 300u) : 1u;
+            if (!request_integer(item, limit, &snapshot->value[i])) return 0;
+            continue;
+        }
+        /* Accept older typed drafts when the native parser accepts them.
+         * The launcher always emits strings, never JSON false. */
         if (number(field)) {
             unsigned limit = field->kind == PERCENT ? 500u : 300u;
             if (*item == 7) {

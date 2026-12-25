@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -110,8 +111,9 @@ public sealed class ServerSettingsProfile
 
     public string FormatText() => ToDocument().Format();
 
-    // The host protocol uses integer percentages so JSON number formatting
-    // cannot change the unit. Only catalogued settings can reach initialization.
+    // TONGA's request parser requires string scalars, including nested rules.
+    // In particular, its native JSON false token path throws parse_error.101.
+    // Keep percentages integral and only send catalogued settings.
     internal JsonObject CreateHostGameSettings()
     {
         var result = new JsonObject();
@@ -123,9 +125,9 @@ public sealed class ServerSettingsProfile
                 var raw = GetRaw(definition);
                 if (definition.Kind == ServerSettingValueKind.Boolean &&
                     ServerSettingsCatalog.TryParseBoolean(definition, raw, out var enabled))
-                    result.Add(key, enabled);
+                    result.Add(key, enabled ? "1" : "0");
                 else if (ServerSettingsCatalog.TryParsePercent(definition, raw, out var percent))
-                    result.Add(key, percent);
+                    result.Add(key, percent.ToString(CultureInfo.InvariantCulture));
                 else
                     throw new InvalidDataException($"Invalid server rule {definition.Key}.");
             }

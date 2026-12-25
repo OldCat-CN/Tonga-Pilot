@@ -87,6 +87,7 @@ internal static partial class Program
         await RunAsync("Legacy bot count removal detection and upgrade", LegacyBotUpgradeTests);
         await RunAsync("Bot explicit integration definition", BotPluginAdapterTests);
         await RunAsync("Bot local baseline status", BotPluginBaselineTests);
+        await RunAsync("Bot fresh check reuse", BotPluginFreshCheckReuseTests);
         foreach (var scenario in new[] { "online", "mirror", "latest", "legacy", "dirty", "missing", "conflict", "conflict-valid", "traversal", "refs", "cancel", "different-repository" })
             await RunAsync("Bot update " + scenario, () => RunBotPluginUpdateScenario(scenario));
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
@@ -735,6 +736,7 @@ internal static partial class Program
                   LauncherLocalization.T("安装完成") == "Installed" &&
                   LauncherLocalization.T("本地") == "Local" &&
                   LauncherLocalization.T("正在检测插件…") == "Inspecting plugin…" &&
+                  LauncherLocalization.T("正在确认更新…") == "Confirming update…" &&
                   LauncherLocalization.T("插件需要修复") == "Plugin needs repair",
                 "one-click Bot update text was not translated");
             Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&

@@ -282,6 +282,78 @@ internal static partial class Program
         finally { Directory.Delete(root, true); }
     }
 
+    private static async Task BotPluginFreshCheckReuseTests()
+    {
+        var root = Directory.CreateTempSubdirectory("TongaPilotBotFreshCheck-").FullName;
+        var botsRoot = Path.Combine(root, "bots");
+        var bundle = Path.Combine(botsRoot, "Tonga-Bots");
+        var original = ReadBotTestFiles(Path.Combine(FindBotRepoRoot(), "bots", "Tonga-Bots-base"));
+        var oldCommit = new string('a', 40);
+        var latestCommit = new string('b', 40);
+        var requests = new List<string>();
+        try
+        {
+            WriteBotBaseline(botsRoot, original, oldCommit);
+            using var offline = new HttpClient(new BotArchiveHandler([], [], false, requests, latestCommit));
+            await new BotPluginUpdater(offline).PrepareBundledAsync(bundle);
+
+            var incoming = original.ToDictionary(x => x.Key, x => Encoding.UTF8.GetString(x.Value));
+            incoming["Server/Fresh.lua"] = "return 7\n";
+            var zip = CreateBotSourceZip(incoming, malicious: false);
+            using var client = new HttpClient(new BotArchiveHandler(zip, zip, false, requests, latestCommit));
+            var updater = new BotPluginUpdater(client);
+
+            var checkedAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
+            var check = new BotPluginUpdateCheck(latestCommit, "GitHub",
+                BotPluginRepository.DefaultUrl, CheckedAtUtc: checkedAt);
+            Check(check.IsFreshAt(checkedAt) &&
+                  check.IsFreshAt(checkedAt + BotPluginUpdateCheck.ReuseWindow),
+                "a recent update check stays reusable through its freshness window");
+            Check(!check.IsFreshAt(checkedAt + BotPluginUpdateCheck.ReuseWindow +
+                                   TimeSpan.FromMilliseconds(1)) &&
+                  !check.IsFreshAt(checkedAt - TimeSpan.FromSeconds(1)),
+                "expired or future-dated checks are not reusable");
+
+            requests.Clear();
+            var fresh = check with { CheckedAtUtc = DateTimeOffset.UtcNow };
+            var reused = await updater.UpdateBundledAsync(bundle, progress: null,
+                cancellationToken: default, freshCheck: fresh);
+            Check(reused.Commit == latestCommit && requests.Count == 1 &&
+                  requests[0].Contains(latestCommit + ".zip", StringComparison.Ordinal),
+                "a fresh check reuses its commit and skips remote ref discovery");
+
+            requests.Clear();
+            var stale = check with
+            {
+                CheckedAtUtc = DateTimeOffset.UtcNow - BotPluginUpdateCheck.ReuseWindow -
+                               TimeSpan.FromSeconds(1)
+            };
+            var refreshed = await updater.UpdateBundledAsync(bundle, progress: null,
+                cancellationToken: default, freshCheck: stale);
+            Check(refreshed.Commit == latestCommit && requests.Count == 1 &&
+                  requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
+                "an expired check re-fetches the remote ref before updating");
+
+            requests.Clear();
+            var foreign = fresh with { Repository = "https://github.com/TestFork/Tonga-Bots" };
+            await updater.UpdateBundledAsync(bundle, progress: null,
+                cancellationToken: default, freshCheck: foreign);
+            Check(requests.Count == 1 &&
+                  requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
+                "a check from another repository is not reused");
+
+            requests.Clear();
+            await updater.UpdateBundledAsync(bundle, progress: null, cancellationToken: default);
+            Check(requests.Count == 1 &&
+                  requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
+                "an update without a fresh check re-fetches the remote ref");
+        }
+        finally
+        {
+            Directory.Delete(root, true);
+        }
+    }
+
     private static string FindBotRepoRoot()
     {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)

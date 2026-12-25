@@ -12,8 +12,11 @@ public sealed record BotPluginBaselineState(
     bool Exists, string? Commit, string? Snapshot, string? Repository, bool Verified);
 
 public sealed record BotPluginUpdateCheck(string Commit, string Source,
-    string? Repository = null, BotPluginBaselineState? Local = null)
+    string? Repository = null, BotPluginBaselineState? Local = null,
+    DateTimeOffset? CheckedAtUtc = null)
 {
+    public static readonly TimeSpan ReuseWindow = TimeSpan.FromSeconds(30);
+
     public bool IsCurrent => Local is { Verified: true } &&
         string.Equals(Local.Repository, Repository, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(Local.Commit, Commit, StringComparison.OrdinalIgnoreCase);
@@ -25,6 +28,9 @@ public sealed record BotPluginUpdateCheck(string Commit, string Source,
     public bool HasUpdateFor(string? installedCommit) =>
         !string.IsNullOrWhiteSpace(installedCommit) &&
         !string.Equals(installedCommit, Commit, StringComparison.OrdinalIgnoreCase);
+
+    public bool IsFreshAt(DateTimeOffset now) =>
+        CheckedAtUtc is { } checkedAt && checkedAt <= now && now - checkedAt <= ReuseWindow;
 }
 
 public enum BotPluginUpdateStage
@@ -100,7 +106,7 @@ public sealed class BotPluginUpdater
             try
             {
                 var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                return new(commit, source.Name, _repository.Url);
+                return new(commit, source.Name, _repository.Url, CheckedAtUtc: DateTimeOffset.UtcNow);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -158,7 +164,8 @@ public sealed class BotPluginUpdater
     public async Task<BotPluginUpdateResult> UpdateBundledAsync(
         string bundledPluginDirectory,
         IProgress<BotPluginUpdateProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        BotPluginUpdateCheck? freshCheck = null)
     {
         var bundled = Path.GetFullPath(bundledPluginDirectory);
         var botsRoot = Directory.GetParent(bundled)?.FullName
@@ -166,7 +173,7 @@ public sealed class BotPluginUpdater
         RejectReparsePoints(botsRoot);
         Directory.CreateDirectory(botsRoot);
         using var updateLock = AcquireLock(botsRoot);
-        var latest = await CheckForUpdateAsync(bundled, cancellationToken).ConfigureAwait(false);
+        var latest = await ResolveUpdateCheckAsync(bundled, freshCheck, cancellationToken).ConfigureAwait(false);
         var state = latest.Local!;
         var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
@@ -197,6 +204,41 @@ public sealed class BotPluginUpdater
         RejectReparsePoints(path);
         return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
             4096, FileOptions.DeleteOnClose);
+    }
+
+    private async Task<BotPluginUpdateCheck> ResolveUpdateCheckAsync(
+        string bundledPluginDirectory,
+        BotPluginUpdateCheck? freshCheck,
+        CancellationToken cancellationToken)
+    {
+        if (CanReuseCheck(freshCheck))
+        {
+            var baseline = await Task.Run(() => ReadBaselineState(bundledPluginDirectory),
+                cancellationToken).ConfigureAwait(false);
+            return freshCheck! with
+            {
+                Local = baseline,
+                Repository = _repository.Url
+            };
+        }
+        return await CheckForUpdateAsync(bundledPluginDirectory, cancellationToken).ConfigureAwait(false);
+    }
+
+    private bool CanReuseCheck(BotPluginUpdateCheck? check)
+    {
+        if (check is null || !check.IsFreshAt(DateTimeOffset.UtcNow) ||
+            !string.Equals(check.Repository, _repository.Url, StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            ValidateCommit(check.Commit);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+        return _downloadSources.Any(source =>
+            string.Equals(source.Name, check.Source, StringComparison.OrdinalIgnoreCase));
     }
 
     private static BotPluginUpdateResult Generate(string bundled, BotPluginBaselineState state,

@@ -19,10 +19,12 @@ public sealed record BotPluginUpdateCheck(string Commit, string Source,
         string.Equals(Local.Commit, Commit, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    /// A verified local baseline in a known repository differs from the remote
-    /// main commit. Missing or invalid local files are a repair case instead.
+    /// Compares the commit of the installed game plugin with the remote main
+    /// commit. Unknown or missing installed commits cannot offer an update.
     /// </summary>
-    public bool HasUpdate => Local is { Exists: true, Verified: true } && !IsCurrent;
+    public bool HasUpdateFor(string? installedCommit) =>
+        !string.IsNullOrWhiteSpace(installedCommit) &&
+        !string.Equals(installedCommit, Commit, StringComparison.OrdinalIgnoreCase);
 }
 
 public enum BotPluginUpdateStage

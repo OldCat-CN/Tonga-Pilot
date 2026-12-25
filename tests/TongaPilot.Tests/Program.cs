@@ -732,7 +732,10 @@ internal static partial class Program
                 "bot plugin wait prompt was not translated");
             Check(LauncherLocalization.T("一键更新") == "One-click update" &&
                   LauncherLocalization.T("更新完成") == "Updated" &&
-                  LauncherLocalization.T("安装完成") == "Installed",
+                  LauncherLocalization.T("安装完成") == "Installed" &&
+                  LauncherLocalization.T("本地") == "Local" &&
+                  LauncherLocalization.T("正在检测插件…") == "Inspecting plugin…" &&
+                  LauncherLocalization.T("插件需要修复") == "Plugin needs repair",
                 "one-click Bot update text was not translated");
             Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&
                   LauncherLocalization.T("清理后台进程？") == "Clean Up Background Processes?" &&

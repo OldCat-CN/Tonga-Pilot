@@ -852,18 +852,41 @@ public sealed partial class MainForm : Form, ILauncherHost
     private static void VerifyBotPluginStatusCardCaptions()
     {
         using var card = new BotPluginStatusCard();
+        card.RefreshLanguage();
+        if (card.LocalCaption != Loc.T("本地"))
+            throw new InvalidOperationException("Bot plugin card must label its local installed version.");
+        card.SetLocalState(BotPluginLocalState.NotInstalled);
+        if (card.LocalValueText != Loc.T("未安装"))
+            throw new InvalidOperationException("Bot plugin card must show an uninstalled local state.");
+        card.SetLocalState(BotPluginLocalState.Installed, new string('a', 40));
+        if (card.LocalValueText != "aaaaaaaa")
+            throw new InvalidOperationException("Bot plugin card must show the installed local commit.");
+        card.SetLatest(new string('b', 40));
         if (card.CheckActionCaption != Loc.T("检查更新"))
             throw new InvalidOperationException("Bot plugin card must offer an update check before a result is known.");
         card.SetUpdateAvailable(true);
-        if (card.CheckActionCaption != Loc.T("一键更新"))
-            throw new InvalidOperationException("Bot plugin card must offer one-click update when an update is available.");
+        if (card.CheckActionCaption != Loc.T("一键更新") || !card.ShowsLatestUpdateArrow ||
+            card.LatestValueColor != UiTheme.Success)
+            throw new InvalidOperationException(
+                "Bot plugin card must offer the highlighted one-click update state when an update is available.");
+        using (var bitmap = new Bitmap(720, 280))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            var height = card.MeasureCanvas(600f, 1f);
+            card.LayoutCanvas(new RectangleF(0f, 0f, 600f, height), 1f);
+            card.DrawCanvas(graphics, StartPageAction.BotCheck, null, null);
+        }
         card.SetCheckBusy(true);
         if (card.CheckActionCaption != Loc.T("检查中…"))
             throw new InvalidOperationException("Bot plugin card must show its checking state.");
         card.SetCheckBusy(false);
         card.SetUpdateAvailable(false);
-        if (card.CheckActionCaption != Loc.T("检查更新"))
+        if (card.CheckActionCaption != Loc.T("检查更新") || card.ShowsLatestUpdateArrow ||
+            card.LatestValueColor != UiTheme.TextPrimary)
             throw new InvalidOperationException("Bot plugin card did not restore its check action.");
+        card.SetLocalState(BotPluginLocalState.NotInstalled);
+        if (card.LocalValueText != Loc.T("未安装"))
+            throw new InvalidOperationException("Bot plugin card must show an uninstalled local state.");
     }
 
     private void BindUiFromSources()

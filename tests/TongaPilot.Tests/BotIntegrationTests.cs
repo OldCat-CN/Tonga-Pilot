@@ -316,8 +316,9 @@ internal static partial class Program
             requests.Clear();
             var repeated = await updater.UpdateBundledAsync(bundle, progress: null,
                 cancellationToken: default, previousCheck: check);
-            Check(repeated.Commit == latestCommit && requests.Count == 0,
-                "the same check remains reusable for later updates during the launcher session");
+            Check(repeated.Commit == latestCommit && requests.Count == 1 &&
+                  requests[0].Contains(latestCommit + ".zip", StringComparison.Ordinal),
+                "a reused check always downloads its fixed commit instead of confirming the local baseline");
 
             requests.Clear();
             var foreign = check with { Repository = "https://github.com/TestFork/Tonga-Bots" };

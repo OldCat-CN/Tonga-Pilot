@@ -452,9 +452,19 @@ public sealed partial class MainForm
             _startGameButton.Enabled = false;
         _botPluginCard.SetOperationBusy(true);
         _botPluginCard.SetCheckBusy(false);
-        _botPluginCard.SetStatus(
-            useBundled ? "正在安装人机插件…" : previousCheck is null ? "正在检查更新…" : "正在确认更新…",
-            UiTheme.TextMuted);
+        if (useBundled)
+        {
+            _botPluginCard.SetStatus("正在安装人机插件…", UiTheme.TextMuted);
+        }
+        else if (previousCheck is null)
+        {
+            _botPluginCard.SetStatus("正在检查更新…", UiTheme.TextMuted);
+        }
+        else
+        {
+            var source = string.IsNullOrWhiteSpace(previousCheck.Source) ? "—" : previousCheck.Source!;
+            _botPluginCard.SetStatus("正在从 {0} 下载…", UiTheme.TextPrimary, source);
+        }
         _botPluginCard.SetDetail(null);
         _botPluginCard.SetProgress(null, false);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);

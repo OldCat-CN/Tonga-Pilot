@@ -167,14 +167,17 @@ public sealed class BotPluginUpdater
         RejectReparsePoints(botsRoot);
         Directory.CreateDirectory(botsRoot);
         using var updateLock = AcquireLock(botsRoot);
-        var latest = await ResolveUpdateCheckAsync(bundled, previousCheck, cancellationToken).ConfigureAwait(false);
-        var state = latest.Local!;
+        var reuseCheck = CanReuseCheck(previousCheck);
+        var latest = reuseCheck
+            ? previousCheck!
+            : await CheckForUpdateAsync(bundled, cancellationToken).ConfigureAwait(false);
+        var state = reuseCheck ? null : latest.Local;
         var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
         try
         {
             var source = latest.Source;
-            if (!latest.IsCurrent)
+            if (reuseCheck || !latest.IsCurrent)
             {
                 var incoming = Path.Combine(work, "incoming");
                 var downloaded = await DownloadAndExtractLatestAsync(incoming, latest.Commit,
@@ -187,7 +190,7 @@ public sealed class BotPluginUpdater
             }
             // Baseline refresh remains available if a future upstream change prevents adaptation.
             cancellationToken.ThrowIfCancellationRequested();
-            return Generate(bundled, state, source, work, progress, cancellationToken);
+            return Generate(bundled, state!, source, work, progress, cancellationToken);
         }
         finally { Directory.Delete(work, recursive: true); }
     }
@@ -198,24 +201,6 @@ public sealed class BotPluginUpdater
         RejectReparsePoints(path);
         return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
             4096, FileOptions.DeleteOnClose);
-    }
-
-    private async Task<BotPluginUpdateCheck> ResolveUpdateCheckAsync(
-        string bundledPluginDirectory,
-        BotPluginUpdateCheck? previousCheck,
-        CancellationToken cancellationToken)
-    {
-        if (CanReuseCheck(previousCheck))
-        {
-            var baseline = await Task.Run(() => ReadBaselineState(bundledPluginDirectory),
-                cancellationToken).ConfigureAwait(false);
-            return previousCheck! with
-            {
-                Local = baseline,
-                Repository = _repository.Url
-            };
-        }
-        return await CheckForUpdateAsync(bundledPluginDirectory, cancellationToken).ConfigureAwait(false);
     }
 
     private bool CanReuseCheck(BotPluginUpdateCheck? check)

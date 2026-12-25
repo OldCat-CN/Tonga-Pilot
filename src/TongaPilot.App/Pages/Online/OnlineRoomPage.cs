@@ -17,10 +17,8 @@ internal sealed class OnlineRoomPage : AppPage
     private TableLayoutPanel _hostContent = null!;
     private Label _emptyLabel = null!;
     private Label _statusLabel = null!;
-    private Button _startMapButton = null!;
-    private Button _updateButton = null!;
+    private Button _startNextRoundButton = null!;
     private Button _restartButton = null!;
-    private Button _skipPreRoundButton = null!;
     private Button _saveConfigButton = null!;
     private Button _rotationButton = null!;
     private Button _serverSettingsButton = null!;
@@ -256,7 +254,7 @@ internal sealed class OnlineRoomPage : AppPage
 
         _hostContent.Controls.Add(new Label
         {
-            Text = "更新运行中设置只发送名称、人数、兵力值、回合时间和准备阶段；地图/模式需用“开始地图”生效。",
+            Text = "房间参数和已保存的服务器规则将在“开始下一回合”时应用。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
@@ -272,18 +270,12 @@ internal sealed class OnlineRoomPage : AppPage
             BackColor = Color.Transparent,
             Margin = new Padding(0, 2, 0, 0)
         };
-        _startMapButton = UiFactory.MakeActionButton("开始地图");
-        _startMapButton.Click += async (_, _) => await StartMapAsync();
-        _updateButton = UiFactory.MakeSmallButton("更新运行中设置");
-        _updateButton.Click += async (_, _) => await UpdateHostAsync();
+        _startNextRoundButton = UiFactory.MakeActionButton("开始下一回合");
+        _startNextRoundButton.Click += async (_, _) => await StartNextRoundAsync();
         _restartButton = UiFactory.MakeSmallButton("重启当前回合");
         _restartButton.Click += async (_, _) => await RestartRoundAsync();
-        _skipPreRoundButton = UiFactory.MakeSmallButton("立即禁用准备阶段");
-        _skipPreRoundButton.Click += async (_, _) => await DisablePreRoundAsync();
-        primaryActions.Controls.Add(_startMapButton);
-        primaryActions.Controls.Add(_updateButton);
+        primaryActions.Controls.Add(_startNextRoundButton);
         primaryActions.Controls.Add(_restartButton);
-        primaryActions.Controls.Add(_skipPreRoundButton);
         UiTheme.CenterFlowChildren(primaryActions);
         _hostContent.Controls.Add(primaryActions, 0, 2);
 
@@ -351,7 +343,7 @@ internal sealed class OnlineRoomPage : AppPage
         SetStatus("当前没有正在主持的房间。", UiTheme.TextMuted);
     }
 
-    private async Task StartMapAsync()
+    private async Task StartNextRoundAsync()
     {
         if (_busy)
             return;
@@ -362,7 +354,7 @@ internal sealed class OnlineRoomPage : AppPage
 
         if (UiMessageBox.Show(View,
                 Loc.T("将按当前设置重新载入地图并切换当前游戏会话。"),
-                Loc.T("开始地图"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+                Loc.T("开始下一回合"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
         {
             return;
         }
@@ -382,60 +374,16 @@ internal sealed class OnlineRoomPage : AppPage
                           $"disablePreRound={host.DisablePreRound}.");
             Host.RoomSession.UpdateHosting(host);
             _loadedRevision = Host.RoomSession.Revision;
-            SetStatus(result.RulesConfirmed ? "已发送开始地图命令。" : "开图命令已发送，服务器规则回读未确认。",
+            SetStatus(result.RulesConfirmed ? "已发送开始下一回合命令。" : "开图命令已发送，服务器规则回读未确认。",
                 result.RulesConfirmed ? UiTheme.Success : UiTheme.Warning);
             HostStartFeedback.ShowRulesFailure(View, Host, result);
         }
         catch (Exception ex)
         {
             Host.Log.Error("Could not send the start-map command: " + ex.Message);
-            SetStatus("发送开始地图命令失败。", UiTheme.Error);
+            SetStatus("发送开始下一回合命令失败。", UiTheme.Error);
             UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("开始地图"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-    }
-
-    private async Task UpdateHostAsync()
-    {
-        if (_busy)
-            return;
-
-        var host = ReadSettings();
-        if (host is null)
-            return;
-
-        if (UiMessageBox.Show(View,
-                Loc.T("将把当前设置发送到正在运行的主机。"),
-                Loc.T("更新设置"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        SetBusy(true);
-        try
-        {
-            await Host.SendRconAsync(RconCommands.UpdateServer(host), Host.Lifetime);
-            SaveAppliedRules(host);
-            Host.Log.Info($"Server update command sent: name='{host.ServerName}', maxPlayers={host.MaxPlayers}, " +
-                          $"ticketCount={host.TicketCountScale}, roundTime={host.RoundTimeLimit}, " +
-                          $"disablePreRound={host.DisablePreRound}.");
-            Host.RoomSession.UpdateHosting(host);
-            _loadedRevision = Host.RoomSession.Revision;
-            SetStatus("已发送更新设置命令；地图/模式需用“开始地图”生效。", UiTheme.Success);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the server update command: " + ex.Message);
-            SetStatus("发送更新设置命令失败。", UiTheme.Error);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("更新设置"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                Loc.T("开始下一回合"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -470,50 +418,6 @@ internal sealed class OnlineRoomPage : AppPage
             SetStatus("发送重启回合命令失败。", UiTheme.Error);
             UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
                 Loc.T("重启回合"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-    }
-
-    private async Task DisablePreRoundAsync()
-    {
-        if (_busy)
-            return;
-
-        if (UiMessageBox.Show(View,
-                Loc.T("将向当前房间发送禁用准备阶段命令。继续？"),
-                Loc.T("禁用准备阶段"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        SetBusy(true);
-        try
-        {
-            await Host.SendRconAsync(RconCommands.ConsoleCommand("Game.DisablePreRound 1"), Host.Lifetime);
-            Host.Log.Info("Disable pre-round console command sent.");
-            var host = _editor.Read(out _);
-            if (host is not null)
-            {
-                host.DisablePreRound = true;
-                _editor.SetDisablePreRound(true);
-                SaveAppliedRules(host);
-                Host.RoomSession.UpdateHosting(host);
-                _loadedRevision = Host.RoomSession.Revision;
-            }
-            SetStatus("已发送禁用准备阶段命令。", UiTheme.Success);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the disable pre-round command: " + ex.Message);
-            SetStatus("发送禁用准备阶段命令失败。", UiTheme.Error);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("禁用准备阶段"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {
@@ -565,27 +469,11 @@ internal sealed class OnlineRoomPage : AppPage
         }
     }
 
-    private void SaveAppliedRules(HostSettings host)
-    {
-        try
-        {
-            var rules = Host.ServerSettingsProfile.Clone();
-            HostSettingsRuleSync.ApplyHostToRules(host, rules);
-            Host.SaveServerSettingsProfile(rules);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Could not save the applied rule values: " + ex.Message);
-        }
-    }
-
     private void SetBusy(bool busy)
     {
         _busy = busy;
-        _startMapButton.Enabled = !busy;
-        _updateButton.Enabled = !busy;
+        _startNextRoundButton.Enabled = !busy;
         _restartButton.Enabled = !busy;
-        _skipPreRoundButton.Enabled = !busy;
         _saveConfigButton.Enabled = !busy;
     }
 

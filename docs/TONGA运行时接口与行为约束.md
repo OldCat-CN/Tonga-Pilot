@@ -1,6 +1,6 @@
 # TONGA 运行时接口与行为约束
 
-当前代码版本为 1.3.17，最新 release 为 1.2.11。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。LAN 流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前代码版本为 1.3.18，最新 release 为 1.2.11。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。LAN 流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
@@ -41,7 +41,7 @@
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
 - 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。
-- 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。回复仅保存在内存中，不记录完整负载。启动器的规则请求只发送 49 个选定的 `GameSettings.*` 键，未知导入行仅供导出。随附运行时将它们写入已有节点，并通过 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类返回 49 项。旧分组保留用于显示，不能补足严格确认。房间创建和开始地图共用 `HostStartSequence`，先捕获、校验和保存快照，再随 `server` 请求发送。运行时在服务器初始批次导出前应用快照。随后 `serversettings` 更新与核对同一份规则，等待新的完整 `mainsettings`。默认等待 10 秒，缺失、不同值、超时和断线都不能通过确认。开图后失败会保留房间控制并说明请求已经发送，不自动撤销设置。
+- 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。回复仅保存在内存中，不记录完整负载。启动器的规则请求只发送 49 个选定的 `GameSettings.*` 键，未知导入行仅供导出。随附运行时将它们写入已有节点，并通过 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类返回 49 项。旧分组保留用于显示，不能补足严格确认。房间创建和“开始下一回合”共用 `HostStartSequence`，先捕获、校验和保存快照，再随 `server` 请求发送。运行时在服务器初始批次导出前应用快照。随后 `serversettings` 更新与核对同一份规则，等待新的完整 `mainsettings`。默认等待 10 秒，缺失、不同值、超时和断线都不能通过确认。开图后失败会保留房间控制并说明请求已经发送，不自动撤销设置。
 - 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 - 在线加入命令没有与 `client` 一一对应的成功回复。启动器显示“已发送加入请求”或“已发送观战请求”，保持本地会话用于退出和控制台导航，不据此宣称游戏已经连接。

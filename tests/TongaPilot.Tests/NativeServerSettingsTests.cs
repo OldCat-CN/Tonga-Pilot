@@ -20,6 +20,25 @@ internal static partial class Program
             "grenades must have one control");
         Check(full.Count(d => d.RuntimeField.StartsWith("Vehicle_AllowTransport", StringComparison.Ordinal)) == 2,
             "land and sea transport must be independent");
+        var carbine = ServerSettingsCatalog.ByKey["GameSettings.Generic_EnableBoltActionCarbines"];
+        Check(carbine.Label == "手动枪机卡宾枪" && carbine.RuntimeField == "Generic_EnableBoltActionCarbines",
+            "carbine wording must preserve its native field");
+        var originalLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            foreach (var pair in new[]
+            {
+                ("开始下一回合", "Start Next Round"),
+                ("载入当前配置", "Load Current Configuration"),
+                ("手动枪机卡宾枪", "Bolt Action Carbines")
+            })
+                Check(LauncherLocalization.T(pair.Item1) == pair.Item2, "updated English caption " + pair.Item1);
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(originalLanguage);
+        }
         return Task.CompletedTask;
     }
 

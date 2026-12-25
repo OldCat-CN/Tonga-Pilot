@@ -263,7 +263,7 @@ public static class ServerSettingsCatalog
         new("GameSettings.Generic_EnableSemiAutoRifles", ServerSettingGroup.Weapons, "半自动步枪",
             ServerSettingValueKind.Boolean, "official/weapons", "Generic_EnableSemiAutoRifles",
             defaultBoolean: true, legacyRuntimeKey: "weapons/self-loading rifles"),
-        new("GameSettings.Generic_EnableBoltActionCarbines", ServerSettingGroup.Weapons, "栓动卡宾枪",
+        new("GameSettings.Generic_EnableBoltActionCarbines", ServerSettingGroup.Weapons, "手动枪机卡宾枪",
             ServerSettingValueKind.Boolean, "official/weapons", "Generic_EnableBoltActionCarbines",
             defaultBoolean: true),
         new("GameSettings.Generic_EnableSubmachineGuns", ServerSettingGroup.Weapons, "冲锋枪",

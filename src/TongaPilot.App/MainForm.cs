@@ -823,6 +823,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         try
         {
             VerifyBotPluginStatusCardCaptions();
+            VerifyRoomControlActions();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)

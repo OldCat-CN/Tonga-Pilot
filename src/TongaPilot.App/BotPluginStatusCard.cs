@@ -15,6 +15,13 @@ internal enum BotPluginLocalState
     Installed
 }
 
+internal enum BotPluginCardAction
+{
+    Check,
+    Install,
+    Update
+}
+
 /// <summary>
 /// Start-page status card for the Bot plugin. It owns only presentation state;
 /// network checks and installation stay in the launcher shell and Core.
@@ -36,7 +43,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     private bool _checking;
     private bool _operationBusy;
     private bool _canUninstall;
-    private bool _updateAvailable;
+    private BotPluginCardAction _primaryAction = BotPluginCardAction.Check;
     private string? _localCommit;
     private string? _latestCommit;
     private string _statusSource = "";
@@ -67,7 +74,8 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
     internal string LocalCaption => _localCaption.Text;
     internal string LocalValueText => _localValue.Text;
     internal Color LatestValueColor => _latestValue.ForeColor;
-    internal bool ShowsLatestUpdateArrow => _updateAvailable && _latestCommit is not null;
+    internal bool ShowsLatestUpdateArrow =>
+        _primaryAction == BotPluginCardAction.Update && _latestCommit is not null;
 
     internal void PerformCanvasAction(StartPageAction action)
     {
@@ -221,11 +229,11 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         RefreshDynamicText();
     }
 
-    public void SetUpdateAvailable(bool available)
+    public void SetPrimaryAction(BotPluginCardAction action)
     {
-        if (_updateAvailable == available)
+        if (_primaryAction == action)
             return;
-        _updateAvailable = available;
+        _primaryAction = action;
         RefreshDynamicText();
     }
 
@@ -344,7 +352,7 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
         _latestValue.Font = LatestValueFont;
         _latestValue.ForeColor = _latestCommit is null
             ? UiTheme.TextMuted
-            : _updateAvailable ? UiTheme.Success : UiTheme.TextPrimary;
+            : _primaryAction == BotPluginCardAction.Update ? UiTheme.Success : UiTheme.TextPrimary;
         _toolTip.SetToolTip(_localValue, _localState != BotPluginLocalState.Installed || _localCommit is null
             ? string.Empty
             : Loc.F("完整提交：{0}", _localCommit));
@@ -352,7 +360,14 @@ internal sealed class BotPluginStatusCard : LauncherCardPanel
             ? string.Empty
             : Loc.F("完整提交：{0}", _latestCommit));
 
-        var actionSource = _checking ? "检查中…" : _updateAvailable ? "一键更新" : "检查更新";
+        var actionSource = _checking
+            ? "检查中…"
+            : _primaryAction switch
+            {
+                BotPluginCardAction.Update => "一键更新",
+                BotPluginCardAction.Install => "一键安装",
+                _ => "检查更新"
+            };
         _checkButton.Tag = actionSource;
         _checkButton.Text = Loc.T(actionSource);
         _checkButton.Enabled = !_checking && !_operationBusy;

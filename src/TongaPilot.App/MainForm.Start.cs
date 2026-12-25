@@ -368,7 +368,7 @@ public sealed partial class MainForm
     {
         if (_botPluginOperationRunning)
             return;
-        if (IsBotPluginUpdateAvailable())
+        if (GetBotPluginCardAction() != BotPluginCardAction.Check)
         {
             await UpdateBundledBotsAsync(onlineOnly: true);
             return;
@@ -380,9 +380,12 @@ public sealed partial class MainForm
     {
         if (_updateBotsButton is null || _botPluginOperationRunning)
             return;
+        var oneClickCaption = GetBotPluginCardAction() == BotPluginCardAction.Install
+            ? "一键安装"
+            : "一键更新";
         if (_startGameButton is { Enabled: false })
         {
-            var caption = onlineOnly ? "一键更新" : _updateBotsButton.Tag as string ?? "更新人机插件";
+            var caption = onlineOnly ? oneClickCaption : _updateBotsButton.Tag as string ?? "更新人机插件";
             UiMessageBox.Show(this,
                 Loc.T("正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。"),
                 Loc.T(caption), MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -399,7 +402,7 @@ public sealed partial class MainForm
         {
             UiMessageBox.Show(this,
                 Loc.T("请先完全退出 Battlefield V，再更新人机插件。"),
-                Loc.T(onlineOnly ? "一键更新" : "更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Loc.T(onlineOnly ? oneClickCaption : "更新人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
@@ -426,7 +429,7 @@ public sealed partial class MainForm
             _log.Warn("Bot target preflight failed: " + ex.Message);
             UiMessageBox.Show(this,
                 Loc.T("无法使用所选游戏目录，请检查目录和插件文件是否完整。"),
-                Loc.T(onlineOnly ? "一键更新" : "安装人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                Loc.T(onlineOnly ? oneClickCaption : "安装人机插件"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             RefreshBotPluginLocalState();
             return;
         }
@@ -1005,14 +1008,17 @@ public sealed partial class MainForm
         RefreshBotPluginCardAction();
     }
 
-    private bool IsBotPluginUpdateAvailable()
+    private BotPluginCardAction GetBotPluginCardAction()
     {
-        if (_botPluginCheckState != BotPluginCheckState.Succeeded)
-            return false;
-        if (_botPluginLatestCheck is not { } latest)
-            return false;
-        return _botPluginInspection is { IsInstalled: true } inspection &&
-               latest.HasUpdateFor(inspection.InstallIdentity?.UpstreamCommit);
+        if (_botPluginCheckState != BotPluginCheckState.Succeeded ||
+            _botPluginLatestCheck is not { } latest ||
+            _botPluginInspection is not { } inspection)
+            return BotPluginCardAction.Check;
+        if (!inspection.IsInstalled)
+            return BotPluginCardAction.Install;
+        return latest.HasUpdateFor(inspection.InstallIdentity?.UpstreamCommit)
+            ? BotPluginCardAction.Update
+            : BotPluginCardAction.Check;
     }
 
     private BotPluginUpdateCheck? GetReusableBotPluginUpdateCheck()
@@ -1030,7 +1036,7 @@ public sealed partial class MainForm
     {
         if (_botPluginCard is null || _botPluginCard.IsDisposed)
             return;
-        _botPluginCard.SetUpdateAvailable(IsBotPluginUpdateAvailable());
+        _botPluginCard.SetPrimaryAction(GetBotPluginCardAction());
     }
 
     private string? ResolveBotInstanceDirectory()

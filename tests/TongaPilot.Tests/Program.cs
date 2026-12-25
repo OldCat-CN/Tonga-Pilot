@@ -732,6 +732,7 @@ internal static partial class Program
                   "The game is starting or connecting. Wait for the current process to finish before installing or updating the bot plugin.",
                 "bot plugin wait prompt was not translated");
             Check(LauncherLocalization.T("一键更新") == "One-click update" &&
+                  LauncherLocalization.T("一键安装") == "One-click install" &&
                   LauncherLocalization.T("更新完成") == "Updated" &&
                   LauncherLocalization.T("安装完成") == "Installed" &&
                   LauncherLocalization.T("本地") == "Local" &&

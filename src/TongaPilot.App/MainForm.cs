@@ -858,13 +858,18 @@ public sealed partial class MainForm : Form, ILauncherHost
         card.SetLocalState(BotPluginLocalState.NotInstalled);
         if (card.LocalValueText != Loc.T("未安装"))
             throw new InvalidOperationException("Bot plugin card must show an uninstalled local state.");
-        card.SetLocalState(BotPluginLocalState.Installed, new string('a', 40));
-        if (card.LocalValueText != "aaaaaaaa")
-            throw new InvalidOperationException("Bot plugin card must show the installed local commit.");
         card.SetLatest(new string('b', 40));
         if (card.CheckActionCaption != Loc.T("检查更新"))
             throw new InvalidOperationException("Bot plugin card must offer an update check before a result is known.");
-        card.SetUpdateAvailable(true);
+        card.SetPrimaryAction(BotPluginCardAction.Install);
+        if (card.CheckActionCaption != Loc.T("一键安装") || card.ShowsLatestUpdateArrow ||
+            card.LatestValueColor != UiTheme.TextPrimary)
+            throw new InvalidOperationException(
+                "Bot plugin card must offer one-click installation after checking while no plugin is installed.");
+        card.SetLocalState(BotPluginLocalState.Installed, new string('a', 40));
+        if (card.LocalValueText != "aaaaaaaa")
+            throw new InvalidOperationException("Bot plugin card must show the installed local commit.");
+        card.SetPrimaryAction(BotPluginCardAction.Update);
         if (card.CheckActionCaption != Loc.T("一键更新") || !card.ShowsLatestUpdateArrow ||
             card.LatestValueColor != UiTheme.Success)
             throw new InvalidOperationException(
@@ -880,7 +885,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (card.CheckActionCaption != Loc.T("检查中…"))
             throw new InvalidOperationException("Bot plugin card must show its checking state.");
         card.SetCheckBusy(false);
-        card.SetUpdateAvailable(false);
+        card.SetPrimaryAction(BotPluginCardAction.Check);
         if (card.CheckActionCaption != Loc.T("检查更新") || card.ShowsLatestUpdateArrow ||
             card.LatestValueColor != UiTheme.TextPrimary)
             throw new InvalidOperationException("Bot plugin card did not restore its check action.");

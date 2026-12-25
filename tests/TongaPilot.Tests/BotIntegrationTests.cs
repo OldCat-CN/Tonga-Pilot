@@ -282,9 +282,9 @@ internal static partial class Program
         finally { Directory.Delete(root, true); }
     }
 
-    private static async Task BotPluginFreshCheckReuseTests()
+    private static async Task BotPluginSessionCheckReuseTests()
     {
-        var root = Directory.CreateTempSubdirectory("TongaPilotBotFreshCheck-").FullName;
+        var root = Directory.CreateTempSubdirectory("TongaPilotBotSessionCheck-").FullName;
         var botsRoot = Path.Combine(root, "bots");
         var bundle = Path.Combine(botsRoot, "Tonga-Bots");
         var original = ReadBotTestFiles(Path.Combine(FindBotRepoRoot(), "bots", "Tonga-Bots-base"));
@@ -303,50 +303,43 @@ internal static partial class Program
             using var client = new HttpClient(new BotArchiveHandler(zip, zip, false, requests, latestCommit));
             var updater = new BotPluginUpdater(client);
 
-            var checkedAt = new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero);
             var check = new BotPluginUpdateCheck(latestCommit, "GitHub",
-                BotPluginRepository.DefaultUrl, CheckedAtUtc: checkedAt);
-            Check(check.IsFreshAt(checkedAt) &&
-                  check.IsFreshAt(checkedAt + BotPluginUpdateCheck.ReuseWindow),
-                "a recent update check stays reusable through its freshness window");
-            Check(!check.IsFreshAt(checkedAt + BotPluginUpdateCheck.ReuseWindow +
-                                   TimeSpan.FromMilliseconds(1)) &&
-                  !check.IsFreshAt(checkedAt - TimeSpan.FromSeconds(1)),
-                "expired or future-dated checks are not reusable");
+                BotPluginRepository.DefaultUrl);
 
             requests.Clear();
-            var fresh = check with { CheckedAtUtc = DateTimeOffset.UtcNow };
             var reused = await updater.UpdateBundledAsync(bundle, progress: null,
-                cancellationToken: default, freshCheck: fresh);
+                cancellationToken: default, previousCheck: check);
             Check(reused.Commit == latestCommit && requests.Count == 1 &&
                   requests[0].Contains(latestCommit + ".zip", StringComparison.Ordinal),
-                "a fresh check reuses its commit and skips remote ref discovery");
+                "a previous check reuses its commit and skips remote ref discovery");
 
             requests.Clear();
-            var stale = check with
-            {
-                CheckedAtUtc = DateTimeOffset.UtcNow - BotPluginUpdateCheck.ReuseWindow -
-                               TimeSpan.FromSeconds(1)
-            };
-            var refreshed = await updater.UpdateBundledAsync(bundle, progress: null,
-                cancellationToken: default, freshCheck: stale);
-            Check(refreshed.Commit == latestCommit && requests.Count == 1 &&
-                  requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
-                "an expired check re-fetches the remote ref before updating");
+            var repeated = await updater.UpdateBundledAsync(bundle, progress: null,
+                cancellationToken: default, previousCheck: check);
+            Check(repeated.Commit == latestCommit && requests.Count == 0,
+                "the same check remains reusable for later updates during the launcher session");
 
             requests.Clear();
-            var foreign = fresh with { Repository = "https://github.com/TestFork/Tonga-Bots" };
+            var foreign = check with { Repository = "https://github.com/TestFork/Tonga-Bots" };
             await updater.UpdateBundledAsync(bundle, progress: null,
-                cancellationToken: default, freshCheck: foreign);
+                cancellationToken: default, previousCheck: foreign);
             Check(requests.Count == 1 &&
                   requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
                 "a check from another repository is not reused");
 
             requests.Clear();
+            var invalidSource = check with { Source = "Unknown" };
+            await updater.UpdateBundledAsync(bundle, progress: null,
+                cancellationToken: default, previousCheck: invalidSource);
+            Check(requests.Count == 1 &&
+                  requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
+                "a check with an unsupported source is not reused");
+
+            requests.Clear();
             await updater.UpdateBundledAsync(bundle, progress: null, cancellationToken: default);
             Check(requests.Count == 1 &&
                   requests[0].EndsWith("/info/refs?service=git-upload-pack", StringComparison.Ordinal),
-                "an update without a fresh check re-fetches the remote ref");
+                "an update without a previous check re-fetches the remote ref");
         }
         finally
         {

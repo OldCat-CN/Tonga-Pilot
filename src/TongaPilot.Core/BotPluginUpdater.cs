@@ -12,11 +12,8 @@ public sealed record BotPluginBaselineState(
     bool Exists, string? Commit, string? Snapshot, string? Repository, bool Verified);
 
 public sealed record BotPluginUpdateCheck(string Commit, string Source,
-    string? Repository = null, BotPluginBaselineState? Local = null,
-    DateTimeOffset? CheckedAtUtc = null)
+    string? Repository = null, BotPluginBaselineState? Local = null)
 {
-    public static readonly TimeSpan ReuseWindow = TimeSpan.FromSeconds(30);
-
     public bool IsCurrent => Local is { Verified: true } &&
         string.Equals(Local.Repository, Repository, StringComparison.OrdinalIgnoreCase) &&
         string.Equals(Local.Commit, Commit, StringComparison.OrdinalIgnoreCase);
@@ -28,9 +25,6 @@ public sealed record BotPluginUpdateCheck(string Commit, string Source,
     public bool HasUpdateFor(string? installedCommit) =>
         !string.IsNullOrWhiteSpace(installedCommit) &&
         !string.Equals(installedCommit, Commit, StringComparison.OrdinalIgnoreCase);
-
-    public bool IsFreshAt(DateTimeOffset now) =>
-        CheckedAtUtc is { } checkedAt && checkedAt <= now && now - checkedAt <= ReuseWindow;
 }
 
 public enum BotPluginUpdateStage
@@ -106,7 +100,7 @@ public sealed class BotPluginUpdater
             try
             {
                 var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                return new(commit, source.Name, _repository.Url, CheckedAtUtc: DateTimeOffset.UtcNow);
+                return new(commit, source.Name, _repository.Url);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -165,7 +159,7 @@ public sealed class BotPluginUpdater
         string bundledPluginDirectory,
         IProgress<BotPluginUpdateProgress>? progress = null,
         CancellationToken cancellationToken = default,
-        BotPluginUpdateCheck? freshCheck = null)
+        BotPluginUpdateCheck? previousCheck = null)
     {
         var bundled = Path.GetFullPath(bundledPluginDirectory);
         var botsRoot = Directory.GetParent(bundled)?.FullName
@@ -173,7 +167,7 @@ public sealed class BotPluginUpdater
         RejectReparsePoints(botsRoot);
         Directory.CreateDirectory(botsRoot);
         using var updateLock = AcquireLock(botsRoot);
-        var latest = await ResolveUpdateCheckAsync(bundled, freshCheck, cancellationToken).ConfigureAwait(false);
+        var latest = await ResolveUpdateCheckAsync(bundled, previousCheck, cancellationToken).ConfigureAwait(false);
         var state = latest.Local!;
         var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
@@ -208,14 +202,14 @@ public sealed class BotPluginUpdater
 
     private async Task<BotPluginUpdateCheck> ResolveUpdateCheckAsync(
         string bundledPluginDirectory,
-        BotPluginUpdateCheck? freshCheck,
+        BotPluginUpdateCheck? previousCheck,
         CancellationToken cancellationToken)
     {
-        if (CanReuseCheck(freshCheck))
+        if (CanReuseCheck(previousCheck))
         {
             var baseline = await Task.Run(() => ReadBaselineState(bundledPluginDirectory),
                 cancellationToken).ConfigureAwait(false);
-            return freshCheck! with
+            return previousCheck! with
             {
                 Local = baseline,
                 Repository = _repository.Url
@@ -226,7 +220,7 @@ public sealed class BotPluginUpdater
 
     private bool CanReuseCheck(BotPluginUpdateCheck? check)
     {
-        if (check is null || !check.IsFreshAt(DateTimeOffset.UtcNow) ||
+        if (check is null ||
             !string.Equals(check.Repository, _repository.Url, StringComparison.OrdinalIgnoreCase))
             return false;
         try

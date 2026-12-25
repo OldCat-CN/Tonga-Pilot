@@ -441,7 +441,7 @@ public sealed partial class MainForm
             if (!useBundled && choice != DialogResult.Yes)
                 return;
         }
-        var freshCheck = useBundled ? null : GetFreshBotPluginUpdateCheck();
+        var previousCheck = useBundled ? null : GetReusableBotPluginUpdateCheck();
 
         _botPluginOperationRunning = true;
         var operation = ++_botPluginOperationVersion;
@@ -453,7 +453,7 @@ public sealed partial class MainForm
         _botPluginCard.SetOperationBusy(true);
         _botPluginCard.SetCheckBusy(false);
         _botPluginCard.SetStatus(
-            useBundled ? "正在安装人机插件…" : freshCheck is null ? "正在检查更新…" : "正在确认更新…",
+            useBundled ? "正在安装人机插件…" : previousCheck is null ? "正在检查更新…" : "正在确认更新…",
             UiTheme.TextMuted);
         _botPluginCard.SetDetail(null);
         _botPluginCard.SetProgress(null, false);
@@ -473,13 +473,12 @@ public sealed partial class MainForm
                 var result = await new BotPluginUpdater(
                     productVersion: LauncherVersion.Number,
                     repositoryUrl: repository.Url).UpdateBundledAsync(
-                    bundled, progress, cancellation.Token, freshCheck);
+                    bundled, progress, cancellation.Token, previousCheck);
                 _botPluginAcceptProgress = false;
                 upstreamReady = true;
                 identity = new(result.Commit, result.Snapshot, result.Source,
                     LauncherVersion.Number, DateTimeOffset.UtcNow);
-                _botPluginLatestCheck = new(result.Commit, result.Source, repository.Url,
-                    CheckedAtUtc: DateTimeOffset.UtcNow);
+                _botPluginLatestCheck = new(result.Commit, result.Source, repository.Url);
                 _botPluginCheckState = BotPluginCheckState.Succeeded;
                 _botPluginCard.SetLatest(result.Commit);
                 _log.Info($"Bundled Tonga-Bots updated from {result.Source} archive " +
@@ -1006,14 +1005,13 @@ public sealed partial class MainForm
                latest.HasUpdateFor(inspection.InstallIdentity?.UpstreamCommit);
     }
 
-    private BotPluginUpdateCheck? GetFreshBotPluginUpdateCheck()
+    private BotPluginUpdateCheck? GetReusableBotPluginUpdateCheck()
     {
         if (_botPluginCheckState != BotPluginCheckState.Succeeded ||
             _botPluginLatestCheck is not { } check)
             return null;
         var repository = BotPluginRepository.Resolve(_settings.BotPluginRepositoryUrl).Url;
-        return string.Equals(check.Repository, repository, StringComparison.OrdinalIgnoreCase) &&
-               check.IsFreshAt(DateTimeOffset.UtcNow)
+        return string.Equals(check.Repository, repository, StringComparison.OrdinalIgnoreCase)
             ? check
             : null;
     }

@@ -87,7 +87,7 @@ internal static partial class Program
         await RunAsync("Legacy bot count removal detection and upgrade", LegacyBotUpgradeTests);
         await RunAsync("Bot explicit integration definition", BotPluginAdapterTests);
         await RunAsync("Bot local baseline status", BotPluginBaselineTests);
-        await RunAsync("Bot fresh check reuse", BotPluginFreshCheckReuseTests);
+        await RunAsync("Bot session check reuse", BotPluginSessionCheckReuseTests);
         foreach (var scenario in new[] { "online", "mirror", "latest", "legacy", "dirty", "missing", "conflict", "conflict-valid", "traversal", "refs", "cancel", "different-repository" })
             await RunAsync("Bot update " + scenario, () => RunBotPluginUpdateScenario(scenario));
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);

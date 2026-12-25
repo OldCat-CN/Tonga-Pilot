@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.3.18，最新 release 版本为 1.3.18，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.4.0，最新 release 版本为 1.3.18，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
 - 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
 - 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。
@@ -73,9 +73,8 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 ## 版本与发布
 
 - 版本号固定为三位 `MAJOR.MINOR.DEV`，唯一来源是 `src/TongaPilot.App/TongaPilot.App.csproj` 的 `<Version>`。
-- `MAJOR`：仅在存在不兼容变更（配置格式、数据目录、协议或运行时要求）时升级；`MINOR`：每次 release 发布后的第一次修改升级并将 `DEV` 归零；`DEV`：每次代码、测试、脚本或项目配置修改递增。
-- 涉及代码、测试、脚本或项目配置的修改必须更新版本号；仅修改文档、README、注释等文本且不改变行为时不更新版本号。版本号以当前分支和最新远端版本为准，禁止重复使用同一版本号。
-- 版本号变化时同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
+- 自 1.4.0 起，版本号仅在用户或项目负责人明确指定版本号时更新；不得因代码、测试、脚本、项目配置、文档修改或 release 发布自动递增、回退或推断版本号。未明确指定时保持当前版本号不变。
+- 明确指定版本号时，将 `<Version>` 更新为指定版本，并同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
 - README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”，不记录待验证、未验证或需要用户进一步验证的事项。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
 - `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准）：每个 release 保留独立的 `docs/releases/v<version>.md`，正文为完整、可直接作为该版本 GitHub Release 说明的中英文 Markdown；`docs/releases/版本更新说明.md` 同时保留顶部索引（链接到各独立说明文件）和下方按版本倒序的完整汇总章节。独立文件与汇总章节必须保持一致。未发布的开发版本不得在 `docs/releases/` 下创建 `v<version>.md` 或写入版本更新说明；开发过程与验证记录统一写入 `docs/development/开发版本更新说明.md`。
@@ -89,7 +88,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 推送到当前分支的上游；推送前检查远端状态，必要时同步或变基。不要未经用户明确要求推送到 `main` 或其他分支，也不要使用 `--force` 或 `--force-with-lease` 改写远端历史。
 - 每个提交都必须带已验证签名（GitHub 显示 `Verified`）。无法签名时先停止并报告用户需要完成的步骤，不要用未签名提交或绕过规则。
 - PR 只在用户或项目负责人明确要求时创建；提交并推送不等于创建 PR。
-- 提交前检查 diff，确认只包含预期修改；涉及代码、测试、脚本或项目配置的修改，提交信息写明本次版本号、变更级别和实际验证结果；仅文本修改无需版本号和验证结果。
+- 提交前检查 diff，确认只包含预期修改；涉及代码、测试、脚本或项目配置的修改，提交信息写明当前版本号和实际验证结果；仅文本修改无需版本号和验证结果。
 - 合入 `main` 前必须通过 GitHub Actions 必需检查 `verify`；工作流和分支保护见 `docs/CI与合并验证.md`。
 
 ## 文档与 README

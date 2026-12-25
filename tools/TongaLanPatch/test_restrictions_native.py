@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE
-from unicorn.x86_const import UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8
+from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
+                               UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RSP)
 
 import test_restrictions_runtime as payload
 from build_lan_runtime import PE
@@ -132,6 +133,12 @@ class NativeTests(unittest.TestCase):
     def test_native_entry_and_callsite_guards_match_snapshot(self):
         for address, prefix in zip(payload.TARGETS, payload.PREFIXES):
             self.assertEqual(native_bytes(address, 8), bytes.fromhex(prefix))
+        for address, expected in payload.RULE_LAYOUT.items():
+            self.assertEqual(struct.unpack("<I", native_bytes(address, 4))[0], expected)
+        for address, expected in payload.BYTE_LAYOUT.items():
+            self.assertEqual(native_bytes(address, 1), bytes([expected]))
+        for address, expected in payload.EXTRA_PREFIXES.items():
+            self.assertEqual(native_bytes(address, 8), bytes.fromhex(expected))
         callers = [(0x140AA4DEB, 0x1409E71C0), (0x140AA4E70, 0x1409E71C0),
                    (0x140AA50D4, 0x1409E71C0), (0x140B81E99, 0x140AA4F60)]
         callers.extend((caller, 0x140AA4CF0) for caller in payload.SYNC_CALLERS)
@@ -147,12 +154,41 @@ class NativeTests(unittest.TestCase):
         h.put(payload.SYNCED + 0xE9, 1, "<B")
         self.assertEqual(h.call(h.hooks[payload.TARGETS[0]], ASSETS), 0)
 
-    def test_all_native_network_builders_filter_melee(self):
+    def test_all_native_infantry_network_builders_keep_melee_for_rejection(self):
         h = self.h
         for caller in payload.SYNC_CALLERS:
             self.appended.clear()
             h.call(h.hooks[payload.TARGETS[1]], P, 0, OUT, C, 1, 0, caller=caller)
-            self.assertEqual(self.appended, [ASSETS + i * 0x200 for i in range(1, 6)])
+            self.assertEqual(self.appended, [ASSETS + i * 0x200 for i in range(6)])
+
+    def test_native_server_validator_rejects_infantry_and_accepts_filtered_passenger(self):
+        h = self.h
+        validator, wrapper = 0x140849B20, 0x1409E7B20
+        component, request, entries, slots = 0x290000, 0x292000, 0x293008, 0x294000
+        h.map(component, 0x6000)
+        h.code(validator, native_bytes(validator, 0x1DD))
+        h.code(wrapper, native_bytes(wrapper, 0x13))
+        h.put(0x144208000, 0, "<I")
+        h.put(component + 0x1D8, slots)
+        h.put(request, entries)
+        for boundary in (0x1417D9800, 0x1417DA600, 0x14196CBE0):
+            h.code(boundary)
+        h.code(0x1417DA600, b"\xb0\x01\xc3")  # Synthetic ownership allows every test item.
+        for vehicle, expected_rejection in ((False, 1), (True, 0)):
+            with self.subTest(vehicle=vehicle):
+                self.appended.clear()
+                if vehicle:
+                    h.put(VC + 0xA8, 0, "<B")
+                    h.call(h.hooks[payload.TARGETS[2]], P, 0, 1, OUT, C, 1, 0, caller=0x140B81E99)
+                else:
+                    h.call(h.hooks[payload.TARGETS[1]], P, 0, OUT, C, 1, 0, caller=payload.SYNC_CALLERS[0])
+                h.put(entries - 4, len(self.appended), "<I")
+                for index, asset in enumerate(self.appended):
+                    h.put(entries + index * 0x28, index, "<I")
+                    h.put(entries + index * 0x28 + 8, asset)
+                    h.put(entries + index * 0x28 + 0x10, EMPTY)
+                h.call(validator, component, request)
+                self.assertEqual(h.get(component + 0xAEC, "<B"), expected_rejection)
 
     def test_native_categories_use_independent_settings(self):
         h = self.h
@@ -167,7 +203,7 @@ class NativeTests(unittest.TestCase):
                 self.assertEqual(h.get(payload.SYNCED + 0xE7, "<B"), 1)
                 self.appended.clear()
                 h.call(h.hooks[payload.TARGETS[1]], P, 0, OUT, C, 1, 0, caller=payload.SYNC_CALLERS[0])
-                self.assertEqual(self.appended, [ASSETS + i * 0x200 for i in range(1, 6)])
+                self.assertEqual(self.appended, [ASSETS + i * 0x200 for i in range(6)])
 
     def test_roster_uses_native_weapon_and_gadget_restrictions(self):
         h = self.h
@@ -179,11 +215,151 @@ class NativeTests(unittest.TestCase):
                 h.put(payload.SYNCED + 0xE9, 0, "<B")
                 h.native_calls = 0
                 self.assertEqual(h.roster(), 0)
-                self.assertEqual(h.get(payload.VALID_VALUE, "<B"), 0)
+                self.assertEqual(h.get(payload.VALID_VALUE, "<B"), 1)
+                self.assertEqual(h.get(payload.RULE_VALUE, "<B"), 1)
                 h.put(payload.SYNCED + 0xE9, 1, "<B")
                 h.native_calls = 0
                 self.assertEqual(h.roster(), 1)
                 self.assertEqual(h.get(payload.VALID_VALUE, "<B"), 1)
+                self.assertEqual(h.get(payload.RULE_VALUE, "<B"), 0)
+
+    def test_native_constructor_registers_locked_by_rules_at_d8(self):
+        h = self.h
+        constructor, stop = 0x140CA6970, 0x140CA6BCE
+        h.code(constructor, native_bytes(constructor, stop - constructor))
+        base_ctor, register_property = 0x141BA2070, 0x141B97C20
+        h.code(base_ctor)
+        h.code(register_property)
+        registered = {}
+
+        def register(cpu, address, size, data):
+            key = cpu.reg_read(UC_X86_REG_R9)
+            output = cpu.reg_read(UC_X86_REG_RDX)
+            prop = 0x270000 + len(registered) * 0x80
+            registered[key] = prop
+            h.put(output, prop)
+
+        h.cpu.hook_add(UC_HOOK_CODE, register, begin=register_property, end=register_property)
+        h.put(payload.STACK, payload.STOP)
+        for reg, value in ((UC_X86_REG_RCX, payload.ENTITY),
+                           (UC_X86_REG_RDX, 0x274000), (UC_X86_REG_R8, 0x275000),
+                           (UC_X86_REG_R9, 0x276000), (UC_X86_REG_RSP, payload.STACK)):
+            h.map(value, 0x100)
+            h.cpu.reg_write(reg, value)
+        h.cpu.emu_start(constructor, stop, count=2000)
+        # The property identifier and destination come from native code.
+        self.assertEqual(h.get(payload.ENTITY + 0xD8), registered[0xEAE28789])
+        self.assertEqual(h.get(payload.ENTITY + 0xB8), registered[0x584ED3CC])
+        self.assertNotEqual(h.get(payload.ENTITY + 0xA8), registered[0xEAE28789])
+
+    def test_native_game_info_constructor_separates_presentation_and_admin(self):
+        h = self.h
+        h.map(0x270000, 0x20000)
+        constructor = 0x140B29400
+        h.code(constructor, native_bytes(constructor, 0x1BD))
+        registered = {}
+        for address in (0x141BA2070, 0x141B97C20, 0x141B97CF0,
+                        0x1405A1E40, 0x1432A7460, 0x1405A2590):
+            h.code(address)
+
+        def boundary(cpu, address, size, data):
+            if address in (0x1405A1E40, 0x1432A7460):
+                cpu.reg_write(UC_X86_REG_RAX, 0x280000)
+            elif address in (0x141B97C20, 0x141B97CF0):
+                key = cpu.reg_read(UC_X86_REG_R9)
+                prop = 0x270000 + len(registered) * 0x80
+                registered[key] = prop
+                h.put(cpu.reg_read(UC_X86_REG_RDX), prop)
+
+        for address in (0x141B97C20, 0x141B97CF0, 0x1405A1E40, 0x1432A7460):
+            h.cpu.hook_add(UC_HOOK_CODE, boundary, begin=address, end=address)
+        h.call(constructor, payload.ENTITY, 0x274000, 0x275000, 0x276000)
+        self.assertEqual(h.get(payload.ENTITY + 0x38), registered[0x27952D4A])
+        self.assertEqual(h.get(payload.ENTITY + 0x50), registered[0xA4B9A850])
+        self.assertNotEqual(registered[0x27952D4A], registered[0xA4B9A850])
+
+    def prepare_native_game_info_update(self):
+        h = self.h
+        h.map(0x280000, 0x6000)
+        update, provider, vtable, info_obj, manager = (
+            0x140B2F140, 0x280000, 0x281000, 0x282000, 0x283000)
+        h.code(update, native_bytes(update, 0x280))
+        h.put(payload.ENTITY + 0x18, 8, "<I")
+        h.put(payload.ENTITY + 0x30, provider)
+        h.put(provider, vtable)
+        h.put(vtable + 0x70, h.hooks[payload.TARGETS[4]])
+        h.put(0x14474A2A8, manager)
+        h.put(manager + 0x60, 0)
+        h.put(payload.ENTITY + 0x40, info_obj)
+        h.put(payload.ENTITY + 0x48, 0)
+        h.put(payload.ENTITY + 0x68, 0)
+        for offset, prop, value in ((0x38, 0x284000, 0x285000),
+                                    (0x50, 0x284100, 0x285100),
+                                    (0x58, 0x284200, 0x285200),
+                                    (0x60, 0x284300, 0x285300)):
+            h.put(payload.ENTITY + offset, prop)
+            h.put(prop + 0x38, value)
+            h.put(prop + 0x48, 0x60, "<I")
+        for address in (0x1405A1E40, 0x1432A7460, 0x1405A2590):
+            h.code(address)
+
+        def boundary(cpu, address, size, data):
+            if address in (0x1405A1E40, 0x1432A7460):
+                cpu.reg_write(UC_X86_REG_RAX, info_obj)
+
+        for address in (0x1405A1E40, 0x1432A7460):
+            h.cpu.hook_add(UC_HOOK_CODE, boundary, begin=address, end=address)
+        return update
+
+    def test_native_game_info_update_publishes_gate_without_admin_changes_or_flicker(self):
+        h = self.h
+        update = self.prepare_native_game_info_update()
+        for admin in (0, 1):
+            for state in (0, 4, 12, 16, 17):
+                with self.subTest(admin=admin, state=state):
+                    h.native_info = bytes(16) + bytes([admin, 1, 0]) + bytes(13)
+                    h.put(payload.ROOT + 0x90, state, "<I")
+                    h.call(update, payload.ENTITY)
+                    self.assertEqual(h.get(0x285000, "<B"), int(4 <= state < 17))
+                    self.assertEqual(h.get(0x285100, "<B"), admin)
+                    self.assertEqual(h.get(0x285200, "<B"), 1)
+                    self.assertEqual(h.get(0x285300, "<B"), 0)
+                    h.writes.clear()
+                    h.call(update, payload.ENTITY)
+                    self.assertFalse(h.writes, "unchanged native outputs publish no false/true cycle")
+        before = h.info_calls
+        h.put(payload.ENTITY + 0x18, 0, "<I")
+        h.call(update, payload.ENTITY)
+        self.assertEqual(h.info_calls, before, "inactive entity retains native behavior")
+
+    def test_native_game_info_provider_missing_presence_only_changes_local_gate(self):
+        h = self.h
+        provider = payload.TARGETS[4]
+        h.code(provider, native_bytes(provider, 0x147))
+        h.originals[h.hooks[provider]] = provider
+        h.put(P + 0x10, V)
+        h.put(V + 0x2C8, 0)
+        for caller, expected in ((payload.GAME_INFO_CALLER, 1), (payload.STOP, 0)):
+            h.cpu.mem_write(payload.INFO, bytes(32))
+            h.call(h.hooks[provider], P, payload.INFO, caller=caller)
+            self.assertEqual(bytes(h.cpu.mem_read(payload.INFO, 32)), bytes([expected]) + bytes(31))
+
+    def test_native_publisher_rule_lock_preserves_availability_and_equipped(self):
+        h = self.h
+        publisher = 0x140CB2E30
+        h.code(publisher, native_bytes(publisher, 0x1C8))
+        for available in (0, 1):
+            for equipped in (0, 1):
+                for locked in (0, 1):
+                    with self.subTest(available=available, equipped=equipped, locked=locked):
+                        h.writes.clear()
+                        h.call(publisher, payload.ENTITY, available, equipped, 0, 0,
+                               0, 0, locked, 0, 0)
+                        self.assertEqual(h.get(payload.VALID_VALUE, "<B"), available)
+                        self.assertEqual(h.get(payload.EQUIPPED_VALUE, "<B"), equipped)
+                        self.assertEqual(h.get(payload.RULE_VALUE, "<B"), locked)
+                        self.assertEqual(h.get(payload.VALUE, "<B"),
+                                         int(bool(available and not equipped and not locked)))
 
     def test_preview_and_restored_rules_keep_equipment(self):
         h = self.h
@@ -194,14 +370,14 @@ class NativeTests(unittest.TestCase):
         h.call(h.hooks[payload.TARGETS[1]], P, 0, OUT, C, 1, 0, caller=payload.SYNC_CALLERS[0])
         self.assertEqual(len(self.appended), 6)
 
-    def test_extra_loadout_melee_removed_from_both_outputs(self):
+    def test_extra_infantry_loadout_keeps_melee_in_both_outputs(self):
         h = self.h
         self.extra_count = 2
         for i in range(2):
             h.put(EXTRAS + i * 16, 7 + i, "<I")
             h.put(EXTRAS + i * 16 + 8, ASSETS + i * 0x200)
         h.call(h.hooks[payload.TARGETS[1]], P, 0, OUT, C, 1, 0, caller=payload.SYNC_CALLERS[1])
-        self.assertEqual(self.extra_network, [ASSETS + 0x200])
+        self.assertEqual(self.extra_network, [ASSETS, ASSETS + 0x200])
         self.assertEqual(self.extra_local, self.extra_network)
 
     def test_native_passenger_fallback_removes_infantry_melee(self):

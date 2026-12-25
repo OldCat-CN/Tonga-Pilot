@@ -25,7 +25,7 @@ STREAM_BOUNDARIES = (0x140570F50, 0x1423E7305, 0x140582640, 0x140585A10,
 class Host(Installation):
     def allocate(self, size):
         if not hasattr(self, "fixture_end"):
-            self.fixture_end = self.heap + 0x200000
+            self.fixture_end = self.heap + 0x1000000
             self.cpu.mem_map(self.heap, self.fixture_end - self.heap)
             self.mapped.update(range(self.heap, self.fixture_end, 4096))
         start = self.heap
@@ -113,6 +113,9 @@ class Host(Installation):
         self.put(self.binder + 16, assets)
         self.fields = re.findall(r'FIELD\("(\w+)", "\w*", (\w+)\)', Path(__file__).with_name("host_rules.c").read_text())
         assert len(dict(self.fields)) == 49
+        catalog = Path(__file__).resolve().parents[2] / "src/TongaPilot.Core/ServerSettingsCatalog.cs"
+        native_keys = set(re.findall(r'new\("GameSettings\.(\w+)"', catalog.read_text(encoding="utf-8-sig")))
+        assert native_keys == {name for name, _ in self.fields}, "C and C# field catalogs differ"
         trees = {BOOL: [], FLOAT: []}
         for name, kind in self.fields:
             number = kind in ("PERCENT", "FACTOR")
@@ -221,17 +224,32 @@ class Host(Installation):
         assert self.bind() == 1
         self.send(True)
         assert self.bind() == 1 and self.get(self.synced + 0x110, "<B") == 1
-        transport = ("vehicles", "Vehicle_AllowTransport")
         values = self.readback()
-        assert len(values) == 47 and values[transport] == 1
+        assert len(values) == 49 and values["vehicles", LAND] == values["vehicles", SEA] == 1
         self.put(self.locations[SEA], 0)
-        assert transport not in self.readback()
+        values = self.readback()
+        assert len(values) == 49 and values["vehicles", LAND] == 1 and values["vehicles", SEA] == 0
         self.put(self.locations[LAND], 0)
-        assert self.readback()[transport] == 0
+        assert self.readback()["vehicles", LAND] == self.readback()["vehicles", SEA] == 0
+        # Every flag must change only its own node. Export and readback use the
+        # same native key, including the two gadget masters and both transports.
+        groups = dict(re.findall(r'FIELD\("(\w+)", "(\w+)"', Path(__file__).with_name("host_rules.c").read_text()))
+        for disabled, kind in self.fields:
+            if kind in ("PERCENT", "FACTOR"):
+                continue
+            self.send(True, "serversettings", disabled=(disabled,))
+            batch = self.export(REFRESH_EXPORT)
+            self.bind(REFRESH)
+            values = self.readback()
+            for name, field_kind in self.fields:
+                if field_kind not in ("PERCENT", "FACTOR"):
+                    expected = int(name != disabled)
+                    assert self.get(self.locations[name], "<B") == expected, (disabled, name)
+                    assert values[groups[name], name] == batch[name] == expected, (disabled, name)
         self.put(BOOL + 24, 0)
         values = self.readback()
-        assert len(values) == 5 and transport not in values and ("weapons", MELEE) not in values
-        print("PASS host initialization, 49 overrides, native binding, client isolation, reset, strict readback")
+        assert len(values) == 5 and ("vehicles", LAND) not in values and ("weapons", MELEE) not in values
+        print("PASS host initialization, 49 overrides, 44 independent flags, native binding, client isolation, reset, strict readback")
 
     def export(self, caller):
         # Execute the native serializer and getters with a synthetic layout

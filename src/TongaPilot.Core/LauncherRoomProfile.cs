@@ -8,12 +8,12 @@ using System.Text.Json.Nodes;
 namespace TongaPilot.Core;
 
 /// <summary>
-/// Launcher-owned room defaults. Host passwords and the three rule values that
-/// are shared with the server-settings profile are never stored here.
+/// Launcher-owned room defaults, including pre-round behavior. Passwords and
+/// the two numeric values shared with the rules profile are never stored here.
 /// </summary>
 public sealed class LauncherRoomProfile
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
     public const int DefaultTickRate = 60;
     private const int LegacyDefaultTickRate = 1;
 
@@ -23,6 +23,7 @@ public sealed class LauncherRoomProfile
     public string Mode { get; set; } = "Conquest0";
     public int MaxPlayers { get; set; } = 64;
     public int TickRate { get; set; } = DefaultTickRate;
+    public bool DisablePreRound { get; set; } = true;
     public bool IsSpectator { get; set; }
     public bool UseProxy { get; set; }
 
@@ -54,6 +55,7 @@ public sealed class LauncherRoomProfile
             Mode = string.IsNullOrWhiteSpace(Mode) ? "Conquest0" : Mode,
             MaxPlayers = MaxPlayers,
             TickRate = TickRate,
+            DisablePreRound = DisablePreRound,
             IsSpectator = IsSpectator,
             UseProxy = UseProxy
         };
@@ -79,6 +81,7 @@ public sealed class LauncherRoomProfile
         Mode = string.IsNullOrWhiteSpace(host.Mode) ? "Conquest0" : host.Mode;
         MaxPlayers = Math.Clamp(host.MaxPlayers, 1, 256);
         TickRate = Math.Clamp(host.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
+        DisablePreRound = host.DisablePreRound;
         IsSpectator = host.IsSpectator;
         UseProxy = host.UseProxy;
     }
@@ -93,6 +96,7 @@ public sealed class LauncherRoomProfile
             Mode = Mode,
             MaxPlayers = MaxPlayers,
             TickRate = TickRate,
+            DisablePreRound = DisablePreRound,
             IsSpectator = IsSpectator,
             UseProxy = UseProxy
         };
@@ -113,13 +117,14 @@ public sealed class LauncherRoomProfile
             SchemaVersion = CurrentSchemaVersion;
         }
 
+        SchemaVersion = CurrentSchemaVersion;
         TickRate = Math.Clamp(TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
     }
 }
 
 public static class LauncherRoomProfileStore
 {
-    public static LauncherRoomProfile? Load(string path)
+    public static LauncherRoomProfile? Load(string path, ServerSettingsProfile? legacyRules = null)
     {
         if (!File.Exists(path))
             return null;
@@ -130,6 +135,9 @@ public static class LauncherRoomProfileStore
 
         var profile = JsonSerializer.Deserialize<LauncherRoomProfile>(text, JsonHelpers.PrettyOptions)
             ?? throw new InvalidDataException($"Launcher room profile is empty: {path}");
+        if (profile.SchemaVersion < LauncherRoomProfile.CurrentSchemaVersion &&
+            legacyRules?.LegacyDisablePreRound is { } legacyPreRound)
+            profile.DisablePreRound = legacyPreRound;
         profile.Normalize();
         return profile;
     }

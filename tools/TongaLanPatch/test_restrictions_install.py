@@ -161,7 +161,7 @@ class Installation:
             assert bytes(self.cpu.mem_read(relay, 6)) == b"\xff\x25\0\0\0\0", "unexpected relay"
             assert self.get(relay + 6) == callback, "relay points to a different callback"
             assert self.call(base + 0x2A8F80, callback, 0) == trampoline, "original callback lookup mismatch"
-        print("PASS registration, seven added hooks, relays and original lookup")
+        print("PASS registration, eight added hooks, relays and original lookup")
 
 
 if __name__ == "__main__":

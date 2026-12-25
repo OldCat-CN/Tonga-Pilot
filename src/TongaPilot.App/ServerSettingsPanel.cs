@@ -908,12 +908,14 @@ internal sealed class ServerSettingsPanel : UserControl
         var differences = 0;
         var differenceLabels = new List<string>();
         var saved = _host.ServerSettingsProfile;
-        foreach (var definition in ServerSettingsCatalog.Supported.Where(definition => definition.IsOfficial))
+        foreach (var definition in ServerSettingsCatalog.Supported)
         {
             if (!snapshot.TryGetRaw(definition, out var runtimeRaw))
                 continue;
             available++;
-            if (string.Equals(runtimeRaw, saved.GetRaw(definition), StringComparison.Ordinal))
+            if (definition.Kind == ServerSettingValueKind.Boolean
+                ? snapshot.TryGetBoolean(definition, out var enabled) && enabled == saved.GetBoolean(definition)
+                : snapshot.TryGetPercent(definition, out var percent) && percent == saved.GetPercent(definition))
                 continue;
             differences++;
             differenceLabels.Add(Loc.T(definition.Label));
@@ -922,7 +924,7 @@ internal sealed class ServerSettingsPanel : UserControl
         if (differences == 0)
         {
             _runtimeLabel.Text = Loc.F(
-                "运行时当前设置: {0} 项可用，与本地已保存值一致（{1:HH:mm:ss}）",
+                "运行时已读取 {0}/49 项，已读取值与本地一致（{1:HH:mm:ss}）",
                 available,
                 snapshot.CapturedAt.LocalDateTime) + ConsoleFeedbackSuffix();
             return;
@@ -932,7 +934,7 @@ internal sealed class ServerSettingsPanel : UserControl
         if (differenceLabels.Count > 4)
             preview += " " + Loc.F("等 {0} 项", differenceLabels.Count - 4);
         _runtimeLabel.Text = Loc.F(
-            "运行时当前设置: {0} 项可用，{1} 项与本地已保存值不同: {2}（{3:HH:mm:ss}）",
+            "运行时已读取 {0}/49 项，{1} 项与本地不同，涉及 {2}（{3:HH:mm:ss}）",
             available,
             differences,
             preview,

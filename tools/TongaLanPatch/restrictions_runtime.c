@@ -1,6 +1,6 @@
 /* BFV build 3635338. Keep server validation and the stored loadout intact.
- * Normalize forbidden unlocks only at the native loadout-removal checks.
- * Recompute roster validity and selection after the complete native dispatch,
+ * Normalize forbidden unlocks only for vehicle deployment removal checks.
+ * Publish the native rule-lock output after the complete native dispatch,
  * including the soldier-kit path which inlines its output setters.
  */
 typedef unsigned char *Object;
@@ -15,11 +15,25 @@ typedef void (*Callback)(void);
 
 extern void register_hook(Address target, Callback callback);
 extern Callback resolve_original(Callback callback, void *unused);
+extern Object root;
 
 typedef int (*Restriction)(Object);
 typedef Address (*InfantryLoadout)(Object, Object, Object, Object, unsigned char, unsigned char);
 typedef Address (*VehicleLoadout)(Object, Object, Object, Object, Object, unsigned char, unsigned char);
 typedef void (*RosterStatus)(Object);
+typedef void (*GameInfo)(Object, Object);
+
+static int tonga_session_active(void) {
+    Object runtime;
+    __asm__ volatile("movq root(%%rip), %0" : "=r"(runtime));
+    if (!runtime || !REF(runtime, 0x58)) return 0;
+    /* Use the verified close-session handler's lower bound and exclude its
+     * terminal state and all unknown higher values. This is a presentation
+     * condition, never an authentication or administrator permission check.
+     */
+    unsigned state = *(volatile Word *)(runtime + 0x90);
+    return state >= 4 && state < 17;
+}
 
 static int is_call(Address caller, Address target) {
     Object code = (Object)(caller - 5);
@@ -150,8 +164,13 @@ Address infantry_loadout_hook(Object provider, Object key, Object output, Object
     InfantryLoadout next = (InfantryLoadout)resolve_original((Callback)infantry_loadout_hook, 0);
     Address caller = (Address)__builtin_return_address(0);
     if (!next || next == infantry_loadout_hook) return 0;
+    /* An infantry request must retain forbidden items for native rejection.
+     * Removing them silently permitted deployment with an empty melee slot.
+     * The nested vehicle/passenger fallback uses a different caller and keeps
+     * its removal flag, isolating vehicle deployment from infantry bans.
+     */
     if (caller == 0x140b81a85ULL || caller == 0x140b87f4cULL ||
-        caller == 0x140bd381dULL || caller == 0x1409b9ad0ULL) remove_disabled = 1;
+        caller == 0x140bd381dULL || caller == 0x1409b9ad0ULL) remove_disabled = 0;
     return next(provider, key, output, customization, include, remove_disabled);
 }
 
@@ -171,14 +190,35 @@ void roster_status_hook(Object entity) {
     if (!next || next == roster_status_hook) return;
     next(entity);
     if (!entity || !roster_disabled(REF(entity, 0x90))) return;
-    unsigned char allowed = 0;
+    unsigned char locked = 1, selectable = 0;
     typedef void (*SetBool)(Object, const unsigned char *, unsigned char);
-    /* B0 alone is already false for an equipped item. A8 must also reflect
-     * restrictions so bindings which use validity receive the prohibition.
-     * Ownership, equipped state and the persistent loadout remain untouched.
+    /* Native constructor 0x140ca6970 registers property 0xeae28789
+     * (LockedByRules) at D8. The native status publisher 0x140cb2e30 writes
+     * rule locks there and makes B0 false without changing A8 or B8.
+     * Clearing A8 hides entries in the roster instead of expressing a lock.
+     * Preserve all native availability, equipped and other lock outputs.
      */
-    if (REF(entity, 0xa8)) ((SetBool)0x14056e430ULL)(entity + 0xa8, &allowed, 1);
-    if (REF(entity, 0xb0)) ((SetBool)0x14056e430ULL)(entity + 0xb0, &allowed, 1);
+    if (REF(entity, 0xd8)) ((SetBool)0x14056e430ULL)(entity + 0xd8, &locked, 1);
+    if (REF(entity, 0xb0)) ((SetBool)0x14056e430ULL)(entity + 0xb0, &selectable, 1);
+}
+
+void game_info_hook(Object provider, Object info) {
+    GameInfo next = (GameInfo)resolve_original((Callback)game_info_hook, 0);
+    Address caller = (Address)__builtin_return_address(0);
+    if (!next || next == game_info_hook) return;
+    next(provider, info);
+    if (!info || caller != 0x140b2f18fULL || !tonga_session_active()) return;
+    /* Only ClientGameInfoEntity's native update receives this local copy.
+     * It publishes info[0] as 0x27952d4a at entity+38. In the native
+     * provider it depends on the EA presence playgroundId, which TONGA does
+     * not publish. Custom_Game_Prefab forwards it to client-channel property
+     * 0x116cf9f9. Custom_Game_Lock_Logic uses that gate for list, slot and
+     * deployment locks, including its separate land/air vehicle branches.
+     * Change the input before native publication to avoid emitting false and
+     * true on every update. IsAdmin (info+10 / entity+50, 0xa4b9a850), the EA
+     * presence object and every server validation result remain untouched.
+     */
+    info[0] = 1;
 }
 
 /* Preserve V9's first equipment registration. Refuse this stage on a BFV
@@ -190,6 +230,14 @@ void register_restriction_hooks(Address target, Callback callback) {
         *(volatile Address *)0x140aa4cf0ULL != 0x4154415756535540ULL ||
         *(volatile Address *)0x140aa4f60ULL != 0x41575320244c894cULL ||
         *(volatile Address *)0x140cae740ULL != 0x4856415756535540ULL ||
+        *(volatile Address *)0x140b2f140ULL != 0x48ec8b4857565540ULL ||
+        *(volatile Address *)0x140ad3230ULL != 0x41575618245c8948ULL ||
+        *(volatile Word *)0x140ca6b2eULL != 0xeae28789U ||
+        *(volatile Word *)0x140ca6b49ULL != 0xd8U ||
+        *(volatile Word *)0x140b29453ULL != 0x27952d4aU ||
+        *(volatile unsigned char *)0x140b29477ULL != 0x38U ||
+        *(volatile unsigned short *)0x140b2f18cULL != 0x50ffU ||
+        *(volatile unsigned char *)0x140b2f18eULL != 0x70U ||
         !is_call(0x140aa4debULL, 0x1409e71c0ULL) ||
         !is_call(0x140aa4e70ULL, 0x1409e71c0ULL) ||
         !is_call(0x140aa50d4ULL, 0x1409e71c0ULL) ||
@@ -202,4 +250,5 @@ void register_restriction_hooks(Address target, Callback callback) {
     register_hook(0x140aa4cf0ULL, (Callback)infantry_loadout_hook);
     register_hook(0x140aa4f60ULL, (Callback)vehicle_loadout_hook);
     register_hook(0x140cae740ULL, (Callback)roster_status_hook);
+    register_hook(0x140ad3230ULL, (Callback)game_info_hook);
 }

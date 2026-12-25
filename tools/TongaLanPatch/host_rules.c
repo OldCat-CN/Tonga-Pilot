@@ -14,7 +14,7 @@ extern Object json_copy(Object destination, Object source);
 extern Object json_at(Object object, const char *key);
 #include "gamesettings_lookup.h"
 
-enum Kind { FLAG, FACTOR, PERCENT, TRANSPORT };
+enum Kind { FLAG, FACTOR, PERCENT };
 typedef struct { char key[56], group[10]; unsigned char kind; } Field;
 #define FIELD(name, group, kind) { "GameSettings." name, group, kind }
 static const Field fields[] = {
@@ -63,10 +63,10 @@ static const Field fields[] = {
     FIELD("Generic_EnableShotguns", "weapons", FLAG),
     FIELD("Generic_EnableMediumMachineGuns", "weapons", FLAG),
     FIELD("Generic_EnableSelfLoadingRifles", "weapons", FLAG),
-    FIELD("Vehicle_AllowTransportLand", "vehicles", TRANSPORT),
-    FIELD("Vehicle_AllowTransportSea", "vehicles", TRANSPORT),
-    FIELD("Gadgets_EnableGadgets", "", FLAG),
-    FIELD("Gadgets_EnableExplosives", "", FLAG),
+    FIELD("Vehicle_AllowTransportLand", "vehicles", FLAG),
+    FIELD("Vehicle_AllowTransportSea", "vehicles", FLAG),
+    FIELD("Gadgets_EnableGadgets", "gadgets", FLAG),
+    FIELD("Gadgets_EnableExplosives", "gadgets", FLAG),
 };
 #define COUNT (sizeof(fields) / sizeof(fields[0]))
 _Static_assert(COUNT == 49, "Update the host protocol with the catalog");
@@ -309,11 +309,10 @@ static void emit_flag(Object category, const char *key, unsigned char value) {
 }
 
 /* Build each category before looking up a sibling. A missing bool is not
- * false. A single transport switch represents two independent game nodes. */
+ * false. Land and sea transport are independent native nodes. */
 Object read_host_rules(Object destination, Object root) {
     Object settings = json_at(root, "settings");
     Object official = settings ? json_at(settings, "official") : 0;
-    int transport = -1;
     for (unsigned i = 0; official && i < COUNT; i++) {
         const Field *field = fields + i;
         if (!field->group[0]) continue;
@@ -327,15 +326,8 @@ Object read_host_rules(Object destination, Object root) {
             if (!item) continue;
             *item = 7;
             *(double *)(item + 8) = (double)*(float *)value;
-        } else if (field->kind == TRANSPORT) {
-            if (transport == (*value != 0)) emit_flag(category, "Vehicle_AllowTransport", *value);
-            transport = *value != 0;
         } else {
             emit_flag(category, name, *value);
-            if (!compare_key(name, "Generic_EnableHandGranades")) {
-                category = json_at(official, "weapons");
-                if (category) emit_flag(category, name, *value);
-            }
         }
     }
     return json_copy(destination, root);

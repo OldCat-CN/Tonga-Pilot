@@ -45,6 +45,7 @@ internal static partial class Program
                 (command, _) =>
                 {
                     Check((string?)command["command"] == "server", "wrong final command");
+                    Check((string?)command["m_DisablePreRound"] == "0", "room pre-round request");
                     Check((string?)command["m_TicketCountScale"] == "180", "host command changed during await");
                     events.Add("server");
                     return Task.CompletedTask;
@@ -58,8 +59,7 @@ internal static partial class Program
                 "host ticket count did not override draft");
             Check(saved.GetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey]) == 250,
                 "host round time did not override draft");
-            Check(!saved.GetBoolean(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey]),
-                "host preround flag did not override draft");
+            Check(!saved.Values.ContainsKey("Game.DisablePreRound"), "pre-round must remain room-owned");
             host.TicketCountScale = 300;
             rules.ExtraLines.Clear();
             confirmed.SetResult();
@@ -77,14 +77,15 @@ internal static partial class Program
         var host = CreateHostStartSettings();
         var profile = ServerSettingsProfile.CreateDefault();
         profile.ExtraLines.Add("GameSettings.Unknown 1");
-        var melee = ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMeleeWeapons"];
-        var transport = ServerSettingsCatalog.ByKey["Official.Vehicles.Transport"];
+        var melee = ServerSettingsCatalog.ByKey["GameSettings.Generic_EnableMeleeWeapons"];
+        var transport = ServerSettingsCatalog.ByKey["GameSettings.Vehicle_AllowTransportLand"];
         var snapshots = new List<JsonObject>();
         foreach (var enabled in new[] { false, true })
         {
             profile.SetBoolean(melee, enabled);
             profile.SetBoolean(transport, enabled);
-            profile.SetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.NoHud"], enabled);
+            profile.SetBoolean(ServerSettingsCatalog.ByKey["GameSettings.Vehicle_AllowTransportSea"], !enabled);
+            profile.SetBoolean(ServerSettingsCatalog.ByKey["GameSettings.EnableHUD"], enabled);
             await HostStartSequence.RunAsync(host, profile, _ => { }, (_, _) => Task.CompletedTask,
                 (command, _) =>
                 {
@@ -95,7 +96,7 @@ internal static partial class Program
                     Check((string?)rules["GameSettings.Generic_EnableMeleeWeapons"] == flag &&
                           (string?)rules["GameSettings.EnableHUD"] == flag, "wrong polarity");
                     Check((string?)rules["GameSettings.Vehicle_AllowTransportLand"] == flag &&
-                          (string?)rules["GameSettings.Vehicle_AllowTransportSea"] == flag &&
+                          (string?)rules["GameSettings.Vehicle_AllowTransportSea"] == (enabled ? "0" : "1") &&
                           (string?)rules["GameSettings.Vehicle_AllowCombatLand"] == "1" &&
                           (string?)rules["GameSettings.Vehicle_AllowCombatAir"] == "1", "vehicle categories crossed");
                     Check((string?)rules["GameSettings.Generic_TicketCountScale"] == "180" &&
@@ -253,7 +254,7 @@ internal static partial class Program
         if (scenario == "toggled-booleans")
         {
             foreach (var setting in ServerSettingsCatalog.Supported.Where(setting =>
-                         setting.Kind == ServerSettingValueKind.Boolean && setting.Key != ServerSettingsCatalog.DisablePreRoundKey))
+                         setting.Kind == ServerSettingValueKind.Boolean))
                 profile.SetBoolean(setting, !profile.GetBoolean(setting));
         }
         var expected = profile.Clone();
@@ -274,7 +275,7 @@ internal static partial class Program
                 Check((string?)frame["m_Value"] == expected.FormatRuntimeText(), "sent rules changed for " + scenario);
                 Check(frame["m_TPRulesV1"] is JsonObject snapshot && snapshot.Count == 49 &&
                       (string?)snapshot["GameSettings.Generic_EnableMeleeWeapons"] ==
-                      (expected.GetBoolean(ServerSettingsCatalog.ByKey["SyncedBFSettings.EnableMeleeWeapons"]) ? "1" : "0"),
+                      (expected.GetBoolean(ServerSettingsCatalog.ByKey["GameSettings.Generic_EnableMeleeWeapons"]) ? "1" : "0"),
                       "runtime update and host request disagree");
                 rulesSeen.TrySetResult();
                 await releaseReply.Task.WaitAsync(deadline.Token);
@@ -287,7 +288,7 @@ internal static partial class Program
                 if (scenario == "legacy-melee")
                 {
                     ((JsonObject)reply["settings"]!["official"]!["weapons"]!).Remove("Generic_EnableMeleeWeapons");
-                    reply["settings"]!["weapons"]!["melee"] = true;
+                    reply["settings"]!["weapons"] = new JsonObject { ["melee"] = true };
                 }
                 if (scenario == "different")
                 {

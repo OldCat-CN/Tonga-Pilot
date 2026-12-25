@@ -206,10 +206,8 @@ public sealed class RuntimeSettingsSnapshot
         double percent;
         if (definition.Kind == ServerSettingValueKind.PercentFactor)
         {
-            // Runtime scale fields are factors (1.0 = 100%). Accept values
-            // that are already percentages as well so a future runtime change
-            // does not silently clamp every setting.
-            percent = Math.Abs(number) > 10d ? number : number * 100d;
+            // Native scale nodes always report factors, where 1.0 means 100%.
+            percent = number * 100d;
         }
         else
         {
@@ -245,14 +243,14 @@ public sealed class RuntimeSettingsSnapshot
 
         if (jsonValue.TryGetValue<int>(out var integer))
         {
-            value = integer != 0;
-            return true;
+            value = integer == 1;
+            return integer is 0 or 1;
         }
 
         if (jsonValue.TryGetValue<long>(out var longInteger))
         {
-            value = longInteger != 0;
-            return true;
+            value = longInteger == 1;
+            return longInteger is 0 or 1;
         }
 
         if (jsonValue.TryGetValue<string>(out var text))
@@ -265,8 +263,8 @@ public sealed class RuntimeSettingsSnapshot
 
             if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
             {
-                value = numeric != 0;
-                return true;
+                value = numeric == 1;
+                return numeric is 0 or 1;
             }
         }
 

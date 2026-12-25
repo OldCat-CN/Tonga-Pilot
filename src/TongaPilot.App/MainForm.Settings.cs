@@ -803,6 +803,7 @@ public sealed partial class MainForm
             room.ServerName = imported.ServerName;
             room.MaxPlayers = imported.MaxPlayers;
             room.TickRate = imported.TickRate;
+            room.DisablePreRound = imported.DisablePreRound;
             room.IsSpectator = imported.IsSpectator;
 
             var rules = _serverSettingsProfile.Clone();
@@ -810,8 +811,6 @@ public sealed partial class MainForm
                 imported.TicketCountScale);
             rules.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey],
                 imported.RoundTimeLimit);
-            rules.SetBoolean(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.DisablePreRoundKey],
-                imported.DisablePreRound);
 
             if (File.Exists(_paths.RoomProfilePath))
                 File.Copy(_paths.RoomProfilePath, _paths.RoomProfilePath + ".bak", overwrite: true);

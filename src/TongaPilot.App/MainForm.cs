@@ -166,8 +166,8 @@ public sealed partial class MainForm : Form, ILauncherHost
             _settings.TongaDllPath = _runtimeDllPath;
 
         _log = new LauncherLog(_paths.LauncherLogPath);
-        _roomProfile = LoadRoomProfile();
         _serverSettingsProfile = LoadServerSettingsProfile();
+        _roomProfile = LoadRoomProfile();
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
@@ -1683,6 +1683,9 @@ public sealed partial class MainForm : Form, ILauncherHost
     void ILauncherHost.SaveServerSettingsProfile(ServerSettingsProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        // Persist the room-owned pre-round value before removing its old rule alias.
+        if (_serverSettingsProfile.LegacyDisablePreRound is not null)
+            LauncherRoomProfileStore.Save(_paths.RoomProfilePath, _roomProfile);
         ServerSettingsProfileStore.Save(_paths.ServerSettingsProfilePath, profile);
         _serverSettingsProfile = profile;
     }
@@ -1691,18 +1694,17 @@ public sealed partial class MainForm : Form, ILauncherHost
     {
         try
         {
-            var profile = LauncherRoomProfileStore.Load(_paths.RoomProfilePath);
+            var profile = LauncherRoomProfileStore.Load(_paths.RoomProfilePath, _serverSettingsProfile);
             if (profile is not null)
             {
-                if (!string.IsNullOrWhiteSpace(profile.ServerName))
-                    return profile;
-
-                profile.ServerName = LauncherRoomProfile.CreateDefaultServerName();
+                if (string.IsNullOrWhiteSpace(profile.ServerName))
+                    profile.ServerName = LauncherRoomProfile.CreateDefaultServerName();
                 LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
                 return profile;
             }
 
             var defaults = LauncherRoomProfile.CreateDefault();
+            defaults.DisablePreRound = _serverSettingsProfile.LegacyDisablePreRound ?? defaults.DisablePreRound;
             LauncherRoomProfileStore.Save(_paths.RoomProfilePath, defaults);
             return defaults;
         }
@@ -1726,4 +1728,5 @@ public sealed partial class MainForm : Form, ILauncherHost
             return ServerSettingsProfile.CreateDefault();
         }
     }
+
 }

@@ -15,8 +15,10 @@ from build_lan_runtime import Coff, PE
 
 BASE = 0x180000000
 RUNTIME = Path(__file__).resolve().parents[2] / "runtime/Tonga.dll"
-TARGETS = (0x1409E71C0, 0x140AA4CF0, 0x140AA4F60, 0x140CAE740)
-PREFIXES = ("4057415441574883", "4055535657415441", "4c894c2420535741", "4055535657415648")
+TARGETS = (0x1409E71C0, 0x140AA4CF0, 0x140AA4F60, 0x140CAE740, 0x140AD3230)
+PREFIXES = ("4057415441574883", "4055535657415441", "4c894c2420535741",
+            "4055535657415648", "48895c2418565741")
+EXTRA_PREFIXES = {0x140B2F140: "40555657488bec48"}
 REGISTER, RESOLVE = BASE + 0x2A8E10, BASE + 0x2A8F80
 LOOKUP, SET_BOOL = 0x101000, 0x14056E430
 STOP, STACK = 0x102000, 0x11EFF8
@@ -29,7 +31,15 @@ TYPES = {0x144D77620: (4129, 4132), 0x144D776A0: (4128, 4132),
          0x144E86660: (432, 450), 0x144F41FC0: (450, 450),
          0x144D54B60: (330, 330), 0x144D549E0: (332, 332)}
 VALID_PROPERTY, VALID_VALUE = 0x10D000, 0x10E000
+RULE_PROPERTY, RULE_VALUE = 0x112000, 0x113000
+EQUIPPED_PROPERTY, EQUIPPED_VALUE = 0x114000, 0x115000
 SYNC_CALLERS = (0x140B81A85, 0x140B87F4C, 0x140BD381D, 0x1409B9AD0)
+RULE_LAYOUT = {0x140CA6B2E: 0xEAE28789, 0x140CA6B49: 0xD8,
+               0x140B29453: 0x27952D4A}
+BYTE_LAYOUT = {0x140B29477: 0x38, 0x140B2F18C: 0xFF,
+               0x140B2F18D: 0x50, 0x140B2F18E: 0x70}
+ROOT, SESSION, INFO = 0x116000, 0x117000, 0x118000
+ROOT_GLOBAL, GAME_INFO_CALLER = BASE + 0x7E9670, 0x140B2F18F
 
 
 class RestrictionTests(unittest.TestCase):
@@ -99,6 +109,12 @@ class RestrictionTests(unittest.TestCase):
             self.native_calls += 1
             self.put(VALUE, self.native_selectable, "<B")
             self.put(VALID_VALUE, self.native_valid, "<B")
+            self.put(RULE_VALUE, self.native_rule_locked, "<B")
+            self.put(EQUIPPED_VALUE, self.native_equipped, "<B")
+        elif address == self.stubs[4]:
+            self.info_calls += 1
+            if rdx:
+                cpu.mem_write(rdx, self.native_info)
 
     def setUp(self):
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -113,7 +129,11 @@ class RestrictionTests(unittest.TestCase):
         self.originals, self.assets = {}, {}
         self.asset_rules = {}
         self.rule, self.native_selectable, self.native_valid, self.native_calls = 0, 1, 1, 0
-        self.stubs = [0x103000 + i * 16 for i in range(4)]
+        self.native_rule_locked = 0
+        self.native_equipped = 0
+        self.info_calls = 0
+        self.native_info = bytes(32)
+        self.stubs = [0x103000 + i * 16 for i in range(5)]
         for address in (REGISTER, RESOLVE, LOOKUP, SET_BOOL, *self.stubs):
             self.code(address)
             self.cpu.hook_add(UC_HOOK_CODE, self.on_call, begin=address, end=address)
@@ -121,6 +141,12 @@ class RestrictionTests(unittest.TestCase):
         self.map(0x1409E3BA0)
         for address, prefix in zip(TARGETS, PREFIXES):
             self.code(address, bytes.fromhex(prefix))
+        for address, prefix in EXTRA_PREFIXES.items():
+            self.code(address, bytes.fromhex(prefix))
+        for address, value in RULE_LAYOUT.items():
+            self.put(address, value, "<I")
+        for address, value in BYTE_LAYOUT.items():
+            self.put(address, value, "<B")
         for caller, target in ((0x140AA4DEB, TARGETS[0]), (0x140AA4E70, TARGETS[0]),
                                (0x140AA50D4, TARGETS[0]), (0x140B81A85, TARGETS[1]),
                                *((caller, TARGETS[1]) for caller in SYNC_CALLERS[1:]),
@@ -148,7 +174,14 @@ class RestrictionTests(unittest.TestCase):
         self.put(PROPERTY + 0x38, VALUE)
         self.put(ENTITY + 0xA8, VALID_PROPERTY)
         self.put(VALID_PROPERTY + 0x38, VALID_VALUE)
+        self.put(ENTITY + 0xD8, RULE_PROPERTY)
+        self.put(RULE_PROPERTY + 0x38, RULE_VALUE)
+        self.put(ENTITY + 0xB8, EQUIPPED_PROPERTY)
+        self.put(EQUIPPED_PROPERTY + 0x38, EQUIPPED_VALUE)
         self.put(0x144669308, 0)
+        self.put(ROOT_GLOBAL, ROOT)
+        self.put(ROOT + 0x58, SESSION)
+        self.put(ROOT + 0x90, 4, "<I")
 
     def roster(self):
         before = bytes(self.cpu.mem_read(ENTITY, 0x100))
@@ -178,6 +211,34 @@ class RestrictionTests(unittest.TestCase):
         self.call(self.install, 1, 2)
         self.assertEqual(self.registrations, [(1, 2)])
 
+    def test_registration_rule_output_guard(self):
+        # Restore guarded entries after the fixture has installed its jumps.
+        for address, prefix in zip(TARGETS, PREFIXES):
+            self.code(address, bytes.fromhex(prefix))
+        for address, value in RULE_LAYOUT.items():
+            self.put(address, value ^ 1, "<I")
+            self.registrations.clear()
+            self.call(self.install, 1, 2)
+            self.assertEqual(self.registrations, [(1, 2)])
+            self.put(address, value, "<I")
+
+    def test_registration_game_info_layout_guard(self):
+        for address, prefix in zip(TARGETS, PREFIXES):
+            self.code(address, bytes.fromhex(prefix))
+        for address, value in BYTE_LAYOUT.items():
+            with self.subTest(address=hex(address)):
+                self.put(address, value ^ 1, "<B")
+                self.registrations.clear()
+                self.call(self.install, 1, 2)
+                self.assertEqual(self.registrations, [(1, 2)])
+                self.put(address, value, "<B")
+        for address, prefix in EXTRA_PREFIXES.items():
+            self.code(address, b"\0" * 8)
+            self.registrations.clear()
+            self.call(self.install, 1, 2)
+            self.assertEqual(self.registrations, [(1, 2)])
+            self.code(address, bytes.fromhex(prefix))
+
     def test_only_native_removal_checks_promote_forbidden(self):
         for result in (0, 1, 2, 3):
             self.rule = result
@@ -186,17 +247,20 @@ class RestrictionTests(unittest.TestCase):
                     expected = 2 if result == 1 and caller in (0x140AA4DEB, 0x140AA4E70, 0x140AA50D4) else result
                     self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET, caller=caller), expected)
 
-    def test_infantry_deployment_removes_disabled(self):
-        args = (1, 2, 3, 4, 1, 0)
+    def test_infantry_deployment_preserves_disabled_for_native_rejection(self):
+        args = (1, 2, 3, 4, 1, 1)
         self.assertEqual(self.call(self.hooks[TARGETS[1]], *args, caller=0x140B81A85), 0x987654321)
-        self.assertEqual(self.forwarded, [[1, 2, 3, 4, 1, 1]])
+        self.assertEqual(self.forwarded, [[1, 2, 3, 4, 1, 0]])
 
-    def test_all_network_loadout_syncs_remove_disabled(self):
+    def test_all_infantry_network_loadout_syncs_preserve_disabled(self):
         for caller in SYNC_CALLERS:
-            self.call(self.hooks[TARGETS[1]], 1, 2, 3, 4, 0, 0, caller=caller)
-            self.assertEqual(self.forwarded[-1], [1, 2, 3, 4, 0, 1])
+            for flag in (0, 1):
+                self.call(self.hooks[TARGETS[1]], 1, 2, 3, 4, 0, flag, caller=caller)
+                self.assertEqual(self.forwarded[-1], [1, 2, 3, 4, 0, 0])
 
     def test_each_network_callsite_is_guarded(self):
+        for address, prefix in zip(TARGETS, PREFIXES):
+            self.code(address, bytes.fromhex(prefix))
         for caller in SYNC_CALLERS[1:]:
             with self.subTest(caller=hex(caller)):
                 original = bytes(self.cpu.mem_read(caller - 5, 5))
@@ -227,8 +291,9 @@ class RestrictionTests(unittest.TestCase):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38, 4131)
         self.rule = 1
         self.assertEqual(self.roster(), 0)
-        self.assertEqual(self.writes, [(ENTITY + 0xA8, 0), (ENTITY + 0xB0, 0)])
-        self.assertEqual(self.get(VALID_VALUE, "<B"), 0)
+        self.assertEqual(self.writes, [(ENTITY + 0xD8, 1), (ENTITY + 0xB0, 0)])
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 1)
+        self.assertEqual(self.get(RULE_VALUE, "<B"), 1)
 
     def test_forbidden_gadget_selection(self):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38, 4132)
@@ -312,13 +377,14 @@ class RestrictionTests(unittest.TestCase):
         self.put(0x14464C1F0, 0)
         self.assertEqual(self.roster(), 1)
 
-    def test_missing_selection_output_still_updates_validity(self):
+    def test_missing_selection_output_still_publishes_rule_lock(self):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38)
         self.rule = 1
         self.put(ENTITY + 0xB0, 0)
         self.assertEqual(self.roster(), 1)
-        self.assertEqual(self.writes, [(ENTITY + 0xA8, 0)])
-        self.assertEqual(self.get(VALID_VALUE, "<B"), 0)
+        self.assertEqual(self.writes, [(ENTITY + 0xD8, 1)])
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 1)
+        self.assertEqual(self.get(RULE_VALUE, "<B"), 1)
 
     def test_plain_unlock_and_weapon_unlock_use_base_range(self):
         for class_id in (432, 439, 446, 449, 450):
@@ -328,11 +394,50 @@ class RestrictionTests(unittest.TestCase):
             self.native_calls = 0
             self.assertEqual(self.roster(), 0)
 
-    def test_equipped_forbidden_item_invalidates_validity_too(self):
+    def test_equipped_forbidden_item_publishes_rule_lock_without_hiding(self):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38)
         self.rule, self.native_selectable = 1, 0
+        self.native_equipped = 1
+        self.assertEqual(self.roster(), 0)
+        self.assertEqual(self.get(VALID_VALUE, "<B"), 1)
+        self.assertEqual(self.get(RULE_VALUE, "<B"), 1)
+        self.assertEqual(self.get(EQUIPPED_VALUE, "<B"), 1)
+
+    def test_other_lock_and_purchase_outputs_remain_unchanged(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38)
+        self.rule = 1
+        values = []
+        for i, offset in enumerate((0xC0, 0xC8, 0xD0, 0xE0, 0xE8, 0xF0)):
+            prop, value = 0x116000 + i * 0x80, 0x117000 + i * 8
+            self.put(ENTITY + offset, prop)
+            self.put(prop + 0x38, value)
+            self.put(value, 0x51 + i, "<B")
+            values.append((value, 0x51 + i))
+        self.assertEqual(self.roster(), 0)
+        for address, expected in values:
+            self.assertEqual(self.get(address, "<B"), expected)
+        self.assertEqual(self.writes, [(ENTITY + 0xD8, 1), (ENTITY + 0xB0, 0)])
+
+    def test_native_unavailable_item_stays_unavailable(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38)
+        self.rule, self.native_valid = 1, 0
         self.assertEqual(self.roster(), 0)
         self.assertEqual(self.get(VALID_VALUE, "<B"), 0)
+        self.assertEqual(self.get(RULE_VALUE, "<B"), 1)
+
+    def test_missing_rule_output_still_prevents_selection(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38)
+        self.rule = 1
+        self.put(ENTITY + 0xD8, 0)
+        self.assertEqual(self.roster(), 0)
+        self.assertEqual(self.writes, [(ENTITY + 0xB0, 0)])
+
+    def test_native_rule_lock_is_preserved_for_other_reasons(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38)
+        self.native_rule_locked, self.native_selectable = 1, 0
+        self.assertEqual(self.roster(), 0)
+        self.assertEqual(self.get(RULE_VALUE, "<B"), 1)
+        self.assertFalse(self.writes)
 
     def test_reenabled_item_restores_native_validity(self):
         self.equipment(0x144D77620, 0x144F41FC0, 0x38)
@@ -341,6 +446,7 @@ class RestrictionTests(unittest.TestCase):
         self.rule, self.native_calls = 0, 0
         self.assertEqual(self.roster(), 1)
         self.assertEqual(self.get(VALID_VALUE, "<B"), 1)
+        self.assertEqual(self.get(RULE_VALUE, "<B"), 0)
 
     def weapon_class(self):
         self.typed(ITEM, 0x144D776A0)
@@ -426,13 +532,62 @@ class RestrictionTests(unittest.TestCase):
         self.cpu.mem_write(SYNCED + 0x111, b"\0" * 5)
         self.assertEqual(self.roster(), 1)
 
+    def test_game_info_enables_only_the_native_presentation_input(self):
+        self.native_info = bytes([0]) + bytes(range(1, 32))
+        before_root = bytes(self.cpu.mem_read(ROOT, 0x100))
+        self.call(self.hooks[TARGETS[4]], 0x1234, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(bytes(self.cpu.mem_read(INFO, 32)), b"\x01" + self.native_info[1:])
+        self.assertEqual(bytes(self.cpu.mem_read(ROOT, 0x100)), before_root)
+        self.assertEqual(self.info_calls, 1)
+        self.assertFalse(self.writes, "native update owns publication")
+
+    def test_game_info_session_state_boundaries(self):
+        for state in (*range(19), 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF):
+            with self.subTest(state=state):
+                self.put(ROOT + 0x90, state, "<I")
+                self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
+                self.assertEqual(self.get(INFO, "<B"), int(4 <= state < 17))
+
+    def test_game_info_missing_runtime_or_session_preserves_native_input(self):
+        for address, value in ((ROOT_GLOBAL, ROOT), (ROOT + 0x58, SESSION)):
+            with self.subTest(address=hex(address)):
+                self.put(address, 0)
+                self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
+                self.assertEqual(self.get(INFO, "<B"), 0)
+                self.put(address, value)
+
+    def test_game_info_other_callers_and_native_true_are_preserved(self):
+        for caller in (STOP, GAME_INFO_CALLER + 1):
+            self.call(self.hooks[TARGETS[4]], 1, INFO, caller=caller)
+            self.assertEqual(self.get(INFO, "<B"), 0)
+        self.native_info = bytes([1]) + bytes(31)
+        self.put(ROOT + 0x90, 17, "<I")
+        self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.get(INFO, "<B"), 1)
+
+    def test_game_info_ending_session_restores_native_input(self):
+        self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.get(INFO, "<B"), 1)
+        self.put(ROOT + 0x58, 0)
+        self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.get(INFO, "<B"), 0)
+
+    def test_game_info_null_output_and_recursive_original_are_safe(self):
+        self.call(self.hooks[TARGETS[4]], 1, 0, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.info_calls, 1)
+        self.originals[self.hooks[TARGETS[4]]] = self.hooks[TARGETS[4]]
+        self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.info_calls, 1)
+
     def test_missing_originals_do_not_recurse(self):
         self.originals.clear()
         self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET), 1)
         self.assertEqual(self.call(self.hooks[TARGETS[1]], 1, 2, 3, 4, 0, 0), 0)
         self.assertEqual(self.call(self.hooks[TARGETS[2]], 1, 2, 3, 4, 5, 0, 0), 0)
         self.call(self.hooks[TARGETS[3]], ENTITY)
+        self.call(self.hooks[TARGETS[4]], 1, INFO, caller=GAME_INFO_CALLER)
         self.assertEqual(self.native_calls, 0)
+        self.assertEqual(self.info_calls, 0)
         self.assertFalse(self.writes)
 
 

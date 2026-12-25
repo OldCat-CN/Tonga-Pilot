@@ -124,5 +124,13 @@
   "常规小队部署尝试概率，中点为 50%。需要安全队友或信标，紧急部署另有保底规则。": "Probability of an ordinary squad-deploy attempt. Midpoint is 50%. Requires a safe teammate or beacon. Emergency deployment has separate fallbacks.",
   "左端步兵停步还击，中点争夺目标，右端游走。脱离水面、返回战区和已进入载具另有规则。": "Left stops on-foot movement while allowing fire, center plays objectives, right roams. Water escape, combat-area recovery and occupied vehicles have separate rules.",
   "尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。": "Live values have not been read. They are read automatically in a hosted match. Confirm to apply your edits.",
-  "已同步局内当前值，尚未应用的分队草稿已保留。": "Live values synchronized. Unapplied team drafts have been preserved."
+  "已同步局内当前值，尚未应用的分队草稿已保留。": "Live values synchronized. Unapplied team drafts have been preserved.",
+  "空中战斗载具": "Combat Air Vehicles",
+  "地面战斗载具": "Combat Land Vehicles",
+  "水上战斗载具": "Combat Sea Vehicles",
+  "陆上运输载具": "Land Transport Vehicles",
+  "水上运输载具": "Sea Transport Vehicles",
+  "载具重生时间": "Vehicle Respawn Time",
+  "运行时已读取 {0}/49 项，已读取值与本地一致（{1:HH:mm:ss}）": "Runtime readback {0}/49 fields, available values match saved settings ({1:HH:mm:ss})",
+  "运行时已读取 {0}/49 项，{1} 项与本地不同，涉及 {2}（{3:HH:mm:ss}）": "Runtime readback {0}/49 fields, {1} differ from saved settings, including {2} ({3:HH:mm:ss})"
 }

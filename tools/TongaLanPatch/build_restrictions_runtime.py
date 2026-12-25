@@ -42,7 +42,8 @@ def build(base: Path, output: Path, compiler: str):
     for index in layouts:
         if any(kind != 4 for _, _, kind in coff.sections[index]["relocations"]):
             raise ValueError("Payload must use only RIP-relative relocations")
-    linked = coff.link(layouts, {"register_hook": REGISTER, "resolve_original": 0x2A8F80})
+    linked = coff.link(layouts, {"register_hook": REGISTER, "resolve_original": 0x2A8F80,
+                                "root": 0x7E9670})
     raw_size = align(size, 0x200)
     data.extend(b"\0" * (section["ptr"] + raw_size - len(data)))
     for index, content in linked.items():

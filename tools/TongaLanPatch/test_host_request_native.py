@@ -141,6 +141,19 @@ class Request(Host):
         batch = self.export(INITIAL_EXPORT)
         assert batch["Generic_TicketCountScale"] == 0 and batch["Generic_RoundTimeLimit"] == 500
         print("PASS string validation rejects invalid flags and ranges, accepts numeric boundaries")
+        for name, kind in self.fields:
+            if kind not in ("FACTOR", "PERCENT"):
+                continue
+            for value in (0, 1, 500 if kind == "PERCENT" else 300):
+                self.request(replacements={"GameSettings." + name: str(value)})
+                batch = self.export(INITIAL_EXPORT)
+                for other, other_kind in self.fields:
+                    expected = value if other == name else 450 if other_kind == "PERCENT" else 180
+                    if other_kind in ("FACTOR", "PERCENT"):
+                        expected = expected if other_kind == "PERCENT" else expected / 100
+                        assert abs(batch[other] - expected) < 0.00001, (name, value, other)
+                assert batch[MELEE] == batch[ASSAULT] == 1
+        print("PASS all five native numeric fields independently accept zero, one and maximum percentages")
 
 
 if __name__ == "__main__":

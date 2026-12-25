@@ -78,8 +78,9 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 版本号变化时同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
 - README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”，不记录待验证、未验证或需要用户进一步验证的事项。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
-- `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准），且只维护 `docs/releases/版本更新说明.md` 一个文件：顶部索引表只列已发布 release 并链接到文内对应的版本标题，下方按版本倒序汇总每个 release 的完整更新说明。不要为单个 release 另建 `docs/releases/v<version>.md`。未发布的开发版本不得写入版本更新说明，也不得在 `docs/releases/` 下创建 `v<version>.md`；开发过程与验证记录统一写入 `docs/development/开发版本更新说明.md`。
-- 汇总文件中每个 release 章节的内容即该版本的 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠，标题只在章节顶部写一次。发布时把当前版本章节提取为单独的临时说明文件（不入库），通过 `scripts/package-release.ps1 -NotesPath` 传入；脚本按标记拆出中英文写入清单的 `notesI18n`，并为缺少标题的语言段自动补上 `# Tonga-Pilot <version>`，不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
+- `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准）：每个 release 保留独立的 `docs/releases/v<version>.md`，正文为完整、可直接作为该版本 GitHub Release 说明的中英文 Markdown；`docs/releases/版本更新说明.md` 同时保留顶部索引（链接到各独立说明文件）和下方按版本倒序的完整汇总章节。独立文件与汇总章节必须保持一致。未发布的开发版本不得在 `docs/releases/` 下创建 `v<version>.md` 或写入版本更新说明；开发过程与验证记录统一写入 `docs/development/开发版本更新说明.md`。
+- 单个 `docs/releases/v<version>.md` 即该版本的 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠，标题只在顶部写一次。发布时直接通过 `scripts/package-release.ps1 -NotesPath docs/releases/v<version>.md` 传入，或省略 `-NotesPath` 让脚本默认读取当前版本的独立说明文件；脚本直接从该文件按标记拆出中英文写入清单的 `notesI18n`，并为缺少标题的语言段自动补上 `# Tonga-Pilot <version>`，不从汇总文件中截取，也不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
+- 玩家向发布说明（各版本独立文件及汇总章节）必须面向用户、简洁易读：只写玩家能感知的功能、行为变化、修复和使用注意事项，不写实现方式、内部字段/函数/协议/状态机、代码或测试细节；开发验证、补丁原理和排障记录留在 `docs/development/` 或设计文档中。
 - 更新清单当前发布 `schemaVersion` 1：保留待删除的兼容字段 `notes`（简体中文），同时写入 `notesI18n`。1.5.0 起把 `schemaVersion` 升到 2，删除 `notes`，只保留 `notesI18n`；当前启动器同时接受 schema 1 和 2。
 
 ## 提交、推送与 PR
@@ -95,7 +96,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 
 - `README.md` 面向玩家，说明能做什么、怎么用、当前 release 有什么以及如何从源码生成产物；不写实现细节、内部协议、测试桩或 CI 配置，并保持现有章节结构。
 - 当前设计、协议、页面与运行时约束放在 `docs/`；历史过程、版本实施记录和验证日志放在 `docs/development/`，不要写进 README。
-- 新增或修改玩家可见功能时，同步更新 `README.md`、`README.en.md` 和 `docs/development/开发版本更新说明.md`；仅文档或内部改动不更新 README。`docs/releases/版本更新说明.md` 只在对应版本正式发布为 release 时更新，开发阶段不创建、不预写。
+- 新增或修改玩家可见功能时，同步更新 `README.md`、`README.en.md` 和 `docs/development/开发版本更新说明.md`；仅文档或内部改动不更新 README。`docs/releases/` 下的独立版本说明和 `版本更新说明.md` 只在对应版本正式发布为 release 时更新，开发阶段不创建、不预写。
 - 文档中的代码路径使用相对链接，不写本机绝对路径、密码、令牌或个人目录内容。
 - 文档不记录待验证、未验证、待实测、需用户进一步验证等遗留验证事项，也不保留“未验证项/待验证项”清单。文档只描述已实现行为、已确认约束和已完成的验证结论。
 - 修改代码后如存在需要用户进行的端到端验证或进一步验证内容，只在修改完成后的回复中说明，由用户验证并反馈；不要写入 README、`docs/`、`runtime/`、`tools/`、`scripts/`、`docs/development/` 或任何其他 `*.md` 文档。

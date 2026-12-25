@@ -16,8 +16,6 @@ internal sealed class OnlineHostPage : AppPage
     private ServerSettingsPanel _serverSettings = null!;
     private UiCheckBox _saveToConfig = null!;
     private Button _startButton = null!;
-    private Button _updateButton = null!;
-    private Button _restartButton = null!;
     private Button _saveConfigButton = null!;
     private bool _languageDirty;
 
@@ -214,15 +212,9 @@ internal sealed class OnlineHostPage : AppPage
         };
         _startButton = UiFactory.MakeActionButton("创建在线对战");
         _startButton.Click += async (_, _) => await StartHostAsync();
-        _updateButton = UiFactory.MakeSmallButton("更新运行中设置");
-        _updateButton.Click += async (_, _) => await UpdateHostAsync();
-        _restartButton = UiFactory.MakeSmallButton("重启当前回合");
-        _restartButton.Click += async (_, _) => await RestartRoundAsync();
         _saveConfigButton = UiFactory.MakeSmallButton("保存为房间默认设置");
         _saveConfigButton.Click += (_, _) => SaveHostSettingsToRoomProfile(showSuccess: true);
         buttons.Controls.Add(_startButton);
-        buttons.Controls.Add(_updateButton);
-        buttons.Controls.Add(_restartButton);
         buttons.Controls.Add(_saveConfigButton);
         layout.Controls.Add(buttons, 0, row);
         layout.SetColumnSpan(buttons, 2);
@@ -230,7 +222,7 @@ internal sealed class OnlineHostPage : AppPage
 
         var warning = new Label
         {
-            Text = "创建或更新会切换当前 BFV 会话。地图路径和模式须与当前 TONGA 运行时兼容。",
+            Text = "创建会切换当前 BFV 会话。开服后的更新和重启操作位于房间控制页。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             Margin = new Padding(0, 12, 0, 8)
@@ -293,6 +285,8 @@ internal sealed class OnlineHostPage : AppPage
         catch (Exception ex)
         {
             Host.Log.Error("Could not save room defaults: " + ex.Message);
+            if (!showSuccess)
+                throw;
             if (showSuccess)
             {
                 UiMessageBox.Show(View, Loc.T("无法保存配置，请检查文件权限后重试。"),
@@ -301,89 +295,10 @@ internal sealed class OnlineHostPage : AppPage
         }
     }
 
-    private void SaveAppliedRules(HostSettings host)
-    {
-        try
-        {
-            var rules = Host.ServerSettingsProfile.Clone();
-            HostSettingsRuleSync.ApplyHostToRules(host, rules);
-            Host.SaveServerSettingsProfile(rules);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Warn("Could not save the applied rule values: " + ex.Message);
-        }
-    }
-
-    private async Task UpdateHostAsync()
-    {
-        var host = ReadSettings(out var error);
-        if (host is null || error is not null)
-        {
-            UiMessageBox.Show(View, error ?? Loc.T("主机设置无效。"), Loc.T("更新主机设置"),
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        if (UiMessageBox.Show(View,
-                Loc.T("将把当前设置发送到正在运行的主机。"),
-                Loc.T("更新设置"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        try
-        {
-            if (_saveToConfig.Checked)
-                SaveHostSettingsToRoomProfile(showSuccess: false);
-            await Host.SendRconAsync(RconCommands.UpdateServer(host), Host.Lifetime);
-            SaveAppliedRules(host);
-            Host.Log.Info($"Server update command sent: name='{host.ServerName}', maxPlayers={host.MaxPlayers}, " +
-                          $"ticketCount={host.TicketCountScale}, roundTime={host.RoundTimeLimit}, " +
-                          $"disablePreRound={host.DisablePreRound}.");
-            Host.RoomSession.SetHosting(host);
-            Host.Navigate(PageIds.RoomConsole);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the server update command: " + ex.Message);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("更新设置"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
-    private async Task RestartRoundAsync()
-    {
-        if (UiMessageBox.Show(View, Loc.T("重启当前回合？"), Loc.T("重启回合"),
-                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        try
-        {
-            await Host.SendRconAsync(RconCommands.RestartRound(), Host.Lifetime);
-            Host.Log.Info("Restart-round command sent.");
-            Host.Navigate(Host.RoomSession.Current is not null
-                ? PageIds.RoomConsole
-                : PageIds.Console);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the restart-round command: " + ex.Message);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("重启回合"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-    }
-
     private async Task StartHostAsync()
     {
+        if (!_startButton.Enabled)
+            return;
         var host = ReadSettings(out var error);
         if (host is null || error is not null)
         {
@@ -402,27 +317,33 @@ internal sealed class OnlineHostPage : AppPage
         if (!await Host.EnsureRuntimeAsync())
             return;
 
+        _startButton.Enabled = false;
         try
         {
             if (_saveToConfig.Checked)
                 SaveHostSettingsToRoomProfile(showSuccess: false);
 
-            Host.RoomRoster.Clear();
-            await Host.SendRconAsync(RconCommands.Server(host), Host.Lifetime);
-            if (!await _serverSettings.ApplyForHostStartAsync(host))
-                Host.Log.Warn("Initial server rules were not sent; the room was still created.");
+            var result = await _serverSettings.StartHostAsync(host, Host.RoomRoster.Clear);
+            if (!Host.IsFeatureUiShown || !Host.IsRconAuthenticated)
+                return;
             Host.Log.Info($"Server command sent: name='{host.ServerName}', level='{host.Level}', " +
                           $"mode='{host.Mode}', maxPlayers={host.MaxPlayers}, ticketCount={host.TicketCountScale}, " +
                           $"roundTime={host.RoundTimeLimit}, tickrate={host.TickRate}, " +
                           $"disablePreRound={host.DisablePreRound}.");
             Host.RoomSession.SetHosting(host);
             Host.Navigate(PageIds.RoomConsole);
+            HostStartFeedback.ShowRulesFailure(View, Host, result);
         }
         catch (Exception ex)
         {
             Host.Log.Error("Could not send the server command: " + ex.Message);
             UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
                 Loc.T("启动在线对战"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        finally
+        {
+            if (!View.IsDisposed)
+                _startButton.Enabled = true;
         }
     }
 }

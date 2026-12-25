@@ -1,13 +1,29 @@
-# 随附 Bot 插件与更新来源
+# 随附 Bot 插件与上游来源
 
-用户可从 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 分支获取源码。随附纯上游基线最初对应提交 `01304ca2a5b014244a95e9f971097a87c18716ac`，保存在 `Tonga-Bots-base`。运行时更新后，`upstream-base.json` 同时记录可验证的上游提交号和纯上游源码 SHA-256 快照；无法解析提交号的分支回退只记录快照，不虚构提交。
+纯上游基线 `Tonga-Bots-base` 对应 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 提交 `01304ca2a5b014244a95e9f971097a87c18716ac`。`upstream-base.json` 记录提交与源码 SHA-256 快照。基线保留上游插件文件，排除 Git/GitHub 仓库管理文件，换行格式不参与上游一致性比较。
 
-随附的运行版本以 MarneBF 上游为基础，并保留了 [mkswel/Tonga-Bots-pro](https://github.com/mkswel/Tonga-Bots-pro) `Instruction-1` 提交 `ab8de01d07cd054d330bb85316d1d97054161798` 的 Bot 决策改动和本项目集成。两个仓库有共同历史，合并源码时对战斗交火与掩体两处重叠改动进行了手工组合，并运行所有随附 Lua 离线测试。
+## 随附集成范围
 
-启动器集成新增 `Server/LauncherBridge.lua`，并由 `Server/init.lua` 安装。它只经 TONGA 当前插件的本机 `data` 目录读写请求，不新增监听端口。桥接支持行为参数读取与应用、按数量和阵营增减 Bot，并兼容旧版查询名单和按 ID 移除。Bot 行为修改沿用 `Commands.SaveBehavior()` 写入插件自身设置。
+运行目录 `Tonga-Bots` 在纯上游基线上增加行为参数、`!bots behavior` 指令、启动器滑块与本机文件桥接，以及房间新增/移除 Bot 的调用适配。16 项倾向默认 50，对应中性调节量 0，距离及时间倍数默认 1，人数增量默认 0。4 项原有配置保留各自单位和模式覆盖规则。
 
-启动页显示本机安装清单中的上游提交和远端最新提交，打开时自动检查，也可手动检查。缺少清单的旧版随附安装若源码与本仓库随附插件一致，会推断显示随附 `upstream-base.json` 中的提交；配置、data、测试、清单和换行差异不参与比较，且不修改游戏目录。“设置与诊断”的人机仓库默认为本仓库，可替换为其他 GitHub/CNB HTTPS 仓库（固定 `main`）；官方默认来源保留 CNB 镜像，自定义仓库只使用填写的来源。联网更新通过配置仓库的 Git 引用发现解析 `main` 提交，再下载该提交对应的不可变归档；不请求 GitHub REST API。下载时报告真实字节进度，随后校验 ZIP 路径与插件结构，按纯上游文件内容计算 SHA-256 快照，再与纯上游基线、当前集成源码做三方合并。冲突时保留原文件。成功后将集成版部署至游戏实例，写入包含提交和快照的 `TongaPilot-install.json`，保留既有 `Shared/Config.lua`、`data` 和 modlist 中的其他项目。安装/更新确认框可随时选择“使用随附版”，直接部署启动器随附的集成插件，不联网但可能落后于最新提交；已是最新时仍可进入确认框重装或修复。无法读取提交号时仍可下载分支归档，但安装身份不含提交。纯上游目录 `Tonga-Bots-base` 是三方合并必需基线，发布物必须与 `Tonga-Bots` 一同携带；`upstream-base.json` 的快照哈希不能代替基线文件。卸载需要完全退出游戏并确认：活动插件目录和原始 modlist 移入 `.Tonga-Bots-backups`，`modlist.txt` 中的全部 `Tonga-Bots` 行被移除，其他条目与注释保持不变。
+寻路器 `Server/Movement/Navigator.lua` 和感知模块 `Server/Combat/Perception.lua` 保持上游源码。战斗、旗点分配、占领保持、部署与自动补员沿用原流程。参数只作用于既有决策的阈值、概率、距离、人数及等待时间。当前集成不增加普通步兵主动接敌、共享热点追逐、敌后规划、额外寻路恢复、固定占领超时或最终停止输入策略。
 
-**许可说明**：本仓库及其 **[GNU GPL v3.0](LICENSE)** 许可不自动授予 Bot 插件源码许可。检查时 MarneBF/Tonga-Bots 与 mkswel/Tonga-Bots-pro 均未提供独立 LICENSE 文件。
+小队部署保留上游前线压力对基础概率的提高。空降守方保留固定 25 秒倒地等待，最终决战保留不主动放弃。手动增减覆盖本局自动人数目标。新增复用原有队列，移除复用原有单个 Bot 删除逻辑，再按当前有效 Bot、已加载真人及待加入名额重设两队维持目标，取消未完成的开局填充。原有真人腾位和按新目标补员继续运行，换图后恢复配置中的自动人数。
 
-`scripts/vendor-bots.py` 是早期开发辅助脚本，直接复制源码会覆盖桥接集成，不应用于升级。运行时更新逻辑由 `BotPluginRepository`、`BotPluginUpdater` 和 `BotPluginInstaller` 实现，随附版部署与联网方式共用安装、备份、配置保留和身份清单校验；仓库地址解析、提交发现、固定提交下载、下载进度、分支回退、安装身份清单、合并算法、归档穿越、卸载备份、modlist 清理和保留行为桥接均纳入 Core 离线测试。
+`Server/LauncherBridge.lua` 由 `Server/init.lua` 安装，只使用当前插件的本机 `data` 目录，不增加监听端口。桥接负责参数回读、验证、保存与上述数量接口调用。参数写入沿用 `Commands.SaveBehavior()`。新版启动器每次启动后通过本机会话标记恢复全部 20 项上游默认值并清除两队覆盖，同次启动期间的已应用调整跨对局和插件重载保留。该流程不改变其他配置及 Bot 人数目标。完整参数及交互边界见 [Bot 行为控制](../docs/Bot行为控制.md)。
+
+## 更新与安装
+
+启动页 BOT PLUGIN 的“基线”与“检查更新”面向启动器目录 `bots/Tonga-Bots-base`，检查仓库、`main` 提交和本地源码快照，与游戏中是否安装插件独立。
+
+- 联网安装/更新先检查本地基线，未达到远端最新提交或本地快照不完整时下载固定提交归档并更新纯上游目录，再生成集成版并安装到游戏实例 `plugins/Tonga-Bots`。最新且快照完整时跳过下载。提交发现失败时中止。
+- “使用随附版”跳过联网检查，直接从本地完整基线生成集成版，再安装。
+- 生成只使用 [BotPluginAdapter](../src/TongaPilot.Core/BotPluginAdapter.cs) 与嵌入式 [adaptation.json](../src/TongaPilot.Core/BotIntegration/adaptation.json)、`Behavior.lua`、`LauncherBridge.lua`。固定定义包含三类功能，旧 `Tonga-Bots` 中的额外 AI 代码不会被合并保留。29 个原有 Lua 文件接受 155 处唯一上下文编辑，2 个新模块处理行为参数和本机桥接，其他上游源码及 README 保持原样。
+- 适配不兼容时保留旧集成版和已安装插件，已经刷新的纯上游基线继续保留。生成源码通过 `TongaPilot-source.json` 记录并校验自身身份，避免把新基线提交误记到旧集成版。
+- 安装保留既有 `Shared/Config.lua`、`data` 和其他 modlist 条目，备份旧插件及清单。卸载仍需退出游戏并确认，备份后移除插件登记。
+
+发布物包含基线与生成版，元数据快照将文本 CRLF/LF 统一为 LF 计算，避免 Git 换行设置影响完整性比较。直接覆盖上游算法的旧开发脚本和运行时三方合并已经移除。Lua 核对与模拟测试位于 `tests/TongaBots`，检查入口为 `scripts/check-bots.py`，均不重写上游算法。随附生成版可通过离线测试运行器的 `--generate-bot-bundle` 入口重新生成。
+
+## 许可说明
+
+本仓库的 [GNU GPL v3.0](LICENSE) 不自动授予 Bot 插件源码许可。检查时 MarneBF/Tonga-Bots 未提供独立 LICENSE 文件。

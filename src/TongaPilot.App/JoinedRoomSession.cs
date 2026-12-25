@@ -6,7 +6,7 @@ namespace TongaPilot;
 internal enum JoinedRoomState
 {
     Joining,
-    InRoom,
+    JoinRequested,
     Leaving
 }
 
@@ -46,12 +46,32 @@ internal sealed class JoinedRoomSession
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    public void MarkInRoom()
+    public void MarkJoinRequested()
     {
-        if (Current is null || Current.State == JoinedRoomState.InRoom)
+        if (Current is null || Current.State != JoinedRoomState.Joining)
             return;
 
-        Current = Current with { State = JoinedRoomState.InRoom };
+        Current = Current with { State = JoinedRoomState.JoinRequested };
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void RefreshDirectoryInfo(ServerInfo server)
+    {
+        ArgumentNullException.ThrowIfNull(server);
+        if (Current is null || Current.RoomId != server.Id)
+            return;
+
+        var updated = Current with
+        {
+            Name = server.Name,
+            Level = server.MapName,
+            Mode = server.GameMode,
+            EndpointIp = server.EndpointIp,
+            EndpointPort = server.EndpointPort
+        };
+        if (updated == Current)
+            return;
+        Current = updated;
         Changed?.Invoke(this, EventArgs.Empty);
     }
 

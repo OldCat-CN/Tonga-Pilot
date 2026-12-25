@@ -1,0 +1,200 @@
+local no = function() end
+local function makeManager(team1Humans, team2Humans, source)
+    local config = assert(loadstring(sources.Config, "Config"))()
+    config.SummaryPeriod = math.huge
+    local clock = { now = 0, TickRate = function() return 30 end }
+    function clock.Advance(dt) clock.now += dt end
+    local players, nextId = {}, 0
+    local function addHuman(team)
+        nextId += 1
+        table.insert(players, { id = nextId, name = "Human-" .. nextId, teamId = team, squadId = 0,
+            onlineId = nextId, isValid = true, soldier = {} })
+        return players[#players]
+    end
+    for _ = 1, team1Humans or 0 do addHuman(1) end
+    for _ = 1, team2Humans or 0 do addHuman(2) end
+
+    local playerManager = {
+        GetPlayers = function() return players end,
+        GetPlayersByTeam = function(_, team)
+            local result = {}
+            for _, player in ipairs(players) do
+                if player.teamId == team and player.isValid then table.insert(result, player) end
+            end
+            return result
+        end,
+        CreatePlayer = function(_, name, team)
+            nextId += 1
+            local player = { id = nextId, name = name, teamId = team, squadId = 0, onlineId = 0, isValid = true }
+            function player:SetSquad(squad) self.squadId = squad end
+            function player:SetSquadLeader(leader) self.isSquadLeader = leader end
+            table.insert(players, player)
+            return player
+        end,
+        DeletePlayer = function(_, player)
+            player.isValid = false
+            for index = #players, 1, -1 do
+                if players[index] == player then table.remove(players, index) end
+            end
+            return true
+        end,
+    }
+    local botNames = 0
+    local stubs = {
+        Behavior = { For = function() return { respawn = config.RespawnDelay, giveup = config.GiveUpSeconds } end },
+        Clock = clock,
+        Perf = { Start = no, Stop = no },
+        Governor = { FarThinkEvery = function() return 1 end, Update = no },
+        Perception = { Snapshot = function() return {} end, Find = no, Downed = no },
+        Heat = { Update = no }, NavMapExport = { Update = no },
+        LocalNav = { UpdateAliveGrid = no }, ShotTracer = { Update = no },
+        Log = { Warn = no, Limited = no, Notice = no, Info = no },
+        Stats = { Add = no, Reset = no },
+        PlaneRecorder = { Reset = no }, AntiTank = { Reset = no },
+        BotSpawner = {}, Mcoms = { Teams = function() return 1 end },
+        Bot = { new = function(player)
+            return { player = player, name = player.name, Soldier = function() return {} end,
+                Update = no, IsCalm = no,
+                IsValid = function(self) return self.player.isValid end }
+        end },
+        BotNames = { Generate = function() botNames += 1; return "Bot-" .. botNames end },
+        GameMode = { IsFinalStand = function() return false end },
+        Navigator = { Reset = no }, Objectives = { StopPushing = no, BeginTick = no }, Revive = { Reset = no, Assign = no },
+        Driving = { Forget = no }, Flying = { Forget = no }, TankDeploys = { Forget = no },
+    }
+    local host = setmetatable({
+        Config = config,
+        Game = { GetGameMode = function() return "Conquest0" end },
+        PlayerManager = playerManager,
+        require = function(path)
+            if path == "../Shared/Config" then return config end
+            local module = path:match("([^/]+)$")
+            return stubs[module] or {}
+        end,
+    }, { __index = getfenv() })
+    local botManager = setfenv(assert(loadstring(source or sources["BotManager"], "BotManager")), host)()
+    return botManager, playerManager, addHuman, config, stubs, clock
+end
+
+local function settle(manager, players, first, second)
+    for _ = 1, 96 do manager.OnEngineUpdate(0.25) end
+    local a, b = #players:GetPlayersByTeam(1), #players:GetPlayersByTeam(2)
+    assert(a == first and b == second, string.format("expected %d/%d after maintenance, got %d/%d", first, second, a, b))
+    assert(manager.QueuedAddCount() == 0)
+end
+
+
+local function runAutomatic(source)
+    math.randomseed(2026)
+    local manager, players, addHuman, config = makeManager(1, 1, source)
+    config.AutoBotCount, config.AutoBotDelay = 12, 0
+    manager.ApplyAutoBotCount()
+    local frames = {}
+    for step = 1, 80 do
+        if step == 30 then addHuman(1) end
+        manager.OnEngineUpdate(0.25)
+        if step == 29 then assert(#manager.GetBots() == 10) end
+        table.insert(frames, string.format("%d/%d/%d", #players:GetPlayersByTeam(1),
+            #players:GetPlayersByTeam(2), manager.QueuedAddCount()))
+    end
+    manager.QueueAdd(2, 2)
+    manager.RaiseTarget(#manager.GetBots() + manager.QueuedAddCount(), 2)
+    for step = 1, 40 do
+        manager.OnEngineUpdate(0.25)
+        table.insert(frames, string.format("%d/%d/%d", #players:GetPlayersByTeam(1),
+            #players:GetPlayersByTeam(2), manager.QueuedAddCount()))
+    end
+    return table.concat(frames, ",")
+end
+assert(runAutomatic() == runAutomatic(sources.UpstreamManager))
+print("PASS 120 automatic refill, human-join and upstream add ticks match the original manager")
+local manager, players = makeManager(0, 0)
+assert(manager.Add(6, 1) == 6 and manager.Add(4, 2) == 4)
+local removed, first, second = manager.RemoveCount(3, 0)
+assert(removed == 3 and first == 3 and second == 0)
+removed, first, second = manager.RemoveCount(9, 2)
+assert(removed == 4 and first == 0 and second == 4)
+assert(#players:GetPlayersByTeam(1) == 3 and #players:GetPlayersByTeam(2) == 0)
+local one = manager.GetBots()[1]
+assert(manager.RemoveById(one.player.id) and not manager.RemoveById(-1))
+print("PASS manual count and ID removal only target Bot players")
+manager, players = makeManager(0, 0)
+local config
+manager, players, _, config = makeManager(0, 0)
+config.AutoBotCount, config.AutoBotDelay, config.AutoBotsWaitForHuman = 8, 0, false
+manager.ApplyAutoBotCount()
+settle(manager, players, 4, 4)
+assert(manager.RemoveCount(2, 1) == 2)
+settle(manager, players, 2, 4)
+assert(manager.QueueManualAdd(3, 1) == 3)
+settle(manager, players, 5, 4)
+local gone = manager.GetBots()[1]
+players:DeletePlayer(gone.player)
+settle(manager, players, 5, 4)
+print("PASS manual removal lowers targets, manual addition raises them and disconnected Bots refill to the new target")
+
+local function manualBeforeFill()
+    local manager, players, _, config = makeManager(0, 0)
+    config.AutoBotCount, config.AutoBotDelay, config.AutoBotsWaitForHuman = 20, 0, false
+    manager.ApplyAutoBotCount()
+    for _ = 1, 4 do manager.OnEngineUpdate(0.25) end
+    assert(#manager.GetBots() == 4)
+    assert(manager.QueueManualAdd(2, 2) == 2)
+    settle(manager, players, 2, 4)
+    assert(manager.RemoveCount(99, 1) == 2)
+    settle(manager, players, 0, 4)
+    assert(manager.RemoveCount(99, 0) == 4)
+    settle(manager, players, 0, 0)
+    config.MaxBots = 3
+    assert(manager.QueueManualAdd(5, nil) == 3)
+    assert(manager.QueueManualAdd(1, 1) == 0)
+    settle(manager, players, 2, 1)
+end
+manualBeforeFill()
+print("PASS manual controls replace unfinished initial fill, preserve asymmetry, reach zero and respect MaxBots")
+
+local function manualHumansAndLevelReset()
+    local manager, players, addHuman, config, stubs = makeManager(0, 0)
+    config.AutoBotsWaitForHuman = false
+    assert(manager.QueueManualAdd(4, 1) == 4)
+    settle(manager, players, 4, 0)
+    local human = addHuman(1)
+    settle(manager, players, 4, 0)
+    assert(#manager.GetBots() == 3)
+    players:DeletePlayer(human)
+    settle(manager, players, 4, 0)
+    assert(#manager.GetBots() == 4)
+    for _, bot in ipairs(manager.GetBots()) do bot.ForgetLevel = no end
+    for _, name in ipairs({"Heat", "NavMapExport", "Governor", "Perf", "ShotTracer"}) do stubs[name].Reset = no end
+    stubs.Log.ResetLimits = no
+    stubs.AntiTank, stubs.PlaneRecorder = { Reset = no }, { Reset = no }
+    config.AutoBotCount, config.AutoBotDelay = 8, 0
+    manager.OnLevelLoaded()
+    settle(manager, players, 4, 4)
+end
+manualHumansAndLevelReset()
+print("PASS manual targets retain human room-making and reset to upstream configuration on the next level")
+
+local function giveUpTime(airborne, finalStand, team, seconds)
+    local manager, players, _, config, stubs, clock = makeManager(0, 0)
+    config.GiveUpSeconds = seconds
+    stubs.GameMode.IsAirborne = function() return airborne end
+    stubs.GameMode.IsFinalStand = function() return finalStand end
+    stubs.Mcoms.Teams = function() return 1 end
+    stubs.Revive.IsIncoming = function() return false end
+    stubs.LocalNav.NoteDangerSpot = no
+    assert(manager.Add(1, team) == 1)
+    manager.OnEngineUpdate(0.25)
+    local bot, gaveUpAt = manager.GetBots()[1], nil
+    bot.Soldier = function() return nil end
+    bot.IsHoldingFire = function() return false end
+    bot.ReleaseInput = function(self) self.inputReleased = true end
+    bot.player.soldier = { GiveUp = function() gaveUpAt = gaveUpAt or clock.now - 0.25; return true end }
+    for _ = 1, 120 do manager.OnEngineUpdate(0.25) end
+    return gaveUpAt
+end
+assert(giveUpTime(false, false, 1, 15) == 15)
+assert(giveUpTime(true, false, 2, 1) == 25)
+assert(giveUpTime(true, false, 1, 1) == 1)
+assert(giveUpTime(false, true, 1, 1) == nil)
+print("PASS original 25-second Airborne defender and Final Stand give-up overrides")

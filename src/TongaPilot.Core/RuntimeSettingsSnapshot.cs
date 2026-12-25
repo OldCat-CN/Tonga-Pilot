@@ -36,6 +36,12 @@ public sealed class RuntimeSettingsSnapshot
     public bool HasValues => _values.Count > 0;
 
     public static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot)
+        => TryCreate(message, out snapshot, confirmation: false);
+
+    internal static bool TryCreateForConfirmation(RconMessage message, out RuntimeSettingsSnapshot snapshot)
+        => TryCreate(message, out snapshot, confirmation: true);
+
+    private static bool TryCreate(RconMessage? message, out RuntimeSettingsSnapshot snapshot, bool confirmation)
     {
         snapshot = null!;
         if (message is null)
@@ -48,6 +54,7 @@ public sealed class RuntimeSettingsSnapshot
         var values = new Dictionary<string, string>(StringComparer.Ordinal);
         var legacyValues = new Dictionary<string, string>(StringComparer.Ordinal);
         var unknown = new List<string>();
+        var roundPercent = !confirmation;
 
         foreach (var groupPair in settings)
         {
@@ -77,7 +84,7 @@ public sealed class RuntimeSettingsSnapshot
                             continue;
                         }
 
-                        if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
+                        if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw, roundPercent))
                             values[definition.Key] = raw;
                     }
                 }
@@ -90,7 +97,7 @@ public sealed class RuntimeSettingsSnapshot
                 var runtimeKey = groupPair.Key + "/" + fieldPair.Key;
                 if (ServerSettingsCatalog.ByRuntimeKey.TryGetValue(runtimeKey, out var definition))
                 {
-                    if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw))
+                    if (TryConvertRuntimeValue(definition, fieldPair.Value, out var raw, roundPercent))
                         values[definition.Key] = raw;
                 }
                 else if (ServerSettingsCatalog.ByLegacyRuntimeKey.TryGetValue(runtimeKey, out var legacyDefinition))
@@ -99,7 +106,7 @@ public sealed class RuntimeSettingsSnapshot
                     // compatibility. Prefer official category values, but use
                     // the legacy alias when an older runtime has no official
                     // group (or as a fallback for a missing official field).
-                    if (TryConvertRuntimeValue(legacyDefinition, fieldPair.Value, out var raw))
+                    if (TryConvertRuntimeValue(legacyDefinition, fieldPair.Value, out var raw, roundPercent))
                         legacyValues[legacyDefinition.Key] = raw;
                 }
                 else
@@ -109,9 +116,11 @@ public sealed class RuntimeSettingsSnapshot
             }
         }
 
+        // Legacy fields are useful for display on older runtimes. They cannot
+        // confirm a missing BFV node, especially when disabling equipment.
         foreach (var legacyPair in legacyValues)
         {
-            if (!values.ContainsKey(legacyPair.Key))
+            if (!confirmation && !values.ContainsKey(legacyPair.Key))
                 values[legacyPair.Key] = legacyPair.Value;
         }
 
@@ -178,7 +187,8 @@ public sealed class RuntimeSettingsSnapshot
     private static bool TryConvertRuntimeValue(
         ServerSettingDefinition definition,
         JsonNode? node,
-        out string raw)
+        out string raw,
+        bool roundPercent)
     {
         raw = string.Empty;
 
@@ -196,10 +206,8 @@ public sealed class RuntimeSettingsSnapshot
         double percent;
         if (definition.Kind == ServerSettingValueKind.PercentFactor)
         {
-            // Runtime scale fields are factors (1.0 = 100%). Accept values
-            // that are already percentages as well so a future runtime change
-            // does not silently clamp every setting.
-            percent = Math.Abs(number) > 10d ? number : number * 100d;
+            // Native scale nodes always report factors, where 1.0 means 100%.
+            percent = number * 100d;
         }
         else
         {
@@ -208,6 +216,13 @@ public sealed class RuntimeSettingsSnapshot
 
         if (percent < 0d || percent > definition.MaxPercent)
             return false;
+
+        if (!roundPercent)
+        {
+            var rawNumber = definition.Kind == ServerSettingValueKind.PercentFactor ? percent / 100d : percent;
+            raw = rawNumber.ToString("G17", CultureInfo.InvariantCulture);
+            return true;
+        }
 
         var rounded = (int)Math.Round(percent, MidpointRounding.AwayFromZero);
         raw = ServerSettingsCatalog.FormatPercentValue(definition, rounded);
@@ -228,14 +243,14 @@ public sealed class RuntimeSettingsSnapshot
 
         if (jsonValue.TryGetValue<int>(out var integer))
         {
-            value = integer != 0;
-            return true;
+            value = integer == 1;
+            return integer is 0 or 1;
         }
 
         if (jsonValue.TryGetValue<long>(out var longInteger))
         {
-            value = longInteger != 0;
-            return true;
+            value = longInteger == 1;
+            return longInteger is 0 or 1;
         }
 
         if (jsonValue.TryGetValue<string>(out var text))
@@ -248,8 +263,8 @@ public sealed class RuntimeSettingsSnapshot
 
             if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
             {
-                value = numeric != 0;
-                return true;
+                value = numeric == 1;
+                return numeric is 0 or 1;
             }
         }
 

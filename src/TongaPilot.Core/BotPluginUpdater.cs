@@ -6,15 +6,32 @@ using System.Text.Json;
 
 namespace TongaPilot.Core;
 
-public sealed record BotPluginUpdateResult(string? Commit, string Snapshot, int UpdatedFiles, bool Changed, string Source);
+public sealed record BotPluginUpdateResult(string Commit, string Snapshot, int UpdatedFiles, bool Changed, string Source);
 
-public sealed record BotPluginUpdateCheck(string Commit, string Source);
+public sealed record BotPluginBaselineState(
+    bool Exists, string? Commit, string? Snapshot, string? Repository, bool Verified);
+
+public sealed record BotPluginUpdateCheck(string Commit, string Source,
+    string? Repository = null, BotPluginBaselineState? Local = null)
+{
+    public bool IsCurrent => Local is { Verified: true } &&
+        string.Equals(Local.Repository, Repository, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(Local.Commit, Commit, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Compares the commit of the installed game plugin with the remote main
+    /// commit. Unknown or missing installed commits cannot offer an update.
+    /// </summary>
+    public bool HasUpdateFor(string? installedCommit) =>
+        !string.IsNullOrWhiteSpace(installedCommit) &&
+        !string.Equals(installedCommit, Commit, StringComparison.OrdinalIgnoreCase);
+}
 
 public enum BotPluginUpdateStage
 {
     Downloading,
     Verifying,
-    Merging
+    Adapting
 }
 
 public sealed record BotPluginUpdateProgress(
@@ -23,16 +40,9 @@ public sealed record BotPluginUpdateProgress(
     long BytesReceived,
     long? TotalBytes);
 
-public sealed class BotPluginMergeConflictException(string relativePath)
-    : IOException($"Upstream and local Bot integration both changed {relativePath}.")
-{
-    public string RelativePath { get; } = relativePath;
-}
-
 /// <summary>
-/// Downloads MarneBF/Tonga-Bots main into the launcher bundle and merges it
-/// against the last pristine upstream snapshot. Local behavior and launcher
-/// integration changes are kept, with overlapping changes rejected safely.
+/// Maintains a pristine local upstream baseline and regenerates the plugin
+/// exclusively from the launcher's embedded, explicit integration definition.
 /// </summary>
 public sealed class BotPluginUpdater
 {
@@ -59,7 +69,7 @@ public sealed class BotPluginUpdater
     private sealed record Source(string Name, BotPluginRepository Repository)
     {
         public string RefsUrl => Repository.RefsUrl;
-        public string ArchiveUrl(string? commit) => Repository.ArchiveUrl(commit);
+        public string ArchiveUrl(string commit) => Repository.ArchiveUrl(commit);
     }
 
     private static Source[] BuildSources(BotPluginRepository repository)
@@ -73,7 +83,7 @@ public sealed class BotPluginUpdater
         return [primary, mirror];
     }
 
-    private sealed record UpstreamMetadata(string? Commit, string? SnapshotSha256);
+    private sealed record UpstreamMetadata(string? Commit, string? SnapshotSha256, string? Repository, string? Branch);
 
     /// <summary>
     /// Reads the public main ref without downloading the source archive. No
@@ -90,7 +100,7 @@ public sealed class BotPluginUpdater
             try
             {
                 var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                return new(commit, source.Name);
+                return new(commit, source.Name, _repository.Url);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -110,135 +120,211 @@ public sealed class BotPluginUpdater
             string.Join(" | ", errors));
     }
 
-    /// <summary>
-    /// Updates the launcher bundle. When a commit is known, only that immutable
-    /// commit archive is accepted. If no commit can be resolved, the legacy
-    /// branch archive remains available, but the result and metadata carry no
-    /// commit and the UI must not present one as verified.
-    /// </summary>
-    public async Task<BotPluginUpdateResult> UpdateBundledAsync(
+    public async Task<BotPluginUpdateCheck> CheckForUpdateAsync(
+        string bundledPluginDirectory, CancellationToken cancellationToken = default)
+    {
+        var remote = await CheckForUpdateAsync(cancellationToken).ConfigureAwait(false);
+        return remote with { Repository = _repository.Url, Local = ReadBaselineState(bundledPluginDirectory) };
+    }
+
+    public Task<BotPluginUpdateResult> PrepareBundledAsync(
         string bundledPluginDirectory,
         IProgress<BotPluginUpdateProgress>? progress = null,
         CancellationToken cancellationToken = default) =>
-        await UpdateBundledAsync(bundledPluginDirectory, null, progress, cancellationToken).ConfigureAwait(false);
+        Task.Run(() => Prepare(bundledPluginDirectory, progress, cancellationToken), cancellationToken);
 
-    public async Task<BotPluginUpdateResult> UpdateBundledAsync(
-        string bundledPluginDirectory,
-        BotPluginUpdateCheck? knownLatest,
-        IProgress<BotPluginUpdateProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+    private static BotPluginUpdateResult Prepare(string bundledPluginDirectory,
+        IProgress<BotPluginUpdateProgress>? progress, CancellationToken token)
     {
         var bundled = Path.GetFullPath(bundledPluginDirectory);
         var botsRoot = Directory.GetParent(bundled)?.FullName
             ?? throw new IOException("The bundled Bot plugin directory has no parent.");
-        if (!Directory.Exists(bundled))
-            throw new DirectoryNotFoundException("The bundled Bot plugin source is missing.");
-
         RejectReparsePoints(botsRoot);
-        RejectReparsePoints(bundled);
-        var baseline = Path.Combine(botsRoot, "Tonga-Bots-base");
-        var metadataPath = Path.Combine(botsRoot, "upstream-base.json");
-        if (!Directory.Exists(baseline) || !File.Exists(metadataPath))
-            throw new InvalidDataException("The launcher package is missing its upstream merge baseline.");
-
-        using var updateLock = new FileStream(Path.Combine(botsRoot, ".Tonga-Bots-update.lock"),
-            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-        var baseFiles = ReadPluginFiles(baseline);
-        var currentFiles = ReadPluginFiles(bundled);
-        var baseSnapshot = ComputeSnapshot(baseFiles);
-        var metadata = ReadBaseMetadata(metadataPath);
-        if (metadata.SnapshotSha256 is not null &&
-            !string.Equals(metadata.SnapshotSha256, baseSnapshot, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("The bundled upstream snapshot metadata does not match its baseline files.");
+        Directory.CreateDirectory(botsRoot);
+        using var updateLock = AcquireLock(botsRoot);
+        var state = ReadBaselineState(bundled);
+        if (!state.Verified)
+            throw new InvalidDataException("The local Tonga-Bots-base is missing or its source metadata does not match. Use online update to repair it.");
         var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
-        var incoming = Path.Combine(work, "incoming");
-        var merged = Path.Combine(work, "merged");
-        var nextBase = Path.Combine(work, "base");
         Directory.CreateDirectory(work);
+        try { return Generate(bundled, state, "bundle", work, progress, token); }
+        finally { Directory.Delete(work, recursive: true); }
+    }
 
+    /// <summary>
+    /// Refreshes the pristine baseline first, applies only the embedded integration,
+    /// and replaces the generated bundle after complete validation.
+    /// </summary>
+    public async Task<BotPluginUpdateResult> UpdateBundledAsync(
+        string bundledPluginDirectory,
+        IProgress<BotPluginUpdateProgress>? progress = null,
+        CancellationToken cancellationToken = default,
+        BotPluginUpdateCheck? previousCheck = null)
+    {
+        var bundled = Path.GetFullPath(bundledPluginDirectory);
+        var botsRoot = Directory.GetParent(bundled)?.FullName
+            ?? throw new IOException("The bundled Bot plugin directory has no parent.");
+        RejectReparsePoints(botsRoot);
+        Directory.CreateDirectory(botsRoot);
+        using var updateLock = AcquireLock(botsRoot);
+        var reuseCheck = CanReuseCheck(previousCheck);
+        var latest = reuseCheck
+            ? previousCheck!
+            : await CheckForUpdateAsync(bundled, cancellationToken).ConfigureAwait(false);
+        var state = reuseCheck ? null : latest.Local;
+        var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(work);
         try
         {
-            string? commit = knownLatest?.Commit;
-            string? preferredSource = knownLatest?.Source;
-            if (commit is not null)
-                ValidateCommit(commit);
-            if (commit is null)
+            var source = latest.Source;
+            if (reuseCheck || !latest.IsCurrent)
             {
-                try
-                {
-                    var check = await CheckForUpdateAsync(cancellationToken).ConfigureAwait(false);
-                    commit = check.Commit;
-                    preferredSource = check.Source;
-                }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-                {
-                    throw;
-                }
-                catch (IOException)
-                {
-                    // Ref discovery can be blocked while a branch archive is
-                    // still available. Keep that fallback, but do not invent a
-                    // commit for the downloaded content.
-                }
-            }
-
-            var downloaded = await DownloadAndExtractLatestAsync(incoming, commit, preferredSource, progress,
-                cancellationToken).ConfigureAwait(false);
-            progress?.Report(new(BotPluginUpdateStage.Merging, downloaded.Source,
-                downloaded.Bytes, downloaded.Bytes));
-            Directory.CreateDirectory(merged);
-            Directory.CreateDirectory(nextBase);
-
-            var upstreamFiles = ReadPluginFiles(incoming);
-            var latestSnapshot = ComputeSnapshot(upstreamFiles);
-            var allPaths = baseFiles.Keys.Concat(currentFiles.Keys).Concat(upstreamFiles.Keys)
-                .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase);
-            var updated = 0;
-
-            foreach (var relative in allPaths)
-            {
+                var incoming = Path.Combine(work, "incoming");
+                var downloaded = await DownloadAndExtractLatestAsync(incoming, latest.Commit,
+                    latest.Source, progress, cancellationToken).ConfigureAwait(false);
+                source = downloaded.Source;
+                var snapshot = ComputeSnapshot(ReadPluginFiles(incoming));
                 cancellationToken.ThrowIfCancellationRequested();
-                var hasBase = baseFiles.TryGetValue(relative, out var baseBytes);
-                var hasCurrent = currentFiles.TryGetValue(relative, out var currentBytes);
-                var hasUpstream = upstreamFiles.TryGetValue(relative, out var upstreamBytes);
-                var mergedBytes = MergeFile(relative, hasBase, baseBytes, hasCurrent, currentBytes,
-                    hasUpstream, upstreamBytes);
-                if (hasUpstream)
-                    WriteFile(nextBase, relative, upstreamBytes!);
-                if (mergedBytes is null)
-                    continue;
-                WriteFile(merged, relative, mergedBytes);
-                if (!hasCurrent || !currentBytes!.AsSpan().SequenceEqual(mergedBytes))
-                    updated++;
+                ReplaceBaseline(botsRoot, incoming, _repository.Url, latest.Commit, snapshot, work);
+                state = new(true, latest.Commit, snapshot, _repository.Url, true);
             }
-
-            if (Directory.Exists(Path.Combine(bundled, "tests")))
-                CopyDirectory(Path.Combine(bundled, "tests"), Path.Combine(merged, "tests"));
-            ValidateIntegratedPlugin(merged);
-
-            var changed = updated > 0 || !string.Equals(baseSnapshot, latestSnapshot, StringComparison.OrdinalIgnoreCase);
-            if (!changed)
-            {
-                if (!string.Equals(metadata.Commit, commit, StringComparison.OrdinalIgnoreCase) ||
-                    !string.Equals(metadata.SnapshotSha256, latestSnapshot, StringComparison.OrdinalIgnoreCase))
-                    WriteBaseMetadata(metadataPath, _repository.Url, commit, latestSnapshot);
-                return new(commit, latestSnapshot, 0, false, downloaded.Source);
-            }
-
-            ReplaceBundleAndBaseline(bundled, merged, baseline, nextBase, metadataPath,
-                _repository.Url, commit, latestSnapshot, work);
-            return new(commit, latestSnapshot, updated, true, downloaded.Source);
+            // Baseline refresh remains available if a future upstream change prevents adaptation.
+            cancellationToken.ThrowIfCancellationRequested();
+            return Generate(bundled, state!, source, work, progress, cancellationToken);
         }
-        finally
+        finally { Directory.Delete(work, recursive: true); }
+    }
+
+    private static FileStream AcquireLock(string botsRoot)
+    {
+        var path = Path.Combine(botsRoot, ".Tonga-Bots-update.lock");
+        RejectReparsePoints(path);
+        return new(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None,
+            4096, FileOptions.DeleteOnClose);
+    }
+
+    private bool CanReuseCheck(BotPluginUpdateCheck? check)
+    {
+        if (check is null ||
+            !string.Equals(check.Repository, _repository.Url, StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
         {
-            if (Directory.Exists(work))
-                Directory.Delete(work, recursive: true);
+            ValidateCommit(check.Commit);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+        return _downloadSources.Any(source =>
+            string.Equals(source.Name, check.Source, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static BotPluginUpdateResult Generate(string bundled, BotPluginBaselineState state,
+        string source, string work, IProgress<BotPluginUpdateProgress>? progress, CancellationToken token)
+    {
+        progress?.Report(new(BotPluginUpdateStage.Adapting, source, 0, null));
+        RejectReparsePoints(bundled);
+        var botsRoot = Directory.GetParent(bundled)!.FullName;
+        var files = ReadPluginFiles(Path.Combine(botsRoot, "Tonga-Bots-base"));
+        if (!string.Equals(ComputeSnapshot(files), state.Snapshot, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("The upstream baseline changed during integration generation.");
+        var generated = BotPluginAdapter.Adapt(files);
+        var staging = Path.Combine(work, "generated");
+        Directory.CreateDirectory(staging);
+        foreach (var file in generated)
+        {
+            token.ThrowIfCancellationRequested();
+            WriteFile(staging, file.Key, file.Value);
+        }
+        ValidateIntegratedPlugin(staging);
+        var generatedSnapshot = ComputeSnapshot(generated);
+        var previous = Directory.Exists(bundled) ? ReadPluginFiles(bundled) : new(StringComparer.OrdinalIgnoreCase);
+        var updated = generated.Count(x => !previous.TryGetValue(x.Key, out var bytes) ||
+            !bytes.AsSpan().SequenceEqual(x.Value)) + previous.Keys.Count(x => !generated.ContainsKey(x));
+        var identity = new Dictionary<string, object?>
+        {
+            ["commit"] = state.Commit, ["snapshotSha256"] = state.Snapshot,
+            ["repository"] = state.Repository, ["generatedSnapshotSha256"] = generatedSnapshot,
+            ["adapterVersion"] = BotPluginAdapter.Version
+        };
+        File.WriteAllText(Path.Combine(staging, "TongaPilot-source.json"),
+            JsonSerializer.Serialize(identity, new JsonSerializerOptions { WriteIndented = true }) + "\n",
+            new UTF8Encoding(false));
+        token.ThrowIfCancellationRequested();
+        ReplaceDirectory(bundled, staging, Path.Combine(work, "previous-plugin"));
+        return new(state.Commit!, state.Snapshot!, updated, updated > 0, source);
+    }
+
+    private static void ReplaceDirectory(string target, string staging, string backup)
+    {
+        var existed = Directory.Exists(target);
+        if (existed) Directory.Move(target, backup);
+        try { Directory.Move(staging, target); }
+        catch
+        {
+            if (existed) Directory.Move(backup, target);
+            throw;
+        }
+    }
+
+    private static void ReplaceBaseline(string botsRoot, string incoming, string repository,
+        string commit, string snapshot, string work)
+    {
+        var baseline = Path.Combine(botsRoot, "Tonga-Bots-base");
+        var metadata = Path.Combine(botsRoot, "upstream-base.json");
+        RejectReparsePoints(baseline);
+        RejectReparsePoints(metadata);
+        var backup = Path.Combine(work, "previous-base");
+        var oldMetadata = File.Exists(metadata) ? File.ReadAllText(metadata) : null;
+        var existed = Directory.Exists(baseline);
+        if (existed) Directory.Move(baseline, backup);
+        var moved = false;
+        try
+        {
+            Directory.Move(incoming, baseline);
+            moved = true;
+            WriteBaseMetadata(metadata, repository, commit, snapshot);
+        }
+        catch
+        {
+            if (moved) Directory.Move(baseline, incoming);
+            if (existed) Directory.Move(backup, baseline);
+            if (oldMetadata is not null) BotBehaviorBridge.AtomicWrite(metadata, oldMetadata);
+            else if (File.Exists(metadata)) File.Delete(metadata);
+            throw;
+        }
+    }
+
+    public static BotPluginBaselineState ReadBaselineState(string bundledPluginDirectory)
+    {
+        var botsRoot = Directory.GetParent(Path.GetFullPath(bundledPluginDirectory))!.FullName;
+        var baseline = Path.Combine(botsRoot, "Tonga-Bots-base");
+        if (!Directory.Exists(baseline))
+            return new(false, null, null, null, false);
+        try
+        {
+            RejectReparsePoints(baseline);
+            var metadataPath = Path.Combine(botsRoot, "upstream-base.json");
+            RejectReparsePoints(metadataPath);
+            var metadata = ReadBaseMetadata(metadataPath);
+            ValidatePluginShape(baseline, requireIntegration: false);
+            var snapshot = ComputeSnapshot(ReadPluginFiles(baseline));
+            var verified = metadata.Commit is not null && metadata.SnapshotSha256 is not null &&
+                metadata.Branch == Branch &&
+                BotPluginRepository.TryParse(metadata.Repository, out _) &&
+                string.Equals(metadata.SnapshotSha256, snapshot, StringComparison.OrdinalIgnoreCase);
+            return new(true, metadata.Commit, snapshot, metadata.Repository, verified);
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            return new(true, null, null, null, false);
         }
     }
 
     private async Task<(string Source, long Bytes)> DownloadAndExtractLatestAsync(
         string destination,
-        string? commit,
+        string commit,
         string? preferredSource,
         IProgress<BotPluginUpdateProgress>? progress,
         CancellationToken token)
@@ -282,7 +368,7 @@ public sealed class BotPluginUpdater
             }
         }
 
-        var target = commit is null ? "branch" : $"commit {commit}";
+        var target = $"commit {commit}";
         throw new IOException($"Could not fetch a valid Tonga-Bots {target} archive from the configured repository. " +
             string.Join(" | ", errors));
     }
@@ -444,81 +530,6 @@ public sealed class BotPluginUpdater
         return files;
     }
 
-    private static byte[]? MergeFile(string relative, bool hasBase, byte[]? baseBytes,
-        bool hasCurrent, byte[]? currentBytes, bool hasUpstream, byte[]? upstreamBytes)
-    {
-        if (!hasBase)
-        {
-            if (!hasCurrent) return upstreamBytes;
-            if (!hasUpstream) return currentBytes;
-            if (currentBytes!.AsSpan().SequenceEqual(upstreamBytes)) return currentBytes;
-            throw new BotPluginMergeConflictException(relative);
-        }
-        if (!hasCurrent && !hasUpstream) return null;
-        if (!hasCurrent)
-        {
-            if (baseBytes!.AsSpan().SequenceEqual(upstreamBytes)) return null;
-            throw new BotPluginMergeConflictException(relative);
-        }
-        if (!hasUpstream)
-        {
-            if (baseBytes!.AsSpan().SequenceEqual(currentBytes)) return null;
-            throw new BotPluginMergeConflictException(relative);
-        }
-        if (currentBytes!.AsSpan().SequenceEqual(baseBytes)) return upstreamBytes;
-        if (upstreamBytes!.AsSpan().SequenceEqual(baseBytes) || currentBytes.AsSpan().SequenceEqual(upstreamBytes))
-            return currentBytes;
-
-        try
-        {
-            var utf8 = new UTF8Encoding(false, true);
-            var text = ThreeWayTextMerge.Merge(utf8.GetString(baseBytes!), utf8.GetString(currentBytes!),
-                utf8.GetString(upstreamBytes!));
-            return new UTF8Encoding(false).GetBytes(text);
-        }
-        catch (DecoderFallbackException)
-        {
-            throw new BotPluginMergeConflictException(relative);
-        }
-        catch (InvalidOperationException)
-        {
-            throw new BotPluginMergeConflictException(relative);
-        }
-    }
-
-    private static void ReplaceBundleAndBaseline(string bundle, string merged, string baseline,
-        string nextBase, string metadataPath, string repositoryUrl, string? commit, string snapshot, string work)
-    {
-        var oldBundle = Path.Combine(work, "previous-plugin");
-        var oldBase = Path.Combine(work, "previous-base");
-        var oldMetadata = File.ReadAllBytes(metadataPath);
-        var movedBundle = false;
-        var movedBase = false;
-        var installedBundle = false;
-        var installedBase = false;
-        try
-        {
-            Directory.Move(bundle, oldBundle);
-            movedBundle = true;
-            Directory.Move(baseline, oldBase);
-            movedBase = true;
-            Directory.Move(merged, bundle);
-            installedBundle = true;
-            Directory.Move(nextBase, baseline);
-            installedBase = true;
-            WriteBaseMetadata(metadataPath, repositoryUrl, commit, snapshot);
-        }
-        catch
-        {
-            if (installedBase && Directory.Exists(baseline)) Directory.Move(baseline, nextBase);
-            if (installedBundle && Directory.Exists(bundle)) Directory.Move(bundle, merged);
-            if (movedBase && Directory.Exists(oldBase)) Directory.Move(oldBase, baseline);
-            if (movedBundle && Directory.Exists(oldBundle)) Directory.Move(oldBundle, bundle);
-            BotBehaviorBridge.AtomicWrite(metadataPath, Encoding.UTF8.GetString(oldMetadata));
-            throw;
-        }
-    }
-
     internal static void ValidateIntegratedPlugin(string directory)
     {
         ValidatePluginShape(directory, requireIntegration: true);
@@ -542,7 +553,7 @@ public sealed class BotPluginUpdater
         if (!File.Exists(behaviorPath) ||
             !init.Contains("require('LauncherBridge').Install(BotManager)", StringComparison.Ordinal) ||
             !commands.Contains("function Commands.SaveBehavior()", StringComparison.Ordinal))
-            throw new InvalidDataException("The upstream merge did not preserve launcher behavior integration.");
+            throw new InvalidDataException("The generated plugin is missing launcher behavior integration.");
     }
 
     private static bool IsPluginPath(string relative) => relative is "plugin.json" or "README.md" ||
@@ -598,7 +609,8 @@ public sealed class BotPluginUpdater
 
         if (snapshot is null && commit is null)
             throw new InvalidDataException("The bundled upstream metadata has no commit or snapshot.");
-        return new(commit, snapshot);
+        return new(commit, snapshot, root.TryGetProperty("repository", out var repository) ? repository.GetString() : null,
+            root.TryGetProperty("branch", out var branch) ? branch.GetString() : null);
     }
 
     private static void WriteBaseMetadata(
@@ -624,28 +636,32 @@ public sealed class BotPluginUpdater
     }
 
     public static BotPluginInstallIdentity? ReadBundledIdentity(
-        string bundledPluginDirectory,
-        string? launcherVersion = null)
+        string bundledPluginDirectory, string? launcherVersion = null)
     {
-        var bundled = Path.GetFullPath(bundledPluginDirectory);
-        var botsRoot = Directory.GetParent(bundled)?.FullName;
-        if (botsRoot is null)
-            return null;
-        var metadataPath = Path.Combine(botsRoot, "upstream-base.json");
-        if (!File.Exists(metadataPath))
-            return null;
         try
         {
-            var metadata = ReadBaseMetadata(metadataPath);
-            return new(metadata.Commit, metadata.SnapshotSha256, "bundle", launcherVersion, null);
+            RejectReparsePoints(bundledPluginDirectory);
+            using var document = JsonDocument.Parse(File.ReadAllText(
+                Path.Combine(bundledPluginDirectory, "TongaPilot-source.json"), Encoding.UTF8));
+            var root = document.RootElement;
+            var commit = root.GetProperty("commit").GetString()!;
+            ValidateCommit(commit);
+            var snapshot = root.GetProperty("snapshotSha256").GetString();
+            var generated = root.GetProperty("generatedSnapshotSha256").GetString();
+            if (root.GetProperty("adapterVersion").GetInt32() != BotPluginAdapter.Version ||
+                !string.Equals(generated, ComputeSnapshot(ReadPluginFiles(bundledPluginDirectory)),
+                    StringComparison.OrdinalIgnoreCase))
+                return null;
+            return new(commit, snapshot, "bundle", launcherVersion, null);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or
+            KeyNotFoundException or InvalidOperationException or UnauthorizedAccessException)
         {
             return null;
         }
     }
 
-    private static string ComputeSnapshot(IReadOnlyDictionary<string, byte[]> files)
+    public static string ComputeSnapshot(IReadOnlyDictionary<string, byte[]> files)
     {
         using var content = new MemoryStream();
         using (var writer = new BinaryWriter(content, Encoding.UTF8, leaveOpen: true))
@@ -653,23 +669,16 @@ public sealed class BotPluginUpdater
             foreach (var pair in files.OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase))
             {
                 writer.Write(pair.Key.Replace('\\', '/'));
-                writer.Write(pair.Value.Length);
-                writer.Write(pair.Value);
+                var bytes = pair.Value;
+                if (pair.Key.EndsWith(".lua", StringComparison.OrdinalIgnoreCase) ||
+                    pair.Key.EndsWith(".md", StringComparison.OrdinalIgnoreCase) ||
+                    pair.Key.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                    bytes = Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(bytes).Replace("\r\n", "\n", StringComparison.Ordinal));
+                writer.Write(bytes.Length);
+                writer.Write(bytes);
             }
         }
         return Convert.ToHexString(SHA256.HashData(content.ToArray())).ToLowerInvariant();
-    }
-
-    private static void CopyDirectory(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-        {
-            var relative = Path.GetRelativePath(source, file);
-            var target = Path.Combine(destination, relative);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(file, target, overwrite: true);
-        }
     }
 
     private static void RejectReparsePoints(string path)
@@ -693,125 +702,3 @@ public sealed class BotPluginUpdater
 }
 
 /// <summary>Line-based three-way merge used for textual Bot source files.</summary>
-public static class ThreeWayTextMerge
-{
-    private sealed record Hunk(int Start, int End, string[] Replacement);
-
-    public static string Merge(string baseText, string currentText, string upstreamText)
-    {
-        var baseLines = Split(baseText);
-        var currentLines = Split(currentText);
-        var upstreamLines = Split(upstreamText);
-        if (currentLines.SequenceEqual(baseLines, StringComparer.Ordinal)) return Join(upstreamLines);
-        if (upstreamLines.SequenceEqual(baseLines, StringComparer.Ordinal) ||
-            currentLines.SequenceEqual(upstreamLines, StringComparer.Ordinal)) return Join(currentLines);
-
-        var currentHunks = Diff(baseLines, currentLines);
-        var upstreamHunks = Diff(baseLines, upstreamLines);
-        var combined = new List<Hunk>(currentHunks);
-        foreach (var candidate in upstreamHunks)
-        {
-            var duplicate = false;
-            foreach (var existing in combined)
-            {
-                if (Same(existing, candidate))
-                {
-                    duplicate = true;
-                    break;
-                }
-                if (Conflicts(existing, candidate))
-                    throw new InvalidOperationException("Overlapping text changes cannot be merged automatically.");
-            }
-            if (!duplicate) combined.Add(candidate);
-        }
-
-        combined.Sort((left, right) => left.Start != right.Start
-            ? left.Start.CompareTo(right.Start)
-            : left.End.CompareTo(right.End));
-        var result = new List<string>(baseLines.Length + currentLines.Length + upstreamLines.Length);
-        var cursor = 0;
-        foreach (var hunk in combined)
-        {
-            if (hunk.Start < cursor)
-                throw new InvalidOperationException("Overlapping text changes cannot be merged automatically.");
-            for (; cursor < hunk.Start; cursor++) result.Add(baseLines[cursor]);
-            result.AddRange(hunk.Replacement);
-            cursor = hunk.End;
-        }
-        for (; cursor < baseLines.Length; cursor++) result.Add(baseLines[cursor]);
-        return Join(result);
-    }
-
-    private static List<Hunk> Diff(string[] basis, string[] variant)
-    {
-        var n = basis.Length;
-        var m = variant.Length;
-        if ((long)(n + 1) * (m + 1) > 80_000_000)
-            throw new InvalidOperationException("The source file is too large for automatic merging.");
-        var lcs = new int[n + 1, m + 1];
-        for (var i = n - 1; i >= 0; i--)
-            for (var j = m - 1; j >= 0; j--)
-                lcs[i, j] = string.Equals(basis[i], variant[j], StringComparison.Ordinal)
-                    ? lcs[i + 1, j + 1] + 1
-                    : Math.Max(lcs[i + 1, j], lcs[i, j + 1]);
-
-        var hunks = new List<Hunk>();
-        var baseIndex = 0;
-        var variantIndex = 0;
-        int? start = null;
-        var end = 0;
-        var replacement = new List<string>();
-        void Finish()
-        {
-            if (start is not { } value) return;
-            hunks.Add(new Hunk(value, end, replacement.ToArray()));
-            start = null;
-            replacement.Clear();
-        }
-
-        while (baseIndex < n || variantIndex < m)
-        {
-            if (baseIndex < n && variantIndex < m &&
-                string.Equals(basis[baseIndex], variant[variantIndex], StringComparison.Ordinal))
-            {
-                Finish();
-                baseIndex++;
-                variantIndex++;
-                continue;
-            }
-            start ??= baseIndex;
-            if (variantIndex < m && (baseIndex == n || lcs[baseIndex, variantIndex + 1] > lcs[baseIndex + 1, variantIndex]))
-            {
-                replacement.Add(variant[variantIndex++]);
-            }
-            else if (baseIndex < n)
-            {
-                baseIndex++;
-                end = baseIndex;
-            }
-        }
-        Finish();
-        return hunks;
-    }
-
-    private static bool Same(Hunk left, Hunk right) => left.Start == right.Start && left.End == right.End &&
-        left.Replacement.SequenceEqual(right.Replacement, StringComparer.Ordinal);
-
-    private static bool Conflicts(Hunk left, Hunk right)
-    {
-        var leftInsert = left.Start == left.End;
-        var rightInsert = right.Start == right.End;
-        if (leftInsert && rightInsert)
-            return left.Start == right.Start;
-        if (leftInsert)
-            return left.Start >= right.Start && left.Start < right.End;
-        if (rightInsert)
-            return right.Start >= left.Start && right.Start < left.End;
-        return left.Start < right.End && right.Start < left.End;
-    }
-
-    private static string[] Split(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal)
-        .Replace('\r', '\n').Split('\n');
-
-    private static string Join(IEnumerable<string> lines) => string.Join("\n", lines);
-}

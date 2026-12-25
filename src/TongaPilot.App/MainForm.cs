@@ -27,6 +27,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly LauncherSettings _settings;
     private LauncherRoomProfile _roomProfile;
     private ServerSettingsProfile _serverSettingsProfile;
+    private readonly SemaphoreSlim _hostSettingsOperation = new(1, 1);
     private readonly List<string> _configLoadErrors = new();
     private readonly LauncherLog _log;
     private readonly HttpClient _http;
@@ -102,7 +103,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Label _rconStatusLabel = null!;
     private Label _launcherVersionLabel = null!;
 
-    private Button _attachFromSettingsButton = null!;
     private UiTextBox _bfvPathBox = null!;
     private UiTextBox _dllPathBox = null!;
     private UiTextBox _botPluginRepositoryBox = null!;
@@ -130,7 +130,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private Button _browseDllButton = null!;
 
     private Label _dllHashLabel = null!;
-    private HudComboBox _languageCombo = null!;
 
     public MainForm(SingleInstanceGuard instance, string[] arguments)
     {
@@ -159,24 +158,16 @@ public sealed partial class MainForm : Form, ILauncherHost
         _settings.Language = LauncherLocalization.NormalizeLanguage(_settings.Language);
         LauncherLocalization.SetLanguage(_settings.Language);
         _gamePath = BfvLocator.NormalizeGamePath(_settings.BfvPath);
-        if (!_settings.TongaDllPathExplicit &&
-            IsSamePath(_settings.TongaDllPath, _paths.InstalledRuntimeDllPath) &&
-            File.Exists(_paths.LauncherRuntimeDllPath))
-        {
-            // Older versions auto-saved the %APPDATA% runtime path as the
-            // configured path. Prefer the copy now shipped beside the launcher.
-            _settings.TongaDllPath = string.Empty;
-        }
-
-        _runtimeDllPath = _paths.FindRuntimeDll(_settings.TongaDllPath);
+        _runtimeDllPath = _paths.FindConfiguredRuntimeDll(
+            _settings.TongaDllPath, _settings.TongaDllPathExplicit);
         if (_gamePath is not null)
             _settings.BfvPath = _gamePath;
         if (_runtimeDllPath is not null)
             _settings.TongaDllPath = _runtimeDllPath;
 
         _log = new LauncherLog(_paths.LauncherLogPath);
-        _roomProfile = LoadRoomProfile();
         _serverSettingsProfile = LoadServerSettingsProfile();
+        _roomProfile = LoadRoomProfile();
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Tonga-Pilot/" + LauncherVersion.Number);
         _api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
@@ -831,6 +822,8 @@ public sealed partial class MainForm : Form, ILauncherHost
     {
         try
         {
+            VerifyBotPluginStatusCardCaptions();
+            VerifyRoomControlActions();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)
@@ -855,6 +848,51 @@ public sealed partial class MainForm : Form, ILauncherHost
             if (!IsDisposed)
                 Close();
         }
+    }
+
+    private static void VerifyBotPluginStatusCardCaptions()
+    {
+        using var card = new BotPluginStatusCard();
+        card.RefreshLanguage();
+        if (card.LocalCaption != Loc.T("本地"))
+            throw new InvalidOperationException("Bot plugin card must label its local installed version.");
+        card.SetLocalState(BotPluginLocalState.NotInstalled);
+        if (card.LocalValueText != Loc.T("未安装"))
+            throw new InvalidOperationException("Bot plugin card must show an uninstalled local state.");
+        card.SetLatest(new string('b', 40));
+        if (card.CheckActionCaption != Loc.T("检查更新"))
+            throw new InvalidOperationException("Bot plugin card must offer an update check before a result is known.");
+        card.SetPrimaryAction(BotPluginCardAction.Install);
+        if (card.CheckActionCaption != Loc.T("一键安装") || card.ShowsLatestUpdateArrow ||
+            card.LatestValueColor != UiTheme.TextPrimary)
+            throw new InvalidOperationException(
+                "Bot plugin card must offer one-click installation after checking while no plugin is installed.");
+        card.SetLocalState(BotPluginLocalState.Installed, new string('a', 40));
+        if (card.LocalValueText != "aaaaaaaa")
+            throw new InvalidOperationException("Bot plugin card must show the installed local commit.");
+        card.SetPrimaryAction(BotPluginCardAction.Update);
+        if (card.CheckActionCaption != Loc.T("一键更新") || !card.ShowsLatestUpdateArrow ||
+            card.LatestValueColor != UiTheme.Success)
+            throw new InvalidOperationException(
+                "Bot plugin card must offer the highlighted one-click update state when an update is available.");
+        using (var bitmap = new Bitmap(720, 280))
+        using (var graphics = Graphics.FromImage(bitmap))
+        {
+            var height = card.MeasureCanvas(600f, 1f);
+            card.LayoutCanvas(new RectangleF(0f, 0f, 600f, height), 1f);
+            card.DrawCanvas(graphics, StartPageAction.BotCheck, null, null);
+        }
+        card.SetCheckBusy(true);
+        if (card.CheckActionCaption != Loc.T("检查中…"))
+            throw new InvalidOperationException("Bot plugin card must show its checking state.");
+        card.SetCheckBusy(false);
+        card.SetPrimaryAction(BotPluginCardAction.Check);
+        if (card.CheckActionCaption != Loc.T("检查更新") || card.ShowsLatestUpdateArrow ||
+            card.LatestValueColor != UiTheme.TextPrimary)
+            throw new InvalidOperationException("Bot plugin card did not restore its check action.");
+        card.SetLocalState(BotPluginLocalState.NotInstalled);
+        if (card.LocalValueText != Loc.T("未安装"))
+            throw new InvalidOperationException("Bot plugin card must show an uninstalled local state.");
     }
 
     private void BindUiFromSources()
@@ -1584,7 +1622,54 @@ public sealed partial class MainForm : Form, ILauncherHost
         var rcon = _rcon;
         if (rcon is null || !rcon.IsAuthenticated)
             throw new InvalidOperationException("The TONGA control connection is not authenticated.");
-        await rcon.SendAsync(command, cancellationToken == default ? _lifetime.Token : cancellationToken);
+        var token = cancellationToken == default ? _lifetime.Token : cancellationToken;
+        if (!await _hostSettingsOperation.WaitAsync(0, token))
+            throw new InvalidOperationException("A room or server rules operation is already in progress.");
+        try
+        {
+            await rcon.SendAsync(command, token);
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
+    }
+
+    async Task<HostStartResult> ILauncherHost.StartHostAsync(HostSettings host, ServerSettingsProfile rules, Action? beforeServer)
+    {
+        var rcon = _rcon;
+        if (rcon?.IsAuthenticated != true)
+            throw new InvalidOperationException("The TONGA control connection is not authenticated.");
+        if (!await _hostSettingsOperation.WaitAsync(0, _lifetime.Token))
+            throw new InvalidOperationException("A room or server rules operation is already in progress.");
+        try
+        {
+            return await HostStartSequence.RunAsync(host, rules,
+                ((ILauncherHost)this).SaveServerSettingsProfile,
+                (profile, token) => rcon.ApplyServerRulesAsync(profile, token),
+                rcon.SendAsync, beforeServer, _lifetime.Token);
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
+    }
+
+    async Task ILauncherHost.ApplyServerRulesAsync(ServerSettingsProfile rules)
+    {
+        var rcon = _rcon;
+        if (rcon?.IsAuthenticated != true)
+            throw new InvalidOperationException("The TONGA control connection is not authenticated.");
+        if (!await _hostSettingsOperation.WaitAsync(0, _lifetime.Token))
+            throw new InvalidOperationException("A room or server rules operation is already in progress.");
+        try
+        {
+            await rcon.ApplyServerRulesAsync(rules, _lifetime.Token);
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
     }
 
     void ILauncherHost.Navigate(string pageId) => ShowFeaturePage(pageId);
@@ -1592,33 +1677,35 @@ public sealed partial class MainForm : Form, ILauncherHost
     void ILauncherHost.SaveRoomProfile(LauncherRoomProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _roomProfile = profile;
         LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
+        _roomProfile = profile;
     }
 
     void ILauncherHost.SaveServerSettingsProfile(ServerSettingsProfile profile)
     {
         ArgumentNullException.ThrowIfNull(profile);
-        _serverSettingsProfile = profile;
+        // Persist the room-owned pre-round value before removing its old rule alias.
+        if (_serverSettingsProfile.LegacyDisablePreRound is not null)
+            LauncherRoomProfileStore.Save(_paths.RoomProfilePath, _roomProfile);
         ServerSettingsProfileStore.Save(_paths.ServerSettingsProfilePath, profile);
+        _serverSettingsProfile = profile;
     }
 
     private LauncherRoomProfile LoadRoomProfile()
     {
         try
         {
-            var profile = LauncherRoomProfileStore.Load(_paths.RoomProfilePath);
+            var profile = LauncherRoomProfileStore.Load(_paths.RoomProfilePath, _serverSettingsProfile);
             if (profile is not null)
             {
-                if (!string.IsNullOrWhiteSpace(profile.ServerName))
-                    return profile;
-
-                profile.ServerName = LauncherRoomProfile.CreateDefaultServerName();
+                if (string.IsNullOrWhiteSpace(profile.ServerName))
+                    profile.ServerName = LauncherRoomProfile.CreateDefaultServerName();
                 LauncherRoomProfileStore.Save(_paths.RoomProfilePath, profile);
                 return profile;
             }
 
             var defaults = LauncherRoomProfile.CreateDefault();
+            defaults.DisablePreRound = _serverSettingsProfile.LegacyDisablePreRound ?? defaults.DisablePreRound;
             LauncherRoomProfileStore.Save(_paths.RoomProfilePath, defaults);
             return defaults;
         }
@@ -1642,4 +1729,5 @@ public sealed partial class MainForm : Form, ILauncherHost
             return ServerSettingsProfile.CreateDefault();
         }
     }
+
 }

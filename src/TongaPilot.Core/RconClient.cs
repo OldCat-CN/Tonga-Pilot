@@ -65,6 +65,7 @@ public sealed class RconClient : IAsyncDisposable
     private readonly NetworkStream _stream;
     private readonly CancellationTokenSource _cts = new();
     private readonly SemaphoreSlim _writeLock = new(1, 1);
+    private readonly SemaphoreSlim _serverRulesLock = new(1, 1);
     private readonly TaskCompletionSource<AuthState> _authCompletion =
         new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly TimeSpan _keepAliveInterval;
@@ -172,6 +173,93 @@ public sealed class RconClient : IAsyncDisposable
         if (!IsAuthenticated)
             throw new InvalidOperationException("The control connection is not authenticated.");
         await SendFrameAsync(RconFraming.Encode(command), cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// TONGA publishes mainsettings after executing serversettings. Wait for a
+    /// new complete readback which matches the captured profile. A successful
+    /// socket write alone cannot confirm that the settings were applied.
+    /// </summary>
+    public async Task ApplyServerRulesAsync(
+        ServerSettingsProfile profile,
+        CancellationToken cancellationToken = default,
+        TimeSpan? confirmationTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        var timeout = confirmationTimeout ?? TimeSpan.FromSeconds(10);
+        if (timeout <= TimeSpan.Zero)
+            throw new ArgumentOutOfRangeException(nameof(confirmationTimeout));
+        var expected = profile.Clone();
+        expected.Normalize();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
+        var lockTaken = false;
+        try
+        {
+            await _serverRulesLock.WaitAsync(linked.Token).ConfigureAwait(false);
+            lockTaken = true;
+            var confirmed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var last = new ServerRulesConfirmationException(
+                ServerSettingsCatalog.Supported.Select(setting => setting.Key).ToArray(), Array.Empty<string>());
+            void Observe(RconMessage message)
+            {
+                if (message.Command != "mainsettings" ||
+                    !RuntimeSettingsSnapshot.TryCreateForConfirmation(message, out var snapshot))
+                    return;
+                var missing = new List<string>();
+                var different = new List<string>();
+                foreach (var setting in ServerSettingsCatalog.Supported)
+                {
+                    if (!snapshot.TryGetRaw(setting, out var actual))
+                        missing.Add(setting.Key);
+                    else if (!ServerRuleValuesMatch(setting, expected.GetRaw(setting), actual))
+                        different.Add(setting.Key);
+                }
+                Volatile.Write(ref last, new ServerRulesConfirmationException(missing, different));
+                if (missing.Count == 0 && different.Count == 0)
+                    confirmed.TrySetResult(true);
+            }
+
+            MessageReceived += Observe;
+            try
+            {
+                var request = RconCommands.ServerSettings(expected.FormatRuntimeText());
+                request["m_TPRulesV1"] = expected.CreateHostGameSettings();
+                await SendAsync(request, linked.Token).ConfigureAwait(false);
+                try
+                {
+                    await confirmed.Task.WaitAsync(timeout, linked.Token).ConfigureAwait(false);
+                }
+                catch (TimeoutException)
+                {
+                    throw Volatile.Read(ref last);
+                }
+            }
+            finally
+            {
+                MessageReceived -= Observe;
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested && _cts.IsCancellationRequested)
+        {
+            throw new RconConnectionException("The control connection closed before server rules were confirmed.");
+        }
+        finally
+        {
+            if (lockTaken)
+                _serverRulesLock.Release();
+        }
+    }
+
+    private static bool ServerRuleValuesMatch(ServerSettingDefinition setting, string expected, string actual)
+    {
+        if (setting.Kind == ServerSettingValueKind.Boolean)
+            return ServerSettingsCatalog.TryParseBoolean(setting, expected, out var expectedBoolean) &&
+                   ServerSettingsCatalog.TryParseBoolean(setting, actual, out var actualBoolean) &&
+                   expectedBoolean == actualBoolean;
+        return double.TryParse(expected, NumberStyles.Float, CultureInfo.InvariantCulture, out var expectedNumber) &&
+               double.TryParse(actual, NumberStyles.Float, CultureInfo.InvariantCulture, out var actualNumber) &&
+               double.IsFinite(expectedNumber) && double.IsFinite(actualNumber) &&
+               Math.Abs(expectedNumber - actualNumber) <= Math.Max(0.000001, Math.Abs(expectedNumber) * 0.000001);
     }
 
     private async Task SendFrameAsync(byte[] frame, CancellationToken cancellationToken)

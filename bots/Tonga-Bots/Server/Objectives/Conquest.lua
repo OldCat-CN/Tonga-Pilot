@@ -10,7 +10,6 @@ local Steering = require('../Movement/Steering')
 local LocalNav = require('../Movement/LocalNav')
 local Navigator = require('../Movement/Navigator')
 local Water = require('../Movement/Water')
-local Bounds = require('../Movement/Bounds')
 local BadGoals = require('../Movement/BadGoals')
 local Vehicles = require('../Vehicles')
 local Perception = require('../Combat/Perception')
@@ -27,11 +26,9 @@ local RESCUE_LIMIT = 4 -- defenders or responders per threatened flag
 local RESCUE_RANGE = 150.0 -- m for a flag short of assignments
 local NEAR_RESCUE_RANGE = 60.0 -- m for local relief when assigned guards are far away
 local RESCUE_TIME = 8.0 -- s before reconsidering an active rescue
-local DIRECTOR_CAPTURE_COMMIT = 4.0 -- s to finish a capture already in progress after the team assignment changes
 local ROOF_DEMOTE_DY = 2.5 -- m tolerance to match an unreachable roof goal against cached topY
 local ROOF_SKIP_DY = 2.0 -- m vertical clearance below an invalidated roof surface
 local BAD_GOAL_REPICK_COOLDOWN = 4.0 -- s minimum interval between reactive bad-goal repicks in Move
-local NAV_BLOCKED_TTL = 12.0 -- s to avoid immediately re-issuing a flag whose route just failed
 local SPREAD_STEPS = {
     { 0.0, 0.50 },
     { 1.05, 0.48 },
@@ -413,7 +410,7 @@ local function bankAtHeight(center, dx, dz, y, team, roofBadY, outerFirst)
     for i = 1, #APPROACH_RADII do
         local scale = APPROACH_RADII[outerFirst and #APPROACH_RADII + 1 - i or i]
         local spot = snapAt(center.x + dx * scale, y, center.z + dz * scale, roofBadY)
-        if spot and not Bounds.IsOutside(spot, team) then
+        if spot and not Game:IsOutsideCombatArea(spot, team) then
             return spot
         end
     end
@@ -430,7 +427,7 @@ local function flagApproach(p, flag, feet, radius, team, roofBadY)
     local hit = RaycastManager:Raycast(from, to, OBSTACLE_FLAGS, 0.98)
     if hit and hit.normal.y >= APPROACH_MIN_NORMAL and not Water.IsDeep(hit.position)
         and (not roofBadY or hit.position.y < roofBadY - ROOF_SKIP_DY)
-        and not BadGoals.Near(hit.position) and not Bounds.IsOutside(hit.position, team) then
+        and not BadGoals.Near(hit.position) and not Game:IsOutsideCombatArea(hit.position, team) then
         return hit.position
     end
     if not NavMesh:IsAvailable() then
@@ -473,38 +470,8 @@ function Conquest.NewState()
         defending = false, defenseCover = false,
         securedHoldFor = nil, securedHoldTime = 0.0, securedHoldLogged = false,
         attackTargets = 0,
-        captureCommitFor = nil, captureCommitUntil = 0.0,
-        seenDirectorRevision = -1,
         hasThreat = false, threat = nil, -- where attacks come from: the nearest enemy-owned point over 25 m away
     }
-end
-
--- Invalidate every temporary destination associated with the old flag before another movement branch can reuse it.
-function Conquest.InvalidateTarget(bot, reason)
-    if not bot or not bot.objective then
-        return
-    end
-    local flag = bot.objective.flag
-    flag.goal, flag.goalFor, flag.approach = nil, nil, nil
-    flag.supportFor, flag.supportTimer, flag.supportSpot = nil, 0, nil
-    flag.flankFor, flag.flankActive, flag.flankDone, flag.flankPoint = nil, false, false, nil
-    flag.rearUntil = nil
-    flag.battlePoint, flag.battleCheck = nil, nil
-    flag.patrolling, flag.patrolTimer = false, 0
-    flag.timer, flag.levelMismatchTimer, flag.holdTimer = 0, 0, 0
-    flag.captureCommitFor, flag.captureCommitUntil = nil, 0
-    flag.securedHoldFor, flag.securedHoldTime, flag.securedHoldLogged = nil, 0, false
-    bot.objective.captureSpot, bot.objective.captureKey, bot.objective.captureGoal = nil, nil, nil
-    if bot.steer then
-        bot.steer.detourTimer = 0
-        bot.steer.progressMark = nil
-    end
-    if bot.nav then
-        Navigator.Reset(bot)
-    end
-    if reason then
-        Log.Limited("flag target invalidated", string.format("%s: clearing old flag and navigation state (%s)", bot.name, reason))
-    end
 end
 
 local function newObjective(flag)
@@ -597,9 +564,6 @@ local function setFlag(bot, point, tick, rescuing)
     if flag.key == key then
         return
     end
-    local timer = flag.timer
-    Conquest.InvalidateTarget(bot, "flag assignment changed")
-    flag.rescuing, flag.timer = rescuing, timer
     local counts = tick.assigned[bot.player.teamId]
     if counts then
         if flag.key and counts[flag.key] then
@@ -646,31 +610,12 @@ function Conquest.Choose(bot, feet, deltaTime, tick)
         return nil
     end
     local current = Points.Get(flag.key)
-    local directedForBlock = Points.Get(o.directorKey)
-    if o.navBlockedKey and directedForBlock and o.navBlockedKey ~= directedForBlock.key then
-        -- A new Director order supersedes the temporary local route failure.
-        o.navBlockedKey, o.navBlockedAt, o.navBlockedGoal = nil, 0, nil
-    end
-    local blockedActive = o.navBlockedKey ~= nil and Clock.now - (o.navBlockedAt or 0) < NAV_BLOCKED_TTL
-    if not blockedActive then
-        o.navBlockedKey, o.navBlockedAt, o.navBlockedGoal = nil, 0, nil
-    elseif current and current.key == o.navBlockedKey and not Points.IsInside(current, bot.player) and not o.squadLeadFlag then
-        Log.Limited("flag route blocked", string.format("%s: route to %s failed - releasing it for %.0f s and choosing another objective",
-            bot.name, current.name, NAV_BLOCKED_TTL))
-        Conquest.ClearFlag(bot, tick)
-        current = nil
-    end
     if not o.roleAssigned then
         o.roleAssigned = true
         o.defenderRole = math.random() < math.clamp(0.2 + profile.guardDelta, 0, 1)
     end
     local counts = tick.assigned[team]
     flag.timer -= deltaTime
-
-    local revision = o.directorRevision or 0
-    if o.seenDirectorRevision ~= revision then
-        o.seenDirectorRevision = revision
-    end
 
     if flag.rescuing then
         if not current or not Points.Secured(current, team) or not available(bot) or o.squadLeadFlag then
@@ -719,28 +664,6 @@ function Conquest.Choose(bot, feet, deltaTime, tick)
         Log.Limited("flag off", string.format("%s: %s is no longer capturable (sector change) - choosing again", bot.name, current.name))
         current = nil
         flag.timer = 0
-    end
-
-    -- A new team assignment invalidates an old per-bot capture. Allow a short window only when the bot is already
-    -- inside an unsecured flag, then release it even though the normal inside test would otherwise renew the timer.
-    local directedNow = Points.Get(o.directorKey)
-    if directedNow and not (Points.IsCapturable(directedNow) or Points.IsStaging(directedNow)) then
-        directedNow = nil
-    end
-    if current and directedNow and current.key ~= directedNow.key then
-        if flag.captureCommitFor ~= current.key then
-            flag.captureCommitFor = current.key
-            flag.captureCommitUntil = (not Points.Secured(current, team) and Points.IsInside(current, bot.player))
-                and (Clock.now + DIRECTOR_CAPTURE_COMMIT * (1 + 0.75 * profile.focus)) or Clock.now
-        end
-        if Clock.now >= (flag.captureCommitUntil or 0) then
-            Log.Limited("flag assignment changed", string.format("%s: releasing %s after director revision %d (new flag %s)",
-                bot.name, current.name, revision, directedNow.name))
-            current = nil
-            flag.timer = 0
-        end
-    else
-        flag.captureCommitFor, flag.captureCommitUntil = nil, 0
     end
 
     -- Proximity alone can lock a bot to the wrong side of a flooded flag, even after the approach failed.
@@ -810,10 +733,8 @@ function Conquest.Choose(bot, feet, deltaTime, tick)
             local fc = knownFloor and floorCache[p.key]
             local eligible = not knownFloor or (p.key ~= current.key and fc and fc.anchor and flat(fc, p.position) < 2.0
                 and Clock.now - fc.at < FLOOR_CACHE_TTL and not BadGoals.Near(fc.anchor) and not Water.IsDeep(fc.anchor)
-                and not Bounds.IsOutside(fc.anchor, team))
-            if eligible and (not blockedActive or p.key ~= o.navBlockedKey) and not waitingForFloor(bot, p)
-                and (not Points.Secured(p, team)) == attack
-                and Points.IsCapturable(p) and not Points.IsBase(p) then
+                and not Game:IsOutsideCombatArea(fc.anchor, team))
+            if eligible and (not Points.Secured(p, team)) == attack and Points.IsCapturable(p) and not Points.IsBase(p) then
                 local cost = flat(p.position, feet) + TEAMMATE_PENALTY * assigned(p) + math.random() * 15
                 if Points.Threatened(p, team) then
                     cost *= 0.5 -- under attack: defenders go there first
@@ -835,8 +756,6 @@ function Conquest.Choose(bot, feet, deltaTime, tick)
     local chosen, why = nil, nil
     local directed = Points.Get(o.directorKey)
     if directed and (Points.IsCapturable(directed) or Points.IsStaging(directed))
-        and (not blockedActive or directed.key ~= o.navBlockedKey)
-        and not waitingForFloor(bot, directed)
         and not (tankDriver and Points.Secured(directed, team) and not Points.Threatened(directed, team)) then
         chosen = directed
         why = o.directorRole == 2 and "guard (director)" or o.directorRole == 3 and "patrol (director)" or "attack (director)"
@@ -844,11 +763,8 @@ function Conquest.Choose(bot, feet, deltaTime, tick)
     end
     if not chosen and noApproach then
         -- Respect orders and keep the same role. Switch only to another flag with a known dry floor.
-        chosen = choose(not Points.Secured(current, team), true)
-        if not chosen and not waitingForFloor(bot, current) then
-            chosen = current
-        end
-        why = chosen == current and "waiting for a dry approach" or chosen and "dry approach to another flag" or nil
+        chosen = choose(not Points.Secured(current, team), true) or current
+        why = chosen == current and "waiting for a dry approach" or "dry approach to another flag"
     end
     if not chosen then
         chosen = choose(not defends, false)
@@ -1147,7 +1063,7 @@ function Conquest.Move(bot, transform, p, deltaTime, tick)
             local blocked = flag.badGoalVersion ~= BadGoals.version and BadGoals.Near(flag.approach)
             flag.badGoalVersion = BadGoals.version
             if not blocked and flat(flag.approach, feet) > APPROACH_ARRIVAL
-                and not Bounds.IsOutside(flag.approach, team) then
+                and not Game:IsOutsideCombatArea(flag.approach, team) then
                 Navigator.NavigateTo(bot, transform, flag.approach, deltaTime, true, false)
                 return
             end
@@ -1245,11 +1161,6 @@ function Conquest.Move(bot, transform, p, deltaTime, tick)
     -- Map-agnostic online multi-probe flanking (zero pre-baked waypoints): adapts lateral spread automatically to
     -- runtime flag spacing and splits crowded, high-threat, or stuck-choke corridors using the 2D tactical influence grid.
     local profile = Behavior.For(team)
-    -- Re-evaluate an existing assignment once when its flank preference changes.
-    if flag.flankSetting ~= profile.flank then
-        flag.flankSetting = profile.flank
-        flag.flankFor, flag.flankActive, flag.flankDone = nil, false, false
-    end
     local wantFlankCheck = flag.flankFor ~= p.key
     if not wantFlankCheck and not flag.flankActive and not flag.flankDone and centreDistance > FLANK_LIVE_MIN_DIST * profile.flankScale
         and Clock.now >= (flag.recheckFlankAt or 0) and LocalNav.CorridorPressure then
@@ -1285,17 +1196,9 @@ function Conquest.Move(bot, transform, p, deltaTime, tick)
         flankProb += profile.flank * (profile.flank > 0 and (1 - flankProb) or flankProb)
         if (centreDistance > FLANK_BASE_MIN_DIST * profile.flankScale or (highPressure and centreDistance > FLANK_SHORT_MIN_DIST * profile.flankScale))
             and math.random() < flankProb then
-            local _, facingX, facingZ
-            if profile.flank > 0 and not Points.Secured(p, team) then
-                _, facingX, facingZ = Perception.Contact(team, p.position)
-            end
-            local onMesh, out, side = LocalNav.PickOnlineFlank(bot, feet, p.position, team, runtimeFlagSpacing(), highPressure, facingX, facingZ)
-            if onMesh and out and side then
+            local onMesh, out, side = LocalNav.PickOnlineFlank(bot, feet, p.position, team, runtimeFlagSpacing(), highPressure)
+            if onMesh then
                 flag.flankPoint = onMesh
-                -- A rear approach necessarily passes closer to the flag than its waypoint.
-                -- Give it a bounded time to finish unless we actually enter the capture zone.
-                local behind = facingX and (p.position.x - onMesh.x) * facingX + (p.position.z - onMesh.z) * facingZ
-                flag.rearUntil = behind and behind > 4 and (Clock.now + 10 + flat(feet, onMesh) / 3) or nil
                 flag.flankActive = true
                 flag.flankDone = true
                 flag.badFlankVersion = -1
@@ -1317,10 +1220,7 @@ function Conquest.Move(bot, transform, p, deltaTime, tick)
             flag.badFlankVersion = BadGoals.version
             badFlank = BadGoals.Near(flag.flankPoint)
         end
-        local rear = flag.rearUntil and Clock.now < flag.rearUntil
-        local passed = rear and (inside or centreDistance < radius)
-            or (not rear and (centreDistance < flankToFlag or centreDistance < radius * 2))
-        if toFlank < 8 or passed or badFlank or (flag.rearUntil and not rear) then
+        if toFlank < 8 or centreDistance < flankToFlag or centreDistance < radius * 2 or badFlank then
             flag.flankActive = false -- there, past it, or marked unreachable: on to the flag
             if badFlank then
                 flag.flankPoint = nil
@@ -1334,32 +1234,6 @@ function Conquest.Move(bot, transform, p, deltaTime, tick)
         end
     end
     if inWater or (not sameLevel and not inside) or (sameLevel and not arrived) then
-        -- A short diversion on the way to the assigned flag. Never abandon a human
-        -- order, capture, rescue or flank. Recheck sparingly and cap extra travel.
-        if profile.battle > 0 and not inside and not inWater and not flag.rescuing
-            and not bot.objective.squadLeadFlag and centreDistance > radius * 2 then
-            if Clock.now >= (flag.battleCheck or 0) then
-                flag.battleCheck = Clock.now + 3
-                flag.battlePoint = nil
-                local fight = Perception.Hotspot(team)
-                if fight and flat(fight, p.position) < centreDistance - 5
-                    and not Bounds.IsOutside(fight, team) and not Water.IsDeep(fight)
-                    and not BadGoals.TargetUnreachable(bot, fight) then
-                    local detour = flat(feet, fight) + flat(fight, p.position) - centreDistance
-                    if detour <= 65 * profile.battle * (1 - 0.85 * profile.focus) then
-                        flag.battlePoint = fight
-                    end
-                end
-            end
-            if flag.battlePoint and flat(feet, flag.battlePoint) <= 10 then
-                flag.battlePoint = nil
-            end
-            if flag.battlePoint then
-                bot.objective.activity = "via reported fighting to " .. p.name
-                Navigator.NavigateTo(bot, transform, flag.battlePoint, deltaTime, true)
-                return
-            end
-        end
         flag.holdTimer = 0
         bot.objective.activity = string.format("%s %s (%.0f m)", Points.Secured(p, team) and "to defend" or "to capture", p.name, centreDistance)
         -- Sprint on the way in; walk while moving round inside the zone.

@@ -26,7 +26,8 @@ public sealed class ServerSettingsDocument
             return document;
 
         var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
-        foreach (var rawLine in normalized.Split('\n'))
+        using var reader = new StringReader(normalized);
+        while (reader.ReadLine() is { } rawLine)
         {
             var line = rawLine.Trim();
             if (line.Length == 0 || line.StartsWith("#", StringComparison.Ordinal) ||
@@ -51,7 +52,8 @@ public sealed class ServerSettingsDocument
                 continue;
             }
 
-            if (ServerSettingsCatalog.ByRawKey.ContainsKey(key))
+            if (ServerSettingsCatalog.ByRawKey.ContainsKey(key) ||
+                ServerSettingsMigration.IsLegacyKey(key))
                 document.Values[key] = value;
             else
                 document.ExtraLines.Add(rawLine);

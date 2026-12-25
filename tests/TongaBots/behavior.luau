@@ -12,7 +12,7 @@ local file = {
 local flags, vehicles, destination = {}, {}, nil
 local mates = {}
 local clock = { now = 100 }
-local function boot()
+local function boot(overrides)
 	local modules = {
 		Clock = clock, Log = { Notice = noop, Limited = noop, Warn = noop }, Stats = { Add = noop },
 		Report = {}, Reinforcements = {}, Vehicles = { List = function() return vehicles end }, Airborne = {}, Mcoms = {}, Doors = {},
@@ -34,6 +34,7 @@ local function boot()
 			Secured = function(point, team) return point.team == team end, RecentlyLost = no,
 		},
 	}
+	for name, value in pairs(overrides or {}) do modules[name] = value end
 	local host = setmetatable({
 		File = file, Events = { Subscribe = function(_, name, fn) assert(name == "Player:Chat") chat = fn end },
 		RaycastManager = { Raycast = noop }, PlayerManager = { GetPlayersBySquad = function() return mates end },
@@ -51,7 +52,7 @@ local function boot()
 		return modules[name]
 	end
 	host.require("Commands").Install({ ApplyAutoBotCount = noop })
-	return host.require
+	return host.require, host
 end
 
 local function send(text, name)
@@ -65,7 +66,7 @@ local function set(key, value, scope)
 	local msg = send("behavior set " .. (scope or "team1") .. " " .. key .. " " .. value)
 	assert(msg:find(" = "), msg)
 end
-local loadModule = boot()
+local loadModule, behaviorHost = boot()
 local behavior = loadModule("Behavior")
 local aliases = { "attack", "battle", "range", "flank", "defense", "focus", "squad", "awareness",
 	"reaction", "aim", "cover", "revive", "supply", "engineer", "antitank", "vehicle" }
@@ -101,7 +102,7 @@ for _, args in ipairs({ "team1 battle -1", "1 battle 101", "global aim 3.5", "2 
 end
 assert(disk == before)
 disk ..= "team2.AttackPressure 101\nteam1.UnknownKey 33\n"
-loadModule = boot()
+loadModule, behaviorHost = boot()
 behavior = loadModule("Behavior")
 local t1, t2 = behavior.For(1), behavior.For(2)
 assert(t1.battle == 0.8 and t2.battle == -0.5 and t2.attack == 0)
@@ -122,78 +123,47 @@ print("PASS: 20 settings, validation, permissions, inheritance, persistence and 
 
 local origin, front = vector.create(0, 0, 0), vector.create(100, 0, 0)
 local perception, director = loadModule("Perception"), loadModule("Director")
-flags = { { key = "A", name = "A", position = front, team = 2, maxCapture = 4 },
-	{ key = "B", name = "B", position = -front, team = 2, maxCapture = 4 } }
+flags = { { key = "A", name = "A", position = front, team = 1, maxCapture = 4 },
+    { key = "B", name = "B", position = -front, team = 2, maxCapture = 4 } }
 local bots, alive = {}, {}
 for id = 1, 12 do
-	bots[id] = { name = "bot", player = { id = id, teamId = 1, squadId = 2 }, objective = { directorRole = 0 } }
-	alive[id] = { id = id, position = origin }
+    bots[id] = { name = "bot", player = { id = id, teamId = 1, squadId = 2 }, objective = { directorRole = 0 } }
+    alive[id] = { id = id, position = origin }
 end
-for id = 21, 24 do
-	perception.NoteSpotted(1, { id = id, position = front, fwdX = -1 })
+local function guards()
+    director.Reset()
+    for _, b in ipairs(bots) do b.objective = {directorRole = 0} end
+    director.Update(bots, 10, alive)
+    local n = 0
+    for _, b in ipairs(bots) do if b.objective.directorRole == 2 then n += 1 end end
+    return n
 end
-local function atA()
-	director.Update(bots, 10, alive)
-	local n = 0
-	for _, bot in ipairs(bots) do
-		assert(bot.objective.directorKey)
-		if bot.objective.directorKey == "A" then n += 1 end
-	end
-	return n
-end
-assert(atA() == 6 and perception.Hotspot(1) == front and not perception.Hotspot(2))
-set("battle", 100)
-local battle = atA()
-set("battle", 50)
-set("flank", 100)
-local flank = atA()
-set("battle", 100)
-local both = atA()
-assert(battle > 6 and battle < 12 and flank < 6 and both > 6)
-print("PASS: bots at busy flag out of 12, normal/battle/flank/both", 6, battle, flank, both)
-local _, fx, fz = perception.Contact(1, front)
-local nav = loadModule("LocalNav")
-local rear = nav.PickOnlineFlank(bots[1], origin, front, 1, 90, false, fx, fz)
-assert(rear and rear.x > front.x and math.abs(rear.z) > 8)
-local conquest = loadModule("Conquest")
-local unit = bots[1]
-local flag = conquest.NewState()
-unit.objective.flag = flag
-flag.key, flag.goalFor, flag.goal = "A", "A", front
-local function move(feet)
-	destination = nil
-	conquest.Move(unit, { trans = feet }, flags[1], 0.1, { insideByTeam = {} })
-	return destination
-end
-local waypoint = move(origin)
-assert(waypoint and waypoint.x > front.x and flag.flankActive)
-assert(move(waypoint * 0.78) == waypoint, "must not turn back early on a rear approach")
-assert(move(waypoint) == front and not flag.flankActive)
-set("flank", 0)
-assert(move(origin) == front)
-set("flank", 100)
-clock.now += 13
-assert(not perception.Hotspot(1) and atA() == 6)
-perception.ResetLast()
-local hotspot = vector.create(50, 0, 35)
-perception.NoteSpotted(1, { id = 21, position = hotspot })
-perception.NoteSpotted(1, { id = 22, position = hotspot })
-set("flank", 0)
-assert(move(origin) == hotspot and move(hotspot) == front)
-clock.now += 3.1
-set("focus", 100)
-assert(move(origin) == front)
-send("behavior reset all")
-print("PASS: battle detour, return to original objective and focus")
-flags[1].team = 1
-local guards = atA()
+local normal = guards()
 set("attack", 100)
-assert(atA() < guards)
+assert(guards() < normal)
 set("attack", 50)
 set("defense", 100)
-assert(atA() > guards)
+assert(guards() > normal)
 send("behavior reset all")
-print("PASS: rear waypoint, contact expiry and defense allocation")
+print("PASS existing upstream guard budget responds to attack and defense parameters")
+
+local originalDirector = setfenv(assert(loadstring(sources.UpstreamDirector, "UpstreamDirector")), behaviorHost)()
+local function assignment(module)
+    module.Reset()
+    for _, bot in ipairs(bots) do bot.objective = { directorRole = 0 } end
+    module.Update(bots, 10, alive)
+    local results = {}
+    for _, bot in ipairs(bots) do
+        table.insert(results, tostring(bot.objective.directorKey) .. "/" .. tostring(bot.objective.directorRole))
+    end
+    return table.concat(results, ",")
+end
+for _, owners in ipairs({{1, 2}, {1, 1}, {2, 2}}) do
+    flags[1].team, flags[2].team = owners[1], owners[2]
+    assert(assignment(director) == assignment(originalDirector))
+end
+flags[1].team, flags[2].team = 1, 2
+print("PASS default Director assignments match upstream for mixed, all-held and all-hostile flags")
 
 local weapon, aiming, targeting = loadModule("Weapon"), loadModule("Aiming"), loadModule("Targeting")
 local gun = { gunAutomatic = true, falloffEnd = 40, burstShotsLeft = 2, burstShotIndex = 3,
@@ -326,21 +296,3 @@ local lowCover, slow = engage(0)
 local highCover, fast = engage(100)
 assert(highCover > lowCover and fast < slow)
 print("PASS: cover preference and reaction time")
-
-local objectives = loadModule("Objectives/init")
-perception.ResetLast()
-perception.NoteSpotted(1, { id = 21, position = hotspot })
-perception.NoteSpotted(1, { id = 22, position = hotspot })
-unit.combat = {}
-local function huntWithoutFlag()
-	return objectives.Hunt(unit, { trans = origin }, 0.1, {})
-end
-assert(not huntWithoutFlag())
-set("battle", 100)
-assert(huntWithoutFlag() and destination == hotspot)
-loadModule("Bounds").IsOutside = yes
-assert(not huntWithoutFlag())
-loadModule("Bounds").IsOutside = no
-loadModule("Water").IsDeep = yes
-assert(not huntWithoutFlag())
-print("PASS: no-objective battle response respects combat area and deep water")

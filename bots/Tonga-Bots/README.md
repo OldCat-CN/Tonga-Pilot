@@ -1,90 +1,4 @@
-# Tonga-Bots-to-Tonga-Pilot
-
-Tonga-Bots人机插件的Tonga-Pilot随附版本，是基于Tonga-Bots-base（ [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 的 `main` 分支，
-基准提交为 [`f5f27f6421ba2a6d610e51403421359d59c663a8`](https://github.com/MarneBF/Tonga-Bots/commit/f5f27f6421ba2a6d610e51403421359d59c663a8)
-（2026-12-18 UTC，#64），[插件清单](plugin.json) 沿用上游名称 `Tonga-Bots` 和版本号 `0.1.0`）所适配得到的Tonga-Pilot随附版人机插件，相对于Tonga-Bots-base通过脚本添加了!bots behavior系列指令，并对接了启动器中对应的bot行为滑块组件。
-
-## 运行时调整 Bot 行为
-
-在游戏聊天框中输入 `!bots behavior help`。支持按阵营调整，也可以统一调整双方。下面每行是一条独立指令。
-
-```text
-!bots behavior set team1 battle 85
-!bots behavior set team1 flank 80
-!bots behavior set team2 range 70
-!bots behavior set all supply 75
-!bots behavior set team2 engineer 80
-!bots behavior set team2 antitank 90
-!bots behavior get all battle
-```
-
-这组设置让一队倾向于向交火密集的区域集中，并尝试从侧后方接近。二队会尝试更远距离接敌，更积极地修理友军载具和追击敌方装甲。双方都会更主动地补给。
-
-**权限和保存**　所有玩家都能查看。写入和重置沿用 [Shared/Config.lua](Shared/Config.lua) 中的 `Admins`。**默认空名单允许任何玩家修改**，公开服建议填写管理员的游戏名。指令会将改动保存到插件的 `data/settings.txt`。换图或重启后仍有效。队伍设置跟随当前队伍编号，攻守互换时也按编号生效。
-
-### 查询、修改和恢复
-
-| 指令 | 作用 |
-| --- | --- |
-| `!bots behavior settings` | 查看全局 20 项行为设置。末尾加 `team1`、`team2` 或 `all` 可查看对应范围，`*` 标出队伍单独设置的值。 |
-| `!bots behavior get all range` | 同时查看全局和两队的实际交火距离设置。 |
-| `!bots behavior set global range 65` | 设置全局值，保留两队已有的单独设置。 |
-| `!bots behavior set 1 range 80` | 只覆盖一队。队伍可写 `team1`、`team2` 或 `1`、`2`。 |
-| `!bots behavior set all range 65` | 覆盖全局值并清除两队该项的单独设置。 |
-| `!bots behavior reset team1 range` | 取消一队的该项设置，恢复继承全局值。省略参数名则取消一队全部行为覆盖。 |
-| `!bots behavior reset global range` | 让全局设置恢复为配置文件里的值，保留两队单独设置。 |
-| `!bots behavior reset all range` | 双方及全局的该项都恢复为配置文件里的值。 |
-| `!bots behavior reset all` | 恢复全部 20 项行为设置。其他配置（如 Bot 数量）保持不变。 |
-
-命令和参数名不区分大小写，短名与完整名称均可用于 `behavior`。原有 `!bots set EngagementDistance 65` 和 `!bots reset EngagementDistance` 仍操作全局值。`!bots reset all` 则重置所有可修改的服务器设置，包括队伍覆盖。
-
-### 16 项行为调节
-
-取值为 **0 到 100 的整数，默认 50**。调高和调低分别增强和减弱相应倾向。实际行动受模式、兵种、装备、视线、可达路线及当前任务限制，0 和 100 也不保证完全禁止或必定执行某个动作。
-
-| 短名 | 完整名称 | 调高后的效果 |
-| --- | --- | --- |
-| `attack` | `AttackPressure` | 减少留守名额，交火中更愿意继续接近旗点或突袭目标。 |
-| `battle` | `BattleAttraction` | 向本队近期发现较多敌人或正在争夺的旗点增派人手，可顺路接近交火区，更愿意跟进枪声和失去视野的目标。 |
-| `range` | `EngagementDistance` | 拉远步兵接敌与开火距离。普通目标的搜索上限在 0、50、100 时分别为 45、100、155 米，开火还受武器有效距离和弹药影响。 |
-| `flank` | `FlankingAbility` | 优先选择敌情较少的旗点，提高侧路概率和横向偏移，有可靠朝向信息时尝试绕到敌后。 |
-| `defense` | `DefenseCommitment` | 增派守军，扩大回援、拆弹及部分模式下的防守响应范围。 |
-| `focus` | `ObjectiveDiscipline` | 更长时间坚持原任务，减少被枪声、失去视野的目标和追击载具分散注意力。 |
-| `squad` | `SquadCohesion` | 更倾向于和小队成员进攻同一旗点，更紧密地护送真人队长，更偏向小队部署和支援。 |
-| `awareness` | `Awareness` | 扩大视野和听觉范围，缩短发现敌人的时间，延长对刚失去视野目标的记忆。 |
-| `reaction` | `ReactionSpeed` | 缩短发现敌人后的开火准备、瞄准稳定和部分车载武器的反应时间。 |
-| `aim` | `Marksmanship` | 减少步兵瞄准偏差和连发时累积的误差。保留游戏本身的武器散布。 |
-| `cover` | `CoverDiscipline` | 更主动找掩体、利用蹲姿与卧姿，受压制时更早考虑烟雾掩护。 |
-| `revive` | `ReviveWillingness` | 扩大救援半径，交火时更愿意坚持救援。保留兵种和同小队限制。 |
-| `supply` | `ResupplyWillingness` | 更早判断缺弹或需要治疗，扩大寻求和提供补给的范围，提高投包、放箱频率。 |
-| `engineer` | `EngineeringWillingness` | 支援兵会考虑更远、损伤更轻的友军载具，提高修筑工事和建造任务的人数上限。 |
-| `antitank` | `AntiVehicleWillingness` | 敌方有乘员装甲时增加突击兵倾向，扩大追击范围，增加同时反击同一载具的人手。保留火箭弹近距安全限制。 |
-| `vehicle` | `VehicleUtilization` | 更常尝试驾驶，扩大找车、搭乘和使用炮位的范围，提高总部坦克部署上限。 |
-
-**交火与绕侧如何配合**　在有多个可攻旗点时，单独调高 `battle` 偏向交火密集的旗点，单独调高 `flank` 偏向薄弱旗点。两者同时较高时，队伍倾向于参与主战场，个体更多地尝试侧后接近。旗点敌情使用本队近 12 秒的目击记录及争夺状态，目击同一敌人多次只计一次。没有足够情报时沿用常规分配。只有一个进攻目标时，绕侧主要影响接近路线。正式小队命令、占领、救援和不可达区域等限制仍然有效。
-
-### 4 项原有参数
-
-| 短名 | 完整名称 | 取值和默认值 |
-| --- | --- | --- |
-| `respawn` | `RespawnDelay` | 非负秒数，默认 1。游戏部署许可和排队仍可能带来额外等待。 |
-| `giveup` | `GiveUpSeconds` | 非负秒数，默认 15。等待救援时可延长，最终决战和空降模式守方保留专用规则。 |
-| `spawn` | `SquadSpawnChance` | 0 到 1 的小队部署基础概率，默认 0.5。部署位置、前线压力、紧急部署和登岸规则仍适用。 |
-| `order` | `DefaultOrder` | 默认 `objective` 执行模式目标，`roam` 自由游走，`stop` 停止常规目标移动。交火、自救、支援和脱离危险仍可触发移动。 |
-
-设置从下一次相关决策开始生效。旗点分配约每秒更新一次，兵种和出生点在下一次部署时选择。已有载具行程和正在按住交互键的任务可以继续。设置定义见 [Behavior.lua](Server/Behavior.lua)，聊天入口见 [Commands.lua](Server/Commands.lua)。
-
-## 安装与验证
-
-1. 停止服务器。将仓库中的 `plugin.json`、`Server`、`Shared` 和 `Client` 放入服务器的 `plugins\Tonga-Bots\`，保留已有的 `data\`。使用独立实例时，以实例目录为准。
-2. 在 `plugins\modlist.txt` 中单独写一行 **`Tonga-Bots`**。若写成仓库名 `Tonga-Bots-pro`，TONGA 会跳过插件，人机生成和 `!bots` 指令都会失效。
-3. 重启服务器并进入地图。检查日志中是否出现 `[Tonga-Bots] loaded`，再输入 `!bots help` 确认命令已注册。默认配置会等待真人加载，部分环境需要先部署士兵。
-
-**离线验证**　安装 Python 3 和 [Luau CLI](https://github.com/luau-lang/luau/releases) 后，在仓库根目录运行 `python tests/run_behavior.py`，也可将 Luau 可执行文件的路径作为首个参数。测试加载实际插件模块，用模拟的聊天、文件、地图和玩家接口验证权限、重启恢复、两队隔离、分兵、绕后及战斗支援决策。
-
-**实服验证**　在有多个可攻旗点的征服地图中，用 `!bots behavior get all battle` 记录原值。固定另一队，先后调高一队的 `battle` 和 `flank`，对比接敌后的旗点人数与侧路选择。完成后按记录恢复。可用 `!bots perf` 查看服务器耗时，用 `!bots report <问题描述>` 保存现场报告。离线测试不覆盖真实地图寻路、游戏引擎动作和满服性能。
-
-## Upstream overview
+# Tonga-Bots
 
 Bots for Battlefield V servers running TONGA. They join like real players and fill up the teams, so you can play a
 full round with only a few friends, or alone.
@@ -101,7 +15,7 @@ full round with only a few friends, or alone.
 
 ## Install
 
-1. Copy `plugin.json`, `Server`, `Shared` and `Client` into `plugins\Tonga-Bots\`. Keep your existing `data\` folder.
+1. Copy the `Tonga-Bots` folder into your Battlefield V `plugins` folder.
 2. Open `plugins\modlist.txt` and add a line that says `Tonga-Bots`.
 3. Set **Max Players** in the TONGA launcher (`max_players` in `%APPDATA%\TONGA\Tonga.cfg`) to at least the mode's
    size (64 for Conquest and Breakthrough, 32 for Rush), or set `AutoBotCount` in `Shared\Config.lua` to at most
@@ -155,7 +69,6 @@ Type these in chat. Nobody else sees them.
 |---|---|
 | `!bots report what happened` | Saves a problem report (see above) |
 | `!bots perf` | How much work the bots are giving the server |
-| `!bots behavior help` | Lists the 20 live bot behavior controls. Use `!bots behavior set team1 battle 85` to change team 1 only |
 | `!bots settings` | Lists every setting and its value |
 | `!bots set RespawnDelay 3` | Changes a setting. It stays changed after a restart |
 | `!bots set amount 20` | Sets how many bots play, right away: missing bots join one by one, extra ones leave one at a time (dead ones first). It stays set for the next maps too. `!bots set amount auto` goes back to the mode's normal size |
@@ -219,5 +132,4 @@ lists every bot decision. This is meant for developers, and the log gets very lo
 
 ## AI use
 
-The upstream Tonga-Bots project reports using AI and testing changes on a real server before release.
-This derivative also uses AI assistance. Its navigation changes still need live server validation.
+AI was used in making Tonga-Bots. Every change is tested on a real server before it is released.

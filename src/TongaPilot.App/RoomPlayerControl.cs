@@ -517,8 +517,8 @@ internal sealed class RoomPlayerControl : UserControl
             SetStatus("{0:HH:mm:ss} 已请求新增 {1}/{2} 个 Bot", DateTime.Now, added, choice.Count);
             if (added < choice.Count)
                 UiMessageBox.Show(this, added == 0
-                        ? Loc.T("目标队伍或服务器已达到人数上限，未新增 Bot。")
-                        : Loc.F("受每队 32 人和服务器 Bot 上限影响，本次仅请求新增 {0}/{1} 个 Bot。", added, choice.Count),
+                        ? Loc.T("已达到插件 Bot 总数上限，未排入新增请求。")
+                        : Loc.F("受插件 Bot 总数上限影响，本次仅请求新增 {0}/{1} 个 Bot。", added, choice.Count),
                     Loc.T("房间控制"), MessageBoxButtons.OK, MessageBoxIcon.Information);
         });
     }

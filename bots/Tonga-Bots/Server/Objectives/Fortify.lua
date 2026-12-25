@@ -317,7 +317,7 @@ end
 
 -- A bot free for a station: not in a build test, not escorting a squad leader, not retreating, not capturing an unsecured flag.
 local function free(bot, feet)
-    if bot.buildTest or (bot.order and bot.order.kind ~= "objective") then
+    if bot.buildTest then
         return false
     end
     local o = bot.objective

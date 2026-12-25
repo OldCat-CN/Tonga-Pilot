@@ -113,5 +113,12 @@
   "已加入 #{0}；可通过顶部“控制台”查看房间日志。": "Joined #{0}; use Console at the top to view room logs.",
   "{0} 人在线": "{0} players online",
   "{0} 项公开设置": "{0} public settings",
-  "确定要退出当前房间吗？\n\nBFV 不会被关闭。": "Leave the current room?\n\nBattlefield V will not be closed."
+  "确定要退出当前房间吗？\n\nBFV 不会被关闭。": "Leave the current room?\n\nBattlefield V will not be closed.",
+  "创建会切换当前 BFV 会话。开服后的更新和重启操作位于房间控制页。": "Creating a room switches the current BFV session. Update and restart actions are available in room control after hosting starts.",
+  "已发送观战请求": "Spectate request sent",
+  "已发送加入请求": "Join request sent",
+  "已向房间 #{0} 发送请求；连接结果请查看游戏或控制台。": "Request sent for room #{0}. Check the game or console for the connection result.",
+  "在线 {0} 人 · 名单 {1} 人": "{0} online · {1} names provided",
+  "未分队或旁观 {0} 人，{1}": "Unassigned or spectating ({0}) — {1}",
+  "已有其他房间的加入请求，请先退出。": "A join request for another room is active. Leave it first."
 }

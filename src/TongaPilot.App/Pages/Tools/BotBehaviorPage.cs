@@ -8,13 +8,7 @@ internal sealed class BotBehaviorPage : AppPage
 {
     private static readonly string[] Scopes = { "all", "team1", "team2" };
     private static readonly string[] Groups = { "战略与协同", "战斗与生存", "支援与载具", "出生与命令" };
-    private sealed class Draft
-    {
-        public Dictionary<string, string> Values { get; } = BotBehaviorCatalog.All.ToDictionary(x => x.Key, x => x.DefaultValue);
-        public HashSet<string> Changed { get; } = new(StringComparer.Ordinal);
-    }
-
-    private readonly Dictionary<string, Draft> _drafts = Scopes.ToDictionary(x => x, _ => new Draft());
+    private readonly BotBehaviorEditor _editor = new();
     private readonly Dictionary<string, UiSnapSlider> _sliders = new();
     private readonly Dictionary<string, Label> _titles = new();
     private readonly Dictionary<string, Label> _descriptions = new();
@@ -23,7 +17,7 @@ internal sealed class BotBehaviorPage : AppPage
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 500 };
     private readonly ToolTip _tips = new();
     private readonly HudComboBox _scope = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 235 };
-private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
+    private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 250 };
     private readonly UiTextBox _instance = new() { Dock = DockStyle.Fill };
     private readonly Label _status = new() { AutoSize = true, Dock = DockStyle.Fill };
     private readonly Label _pending = new() { AutoSize = true };
@@ -35,17 +29,19 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
     private TableLayoutPanel _root = null!;
     private CancellationTokenSource? _operation;
     private bool _cancelOperationWhenHostingEnds;
-    private BotBehaviorSnapshot? _snapshot;
+    private bool _automaticReadAttempted;
+    private object? _hostSession;
     private bool _binding;
     private bool _disposed;
     private int _resizedAvailable = int.MinValue;
     private float _resizedScale = -1f;
-    private string _statusSource = "当前为默认草稿。滑块中点为默认值，修改后点击确认应用到当前房主对局。";
+    private string _statusSource = "尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private string Scope => Scopes[Math.Max(0, _scope.SelectedIndex)];
-    private Draft Current => _drafts[Scope];
+    private BotBehaviorDraft Current => _editor.Get(Scope);
     private bool Hosting => Host.IsFeatureUiShown && Host.IsRconAuthenticated &&
         (Host.RoomSession.Current is not null || Host.LanSession.Current is not null);
+    private object? CurrentSession => (object?)Host.RoomSession.Current ?? Host.LanSession.Current;
 
     public BotBehaviorPage(ILauncherHost host) : base(PageIds.BotBehavior, "Bot 行为", host)
     {
@@ -55,17 +51,18 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
             _instance.Text = Path.GetDirectoryName(Host.Settings.BfvPath) ?? "";
         _scope.SelectedIndexChanged += (_, _) => { if (!_binding) BindDraft(); };
         _group.SelectedIndexChanged += (_, _) => ShowGroup();
-        _instance.TextChanged += (_, _) => { if (!_binding) _snapshot = null; };
+        _instance.TextChanged += (_, _) => { if (!_binding) InvalidateSnapshot(); };
         _apply.Click += async (_, _) => await ApplyAsync();
         _read.Click += async (_, _) => await ReadAsync();
         _defaults.Click += (_, _) => RestoreDefaults();
         _browse.Click += (_, _) => Browse();
         _cardsPanel.SizeChanged += (_, _) => ResizeCards();
-        _timer.Tick += (_, _) =>
+        _timer.Tick += async (_, _) =>
         {
             if (!Hosting && _operation is not null && _cancelOperationWhenHostingEnds)
                 _operation.Cancel();
             UpdateAvailability();
+            await ReadOnActivationAsync();
         };
         RefreshLanguage();
         BindDraft();
@@ -80,7 +77,7 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
             _root.RowStyles.Add(new RowStyle(i == 4 ? SizeType.Percent : SizeType.AutoSize, i == 4 ? 100 : 0));
         _root.Controls.Add(new Label { Text = "Bot 行为", Font = UiTheme.PageTitleFont,
             ForeColor = UiTheme.TextPrimary, AutoSize = true, Margin = new Padding(0, 0, 0, 6) }, 0, 0);
-        _root.Controls.Add(new Label { Text = "20 项行为控制 · 中点为默认 · 确认后由游戏插件回报结果",
+        _root.Controls.Add(new Label { Text = "20 项行为控制 · 重启启动器恢复默认 · 确认后由游戏插件回报结果",
             ForeColor = UiTheme.TextMuted, AutoSize = true, Margin = new Padding(0, 0, 0, 8) }, 0, 1);
 
         var setup = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4,
@@ -224,6 +221,7 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
         if (!Hosting || Current.Changed.Count == 0) return;
         var scope = Scope;
         var draft = Current;
+        var session = CurrentSession;
         var values = draft.Changed.ToDictionary(x => x, x => draft.Values[x]);
         if (values.Any(x => !BotBehaviorCatalog.Get(x.Key).IsValid(x.Value)))
         {
@@ -233,11 +231,10 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
         await RunAsync(async token =>
         {
             var snapshot = await new BotBehaviorBridge(_instance.Text.Trim()).ApplyAsync(scope, values, token);
-            token.ThrowIfCancellationRequested();
-            _snapshot = snapshot;
-            draft.Changed.Clear();
+            CheckConfirmation(token, session);
+            _editor.Reconcile(snapshot, scope);
             SetStatus("游戏插件已确认应用。后续行为决策使用新参数，既有动作会在下一次决策时调整。", UiTheme.Success);
-            RefreshTitles();
+            BindDraft();
         });
     }
 
@@ -247,14 +244,15 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
         if (Current.Changed.Count > 0 && UiMessageBox.Show(View,
             Loc.T("读取局内值会替换当前范围尚未应用的草稿。继续？"), Loc.T("读取 Bot 行为"),
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        var scope = Scope;
+        var session = CurrentSession;
         await RunAsync(async token =>
         {
-            _snapshot = await new BotBehaviorBridge(_instance.Text.Trim()).ReadAsync(token);
-            token.ThrowIfCancellationRequested();
-            foreach (var d in BotBehaviorCatalog.All) Current.Values[d.Key] = _snapshot.Value(Scope, d.Key);
-            Current.Changed.Clear();
+            var snapshot = await new BotBehaviorBridge(_instance.Text.Trim()).ReadAsync(token);
+            CheckConfirmation(token, session);
+            _editor.Reconcile(snapshot, scope);
             BindDraft();
-            SetStatus("已读取局内当前值。“双方”显示全局值，标记不同的项目表示两队另有覆盖。", UiTheme.Success);
+            SetStatus("已读取局内当前值。“双方”显示全局值，标记的项目表示至少一队另有覆盖。", UiTheme.Success);
         });
     }
 
@@ -269,6 +267,7 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
         try
         {
             SaveToSettings();
+            Host.PrepareBotBehaviorSession(_instance.Text.Trim());
             await action(cancellation.Token);
         }
         catch (OperationCanceledException) { SetStatus("操作已取消，结果尚未确认。重新进入房主对局后读取当前值。", UiTheme.Warning); }
@@ -309,8 +308,8 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
     {
         foreach (var d in BotBehaviorCatalog.All)
         {
-            _titles[d.Key].Text = Scope == "all" && _snapshot?.HasDifferentTeams(d.Key) == true
-                ? Loc.F("{0}（双方不同）", Loc.T(d.Title)) : Loc.T(d.Title);
+            _titles[d.Key].Text = Scope == "all" && _editor.Snapshot?.HasDifferentTeams(d.Key) == true
+                ? Loc.F("{0}（分队覆盖）", Loc.T(d.Title)) : Loc.T(d.Title);
             _descriptions[d.Key].Text = Loc.T(d.Description);
             _sliders[d.Key].AccessibleName = Loc.T(d.Title);
         }
@@ -380,7 +379,7 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
     }
 
     public override void SaveToSettings() => Host.Settings.BotServerInstancePath = _instance.Text.Trim();
-    public override void OnActivated() { _timer.Start(); UpdateAvailability(); ResizeCards(); }
+    public override void OnActivated() { _timer.Start(); UpdateAvailability(); ResizeCards(); _ = ReadOnActivationAsync(); }
     public override void OnDeactivated() => _timer.Stop();
     public override void OnDpiChanged() => ResizeCards();
     public override void OnFeatureAccessChanged(bool granted)
@@ -389,12 +388,46 @@ private readonly HudComboBox _group = new() { DropDownStyle = ComboBoxStyle.Drop
         {
             _operation?.Cancel();
             _timer.Stop();
-            _snapshot = null;
+            InvalidateSnapshot();
         }
         UpdateAvailability();
     }
 
-    public override bool ConfirmClose() => !_drafts.Values.Any(x => x.Changed.Count > 0) ||
+    private void InvalidateSnapshot()
+    {
+        _editor.Invalidate();
+        _automaticReadAttempted = false;
+        SetStatus("尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。");
+        RefreshTitles();
+    }
+
+    private async Task ReadOnActivationAsync()
+    {
+        var session = CurrentSession;
+        if (!ReferenceEquals(_hostSession, session))
+        {
+            _hostSession = session;
+            InvalidateSnapshot();
+        }
+        if (_disposed || !Hosting || _operation is not null || _automaticReadAttempted || string.IsNullOrWhiteSpace(_instance.Text)) return;
+        _automaticReadAttempted = true;
+        await RunAsync(async token =>
+        {
+            var snapshot = await new BotBehaviorBridge(_instance.Text.Trim()).ReadAsync(token);
+            CheckConfirmation(token, session);
+            _editor.Reconcile(snapshot);
+            BindDraft();
+            SetStatus("已同步局内当前值，尚未应用的分队草稿已保留。", UiTheme.Success);
+        });
+    }
+
+    private void CheckConfirmation(CancellationToken token, object? session)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Hosting || !ReferenceEquals(session, CurrentSession)) throw new OperationCanceledException(token);
+    }
+
+    public override bool ConfirmClose() => !_editor.Drafts.Any(x => x.Changed.Count > 0) ||
         UiMessageBox.Show(View, Loc.T("Bot 行为有尚未应用的修改。仍要退出？"), Loc.T("未应用的修改"),
             MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
 

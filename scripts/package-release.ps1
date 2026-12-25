@@ -16,16 +16,18 @@
     configuration, or the two release source directories.
 
     ZIP entries are stored at the archive root. Root-level runtime files settings.json and
-    launcher.log are excluded. Release notes are maintained in one Markdown file that is also
-    the ready-to-paste GitHub Release body: Simplified Chinese notes first, then the marker
-    line "<!-- English -->", then the English notes. The marker is an HTML comment, so GitHub
-    does not display it. When -NotesPath is omitted, the script looks for
-    docs\releases\v<version>.md (the version-only file name is also accepted) and splits that
-    file into notesI18n[zh-CN] and notesI18n[en-US]. Each manifest entry is prefixed with
-    "# Tonga-Pilot <version>" when its section does not already start with that heading; the
-    Release body keeps its single top title and does not repeat it for English. A single
-    English file can still override the English section with -EnglishNotesPath. A missing or
-    empty section produces an empty entry and a warning in the console.
+    launcher.log are excluded. Release notes are maintained in one Markdown file per released
+    version, docs\releases\v<version>.md, that is also the ready-to-paste GitHub Release body:
+    Simplified Chinese notes first, then the marker line "<!-- English -->", then the English
+    notes. The marker is an HTML comment, so GitHub does not display it. When -NotesPath is
+    omitted, the script looks for docs\releases\v<version>.md (the version-only file name is
+    also accepted) and splits that file into notesI18n[zh-CN] and notesI18n[en-US]. Each
+    manifest entry is prefixed with "# Tonga-Pilot <version>" when its section does not
+    already start with that heading; the Release body keeps its single top title and does
+    not repeat it for English. A single English file can still override the English section
+    with -EnglishNotesPath. A missing or empty section produces an empty entry and a warning
+    in the console. The combined release history under docs\releases is for browsing and is
+    not read by this script.
 
     The manifest currently still publishes schemaVersion 1 for compatibility with older
     launchers. Its legacy "notes" field mirrors the Simplified Chinese text and is pending
@@ -41,16 +43,16 @@
     Do not add non-ASCII text to this script.
 
 .PARAMETER NotesPath
-    Combined player-facing update notes in Markdown: Simplified Chinese first, then the
+    Single-version player-facing update notes in Markdown: Simplified Chinese first, then the
     "<!-- English -->" marker line, then the English notes. Relative paths are resolved
-    against the repository root. When omitted, the script tries docs\releases\v<version>.md and
-    docs\releases\<version>.md. The same file can be pasted directly as the GitHub Release
-    body.
+    against the repository root. When omitted, the script looks for
+    docs\releases\v<version>.md (the version-only file name is also accepted). The same file
+    can be pasted directly as the GitHub Release body.
 
 .PARAMETER EnglishNotesPath
     Optional separate player-facing English update notes in Markdown. Relative paths are
     resolved against the repository root. When omitted, the English section after the
-    "<!-- English -->" marker in the combined notes file is used.
+    "<!-- English -->" marker in the single-version notes file is used.
 
 .PARAMETER OutputDirectory
     Directory for the generated assets. Defaults to dist\release. Relative paths are resolved

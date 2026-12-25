@@ -246,6 +246,7 @@ public sealed partial class MainForm
                     _settings.BfvPath = running.Path;
                 }
 
+                PrepareBotBehaviorSessions();
                 _log.Info($"BFV is already running (PID {running.Pid}, Tonga.dll=" +
                           $"{DescribeTongaState(running.TongaModuleState)}, EAAC={eaacActive}).");
                 ResolvePendingLaunch("BFV is already running");
@@ -257,6 +258,7 @@ public sealed partial class MainForm
                     return false;
                 if (!EnsureRuntimeDllPath())
                     return false;
+                PrepareBotBehaviorSessions();
 
                 var installKind = BfvLocator.DetectInstallKind(_gamePath);
                 var configuredMethod = BfvLaunchOptions.Normalize(_settings.LaunchMethod);
@@ -821,7 +823,10 @@ public sealed partial class MainForm
     private bool EnsureRuntimeDllPath()
     {
         var selectedByDialog = false;
-        var path = _paths.FindRuntimeDll(_dllPathBox.Text);
+        var enteredPath = _dllPathBox.Text.Trim();
+        var explicitlySelected = _settings.TongaDllPathExplicit ||
+            (!string.IsNullOrEmpty(enteredPath) && !IsSamePath(enteredPath, _runtimeDllPath));
+        var path = _paths.FindConfiguredRuntimeDll(enteredPath, explicitlySelected);
         if (path is null)
         {
             UiMessageBox.Show(this,
@@ -846,8 +851,8 @@ public sealed partial class MainForm
         _runtimeDllPath = path;
         _dllPathBox.Text = path;
         _settings.TongaDllPath = path;
-        if (selectedByDialog)
-            _settings.TongaDllPathExplicit = true;
+        _settings.TongaDllPathExplicit = selectedByDialog ||
+            (explicitlySelected && IsSamePath(path, enteredPath));
         UpdateDllHashLabel();
         return true;
     }

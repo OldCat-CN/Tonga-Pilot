@@ -7,10 +7,10 @@
 </p>
 
 <p align="center">
-  <a href="docs/releases/版本更新说明.md"><img src="https://img.shields.io/badge/version-1.2.11-blue?style=flat" alt="version 1.2.11"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.3.18-blue?style=flat" alt="version 1.3.18"></a>
+  <a href="https://dotnet.microsoft.com/zh-cn/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/downloads-0-f97316?style=flat" alt="downloads 0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/issues"><img src="https://img.shields.io/badge/issue-welcome-8b5cf6?style=flat" alt="Issue welcome"></a>
 </p>
 
@@ -21,7 +21,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附运行时。界面为暗色 HUD 风格，支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 `1.2.11`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。启动器自动更新自 `1.1.7` release 起提供。
+> **版本状态**：最新 release 版本 `1.3.18`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -41,16 +41,14 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 ## 核心特性
 
-- **一键启动**：点击「启动游戏」通过Steam/EA启动游戏；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。
-- **在线服务器浏览**：自动加载 TONGA 公共服务器目录；列表显示地图缩略图、地图/模式、刷新率、房间状态、玩家数量、延迟与 NAT 指示。
-- **房间与服务器设置**：允许进行在线和局域网房间设置，服务器规则按《战地 5》官方社区游戏分为兵种、配备、其他、规则、载具、武器 6 类，47 个官方设置项全部可编辑，并同步写入 BFV 的 GameSettings 配置；全部 47 项均支持运行时回读，创建房间和开始地图时会自动应用当前规则。回合时限支持官方 500% 上限。
-- **房间控制台**：创建房间后可进入房间控制台，修改房间设置、调整兵力值和回合时间、发送更新设置、重启回合、禁用准备阶段，查看实时房间日志和玩家列表，并进行换边、踢出或关闭房间。房间控制台提供地图轮换、服务器设置和完整控制台入口。
-- **地图轮换预览**：可选 20 张地图，扭曲钢铁和战车风暴还可单独选择美军版。地图轮换页用内嵌地图缩略图显示下一张地图和后续轮转队列。
-- **局域网联机**：在同一私有 IPv4 子网内创建、发现和加入局域网房间。房主可调整运行中设置、开始地图、重启回合、管理玩家（换边/踢出）和关闭房间。
-- **Bot 数量管理**支持在房间内一次新增或移除多个 Bot。目标可选“均衡分配”“同盟国”或“轴心国”。指定阵营只调整该队，新增时每队最多 32 人，包含真人。
-- **Bot 插件状态与更新**：支持一键安装/卸载/更新人机插件，支持自定义人机插件仓库。
+- **一键启动**：支持通过Steam/EA启动游戏；启动成功后解锁房间、控制台、设置与管理功能。
+- **在线服务器浏览**：支持加载 TONGA 公共服务器目录。
+- **房间与服务器设置**：支持在线和局域网创建房间，可按《战地 5》社区游戏的 49 个原生房间设置项。
+- **局域网联机**：支持在同一私有 IPv4 子网内创建、发现和加入局域网房间。
+- **地图轮换**：支持设置地图轮换。
+- **Bot 行为控制**：支持 20 项局内人机行为控制。详见 [Bot 行为控制](docs/Bot行为控制.md)。
+- **Bot 插件状态与更新**：支持一键更新最新人机插件，支持自定义代码仓库。
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
-- **Bot 行为调节**支持 20 项可视化控制，可同时调节双方或单独调节一队，初始滑块均位于默认中点。更新并安装集成插件、重新创建房主对局后，可在游玩中确认应用，并读取局内值或恢复默认。详见 [Bot 行为控制](docs/Bot行为控制.md)。
 - **语言支持**：支持简体中文与 English。
 
 ---
@@ -70,15 +68,15 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 1. **完全退出游戏进程**：确保当前没有正在运行的 `bfv.exe` 或 EAAC 进程。
 2. **检查路径（首次使用推荐）**：打开 `TongaPilotLauncher.exe`，点击「设置与诊断」，确认 `bfv.exe` 与 `Tonga.dll` 路径无误；语言可在底部状态栏最右侧或设置页切换。不确定怎么操作时，可点击底部状态栏的「帮助」查看各模块的按钮与功能说明。
-3. **启动游戏**：回到启动页。点击右侧箭头选择启动方式：Steam、EA，或在“自定义”项中输入带协议头的 ASCII URI（例如 `steam://...`，不能使用 `file://`）；输入后点击该项前的圆圈选中。菜单选择只保存启动方式，不会自动启动。确认启动方式后，点击左侧「启动游戏」开始。启动器会自动完成运行前准备、拉起启动链、加载 `Tonga.dll` 并连接控制端口；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。如果启动长时间无进展或连续失败，状态卡会按需显示「清理后台进程」；确认清理后重新点击「启动游戏」。
+3. **启动游戏**：点击启动页「启动游戏」拉起游戏。启动器会自动完成运行前准备、拉起启动链、加载 `Tonga.dll` 并连接控制端口；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。如果启动长时间无进展或连续失败，状态卡会按需显示「清理后台进程」；确认清理后重新点击「启动游戏」。
 4. **使用功能页**：连接成功后可进入主菜单：
    - 左侧 2×2 命令甲板进入「创建在线对战」「加入在线对战」「创建局域网对战」「浏览局域网对战」；
-   - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整；地图和游戏模式只能从下拉列表选择。
-   - 在线房间列表中单击房间可查看详情并参战或观战；加入后停留在详情页，顶部提供“控制台”入口，返回或返回主菜单会先确认退出房间。
+   - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整。房主开图时，随附运行时会在游戏生成本房间的初始规则批次前应用对应的规则。地图和游戏模式只能从下拉列表选择。
+   - 在线房间列表中单击房间可查看详情并参战或观战。
    - 房主开服后可进入「房间控制台」；创建局域网对战成功后会进入「局域网房间控制」页。
-   - 如需调整 Bot，从主菜单或房间控制页进入“Bot 行为”，先在无房主对局时安装插件，再重新创建房主对局。游玩中调节后点击“确认并应用”，等待游戏插件确认。“恢复默认”后同样需要确认。
-5. **更新启动器**：启动页右侧更新卡会按设置自动检查最新 Release，也可点「检查更新」；有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后关闭当前窗口、替换程序文件和随附 `Tonga.dll` 后自动重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库和关闭启动时自动检查。更新不会修改游戏目录、`%APPDATA%\TONGA`、启动器设置/日志或 `bots\` 人机插件目录。
-6. **结束与退出**：在非主菜单页面先用顶部「返回」逐级回到主菜单，再点击主菜单顶部的「返回启动页」或关闭启动器，均会断开控制并恢复反作弊文件；除用户在启动页确认「清理后台进程」外，启动器不会强制关闭正在运行的《战地 5》。
+   - 如需调整 Bot，从主菜单或房间控制页进入“Bot 行为”；在启动页安装或更新插件后，下次启动游戏并进入房主对局即可调节。游玩中调节后点击“确认并应用”，等待游戏插件确认。“恢复默认”后同样需要确认。
+5. **更新启动器**：启动页右侧更新卡会按设置自动检查最新 Release，也可点「检查更新」；有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后自动安装更新重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库和关闭启动时自动检查。
+6. **结束与退出**：点击主菜单顶部的「返回启动页」或关闭启动器，均会断开控制并恢复反作弊文件。
 
 > [!TIP]
 > **局域网模式提示**：房主和所有成员必须使用同一版本的 Tonga-Pilot，以及随启动器分发、支持 LAN 模式的 `Tonga.dll`。仅支持同一私有 IPv4 子网；Windows 防火墙首次弹窗时请允许专用网络访问。游戏仍需登录 EA/Steam。
@@ -120,7 +118,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ├── updates\                 # 启动器自动更新的下载包、暂存目录和结果文件（由启动器管理）
 ├── profiles\
 │   ├── room.json            # 房间默认值（房间名称、地图、模式、人数、刷新率等；不含加入密码）
-│   └── server-settings.json # 52 项可编辑服务器规则及未知/自定义行
+│   └── server-settings.json # 49 个独立原生字段及仅供导出的未知/自定义行
 └── logs\launcher.log        # 启动器诊断日志（不含密码与完整 RCON 负载）
 
 %APPDATA%\TONGA\             # TONGA 运行时自有数据（位置固定，启动器不迁移）
@@ -218,8 +216,10 @@ TongaPilot.sln
 
 ## Star 历史
 
-<p align="center">
-  <a href="https://star-history.com/#OldCat-CN/Tonga-Pilot&amp;Date">
-    <img src="https://api.star-history.com/svg?repos=OldCat-CN/Tonga-Pilot&amp;type=Date" alt="Tonga-Pilot Star 历史" width="800">
-  </a>
-</p>
+<a href="https://www.star-history.com/?type=date&repos=OldCat-CN%2FTonga-Pilot">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=OldCat-CN/Tonga-Pilot&type=date&theme=dark&legend=top-left" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=OldCat-CN/Tonga-Pilot&type=date&legend=top-left" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=OldCat-CN/Tonga-Pilot&type=date&legend=top-left" />
+ </picture>
+</a>

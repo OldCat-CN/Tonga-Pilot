@@ -4,7 +4,7 @@ import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
 MODULES = (
     "Shared/Config", "Server/Behavior", "Server/Commands", "Server/Combat/Perception",
     "Server/Combat/Aiming", "Server/Combat/Weapon", "Server/Combat/Targeting",
@@ -24,7 +24,9 @@ def main():
             for module in MODULES:
                 source = (ROOT / (module + ".lua")).read_text(encoding="utf-8-sig")
                 out.write(f'sources["{Path(module).name}"] = [====[{source}]====]\n')
-            out.write((ROOT / "tests/behavior.luau").read_text(encoding="utf-8"))
+            upstream = (ROOT.parent / "Tonga-Bots-base/Server/Objectives/Director.lua").read_text(encoding="utf-8-sig")
+            out.write('sources["UpstreamDirector"] = [====[' + upstream + ']====]\n')
+            out.write((Path(__file__).parent / "behavior.luau").read_text(encoding="utf-8"))
         return subprocess.call([sys.argv[1] if len(sys.argv) > 1 else "luau", str(suite)])
 
 

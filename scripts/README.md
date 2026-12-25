@@ -49,6 +49,7 @@
 | [test.ps1](test.ps1) | 运行离线自动化测试 | 先构建所选配置，再运行对应的 `TongaPilot.Tests.exe` |
 | [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行一次 UI 冒烟（依次检查启动页、设置页、帮助页） |
 | [publish.ps1](publish.ps1) | 发布单文件版本 | 清理并发布框架依赖版和自包含版 |
+| [package-release.ps1](package-release.ps1) | 生成 GitHub Release 资产 | 使用 `dist\` 中已发布的两种版本和 `docs\releases\v<version>.md` 生成 ZIP、更新清单与校验和 |
 | [verify.ps1](verify.ps1) | 完整验证流程 | 构建、测试、UI 冒烟、发布并校验发布产物 |
 | [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
 | [check-environment.ps1](check-environment.ps1) | 检查构建环境 | 只读检查平台、PowerShell、SDK、运行时、版本和 `Tonga.dll` |
@@ -154,6 +155,25 @@
 
 > `publish.ps1` 会删除仓库 `dist\` 下对应的两个已知输出目录后再发布。请不要把需要保留的个人文件放在这些目录中。`dist\` 本身不入库，release tag 与对外分发仍由项目负责人按仓库规则处理。
 
+### package-release.ps1
+
+读取 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained` 中已生成的发布目录，校验启动器版本、随附 `Tonga.dll` 与发布产物，然后在 `dist\release`（或 `-OutputDirectory` 指定的目录）生成框架依赖版、自包含版的 ZIP、`update-manifest.json` 和 `SHA256SUMS.txt`。脚本不重新构建、不发布，也不修改源码或两个发布目录。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-NotesPath` | 可选的单版本 Markdown 更新说明文件；省略时默认读取当前版本的 `docs\releases\v<version>.md`（兼容不带 `v` 的文件名） |
+| `-EnglishNotesPath` | 可选的单独英文说明文件，覆盖说明文件中的英文段 |
+| `-OutputDirectory` | 输出目录，默认为 `dist\release`；必须位于仓库 `dist\` 内，且不得与发布目录重叠 |
+
+`docs\releases\v<version>.md` 即该版本已发布的 GitHub Release 正文，也是发布脚本的默认说明来源：简体中文在前，`<!-- English -->` 标记后为英文。脚本按标记拆出中英文写入更新清单的 `notesI18n`（当前同时写入兼容字段 `notes`），并在任一段缺少标题时补上 `# Tonga-Pilot <version>`。脚本不生成单独的 Release 正文文件，也不从 `docs\releases\版本更新说明.md` 的汇总章节截取正文。
+
+```powershell
+.\scripts\package-release.ps1
+.\scripts\package-release.ps1 -NotesPath .\docs\releases\v1.3.18.md
+```
+
+> 打包不会创建或改写发布 tag。`NotesPath` 与当前项目版本不一致时，脚本不会自动改写说明中的版本标题；发布时请确认说明文件、发布文件和项目 `<Version>` 对应同一 release。
+
 ### verify.ps1
 
 完整验证流程，依次执行：
@@ -216,3 +236,8 @@
 - Debug/Release 输出仍位于各项目的 `bin\` 目录；脚本不会手工修改 `bin\`、`obj\` 或 `dist\` 中的文件，只通过 `dotnet` 命令生成，或清理上述已知输出目录。
 - 在启动器目录或发布目录中运行过启动器后，可能生成 `settings.json`、`launcher.log` 等运行期文件。打包或提交前应确认这些文件不在发布物中；`verify.ps1` 会在发布版 UI 冒烟后清理它们。
 - 详细手动命令、项目配置、自动化范围和常见排错仍见 [编译与构建](../docs/编译与构建.md)。
+
+
+## Bot 源码生成与离线核对
+
+纯上游基线位于 `bots/Tonga-Bots-base`。构建离线测试运行器后，运行 `TongaPilot.Tests.exe --generate-bot-bundle "<仓库>/bots/Tonga-Bots"`，调用 Core 内嵌的三类功能适配定义重新生成集成目录，不访问网络。Lua 核对和模拟测试位于 `tests/TongaBots`，运行 `python scripts/check-bots.py "<Luau 工具目录>"`。生成会替换集成目录，测试与个人文件应保存在该目录之外。

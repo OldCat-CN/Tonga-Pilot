@@ -13,20 +13,20 @@ internal static class BotManagementDialogs
         var online = updating ? "联网更新" : "联网安装";
         var body = legacyBridge
             ? Loc.F(
-                "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
+                "检测到旧版人机插件，尚不支持按数量和阵营移除 Bot。\n\n目标游戏目录：{0}\n{1}会检查并按需更新本地上游基线，再生成适配插件并安装；使用随附版会跳过联网检查，直接从本地基线生成适配插件并安装。\n配置、数据和其他模组登记会保留；完成后下次启动游戏时生效。",
                 instance, Loc.T(online))
             : Loc.F(
-                "目标游戏目录：{0}\n{1}会下载并合并最新上游源码；使用随附版会直接安装启动器附带版本，无需联网，但可能落后于最新提交。\n配置、数据和其他模组登记会保留；完成后请重新创建房主对局。",
+                "目标游戏目录：{0}\n{1}会检查并按需更新本地上游基线，再生成适配插件并安装；使用随附版会跳过联网检查，直接从本地基线生成适配插件并安装。\n配置、数据和其他模组登记会保留；完成后下次启动游戏时生效。",
                 instance, Loc.T(online));
         return UiMessageBox.Show(owner, body, Loc.T(action), MessageBoxButtons.YesNoCancel,
             MessageBoxIcon.Question, (Loc.T(online), Loc.T("使用随附版")));
     }
 
     public static BotCountChoice? ShowAdd(IWin32Window owner) =>
-        Show(owner, "新增 Bot", "每队上限 32 人，含真人。均衡时优先补充人少的一方。");
+        Show(owner, "新增 Bot", "新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。");
 
     public static BotCountChoice? ShowRemove(IWin32Window owner) =>
-        Show(owner, "移除 Bot", "只移除 Bot。均衡分配优先从人数较多的一方移除。");
+        Show(owner, "移除 Bot", "只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。");
 
     private static BotCountChoice? Show(IWin32Window owner, string action, string hint)
     {

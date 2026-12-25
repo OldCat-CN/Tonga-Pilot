@@ -2,6 +2,7 @@
 from pathlib import Path
 import hashlib
 import json
+import re
 import sys
 import xml.etree.ElementTree as ET
 
@@ -9,7 +10,9 @@ root = Path(__file__).resolve().parents[1]
 project = ET.parse(root / "src" / "TongaPilot.App" / "TongaPilot.App.csproj").getroot()
 version = project.findtext("./PropertyGroup/Version")
 assert version, "App project version is missing"
-expected_runtime = "03A2996CAF6ADB45C3CD32B16E76E47505CB35CB0FC6283C1FA62E017D580817"
+common = (root / "scripts/common.ps1").read_text(encoding="utf-8-sig")
+expected_runtime = re.search(r"TongaPilotExpectedRuntimeDllSha256 = '([A-F0-9]{64})'", common).group(1)
+expected_runtime_size = int(re.search(r"TongaPilotExpectedRuntimeDllSize = (\d+)", common).group(1))
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest().upper()
 report = {}
@@ -18,6 +21,7 @@ for name in names:
     output = root / "dist" / name
     assert (output / "TongaPilotLauncher.exe").is_file()
     assert sha(output / "Tonga.dll") == expected_runtime
+    assert (output / "Tonga.dll").stat().st_size == expected_runtime_size
     count = 0
     for folder in ("Server", "Shared", "Client"):
         source = root / "bots" / "Tonga-Bots" / folder
@@ -44,4 +48,4 @@ for name in names:
 manifest = root / "dist" / "delivery-verification.json"
 manifest.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(report, ensure_ascii=False, indent=2))
-print("PASS both delivery packages contain matching integrated and upstream baseline sources with unchanged runtime")
+print("PASS delivery packages contain matching integrated and upstream baseline sources and the approved runtime")

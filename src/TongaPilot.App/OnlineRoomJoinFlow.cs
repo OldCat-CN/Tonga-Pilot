@@ -61,7 +61,7 @@ internal static class OnlineRoomJoinFlow
 
             var command = RconCommands.Client(target.EndpointIp, target.EndpointPort, spectator, password);
             await host.SendRconAsync(command, host.Lifetime);
-            host.JoinedRoom.MarkInRoom();
+            host.JoinedRoom.MarkJoinRequested();
             host.Log.Info(
                 $"Join command sent for room #{target.Id} ({target.EndpointIp}:{target.EndpointPort}), " +
                 $"spectator={spectator}.");

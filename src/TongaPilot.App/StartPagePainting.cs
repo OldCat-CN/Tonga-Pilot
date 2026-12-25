@@ -450,6 +450,37 @@ internal static class StartPagePainting
         }
     }
 
+    internal static void DrawUpwardArrow(Graphics graphics, RectangleF bounds, Color color, float scale)
+    {
+        if (bounds.Width <= 2f || bounds.Height <= 2f)
+            return;
+
+        var state = graphics.Save();
+        try
+        {
+            graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            using var pen = new Pen(color, Math.Max(1.6f, 2f * scale))
+            {
+                StartCap = LineCap.Round,
+                EndCap = LineCap.Round,
+                LineJoin = LineJoin.Round
+            };
+            var centerX = bounds.Left + bounds.Width / 2f;
+            var top = bounds.Top + bounds.Height * 0.12f;
+            var bottom = bounds.Top + bounds.Height * 0.88f;
+            var wing = bounds.Width * 0.34f;
+            var wingY = bounds.Top + bounds.Height * 0.42f;
+            graphics.DrawLine(pen, centerX, bottom, centerX, top);
+            graphics.DrawLine(pen, centerX, top, centerX - wing, wingY);
+            graphics.DrawLine(pen, centerX, top, centerX + wing, wingY);
+        }
+        finally
+        {
+            graphics.Restore(state);
+        }
+    }
+
     private static RectangleF MarqueeSegment(RectangleF bounds, float scale)
     {
         var width = Math.Max(24f * scale, bounds.Width * 0.28f);

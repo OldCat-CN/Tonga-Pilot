@@ -1,5 +1,5 @@
--- The team director assigns guards and attackers once a second. At neutral settings
--- the usual garrison budget is one third of the team. Conquest.Choose applies the orders.
+-- The team director, once a second: which flag each bot goes for, so a team spreads over the flags, guards up to a
+-- third of its bots on held flags, and keeps attackers on a flag while they make progress. Applied via Conquest.Choose.
 
 local Behavior = require('../Behavior')
 local Clock = require('../Clock')
@@ -17,17 +17,10 @@ local LOG_PERIOD = 30.0
 
 local timer = 0.0
 local logTimer = 0.0
-local revisions = { 0, 0 }
 
 function Director.Reset()
     timer = 0.0
     logTimer = 0.0
-    revisions = { 0, 0 }
-end
-
--- Incremented once per team update when any bot's assigned flag or role changes.
-function Director.Revision(team)
-    return revisions[team] or 0
 end
 
 local function flat(a, b)
@@ -35,26 +28,9 @@ local function flat(a, b)
 end
 
 local function clearAll(bots)
-    local changed = { false, false }
     for _, bot in ipairs(bots) do
         if bot.objective then
-            local team = bot.player and bot.player.teamId
-            if (team == 1 or team == 2) and (bot.objective.directorKey ~= nil or bot.objective.directorRole ~= 0) then
-                changed[team] = true
-            end
             bot.objective.directorKey = nil
-            bot.objective.directorRole = 0
-        end
-    end
-    for team = 1, 2 do
-        if changed[team] then
-            revisions[team] += 1
-        end
-    end
-    for _, bot in ipairs(bots) do
-        local team = bot.player and bot.player.teamId
-        if bot.objective and team then
-            bot.objective.directorRevision = revisions[team] or 0
         end
     end
 end
@@ -77,47 +53,6 @@ local function trackAttack(unit, point)
         o.directorBest = distance
         o.directorProgressAt = Clock.now
     end
-end
-
--- The stock even split would undo a score bonus as soon as every flag had one attacker.
--- Give contested/spotted objectives a weighted share of the remaining soldiers instead.
--- Positive battle seeks concentrations. Positive flank prefers weaker objectives, but
--- when both are high use flanking chiefly to choose the approach to the fight.
-local function attackWeights(team, objectives, profile)
-    local bias = profile.battle - profile.flank * (1 - math.max(0, profile.battle) * 0.85)
-    if bias == 0 then
-        return nil
-    end
-    local weights, lowest, highest = {}, math.huge, 0
-    for f, point in ipairs(objectives) do
-        if not Points.Secured(point, team) then
-            local heat = Perception.Contact(team, point.position)
-            heat = math.min(1, heat + (point.contested and 0.35 or 0))
-            local w = math.exp(2.5 * bias * heat)
-            weights[f] = w
-            lowest, highest = math.min(lowest, w), math.max(highest, w)
-        end
-    end
-    return highest > lowest and weights or nil
-end
-
-local function allocate(weights, total, hostile)
-    local slots = {}
-    local minimum = total >= hostile and 1 or 0
-    for f in pairs(weights) do
-        slots[f] = minimum
-    end
-    for _ = 1, total - minimum * hostile do
-        local best, score = nil, -1
-        for f, w in pairs(weights) do
-            local nextScore = w / (slots[f] + 1)
-            if nextScore > score or (nextScore == score and f < best) then
-                best, score = f, nextScore
-            end
-        end
-        slots[best] += 1
-    end
-    return slots
 end
 
 local function updateTeam(team, units, objectives, logNow)
@@ -171,7 +106,7 @@ local function updateTeam(team, units, objectives, logNow)
         end
     end
     local function guardCap(f)
-        local cap = math.max(1, objectives[f].maxCapture + math.round(profile.defense * 2))
+        local cap = objectives[f].maxCapture + math.round(profile.defense * 2)
         if singleFrontHeld and f == singleFrontHeld then
             return math.max(cap, 8)
         end
@@ -224,8 +159,7 @@ local function updateTeam(team, units, objectives, logNow)
             local bestUnit, bestFlag, bestScore = nil, nil, math.huge
             for f = 1, nf do
                 if held(f) and guards[f] < guardCap(f) then
-                    local maxGuardDist = (singleFrontHeld and f == singleFrontHeld) and 220 or 150
-                    maxGuardDist *= 1 + 0.40 * profile.defense
+                    local maxGuardDist = ((singleFrontHeld and f == singleFrontHeld) and 220 or 150) * (1 + 0.40 * profile.defense)
                     for _, u in ipairs(units) do
                         if not u.used and not u.capture then
                             local d = flat(objectives[f].position, u.position)
@@ -256,25 +190,9 @@ local function updateTeam(team, units, objectives, logNow)
             attackers += u.used and 0 or 1
         end
         local share = hostile > 1 and ((attackers + hostile - 1) // hostile) or (attackers + 1)
-        local weights = hostile > 1 and attackWeights(team, objectives, profile)
-        local quotas = weights and allocate(weights, attackers, hostile)
-        local function capacity(f)
-            return quotas and (quotas[f] or 0) or share
-        end
-        -- Existing squad assignments are hints, never stronger than capture or human orders.
-        local squadFlags = {}
-        if profile.squad ~= 0 then
-            for _, u in ipairs(units) do
-                local squad = u.bot.player.squadId
-                local f = indexOf(u.bot.objective.directorKey)
-                if squad and squad ~= 0 and f and not held(f) then
-                    squadFlags[squad] = squadFlags[squad] or f
-                end
-            end
-        end
         for _, u in ipairs(units) do
             local f = u.capture
-            if f and counts[f] < capacity(f) then
+            if f and counts[f] < share then
                 trackAttack(u, objectives[f])
                 u.used = true
                 counts[f] += 1
@@ -290,7 +208,7 @@ local function updateTeam(team, units, objectives, logNow)
                     local progressing = Clock.now - o.directorProgressAt < 45 * (1 + 0.6 * profile.focus)
                     -- (Inside counts too: a staging flag between sectors isn't capturable, so the capture keep above misses it.)
                     local inside = Points.IsInside(objectives[f], u.bot.player)
-                    if counts[f] < capacity(f) and (hostile == 1 or progressing or inside) then
+                    if counts[f] < share and (hostile == 1 or progressing or inside) then
                         u.used = true
                         counts[f] += 1
                     end
@@ -305,41 +223,30 @@ local function updateTeam(team, units, objectives, logNow)
                 local previous = (o.directorRole == 1 and hostile > 1) and indexOf(o.directorKey) or nil
                 local uncovered = false
                 for f = 1, nf do
-                    uncovered = uncovered or (not held(f) and capacity(f) > 0 and counts[f] == 0 and f ~= previous)
+                    uncovered = uncovered or (not held(f) and counts[f] == 0 and f ~= previous)
                 end
                 local best, bestScore = nil, math.huge
                 for f = 1, nf do
-                    if not held(f) and f ~= previous and not (uncovered and counts[f] > 0) and counts[f] < capacity(f) then
+                    if not held(f) and f ~= previous and not (uncovered and counts[f] > 0) and counts[f] < share then
                         local retake = Points.RecentlyLost(objectives[f], team)
                         local score = flat(objectives[f].position, u.position) + counts[f] * (retake and 700 or 1400)
-                        score -= contested(f) and 350 or 0
+                        score -= contested(f) and 350 * (1 + 0.75 * profile.battle - 0.5 * profile.flank) or 0
                         score -= objectives[f].team == 0 and 250 or 0
                         score -= retake and 600 or 0
-                        if weights then
-                            score -= math.log(weights[f]) * 300
-                        end
-                        if squadFlags[u.bot.player.squadId] == f then
-                            score -= 350 * profile.squad
-                        end
                         if score < bestScore then
                             best, bestScore = f, score
                         end
                     end
                 end
                 if not best then
-                    -- A stalled attacker may have the only remaining slot on its previous flag.
+                    -- Every share full: the nearest hostile flag.
                     for f = 1, nf do
-                        if not held(f) and (not quotas or counts[f] < capacity(f))
-                            and (not best or flat(objectives[f].position, u.position) < flat(objectives[best].position, u.position)) then
+                        if not held(f) and (not best or flat(objectives[f].position, u.position) < flat(objectives[best].position, u.position)) then
                             best = f
                         end
                     end
                 end
                 if best then
-                    local squad = u.bot.player.squadId
-                    if profile.squad ~= 0 and squad and squad ~= 0 then
-                        squadFlags[squad] = squadFlags[squad] or best
-                    end
                     trackAttack(u, objectives[best])
                     u.used = true
                     counts[best] += 1
@@ -399,47 +306,25 @@ function Director.Update(bots, deltaTime, alive)
     end
     for team = 1, 2 do
         local units = {}
-        local missingAssignmentChanged = false
         for _, bot in ipairs(bots) do
             local o = bot.objective
             if o and bot.player.teamId == team then
                 -- Skip bots escorting a human squad leader or locked to a valid human squad order so they don't
                 -- starve team flag budgets or ping-pong with SquadLead at 1 Hz.
-                if (not bot.order or bot.order.kind == "objective") and o.escort == nil and not SquadLead.HasActiveOrder(bot) then
+                if o.escort == nil and not SquadLead.HasActiveOrder(bot) then
                     local entry = Perception.Find(alive, bot.player.id)
                     -- (Crews too, so tank drivers get a director flag.)
                     local position = entry and entry.position or Vehicles.CrewPosition(bot)
                     if position then
-                        table.insert(units, { bot = bot, position = position, used = false,
-                            oldKey = o.directorKey, oldRole = o.directorRole })
+                        table.insert(units, { bot = bot, position = position, used = false })
                     else
-                        missingAssignmentChanged = missingAssignmentChanged or o.directorKey ~= nil or o.directorRole ~= 0
                         o.directorKey = nil
-                        o.directorRole = 0
                     end
                 end
             end
         end
         if #units > 0 then
             updateTeam(team, units, objectives, logNow)
-            local changed = missingAssignmentChanged
-            for _, unit in ipairs(units) do
-                local o = unit.bot.objective
-                if o.directorKey ~= unit.oldKey or o.directorRole ~= unit.oldRole then
-                    changed = true
-                    break
-                end
-            end
-            if changed then
-                revisions[team] += 1
-            end
-        elseif missingAssignmentChanged then
-            revisions[team] += 1
-        end
-        for _, bot in ipairs(bots) do
-            if bot.objective and bot.player.teamId == team then
-                bot.objective.directorRevision = revisions[team]
-            end
         end
     end
 end

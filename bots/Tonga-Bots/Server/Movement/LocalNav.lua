@@ -468,7 +468,7 @@ end
 -- tests up to 3 online NavMesh:Snap candidates (early-exiting on the first clean uncrowded candidate), and routes
 -- around BOTH ephemeral live kill-zones (DangerHeat) AND packed friendly corridors (CrowdHeat).
 -- Returns: flankPos (vector), lateralOut (number), side (-1|1) or nil.
-function LocalNav.PickOnlineFlank(bot, feet, goalPos, team, avgFlagSpacing, allowShort, facingX, facingZ)
+function LocalNav.PickOnlineFlank(bot, feet, goalPos, team, avgFlagSpacing, allowShort)
     if not feet or not goalPos or not NavMesh or not NavMesh.Snap then
         return nil
     end
@@ -509,17 +509,6 @@ function LocalNav.PickOnlineFlank(bot, feet, goalPos, team, avgFlagSpacing, allo
             pSide, pLat, pFrac = -side, latBase * 0.85 * jitter, 0.44
         end
 
-        -- Use the existing three probes. For a known enemy facing, also try a point
-        -- behind the defenders on the far side of the objective, offset from the direct lane.
-        if probe == 2 and facingX and profile.flank > 0 then
-            local depth = math.min(24, dist * 0.20) * profile.flank
-            pFrac += (0.41 - (facingX * ux + facingZ * uz) * depth / dist) * profile.flank
-            local rearSide = facingX * uz - facingZ * ux
-            if math.abs(rearSide) > 0.20 then
-                pSide = rearSide > 0 and 1 or -1
-            end
-            pLat = math.min(dist * 0.43, latBase)
-        end
         local out = pLat * pSide
         local qx = feet.x + ux * (dist * pFrac) - uz * out
         local qz = feet.z + uz * (dist * pFrac) + ux * out
@@ -531,10 +520,10 @@ function LocalNav.PickOnlineFlank(bot, feet, goalPos, team, avgFlagSpacing, allo
             local badFlank = BadGoals and BadGoals.Near and BadGoals.Near(onMesh) or false
             local deepWater = Water and Water.IsDeep and Water.IsDeep(onMesh) or false
             if snapD < snapMax and not outside and not badFlank and not deepWater then
-                -- Allow a limited overshoot for a rear approach, still requiring a lateral offset.
+                -- Geometric progress sanity: ensure snapped point stays between start and goal with real lateral offset.
                 local along = (onMesh.x - feet.x) * ux + (onMesh.z - feet.z) * uz
                 local latActual = math.abs((onMesh.x - feet.x) * (-uz) + (onMesh.z - feet.z) * ux)
-                if along > dist * 0.12 and along < dist * (0.88 + 0.36 * math.max(profile.flank, 0)) and latActual >= 8.0 then
+                if along > dist * 0.12 and along < dist * 0.88 and latActual >= 8.0 then
                     local dangerR = clamp(30.0 * mapScale, 26.0, 52.0)
                     local midHeat = dangerHeat(team, (onMesh.x + goalPos.x) * 0.5, (onMesh.z + goalPos.z) * 0.5, dangerR)
                     local heat = dangerHeat(team, onMesh.x, onMesh.z, dangerR) + midHeat * 0.65
@@ -551,21 +540,12 @@ function LocalNav.PickOnlineFlank(bot, feet, goalPos, team, avgFlagSpacing, allo
                         probe1Crowd = crowd
                     end
                     local sc = latActual * 0.55 - snapD * 1.15 - heat * (36.0 + 16 * profile.flank - 10 * profile.battle) - crowd * 10.5 - (probe - 1) * 3.0
-                    if facingX and profile.flank > 0 then
-                        local behind = (goalPos.x - onMesh.x) * facingX + (goalPos.z - onMesh.z) * facingZ
-                        local extra = flatDist(feet.x, feet.z, onMesh.x, onMesh.z)
-                            + flatDist(onMesh.x, onMesh.z, goalPos.x, goalPos.z) - dist
-                        if extra > math.min(85, dist * 0.85) or math.abs(onMesh.y - goalPos.y) > 8 then
-                            continue
-                        end
-                        sc += profile.flank * (clamp(behind, -25, 25) * 2.0 - extra * 0.25)
-                    end
                     if sc > bestScore then
                         bestScore = sc
                         bestMesh, bestOut, bestSide, bestHeat, bestCrowd = onMesh, out, pSide, heat, crowd
                     end
                     -- Fast path: first probe snapped cleanly with low danger and low friendly crowd -> skip extra snaps.
-                    if profile.flank <= 0 and probe == 1 and heat <= 0.05 and crowd < 1.8 and snapD <= 5.0 then
+                    if probe == 1 and heat <= 0.05 and crowd < 1.8 and snapD <= 5.0 then
                         break
                     end
                 end
@@ -1469,27 +1449,6 @@ function LocalNav.PublishSquadPath(bot, goal, waypoints)
         goal = goal,
         path = copy,
     }
-end
-
--- A path that failed the geometry check must not remain available to squadmates. The cache is deliberately
--- scoped to the publishing squad, so one bad corridor does not erase unrelated teams or objectives.
-function LocalNav.InvalidateSquadPath(bot, goal)
-    local player = bot and bot.player
-    if not player or not goal then
-        return
-    end
-    local team = player.teamId
-    local squad = player.squadId
-    if not team or not squad or squad == 0 then
-        return
-    end
-    local key = tostring(team) .. ":" .. tostring(squad)
-    local entry = squadCorridors[key]
-    if entry and (flatDist(entry.goal.x, entry.goal.z, goal.x, goal.z) <= SQUAD_GOAL_TOL
-        and math.abs(entry.goal.y - goal.y) <= 2.5) then
-        squadCorridors[key] = nil
-        Stats.Add("squadPathsInvalidated")
-    end
 end
 
 -- Attempts to reuse a fresh squadmate corridor to the same objective.

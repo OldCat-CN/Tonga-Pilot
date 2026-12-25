@@ -310,8 +310,7 @@ local function updateStance(bot, combat, me, aim, deltaTime, attackingFlag)
     local prone = combat.proneHold > 0
     if not prone and combat.crouchHold <= 0 and combat.crouchRest <= 0 and combat.reactionTimer <= 0 then
         local coverAhead = false
-        local crouchChance = 0.15 * (CROUCH_CHANCE_SCALE[temperament] or 1.0) + 0.12 * cover
-        if range > 15 and range < 45 and math.random() < crouchChance * deltaTime then
+        if range > 15 and range < 45 and math.random() < (0.15 * (CROUCH_CHANCE_SCALE[temperament] or 1.0) + 0.12 * cover) * deltaTime then
             local waist = me.feet + vector.create(0, 0.8, 0)
             local out = waist + vector.create(aim.dx / aim.horizontal * 2.5, 0, aim.dz / aim.horizontal * 2.5)
             coverAhead = RaycastManager:Raycast(waist, out, OBSTACLE_FLAGS, 0.98) ~= nil
@@ -389,7 +388,6 @@ end
 -- A visible enemy: close in on a path past the gun's effective range, else aim, fire and hold position.
 local function fight(bot, combat, soldier, me, target, deltaTime, alive)
     local profile = Behavior.For(me.team)
-    local objectiveOrder = bot.order.kind == "objective"
     local live = Weapon.Live(soldier)
     local info = live and Weapon.Info(bot, combat, live) or nil
 
@@ -415,7 +413,7 @@ local function fight(bot, combat, soldier, me, target, deltaTime, alive)
                 end
             end
             -- A Rush attacker with an MCOM to arm walks to that instead.
-            local mcom = objectiveOrder and GameMode.IsRushLike() and Rush.AttackTarget(bot, feet) or nil
+            local mcom = GameMode.IsRushLike() and Rush.AttackTarget(bot, feet) or nil
             if mcom then
                 Stats.Add("closingInToMcomTicks")
                 return "navigate", mcom.position, true
@@ -463,10 +461,10 @@ local function fight(bot, combat, soldier, me, target, deltaTime, alive)
         end
     end
     -- Plant / defuse modes, own objective armed within 120 m: keep moving to it while fighting, or the fuse runs out.
-    local armed = objectiveOrder and GameMode.HasPlantObjectives() and Mcoms.NearestArmedOwn(me.team, me.feet, Rush.ResponseRange(me.team)) or nil
+    local armed = GameMode.HasPlantObjectives() and Mcoms.NearestArmedOwn(me.team, me.feet, Rush.ResponseRange(me.team)) or nil
     -- An attacker with an MCOM to arm pushes on: an aggressive one leaves cover, the others finish theirs first.
-    local attackTarget = objectiveOrder and not armed and GameMode.IsRushLike() and Rush.AttackTarget(bot, me.feet) or nil
-    local flagGoal = (objectiveOrder and not armed and not attackTarget) and flagAttackGoal(bot, me.team, me.feet) or nil
+    local attackTarget = not armed and GameMode.IsRushLike() and Rush.AttackTarget(bot, me.feet) or nil
+    local flagGoal = (not armed and not attackTarget) and flagAttackGoal(bot, me.team, me.feet) or nil
     -- Then, each overriding the last one's move: stance, objective push, cover, swimming.
     updateStance(bot, combat, me, aim, deltaTime, flagGoal ~= nil)
     local move = bot.move
@@ -715,7 +713,7 @@ function Combat.Update(bot, deltaTime, soldier, transform, alive, objective, own
             return "owned", "revive under fire"
         end
         -- Rush: a defender going in on its armed objective smokes it first (thrown from the next tick)...
-        if bot.order.kind == "objective" and GameMode.HasPlantObjectives() then
+        if GameMode.HasPlantObjectives() then
             Rush.DefuseSmoke(bot, soldier, feet, target)
         end
         -- ...and a hold at the button or a defuse run goes on with an enemy in view.

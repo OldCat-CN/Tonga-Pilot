@@ -491,7 +491,7 @@ public sealed partial class MainForm
         var showReturnStart = _featureUiShown && onMainMenu;
         var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
         var showOpenConsole = _featureUiShown &&
-                             joined?.State == JoinedRoomState.InRoom &&
+                              joined?.State == JoinedRoomState.JoinRequested &&
                              !onConsole;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
@@ -643,6 +643,28 @@ public sealed partial class MainForm
     }
 
     private async Task TryReturnGameToLobbyAsync()
+    {
+        // Let an already-sent map/rules operation settle before disconnecting
+        // the room, otherwise its continuation could restore stale controls.
+        try
+        {
+            await _hostSettingsOperation.WaitAsync(_lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+        try
+        {
+            await SendReturnGameToLobbyAsync();
+        }
+        finally
+        {
+            _hostSettingsOperation.Release();
+        }
+    }
+
+    private async Task SendReturnGameToLobbyAsync()
     {
         var rcon = _rcon;
         if (rcon is null || !rcon.IsAuthenticated)

@@ -116,7 +116,8 @@ function Firing.Update(bot, combat, action, soldier, target, aim, live, info, de
         combat.engagedId = target.id
         -- Cover preference combines the user's slider with the selected combat temperament.
         local temperamentCover = combat.temperament == "suppressor" and 1.25 or combat.temperament == "rusher" and 0.75 or 1.0
-        local coverChance = math.min(0.99, (0.6 + 0.38 * profile.cover) * temperamentCover)
+        local baseCover = combat.temperament == "suppressor" and 0.75 or combat.temperament == "rusher" and 0.45 or 0.6
+        local coverChance = math.clamp(baseCover + 0.38 * profile.cover * temperamentCover, 0, 0.99)
         combat.engageCover = not bot.cover.active and distance > 20 and distance < 70 and math.random() < coverChance
         -- Faster up close: 0.20-0.35 s within 8 m, blending into the far timing by 24 m (automatics kill in
         -- 0.25-0.55 s up close).

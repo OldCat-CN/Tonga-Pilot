@@ -355,15 +355,13 @@ local function fixSquadLeaders()
     end
 end
 
--- A hard roster limit, including humans. Old installations keep their own Config.lua.
-local TEAM_LIMIT = 32
-
-local function playerCounts()
-    return { #PlayerManager:GetPlayersByTeam(1), #PlayerManager:GetPlayersByTeam(2) }
-end
-
-local function balancedTeamFromCounts(counts)
-    return counts[1] <= counts[2] and 1 or 2
+-- The team a new bot balances: the one with fewer players (humans and bots).
+local function balancedTeam()
+    local first, second = #PlayerManager:GetPlayersByTeam(1), #PlayerManager:GetPlayersByTeam(2)
+    if first ~= second then
+        return first < second and 1 or 2
+    end
+    return 1 -- (a tie goes to team 1)
 end
 
 -- Adds count bots, filling squads up to Config.SquadSize, and spawns them: all on teamId, or with teamId nil each on
@@ -376,11 +374,7 @@ function BotManager.Add(count, teamId)
             Log.Warn(string.format("MaxBots (%d) reached", Config.MaxBots))
             break
         end
-        local counts = playerCounts()
-        local team = teamId or balancedTeamFromCounts(counts)
-        if not counts[team] or counts[team] >= TEAM_LIMIT then
-            break
-        end
+        local team = teamId or balancedTeam()
         local player = PlayerManager:CreatePlayer(nextName(), team, 0)
         if not player then
             Log.Warn("CreatePlayer returned nil (server full?)")
@@ -435,7 +429,7 @@ end
 -- Gameplay/MP/GameModeConfig (e.g. Rush 32, Conquest 64), else Config.MaxBots; never above Config.MaxBots. The game
 -- doesn't cap it itself.
 local autoBotCount = 0
-local teamShare = nil -- per-team targets after a manual roster change
+local teamShare = nil -- optional { team1, team2 } share override when an admin uses "!bots add <count> <team>"
 
 local function modePlayerCount()
     local mode = tostring(Game:GetGameMode()) -- "Rush0", "BreakthroughLarge0", ...
@@ -464,7 +458,7 @@ local autoBotsWaitLogged = false
 -- player.isInGame is no use: it turns true while the client is still loading.
 local humanCreated = {}
 local humanLoaded = {}
--- Even balanced additions reserve a specific team when accepted.
+-- "!bots add": the teams (false = balanced) of bots still to create, one at a time.
 local addQueue = {}
 local ROOM_PERIOD = 1.0
 local ROOM_WAIT = 15.0
@@ -602,52 +596,10 @@ local function createPaced(team)
     return (BotManager.Add(1, team))
 end
 
-local function botCountByTeam()
-    local counts = { 0, 0 }
-    for _, bot in ipairs(bots) do
-        if bot:IsValid() and counts[bot.player.teamId] then
-            counts[bot.player.teamId] += 1
-        end
-    end
-    return counts
-end
-
--- A manual change fixes this round's roster, including the bots still joining.
--- Re-splitting a global target would undo asymmetric edits during the next refill.
-local function maintainRoster()
-    local counts = botCountByTeam()
-    local humans = Config.BotsMakeRoomForHumans and humansByTeam() or { 0, 0 }
-    for _, team in ipairs(addQueue) do
-        counts[team] += 1
-    end
-    for team = 1, 2 do
-        counts[team] = math.min(TEAM_LIMIT, counts[team] + humans[team])
-    end
-    teamShare = counts
-    autoBotCount = counts[1] + counts[2]
-    autoBotTimer, autoBotsAdded = nil, true
-end
-
 function BotManager.QueueAdd(count, team)
-    local planned = playerCounts()
-    for _, queuedTeam in ipairs(addQueue) do
-        planned[queuedTeam] += 1
+    for _ = 1, count do
+        table.insert(addQueue, team or false)
     end
-
-    local accepted = 0
-    local totalAvailable = math.max(0, Config.MaxBots - #bots - #addQueue)
-    local requestCount = math.min(math.max(0, count), totalAvailable)
-    for _ = 1, requestCount do
-        local targetTeam = team or balancedTeamFromCounts(planned)
-        if not planned[targetTeam] or planned[targetTeam] >= TEAM_LIMIT then
-            break
-        end
-        table.insert(addQueue, targetTeam)
-        planned[targetTeam] += 1
-        accepted += 1
-    end
-    if accepted > 0 then maintainRoster() end
-    return accepted, autoBotCount
 end
 
 function BotManager.QueuedAddCount()
@@ -696,9 +648,67 @@ function BotManager.StopAutoBots()
     addQueue = {}
 end
 
+-- Raise the maintained count to `n` bots (plus loaded humans when BotsMakeRoomForHumans is on), so room-for-humans
+-- keeps bots an admin added with "!bots add" instead of trimming them back. When `team` is 1 or 2, raise only that
+-- team's share so asymmetrical manual additions aren't immediately kicked back to 50/50.
+function BotManager.RaiseTarget(n, team)
+    local humans, totalHumans = humansByTeam()
+    local humanOffset = Config.BotsMakeRoomForHumans and totalHumans or 0
+    if team == 1 or team == 2 then
+        local planned = {
+            Config.BotsMakeRoomForHumans and humans[1] or 0,
+            Config.BotsMakeRoomForHumans and humans[2] or 0,
+        }
+        for _, bot in ipairs(bots) do
+            if bot:IsValid() and planned[bot.player.teamId] then
+                planned[bot.player.teamId] += 1
+            end
+        end
+        local simPlayers = { #PlayerManager:GetPlayersByTeam(1), #PlayerManager:GetPlayersByTeam(2) }
+        local queued = { 0, 0 }
+        for _, qTeam in ipairs(addQueue) do
+            local targetTeam = qTeam or (simPlayers[1] <= simPlayers[2] and 1 or 2)
+            if planned[targetTeam] then
+                planned[targetTeam] += 1
+                simPlayers[targetTeam] += 1
+                queued[targetTeam] += 1
+            end
+        end
+        if autoBotsAdded or autoBotTimer ~= nil then
+            local base = teamShare or { math.ceil(autoBotCount / 2), math.floor(autoBotCount / 2) }
+            teamShare = { base[1], base[2] }
+            teamShare[team] = math.max(teamShare[team], planned[team])
+            local other = 3 - team
+            if queued[other] > 0 then
+                teamShare[other] = math.max(teamShare[other], planned[other])
+            end
+        else
+            teamShare = { planned[1], planned[2] }
+        end
+        autoBotCount = math.min(math.max(autoBotCount, teamShare[1] + teamShare[2]), Config.MaxBots + humanOffset)
+    else
+        local desiredTotal = math.min(n, Config.MaxBots) + humanOffset
+        autoBotCount = math.min(math.max(autoBotCount, desiredTotal), Config.MaxBots + humanOffset)
+        -- (Keep an earlier "add <count> <team>" share and spread only the extra, smaller team first: dropping it put
+        -- room-for-humans back to 50/50 and kicked that team's extra bots.)
+        if teamShare then
+            local extra = autoBotCount - (teamShare[1] + teamShare[2])
+            if extra > 0 then
+                local small = teamShare[1] <= teamShare[2] and 1 or 2
+                local other = 3 - small
+                teamShare[small] += math.ceil(extra / 2)
+                teamShare[other] += math.floor(extra / 2)
+            end
+        end
+    end
+    if not autoBotTimer then
+        autoBotsAdded = true
+    end
+    return autoBotCount
+end
+
 -- Takes one bot off the server (as RemoveAll, for one).
 local function removeBot(bot)
-    if not bot:IsValid() then return false end
     for i = #bots, 1, -1 do
         if bots[i] == bot then
             table.remove(bots, i)
@@ -707,24 +717,86 @@ local function removeBot(bot)
     indexBots()
     lastAlive = nil
     letGo(bot)
-    bot.player.input = nil
-    if PlayerManager:DeletePlayer(bot.player) == false and bot:IsValid() then
-        -- Keep a rejected deletion tracked and out of the confirmed removal count.
-        table.insert(bots, bot)
-        indexBots()
-        return false
+    if bot:IsValid() then
+        bot.player.input = nil
+        PlayerManager:DeletePlayer(bot.player)
     end
-    return true
+end
+
+-- Manual room controls override only this level's automatic population target.
+local function overrideAutoTarget()
+    local humans = humansByTeam()
+    local planned = {
+        Config.BotsMakeRoomForHumans and humans[1] or 0,
+        Config.BotsMakeRoomForHumans and humans[2] or 0,
+    }
+    for _, bot in ipairs(bots) do
+        if bot:IsValid() and planned[bot.player.teamId] then
+            planned[bot.player.teamId] += 1
+        end
+    end
+    local players = { #PlayerManager:GetPlayersByTeam(1), #PlayerManager:GetPlayersByTeam(2) }
+    for _, queuedTeam in ipairs(addQueue) do
+        local team = queuedTeam or (players[1] <= players[2] and 1 or 2)
+        planned[team] += 1
+        players[team] += 1
+    end
+    teamShare = planned
+    autoBotCount = planned[1] + planned[2]
+    autoBotTimer, autoBotsAdded, autoBotsWaitLogged = nil, true, false
+    roomTimer, roomWait = 0.0, { 0.0, 0.0 }
+    return autoBotCount
+end
+
+function BotManager.QueueManualAdd(count, team)
+    if type(count) ~= "number" or count < 1 or count % 1 ~= 0 or (team ~= nil and team ~= 1 and team ~= 2) then
+        return 0
+    end
+    local current = #bots + #addQueue
+    local accepted = math.max(0, math.min(count, Config.MaxBots - current))
+    if accepted > 0 then
+        BotManager.QueueAdd(accepted, team)
+        overrideAutoTarget()
+    end
+    return accepted
 end
 
 function BotManager.RemoveById(id)
     for _, bot in ipairs(bots) do
-        if bot:IsValid() and bot.player.id == id and removeBot(bot) then
-            maintainRoster()
+        if bot:IsValid() and bot.player.id == id then
+            removeBot(bot)
+            overrideAutoTarget()
             return true
         end
     end
     return false
+end
+
+function BotManager.RemoveCount(count, team)
+    if type(count) ~= "number" or count < 1 or count % 1 ~= 0 or (team ~= 0 and team ~= 1 and team ~= 2) then
+        return 0, 0, 0
+    end
+    local removed, totals, selected = 0, { 0, 0 }, {}
+    local players = { #PlayerManager:GetPlayersByTeam(1), #PlayerManager:GetPlayersByTeam(2) }
+    for _ = 1, count do
+        local chosen
+        local preferred = team ~= 0 and team or (players[1] >= players[2] and 1 or 2)
+        for _, bot in ipairs(bots) do
+            if not selected[bot] and bot:IsValid() and (team == 0 or bot.player.teamId == team) then
+                if not chosen or bot.player.teamId == preferred then chosen = bot end
+                if bot.player.teamId == preferred then break end
+            end
+        end
+        if not chosen then break end
+        local target = chosen.player.teamId
+        selected[chosen] = true
+        removeBot(chosen)
+        removed += 1
+        totals[target] += 1
+        players[target] -= 1
+    end
+    if removed > 0 then overrideAutoTarget() end
+    return removed, totals[1], totals[2]
 end
 
 -- How much leaving now would break off (lower goes first): dead, downed, on foot, squad leader, and last a crew member,
@@ -743,55 +815,6 @@ local function leaveCost(bot)
     return player.isSquadLeader and 3 or 2
 end
 
-local function balancedRemovalTeam(players, botCounts)
-    if players[1] > players[2] and botCounts[1] > 0 then return 1 end
-    if players[2] > players[1] and botCounts[2] > 0 then return 2 end
-    if botCounts[1] == 0 then return botCounts[2] > 0 and 2 or nil end
-    if botCounts[2] == 0 then return 1 end
-    if botCounts[1] ~= botCounts[2] then return botCounts[1] > botCounts[2] and 1 or 2 end
-    return 1
-end
-
-local function lowestImpactBot(team)
-    local selected, selectedCost = nil, math.huge
-    for _, bot in ipairs(bots) do
-        if bot:IsValid() and bot.player.teamId == team then
-            local cost = leaveCost(bot)
-            if cost < selectedCost then
-                selected, selectedCost = bot, cost
-            end
-        end
-    end
-    return selected, selectedCost
-end
-
--- Removes up to `count` bots from one team, or from the more populated side
--- one at a time when balanced removal is selected. Returns actual team totals.
-function BotManager.RemoveCount(count, team)
-    if type(count) ~= "number" or count < 1 or count > 32 or count % 1 ~= 0 or
-        type(team) ~= "number" or team < 0 or team > 2 or team % 1 ~= 0 then
-        return 0, 0, 0
-    end
-    local removed, byTeam = 0, { 0, 0 }
-    -- DeletePlayer may publish the changed roster on a later tick.
-    local players, botCounts = playerCounts(), botCountByTeam()
-    for _ = 1, count do
-        local target = team
-        if team == 0 then target = balancedRemovalTeam(players, botCounts) end
-        if not target or botCounts[target] == 0 then break end
-        local bot = lowestImpactBot(target)
-        if not bot or not removeBot(bot) then
-            break
-        end
-        players[target] -= 1
-        botCounts[target] -= 1
-        removed += 1
-        byTeam[target] += 1
-    end
-    if removed > 0 then maintainRoster() end
-    return removed, byTeam[1], byTeam[2]
-end
-
 -- Room for humans (Config.BotsMakeRoomForHumans), every second: a team over its share loses one bot, one under it gets
 -- one - one change a check, so a whole team switching over goes a bot a second. A team with no dead or downed bot waits
 -- up to ROOM_WAIT s for one before a living bot leaves. Kicks run before refills so full servers don't deadlock.
@@ -805,7 +828,12 @@ local function makeRoomForHumans(deltaTime)
     end
     roomTimer = ROOM_PERIOD
     local humans = humansByTeam()
-    local botCounts = botCountByTeam()
+    local botCounts = { 0, 0 }
+    for _, bot in ipairs(bots) do
+        if bot:IsValid() and botCounts[bot.player.teamId] then
+            botCounts[bot.player.teamId] += 1
+        end
+    end
     local share = teamShare or { math.ceil(autoBotCount / 2), math.floor(autoBotCount / 2) }
     local overByTeam = {
         humans[1] + botCounts[1] - share[1],
@@ -814,7 +842,15 @@ local function makeRoomForHumans(deltaTime)
     -- Pass 1: make room on overfull teams first (without starving team 2 while team 1 waits on roomWait).
     for team = 1, 2 do
         if overByTeam[team] > 0 and botCounts[team] > 0 then
-            local best, bestCost = lowestImpactBot(team)
+            local best, bestCost = nil, math.huge
+            for _, bot in ipairs(bots) do
+                if bot:IsValid() and bot.player.teamId == team then
+                    local cost = leaveCost(bot)
+                    if cost < bestCost then
+                        best, bestCost = bot, cost
+                    end
+                end
+            end
             roomWait[team] += ROOM_PERIOD
             if best and (bestCost <= 1 or (bestCost <= 3 and roomWait[team] >= ROOM_WAIT) or roomWait[team] >= 2 * ROOM_WAIT) then
                 roomWait[team] = 0.0
@@ -879,7 +915,7 @@ local function releaseIfNeeded(bot)
 end
 
 -- Every PreSim tick: advances the clock, logs TEST SUMMARY, drops bots whose player is gone, respawns dead ones after
--- Config.RespawnDelay and runs the brain of living ones.
+-- Behavior.For(bot.player.teamId).respawn and runs the brain of living ones.
 function BotManager.OnEngineUpdate(deltaTime)
     Clock.Advance(deltaTime)
     if roundOver then
@@ -899,8 +935,11 @@ function BotManager.OnEngineUpdate(deltaTime)
         lastAlive = nil
     end
     if #addQueue > 0 and Clock.now >= nextCreate then
-        -- A human may have filled this slot. Keep the other reservations intact.
-        createPaced(table.remove(addQueue, 1))
+        if createPaced(addQueue[1] or nil) > 0 then
+            table.remove(addQueue, 1)
+        else
+            addQueue = {} -- MaxBots reached or the server is full
+        end
     end
     if autoBotTimer then
         autoBotTimer -= deltaTime
@@ -1090,14 +1129,13 @@ function BotManager.OnEngineUpdate(deltaTime)
             bot.deadTime += elapsed
             bot.thinkTime = 0.0
             -- (Over this tick's spawns: it keeps its time and goes on a later tick.)
-            local respawnDelay = Behavior.For(bot.player.teamId).respawn
             if bot.tankDeploy then
                 -- A tank deploy under way: in once its blueprint is in (TankDeploys).
                 TankDeploys.Continue(bot, elapsed)
-            elseif bot.deadTime >= respawnDelay and tickIndex - lastSpawnTick >= SPAWN_EVERY_TICKS * stride / 2 then
-                -- By default, up to 3 bot tanks a team from the HQ spawners, else on foot. Every spawn waits until the game allows
+            elseif bot.deadTime >= Behavior.For(bot.player.teamId).respawn and tickIndex - lastSpawnTick >= SPAWN_EVERY_TICKS * stride / 2 then
+                -- Up to 3 bot tanks a team from the HQ spawners, else on foot. Every spawn waits until the game allows
                 -- the bot to deploy, up to 10 s more.
-                if not bot.player.isSpawnAllowed and bot.deadTime < respawnDelay + 10 then
+                if not bot.player.isSpawnAllowed and bot.deadTime < Behavior.For(bot.player.teamId).respawn + 10 then
                     Stats.Add("spawnWaitsForGame")
                 else
                     -- (Asked only once the bot may spawn: it walks every vehicle, and bots wait seconds for the game.)
@@ -1118,7 +1156,7 @@ function BotManager.OnEngineUpdate(deltaTime)
                     spawnWork += os.clock() - spawnStart
                     Perf.Stop("spawn", start)
                 end
-            elseif bot.deadTime >= respawnDelay then
+            elseif bot.deadTime >= Behavior.For(bot.player.teamId).respawn then
                 Stats.Add("spawnsDeferred")
             end
         end

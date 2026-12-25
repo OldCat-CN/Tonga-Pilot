@@ -443,7 +443,6 @@ local function classesByNeed(player)
         end
     end
     local anti = Behavior.For(player.teamId).antitank
-    -- Rebalance all four shares together, and only when enemy armour is actually crewed.
     if targets == ARMOUR_CLASS_TARGETS and anti ~= 0 then
         targets = { Assault = 0.50 + anti * 0.18, Medic = 0.22 - anti * 0.06,
             Support = 0.20 - anti * 0.07, Recon = 0.08 - anti * 0.05 }
@@ -1189,8 +1188,7 @@ local function spawnTransform(bot)
             end
         end
     end
-    local profile = Behavior.For(teamId)
-    local baseChance = profile.spawn
+    local baseChance = Behavior.For(teamId).spawn
     local beaconTried = false
     if shipBorne and not firstSectorDefender and player.squadId ~= 0 then
         local transform, mate = besideTeammate(player, true, nil, hqs, personalTargets, nil, nil, triedMates, probeBudget)
@@ -1206,8 +1204,6 @@ local function spawnTransform(bot)
     local effectiveSquadChance = (baseChance > 0 and pressure > 0)
         and (baseChance + (squadTarget - baseChance) * pressure)
         or baseChance
-    -- Keep the explicit endpoints and the separate ship/urgent-objective fallbacks.
-    effectiveSquadChance += profile.squad * effectiveSquadChance * (1 - effectiveSquadChance)
     local canSquad = not firstSectorDefender and (#flags > 0 or sectorMode) and baseChance > 0
     local squadSpawn = canSquad and math.random() < effectiveSquadChance
     -- Frontline squad beacons follow SquadSpawnChance so a squad's whole wave does not pile onto one beacon.

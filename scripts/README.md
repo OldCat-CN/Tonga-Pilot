@@ -170,7 +170,7 @@
 
 ```powershell
 .\scripts\package-release.ps1
-.\scripts\package-release.ps1 -NotesPath .\docs\releases\v1.3.18.md
+.\scripts\package-release.ps1 -NotesPath .\docs\releases\v1.4.0.md
 ```
 
 > 打包不会创建或改写发布 tag。`NotesPath` 与当前项目版本不一致时，脚本不会自动改写说明中的版本标题；发布时请确认说明文件、发布文件和项目 `<Version>` 对应同一 release。

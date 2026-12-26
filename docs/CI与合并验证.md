@@ -1,6 +1,6 @@
 # CI 与合并验证
 
-当前版本：`1.4.0`。
+当前版本：`1.4.0`（最新 release）。
 
 ## 1. 工作流
 
@@ -46,7 +46,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 ## 4. 合并与发布守则
 
 - 每个提交必须带已验证签名（SSH 签名，本地 `.git\ssh-allowed-signers` 验证）；未签名不得绕过，签名不可用时停止并报告需要的用户步骤。
-- 推送到当前分支上游（本任务为 `origin/dev/ui-refectory`）；未经明确要求不推送到 `main` 或其它分支，不强推、不重写远端历史。PR 只在明确要求时创建。
+- 推送到当前分支上游；未经明确要求不推送到 `main` 或其它分支，不强推、不重写远端历史。PR 只在明确要求时创建。
 - 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.4.0`。`docs\releases\` 仅记录已发布 tag 的正式说明，开发过程/验证记录写入 `docs\development\开发版本更新说明.md`。
 - CI `verify` 为合入 `main` 的必需检查；tag release 仍只在负责人确认 dist 与源码一致后手动创建。
 
@@ -54,4 +54,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 
 - 自动验证覆盖离线 Core/Application 单元行为、构建、lite/full 发布布局、lite 原生启动壳的普通启动与退出码透传、产物完整性与 WinUI 窗口/页面 XAML 冒烟；测试替身成功不替代真实游戏端到端验证。
 - 真实 BFV 启动/注入/EAAC 临时改名恢复、真实 RCON、BOT 插件游戏内确认、在线目录/更新源网络访问、双机 LAN、跨显示器真实 DPI 移动与高对比度视觉检查默认不在自动/离线验证内，需要用户明确授权后在真实环境进行。
-- 本机完整验证实际结果见 `docs/development/开发版本更新说明.md` 最新 1.4.0 WinUI 重构记录；正式发布记录在 `docs/releases/`，本次不修改。
+- 本机完整验证实际结果见 `docs/development/开发版本更新说明.md` 最新 1.4.0 WinUI 重构记录；正式发布记录见 `docs/releases/`。

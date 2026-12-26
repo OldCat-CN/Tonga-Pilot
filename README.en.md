@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.3.18-blue?style=flat" alt="version 1.3.18"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.4.0-blue?style=flat" alt="version 1.4.0"></a>
   <a href="https://dotnet.microsoft.com/en-us/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/OldCat-CN/Tonga-Pilot?label=license&amp;style=flat&amp;color=2ea44f" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled runtime. The frontend has been rewritten in WinUI 3 while retaining the original dark HUD / Sci-Fi FUI interface, transparent command rail, chamfered cards and buttons, startup loading animation, HUD dialogs, page layout and artwork, and supports Simplified Chinese and English.
 
 > [!NOTE]
-> **Version status**: latest release version `1.3.18` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
+> **Version status**: latest release version `1.4.0` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 

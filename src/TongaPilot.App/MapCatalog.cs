@@ -12,42 +12,9 @@ internal static class MapCatalog
         .Select(map => map.LevelPath)
         .ToArray();
 
-    public static readonly string[] KnownModes =
-    {
-        "Conquest0",
-        "Breakthrough0",
-        "Rush0",
-        "RushLarge0",
-        "Frontlines0",
-        "FrontlinesMedium0",
-        "FinalStand0",
-        "FinalStandAlone0",
-        "Domination0",
-        "TeamDeathMatch0",
-        "SquadConquest0",
-        "SquadConquestTMNT0",
-        "Outpost0",
-        "Airborne0"
-    };
-
-    private static readonly Dictionary<string, string> ModeNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["Conquest0"] = "征服",
-        ["ConquestLarge0"] = "征服（大型）",
-        ["Breakthrough0"] = "突破",
-        ["Rush0"] = "突袭",
-        ["RushLarge0"] = "突袭（大型）",
-        ["Frontlines0"] = "前线",
-        ["FrontlinesMedium0"] = "前线（中型）",
-        ["FinalStand0"] = "最后一战",
-        ["FinalStandAlone0"] = "最后一战（独立）",
-        ["Domination0"] = "抢攻",
-        ["TeamDeathMatch0"] = "团队死斗",
-        ["SquadConquest0"] = "小队征服",
-        ["SquadConquestTMNT0"] = "小队征服（TMNT）",
-        ["Outpost0"] = "哨站",
-        ["Airborne0"] = "空降"
-    };
+    public static readonly string[] KnownModes = BattlefieldModeCatalog.SelectableModes
+        .Select(mode => mode.ModeId)
+        .ToArray();
 
     public static string DisplayName(string mapPath)
     {
@@ -85,10 +52,8 @@ internal static class MapCatalog
         if (string.IsNullOrWhiteSpace(mode) || string.Equals(mode.Trim(), "0", StringComparison.Ordinal))
             return Loc.T("未知模式");
 
-        var key = mode.Trim();
-        if (ModeNames.TryGetValue(key, out var source))
-            return Loc.T(source);
-        return key;
+        var source = BattlefieldModeCatalog.DisplayName(mode);
+        return source.Length == 0 ? mode.Trim() : Loc.T(source);
     }
 
     public static MapChoiceItem? FindMapItem(ComboBox combo, string value)

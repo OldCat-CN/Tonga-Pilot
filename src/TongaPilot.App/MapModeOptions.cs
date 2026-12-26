@@ -36,10 +36,10 @@ internal sealed class MapModeOptions
 
     public void SuggestMode(string? mode)
     {
-        if (string.IsNullOrWhiteSpace(mode) || string.Equals(mode.Trim(), "0", StringComparison.Ordinal))
+        if (!TongaPilot.Core.BattlefieldModeCatalog.IsSelectableMode(mode))
             return;
 
-        var value = mode.Trim();
+        var value = mode!.Trim();
         lock (_gate)
         {
             if (!_modes.Add(value))

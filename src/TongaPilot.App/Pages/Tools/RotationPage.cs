@@ -23,6 +23,7 @@ internal sealed class RotationPage : AppPage
     private object?[] _statusArgs = Array.Empty<object?>();
     private Color _statusColor = UiTheme.TextMuted;
     private bool _languageDirty;
+    private bool _updatingMapChoices;
     private string? _previewKey;
 
     public RotationPage(ILauncherHost host)
@@ -51,8 +52,8 @@ internal sealed class RotationPage : AppPage
             UiFactory.ClearComboBoxSelection(_modeBox);
             UiFactory.DeferClearSelection(_mapBox);
             UiFactory.DeferClearSelection(_modeBox);
-            MapCatalog.SelectMapValue(_mapBox, MapCatalog.ReadMapValue(_mapBox));
             MapCatalog.SelectModeValue(_modeBox, MapCatalog.ReadModeValue(_modeBox));
+            SelectCompatibleMapValue(MapCatalog.ReadMapValue(_mapBox));
         }
 
         RefreshPreview();
@@ -71,8 +72,8 @@ internal sealed class RotationPage : AppPage
         if (state is not MapModeSelection selection)
             return;
         _languageDirty = false;
-        MapCatalog.SelectMapValue(_mapBox, selection.Map);
         MapCatalog.SelectModeValue(_modeBox, selection.Mode);
+        SelectCompatibleMapValue(selection.Map);
     }
 
     public override void RefreshLanguage()
@@ -97,16 +98,49 @@ internal sealed class RotationPage : AppPage
 
     private void AddMapChoice(string map)
     {
-        if (!BattlefieldMapCatalog.IsSelectablePath(map))
+        var mode = MapCatalog.ReadModeValue(_modeBox);
+        if (!BattlefieldMapCatalog.IsSelectablePath(map) ||
+            !BattlefieldModeCatalog.IsCompatible(map, mode))
             return;
         MapCatalog.GetOrAddMapItem(_mapBox, map);
     }
 
     private void AddModeChoice(string mode)
     {
-        if (string.IsNullOrWhiteSpace(mode))
+        if (!BattlefieldModeCatalog.IsSelectableMode(mode))
             return;
         MapCatalog.GetOrAddModeItem(_modeBox, mode);
+    }
+
+    private void ApplyModeMapFilter(string? preferredMap = null)
+    {
+        if (_updatingMapChoices || _mapBox is null || _modeBox is null)
+            return;
+
+        var mode = MapCatalog.ReadModeValue(_modeBox);
+        if (!BattlefieldModeCatalog.IsSelectableMode(mode))
+            return;
+
+        var previousMap = preferredMap ?? MapCatalog.ReadMapValue(_mapBox);
+        var maps = BattlefieldModeCatalog.MapsForMode(mode);
+        _updatingMapChoices = true;
+        try
+        {
+            _mapBox.BeginUpdate();
+            _mapBox.Items.Clear();
+            foreach (var map in maps)
+                _mapBox.Items.Add(new MapChoiceItem(map.LevelPath));
+            _mapBox.EndUpdate();
+        }
+        finally
+        {
+            _updatingMapChoices = false;
+        }
+
+        var selected = maps.FirstOrDefault(map =>
+            string.Equals(map.LevelPath, previousMap, StringComparison.OrdinalIgnoreCase));
+        selected ??= maps.FirstOrDefault();
+        MapCatalog.SelectMapValue(_mapBox, selected?.LevelPath ?? string.Empty);
     }
 
     private void BuildUi()
@@ -197,21 +231,6 @@ internal sealed class RotationPage : AppPage
         layout.SetColumnSpan(explanation, 2);
         row++;
 
-        _mapBox = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        foreach (var map in MapCatalog.KnownMaps)
-            _mapBox.Items.Add(new MapChoiceItem(map));
-        var initialMap = Host.RoomSession.Current?.HostSettings.Level
-                         ?? Host.LanSession.Current?.Settings.Level
-                         ?? Host.RoomProfile.Level;
-        if (string.IsNullOrWhiteSpace(initialMap))
-            initialMap = MapCatalog.KnownMaps[0];
-        MapCatalog.SelectMapValue(_mapBox, initialMap);
-        UiFactory.AddHostRow(layout, row++, "地图", _mapBox);
-
         _modeBox = new HudComboBox
         {
             Dock = DockStyle.Fill,
@@ -219,13 +238,26 @@ internal sealed class RotationPage : AppPage
         };
         foreach (var mode in MapCatalog.KnownModes)
             _modeBox.Items.Add(new ModeChoiceItem(mode));
+        _modeBox.SelectedIndexChanged += (_, _) => ApplyModeMapFilter();
+        UiFactory.AddHostRow(layout, row++, "游戏模式", _modeBox);
+
+        _mapBox = new HudComboBox
+        {
+            Dock = DockStyle.Fill,
+            DropDownStyle = ComboBoxStyle.DropDownList
+        };
+        UiFactory.AddHostRow(layout, row++, "地图", _mapBox);
+
         var initialMode = Host.RoomSession.Current?.HostSettings.Mode
                           ?? Host.LanSession.Current?.Settings.Mode
                           ?? Host.RoomProfile.Mode;
         if (string.IsNullOrWhiteSpace(initialMode))
             initialMode = MapCatalog.KnownModes[0];
         MapCatalog.SelectModeValue(_modeBox, initialMode);
-        UiFactory.AddHostRow(layout, row++, "游戏模式", _modeBox);
+        var initialMap = Host.RoomSession.Current?.HostSettings.Level
+                         ?? Host.LanSession.Current?.Settings.Level
+                         ?? Host.RoomProfile.Level;
+        SelectCompatibleMapValue(initialMap);
 
         _roundsBox = UiFactory.MakeNumeric(1, 50);
         UiFactory.AddHostRow(layout, row++, "回合数", _roundsBox);
@@ -400,7 +432,7 @@ internal sealed class RotationPage : AppPage
     {
         var map = MapCatalog.ReadMapValue(_mapBox);
         var mode = MapCatalog.ReadModeValue(_modeBox);
-        if (map.Length == 0 || mode.Length == 0)
+        if (map.Length == 0 || mode.Length == 0 || !BattlefieldModeCatalog.IsCompatible(map, mode))
         {
             UiMessageBox.Show(View, Loc.T("请先选择地图和游戏模式。"), Loc.T("地图轮换"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -414,6 +446,15 @@ internal sealed class RotationPage : AppPage
         _textBox.AppendText(Environment.NewLine);
         _textBox.SelectionStart = _textBox.TextLength;
         _textBox.ScrollToCaret();
+    }
+
+    private void SelectCompatibleMapValue(string? value)
+    {
+        var mode = MapCatalog.ReadModeValue(_modeBox);
+        var selected = BattlefieldMapCatalog.ResolveSelection(value);
+        if (selected is null || !BattlefieldModeCatalog.IsCompatible(selected, mode))
+            selected = BattlefieldModeCatalog.MapsForMode(mode).FirstOrDefault()?.LevelPath;
+        MapCatalog.SelectMapValue(_mapBox, selected ?? string.Empty);
     }
 
     private async Task SendRotationAsync()

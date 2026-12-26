@@ -43,7 +43,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports loading the TONGA public server directory.
-- **Room and server settings**: Supports creating online and LAN rooms and configuring 49 native room settings for Battlefield V community games.
+- **Room and server settings**: Supports creating online and LAN rooms and configuring 49 native room settings for Battlefield V community games. Choose the game mode first, then select only maps supported by that mode. Mode identifiers, names, and Firestorm variants follow the bundled BFV runtime resources.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Map rotation**: Supports configuring map rotation.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
@@ -71,7 +71,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 3. **Start the game**: Click “Start Game” on the Start page to launch the game. The launcher automatically performs pre-launch preparation, starts the launch chain, loads `Tonga.dll`, and connects to the control port. After a successful launch, room, console, settings, and administration features unlock; they lock again when the connection is lost. If launch makes no progress for a long time or fails repeatedly, the status card can show “Clean Up Background Processes” as needed; confirm the cleanup and click “Start Game” again.
 4. **Use the feature pages**: After connecting, you enter the Main Menu:
    - The 2×2 command deck on the left opens “Create Online Match”, “Join Online Match”, “Create LAN Match”, and “Browse LAN Matches”;
-   - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. When the host starts the map, the bundled runtime applies the supported room rules before the game builds its initial settings batch. Select maps and game modes from the drop-down lists.
+   - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. When the host starts the map, the bundled runtime applies the supported room rules before the game builds its initial settings batch. Choose a game mode first. The map drop-down then contains only levels supported by that mode. Select both values from the drop-down lists.
    - Click a room in the online room list to view details and join or spectate.
    - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page;
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.

@@ -779,7 +779,8 @@ internal static partial class Program
                   LauncherLocalization.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。") ==
                   "The current Tonga.dll does not expose this setting field yet; the control is disabled for now.",
                 "BFV server setting labels were not translated");
-            Check(LauncherLocalization.T("征服（大型）") == "Conquest (Large)", "mode variant name was not translated");
+            Check(LauncherLocalization.T("小队征服（锦标赛）") == "Squad Conquest (Tournament)",
+                "Squad Conquest tournament name was not translated");
             Check(LauncherLocalization.T("最后一战") == "Final Stand", "Final Stand mode name was not translated");
             Check(LauncherLocalization.T("游戏模式示例：Conquest0") == "Game mode example: Conquest0",
                 "mode example hint was not translated");
@@ -1907,10 +1908,11 @@ internal static partial class Program
             "Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle",
             "Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
             "Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
-            "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea"
+            "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea",
+            "Dakar/Levels/DK_Norway/DK_Norway"
         };
 
-        Check(maps.Count == 22, "the selector should contain 20 BFV maps and two US faction-swap variants");
+        Check(maps.Count == 23, "the selector should contain the BFV regular maps, faction swaps, and Firestorm");
         Check(maps.Select(map => map.LevelPath).Order(StringComparer.OrdinalIgnoreCase)
                   .SequenceEqual(expectedPaths.Order(StringComparer.OrdinalIgnoreCase)),
             "selectable map paths do not match the reviewed BFV catalog");
@@ -1926,11 +1928,14 @@ internal static partial class Program
                   "Live/Greece/Kalamas/Levels/MP/MP_Kalamas/MP_Kalamas") &&
               BattlefieldMapCatalog.IsSelectablePath("Live/FactionSwap/MP_Escaut_US/MP_Escaut_US"),
             "the Marita or Twisted Steel US path is missing from the selector catalog");
-        Check(!BattlefieldMapCatalog.IsSelectablePath("Levels/MP/MP_Amiens/MP_Amiens") &&
+        Check(BattlefieldMapCatalog.IsSelectablePath("Dakar/Levels/DK_Norway/DK_Norway") &&
+              BattlefieldMapCatalog.FindForDisplay("DK_Norway")?.InternalId == "DK_Norway" &&
+              !BattlefieldMapCatalog.IsSelectablePath("Levels/MP/MP_Amiens/MP_Amiens") &&
               !BattlefieldMapCatalog.IsSelectablePath(
                   "WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") &&
-              !BattlefieldMapCatalog.IsSelectablePath("Dakar/Levels/DK_Norway/DK_Norway"),
-            "a BF1, weekly-experience, or unverified directory level became selectable");
+              BattlefieldMapCatalog.TryGetChineseName("Dakar/Levels/DK_Norway/DK_Norway", out var firestormName) &&
+              firestormName == "哈沃伊",
+            "a BF1 or weekly-experience level became selectable, or Firestorm metadata is missing");
         // Map titles, matched by string ID in the game's fs_cn_loc and fs_us_loc tables.
         var titles = new Dictionary<string, (string Chinese, string English)>
         {
@@ -1955,7 +1960,8 @@ internal static partial class Program
             ["MP_Jungle"] = ("所罗门群岛", "Solomon Islands"),
             ["MP_TropicIslands"] = ("太平洋风暴", "Pacific Storm"),
             ["MP_WakeIsland"] = ("威克岛", "Wake Island"),
-            ["MP_SandAndSea"] = ("艾尔舒丹", "Al Sundan")
+            ["MP_SandAndSea"] = ("艾尔舒丹", "Al Sundan"),
+            ["DK_Norway"] = ("哈沃伊", "Halvoy")
         };
         foreach (var map in maps)
         {
@@ -1994,6 +2000,29 @@ internal static partial class Program
         }
         Check(BattlefieldMapCatalog.FindForDisplay("MP_Jungle")?.Teams == BattlefieldTeams.UnitedStatesJapan,
             "Solomon Islands must use US and Japan");
+
+        var modes = BattlefieldModeCatalog.SelectableModes;
+        var expectedModes = new[]
+        {
+            "Conquest0", "Breakthrough0", "Rush0", "RushLarge0", "Frontlines0",
+            "FrontlinesMedium0", "FinalStand0", "FinalStandAlone0", "Domination0",
+            "TeamDeathMatch0", "SquadConquest0", "SquadConquestTMNT0", "Outpost0",
+            "Airborne0", "DakarDuo0", "DakarSolo0", "DakarSquad0"
+        };
+        Check(modes.Select(mode => mode.ModeId).SequenceEqual(expectedModes),
+            "BFV mode catalog does not match the runtime mode table");
+        Check(modes.All(mode => !string.IsNullOrWhiteSpace(mode.ChineseName) &&
+                               LauncherLocalization.EnglishTranslations.ContainsKey(mode.ChineseName)),
+            "a BFV mode is missing its Simplified Chinese or English display name");
+        Check(BattlefieldModeCatalog.IsCompatible(
+                  "Levels/MP/MP_Rotterdam/MP_Rotterdam", "Conquest0") &&
+              !BattlefieldModeCatalog.IsCompatible(
+                  "Levels/MP/MP_Rotterdam/MP_Rotterdam", "FinalStandAlone0") &&
+              BattlefieldModeCatalog.IsCompatible(
+                  "Dakar/Levels/DK_Norway/DK_Norway", "DakarSquad0") &&
+              !BattlefieldModeCatalog.IsCompatible(
+                  "Dakar/Levels/DK_Norway/DK_Norway", "Conquest0"),
+            "BFV mode and map compatibility rules are incorrect");
         return Task.CompletedTask;
     }
 

@@ -39,7 +39,8 @@ public static class BattlefieldMapCatalog
         new BattlefieldMapDefinition("Live/Pacific/Levels/MP/MP_Jungle/MP_Jungle", "MP_Jungle", "所罗门群岛", BattlefieldTeams.UnitedStatesJapan),
         new BattlefieldMapDefinition("Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands", "MP_TropicIslands", "太平洋风暴", BattlefieldTeams.UnitedStatesJapan),
         new BattlefieldMapDefinition("Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland", "MP_WakeIsland", "威克岛", BattlefieldTeams.UnitedStatesJapan),
-        new BattlefieldMapDefinition("Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea", "MP_SandAndSea", "艾尔舒丹", BattlefieldTeams.UnitedStatesGermany)
+        new BattlefieldMapDefinition("Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea", "MP_SandAndSea", "艾尔舒丹", BattlefieldTeams.UnitedStatesGermany),
+        new BattlefieldMapDefinition("Dakar/Levels/DK_Norway/DK_Norway", "DK_Norway", "哈沃伊", BattlefieldTeams.UnitedStatesGermany)
     });
 
     private static readonly Dictionary<string, BattlefieldMapDefinition> ByPath = Maps
@@ -70,6 +71,7 @@ public static class BattlefieldMapCatalog
         ["MP_Marita"] = "MP_Kalamas",
         ["MP_PacificStorm"] = "MP_TropicIslands",
         ["MP_WE_Grind_ArcticFjord"] = "MP_ArcticFjord",
+        ["Halvoy"] = "DK_Norway",
     };
 
     public static IReadOnlyList<BattlefieldMapDefinition> SelectableMaps => Maps;

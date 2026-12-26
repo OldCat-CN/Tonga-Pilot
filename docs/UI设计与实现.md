@@ -14,8 +14,8 @@
 - 默认窗口约 1280×820、最小 1040×680 逻辑像素，按当前 DPI 换算为物理尺寸后在主显示器工作区居中并限制大小；`WM_GETMINMAXINFO` 的 `ptMinTrackSize` 随 DPI 换算。每个新窗口按主显示器工作区限制最大跟踪尺寸。
 - `Window.ExtendsContentIntoTitleBar = true`；顶部为 **36px 透明 HUD 指令轨**（`AppTitleBar`）。左侧是真实 WinUI `Button` 组成的上下文命令，中部 `DragRegion` 为可拖动区域（可双击最大化），右侧在系统最小化/最大化（还原）/关闭按钮之前放置右对齐的「返回」HUD 按钮；最右保留系统窗口控制与 Snap Layouts。没有传统标题栏品牌块、应用图标标题或 NavigationView 侧边栏。
 - 背景为 `Assets/launcher-background.png`（BFV 原画裁剪铺满），其上叠加与原 HUD 相同的多层蓝黑暗角遮罩（横向 scrim、纵向底部暗角、斜向 holo 色偏）与 `Assets/hud-overlay.png`（青蓝网格、扫描线、外框线、左上/右下括号、顶/底刻度、右侧标尺、中心准星）。背景固定在窗口坐标，所有页面与卡片保持透明或半透明以透出原画。
-- 顶部左侧上下文命令按顺序为：`关闭房间`、`返回房间控制台`、`返回主菜单`、`控制台`、`返回启动页`；右对齐的 `返回` 与它们分开，始终贴近右上窗口控制但不会被其遮挡（`AppTitleBar.Padding` 根据标题栏 RightInset 更新）。每个按钮按 `ShellViewModel` 的可见条件显示，不显示时整条指令轨仍可见（只剩窗口控制和拖动区）。`NavigationHistory` 现在同时记录 Start/MainMenu 作为上一页（到达 Start/MainMenu 时再清空栈），所以从启动页进入设置/帮助时即使尚未连接也显示「返回」；从主菜单进入设置/帮助时上一页是主菜单，只显示右上的「返回」并隐藏冗余的「返回主菜单」。房间控制页以「关闭房间」代替返回，其余功能页保留上下文返回与「返回主菜单」；加入退房确认、返回启动页清理等行为保持不变。
-- 底部状态行（透明背景+青蓝顶部分隔线，上下内边距 2px，整体约 30px 高）左右内边距同为 28px，与页面内容卡片左右边缘对齐。从左到右：`游戏: 未运行/运行中 PID …/运行中 PID … Tonga.dll/模块不可读`（Success/Error/Warning/Info 对应青绿/红/橙/青，中性为次要色，等宽 Consolas 12）、`控制: 未连接/已连接 host:port/连接已断开`、`启动器版本: v…`、仅图标 GitHub 链接；右侧为无边框文本样式的 `帮助` 按钮、`语言` 标签与唯一的全局语言下拉框：`帮助` 与 `语言` 同为 14px Microsoft YaHei UI 并垂直居中（分别保留强调青和弱化色），间距 8px；下拉框宽 112、高 26、左右内边距 6/2，内容垂直居中，不再贴近窗口右边缘或显得过高。目录状态只显示在在线房间列表页工具栏。
+- 顶部左侧上下文命令按顺序为：`关闭房间`、`返回房间控制台`、`返回主菜单`、`控制台`、`返回启动页`；右对齐的 `返回` 与它们分开，始终贴近右上窗口控制但不会被其遮挡（`AppTitleBar.Padding` 根据标题栏 RightInset 更新）。标题栏内的独立按钮（左侧命令与右上 `返回`）统一使用无边框的 `TongaTopBarButton`（强调青文字、14px、透明背景、无切角外框），不再带按钮边框；系统最小化/最大化/关闭图标保持原生样式。每个按钮按 `ShellViewModel` 的可见条件显示，不显示时整条指令轨仍可见（只剩窗口控制和拖动区）。`NavigationHistory` 现在同时记录 Start/MainMenu 作为上一页（到达 Start/MainMenu 时再清空栈），所以从启动页进入设置/帮助时即使尚未连接也显示「返回」；从主菜单进入设置/帮助时上一页是主菜单，只显示右上的「返回」并隐藏冗余的「返回主菜单」。房间控制页以「关闭房间」代替返回，其余功能页保留上下文返回与「返回主菜单」；加入退房确认、返回启动页清理等行为保持不变。
+- 底部状态行（透明背景+青蓝顶部分隔线，上下内边距 2px，整体约 30px 高）左右内边距同为 28px，与页面内容卡片左右边缘对齐；底栏使用负上边距 6px + 下边距 6px 的向上提起布局，不缩减 PageHost 可用高度，把底栏上移到页面底部留白中并在窗口最下方保留 6px 空隙。从左到右：`游戏: 未运行/运行中 PID …/运行中 PID … Tonga.dll/模块不可读`（Success/Error/Warning/Info 对应青绿/红/橙/青，中性为次要色，等宽 Consolas 12）、`控制: 未连接/已连接 host:port/连接已断开`、`启动器版本: v…`、仅图标 GitHub 链接；右侧为无边框文本样式的 `帮助` 按钮、`语言` 标签与唯一的全局语言下拉框：`帮助` 与 `语言` 同为 14px Microsoft YaHei UI 并垂直居中（分别保留强调青和弱化色），间距 8px；下拉框宽 112、高 26、左右内边距 6/2，内容垂直居中，不再贴近窗口右边缘或显得过高。目录状态只显示在在线房间列表页工具栏。
 - 固定深色 HUD 外观：不使用 Mica/Fluent 卡片皮肤、系统浅色主题或主题切换器。`ThemeService` 只保证 `ElementTheme.Dark`、无系统 backdrop 并应用窗口按钮颜色；旧 `settings.json` 的 `theme` 字段仍可读写以保持数据兼容，但不改变 HUD 外观，也不再出现在状态栏。
 
 ## 3. HUD 视觉 tokens
@@ -23,7 +23,7 @@
 - 背景回退：`#02070C`；主文字 `#E8FAFF`；次要文字 `#B0DCE9`；弱化文字 `#7EAABC`；强调/霓虹青 `#00E0F4`、悬停 `#68F2FF`、边框 `#5CEAFF`；成功 `#5CF2C3`、错误 `#FF6377`、警告 `#FFCB7D`。
 - 卡片：半透明近黑蓝 `#C2020910`（嵌套软卡片 `#96020B13` / 面板 `#CA03111B`），1px 青蓝边框 `#7E00CEE8`；由 `HudFrame` 矢量绘制左上/右下切角（大卡默认 Cut=16、嵌套卡 Cut=12、规则/预览行 Cut=6）、内描边、右上/左下角标与侧边强调线；默认内边距 22,20,22,20、卡片间距 14。共享样式为 `TongaCard`（TargetType `controls:HudFrame`）、`TongaCardSoft`。页面卡片与 MainMenu/StartPage 的嵌套卡均已换用该控件。
 - 按钮：普通按钮深蓝面 `#0D1B26`、1px 边框 `#659CB4`、悬停 `#0C2E3C`/亮青边、按下 `#071923`、禁用 `#08161F`/暗字 `#466676`；主按钮使用旧青绿半透明面 `#3000A6BF`、悬停 `#5200A1B9`、按下 `#46005A6E`、亮青边框、白字；危险按钮暗红面。全部按钮的 `ControlTemplate` 使用 `HudFrame` 矢量切角（普通 Cut=10、主按钮 Cut=11），以 `VisualState` 切换 `Fill/Stroke`；保留 16px 左右内边距、32px 最小高度与系统焦点框。`Button` 隐式样式和 `AccentButtonStyle` 都来自 `App.xaml` 的 HUD 模板，不叠加 Fluent 圆角灰色皮肤。`HudFrame.StrokeThickness=0` 时不绘制外描边，`TongaPlainButton` 使用无框模板；底部 `帮助` 使用该样式，不再出现切角外框。
-- 输入/选择：TextBox/PasswordBox/NumberBox 使用 `TextControl*` 资源映射为 `#040E16` 近黑输入面、`#2D687D` 边框、聚焦 `#061D28`/`#7DF6FF`、白字、青蓝选择高亮；ComboBox 与列表项使用对应的深色下拉/悬停/选中 `TongaAccent` 资源。全局 `ControlCornerRadius`/`OverlayCornerRadius` 设为 0，避免默认 Fluent 圆角；原生 TextBox/PasswordBox/ComboBox 的内层模板仍由 WinUI 绘制（允许的细微差异）。日志/轮换/技术标记用 Consolas；正文 Microsoft YaHei UI；标题/主菜单/按钮标题用 Bahnschrift。
+- 输入/选择：TextBox/PasswordBox/NumberBox 使用 `TextControl*` 资源映射为 `#040E16` 近黑输入面、`#2D687D` 边框、聚焦 `#061D28`/`#7DF6FF`、白字、青蓝选择高亮；ComboBox 与列表项使用对应的深色下拉/悬停/选中 `TongaAccent` 资源。全局 `ControlCornerRadius`/`OverlayCornerRadius` 设为 0，避免默认 Fluent 圆角；原生 TextBox/PasswordBox/ComboBox 的内层模板仍由 WinUI 绘制（允许的细微差异）。所有 ComboBox 下拉列表（语言、模式/地图/分组、分页、网卡、刷新率、分类、Bot 范围等）共用 `#06131C` 不透明底色、`#9E00D5EA` 1px 青色矩形边框（无切角、无圆角）、`#00E0F4` 选中指示条、深青悬停/选中面与白字；`ComboBoxItem` 使用 `DefaultComboBoxItemStyle` 派生样式把 `CornerRadius` 压为 0 并保留系统焦点框（青色细环）。日志/轮换/技术标记用 Consolas；正文 Microsoft YaHei UI；标题/主菜单/按钮标题用 Bahnschrift。
 - 复选框：全局 `CheckBox` 隐式样式改用 `TongaCheckBoxTemplate`，取代 WinUI 默认亮蓝方块。18×18 的 `HudFrame` 小方框 Cut=4、深色面 `#071923`、1px 次要青蓝边 `#659CB4`；Checked 切换为 `#5200A1B9` 深青面并显示白色矢量勾，Indeterminate 显示短横，PointerOver/Pressed 切换亮青描边、Disabled 降低透明度，并保留系统焦点框。设置页自动检查更新/显示密码、在线列表自动刷新、在线开房保存默认、主机设置标记与规则面板全部 `CheckBox` 共用这一模板。
 - 文本层级：`TongaPageTitle` 为 Bahnschrift 30 Bold（旧页面标题规格），`TongaPageSubtitle` 14 弱化色，`TongaSectionTitle` Bahnschrift 16 SemiBold，`TongaBody` 14 主色，`TongaSecondary` 13 次要色，`TongaCaption` Consolas 12 弱化色，`TongaTechLabel` Consolas 12 Bold 强调青色。同行混排的字段标签/数值使用 `TongaInlineLabel`/`TongaInlineValue`（在 `TongaCaption`/`TongaBody` 基础上统一 `VerticalAlignment=Center`），同字号行（如 Bot 本地/最新）也显式中线对齐，避免小字号标签贴顶。
 
@@ -40,7 +40,7 @@
   1. `// TONGA-PILOT  //  LAUNCH TERMINAL` 技术标记；
   2. 同一行 `TONGA-PILOT` 大标题（Bahnschrift 42 Bold）与右侧版本 `v…`（Bahnschrift 16、强调青，垂直靠底并留 7px 内距）；
   3. `Battlefield V 私有服务器启动器` 副标题、分隔线、`先启动游戏，再进入在线或局域网模式。`；
-  4. 操作行使用 `WrapPanel`（横纵间距 8）：自定义 `HudFrame` 分段按钮（青绿主按钮面 Cut=11、最小宽 250/高 54，主按钮「启动游戏」或可复用时的「继续等待」居中显示，右侧 46px 箭头段用 `TongaPlainButton` 打开 Steam/EA/自定义启动方式 `MenuFlyout`，中间 1px 青色分隔线）、`设置与诊断`、随有效安装状态切换的 `安装人机插件`/`更新人机插件`、等待期间的 `取消等待`。默认窗口保持单行；窗口缩到最小时自动换行，不裁切按钮。自定义方式在原位置下方显示 URI 输入与保存按钮；
+  4. 操作行使用 `WrapPanel`（横纵间距 8）：自定义 `HudFrame` 分段按钮（青绿主按钮面 Cut=11、最小宽 250/高 54，主按钮「启动游戏」或可复用时的「继续等待」居中显示，右侧 46px 箭头段用 `TongaPlainButton` 打开 HUD 启动方式弹层，中间 1px 青色分隔线）、`设置与诊断`、随有效安装状态切换的 `安装人机插件`/`更新人机插件`、等待期间的 `取消等待`。默认窗口保持单行；窗口缩到最小时自动换行，不裁切按钮；
   5. 嵌套 `STATUS` 面板（`TongaPanelSurfaceBrush`、1px 青蓝边框、内边距 12,10）：左侧 `STATUS` 与右侧状态文本都设置 `VerticalAlignment=Center`，整行垂直居中，状态文本按严重度着色；等待时下方有不定长进度条；故障处理（清理建议+危险按钮）按条件显示并用细线分隔；
   6. 嵌套 Bot 插件卡（`TongaCardSoftBrush`）：顶行左侧 `BOT PLUGIN` 技术标记、右侧检查/一键按钮+危险卸载；下一行 `本地`/`最新` 均用 14px 正文字号并垂直居中，发现更新时 `最新` 提交变绿并在右侧显示上箭头；状态行按 `Bot.StatusSeverity` 着色，详情/进度按条件显示。恢复旧版卡片结构，不再同时显示“人机插件”标题与底部重复技术标记；
   7. 底部技术行 `RCON // TCP   LAN // UDP 42618   RUNTIME // TONGA.DLL` 固定在左卡底部。
@@ -52,6 +52,7 @@
   5. 深色只读日志框（`TongaInputSurfaceBrush`、Consolas 12、保留选择/复制/滚动）位于 `*` 行，随右卡剩余高度伸缩，替代固定的 190px 高度；
   6. 底部固定状态区：状态文本/详情/进度（按状态严重度着色）、立即更新/取消下载按钮、常驻退出游戏与重启提示`更新前请完全退出 Battlefield V；更新完成后启动器会自动重启。`。空闲时不再在日志框下方重复显示“检查更新后在此显示版本更新日志。”占位句。
 - 启动页不显示帮助按钮、GitHub、长协议说明或 EAAC 块（帮助/GitHub 在状态栏，协议说明在设置页）；不恢复侧边栏、横向导航或现代设置页外观。
+- 启动方式弹层改为自定义 `Flyout`（`TongaFlyoutPresenterStyle` 去掉 Fluent 弹层底/边框/内边距，内容使用 `TongaPopupSurface`：360px 宽、`#FF06131C` 矩形底、1px 青色边、无切角无圆角），不再使用系统 `MenuFlyout`。内容与原版菜单一致：标题「选择启动方式」；`TongaLaunchOptionRadio` 自定义单选行（18px 环槽内绘制 16px 青色圆环与 8px 选中圆点，悬停/按下/禁用/焦点均为 HUD 样式）分别显示「通过 Steam 启动」+`steam://run/1238810`、「通过 EA 启动」+`origin://launchgame/196216`、「自定义」+ URI 输入框（placeholder `例如：steam://run/1238810`）。当前方式显示「默认」徽标；Steam 不可用时该行禁用、选中态回退到 EA 并在底部显示原因。点击 Steam/EA 立即保存并收起；点击自定义或输入框 Enter 校验并保存，空/非法时聚焦输入框且保持原选项；弹层关闭时持久化有效 URI。原先按钮下方的重复自定义 URI 面板已移除，统一在弹层内编辑，中英文均使用已有本地化文案。
 
 ## 6. 主菜单（原 COMMAND DECK）
 

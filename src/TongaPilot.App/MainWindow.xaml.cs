@@ -417,9 +417,19 @@ public sealed partial class MainWindow : Window
             if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCheckBoxTemplate", out var checkTemplate) ||
                 checkTemplate is not ControlTemplate)
                 throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButton", out var topBarStyle) ||
+                topBarStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
+                radioTemplate is not ControlTemplate ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
+                flyoutStyle is not Style)
+                throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
             if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
+                StatusFooter.Margin.Bottom < 6 ||
                 HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
-                LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right)
+                LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
+                !ReferenceEquals(CmdBack.Style, topBarStyle) ||
+                ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
                 throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
             if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
                 throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
@@ -468,7 +478,6 @@ public sealed partial class MainWindow : Window
                 if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
             }
-
             // Language switch must be immediate and must not reconstruct pages
             // or discard an in-progress draft held by a page view model.
             var originalLanguage = LauncherLocalization.CurrentLanguage;

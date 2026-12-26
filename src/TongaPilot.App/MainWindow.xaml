@@ -56,21 +56,21 @@
                 <StackPanel x:Name="ActionBar" Grid.Column="0" Orientation="Horizontal" Spacing="6"
                             VerticalAlignment="Center">
                     <Button x:Name="CmdCloseRoom" Click="OnCloseRoomClick" Visibility="Collapsed"
-                            Padding="12,2,12,2" MinHeight="28" Content="关闭房间" />
+                            Style="{StaticResource TongaTopBarButton}" Content="关闭房间" />
                     <Button x:Name="CmdReturnRoomConsole" Click="OnReturnRoomConsoleClick" Visibility="Collapsed"
-                            Padding="12,2,12,2" MinHeight="28" Content="返回房间控制台" />
+                            Style="{StaticResource TongaTopBarButton}" Content="返回房间控制台" />
                     <Button x:Name="CmdReturnMain" Click="OnReturnMainClick" Visibility="Collapsed"
-                            Padding="12,2,12,2" MinHeight="28" Content="返回主菜单" />
+                            Style="{StaticResource TongaTopBarButton}" Content="返回主菜单" />
                     <Button x:Name="CmdOpenConsole" Click="OnOpenConsoleClick" Visibility="Collapsed"
-                            Padding="12,2,12,2" MinHeight="28" Content="控制台" />
+                            Style="{StaticResource TongaTopBarButton}" Content="控制台" />
                     <Button x:Name="CmdReturnStart" Click="OnReturnStartClick" Visibility="Collapsed"
-                            Padding="12,2,12,2" MinHeight="28" Content="返回启动页" />
+                            Style="{StaticResource TongaTopBarButton}" Content="返回启动页" />
                 </StackPanel>
                 <Grid Grid.Column="1" Margin="8,0,0,0">
                     <Border x:Name="DragRegion" Background="Transparent" Height="34"
                             VerticalAlignment="Center" />
                     <Button x:Name="CmdBack" Click="OnBackClick" Visibility="Collapsed"
-                            Padding="12,2,12,2" MinHeight="28" Content="返回"
+                            Style="{StaticResource TongaTopBarButton}" Content="返回"
                             HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" />
                 </Grid>
             </Grid>
@@ -80,7 +80,7 @@
             <!-- Bottom HUD status line: game / control / version / GitHub on the
                  left, Help and the single global language selector on the right. -->
             <Border x:Name="StatusFooter" Grid.Row="2" Background="Transparent" BorderBrush="#5200CEE8" BorderThickness="0,1,0,0"
-                    Padding="28,2,28,2">
+                    Padding="28,2,28,2" Margin="0,-6,0,6">
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

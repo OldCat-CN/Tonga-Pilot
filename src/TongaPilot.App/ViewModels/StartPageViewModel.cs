@@ -90,8 +90,11 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public string PendingLaunchMethodName => Context.Runtime.PendingLaunchMethodName ?? string.Empty;
     public bool ShowPendingHint => !IsWaitingForLaunch && Context.Runtime.CanReusePendingLaunch;
     public string LaunchMethodSetting => BfvLaunchOptions.NormalizeSettingValue(Context.Settings.LaunchMethod);
-    public bool IsSteamSelected => LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Steam);
-    public bool IsEaSelected => LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Ea);
+    public bool IsSteamSelected =>
+        LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Steam) && IsSteamSelectable;
+    public bool IsEaSelected =>
+        LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Ea) ||
+        (LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Steam) && !IsSteamSelectable);
     public bool IsCustomSelected => LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Custom);
     public bool IsCustomMethod => IsCustomSelected;
     public string CurrentLaunchMethodText => BfvLaunchOptions.GetDisplayName(BfvLaunchOptions.Normalize(Context.Settings.LaunchMethod));
@@ -107,6 +110,11 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public string SteamMenuLabel => T("通过 Steam 启动");
     public string EaMenuLabel => T("通过 EA 启动");
     public string CustomMenuLabel => T("自定义");
+    public string SteamLaunchUri => BfvLaunchOptions.SteamUri;
+    public string EaLaunchUri => BfvLaunchOptions.EaUri;
+    public string CustomUriHint => T("例如：steam://run/1238810");
+    public string DefaultLaunchMethodLabel => T("默认");
+    public string SteamUnavailableHint => T("未检测到 Steam 版 BFV，无法选择 Steam 启动。");
     public string CustomUriLabel => T("自定义启动 URI");
     public string SaveCustomUriLabel => T("保存");
     public string SettingsButtonLabel => T("设置与诊断");

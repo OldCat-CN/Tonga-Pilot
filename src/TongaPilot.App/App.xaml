@@ -94,12 +94,26 @@
             <SolidColorBrush x:Key="ComboBoxForegroundPressed" Color="#E8FAFF" />
             <SolidColorBrush x:Key="ComboBoxForegroundDisabled" Color="#466676" />
             <SolidColorBrush x:Key="ComboBoxDropDownBackground" Color="#06131C" />
-            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#2D687D" />
+            <SolidColorBrush x:Key="ComboBoxDropDownBorderBrush" Color="#9E00D5EA" />
             <SolidColorBrush x:Key="ComboBoxDropDownForeground" Color="#E8FAFF" />
-            <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#0C2E3C" />
-            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#0B4151" />
-            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#0B4151" />
+            <SolidColorBrush x:Key="ComboBoxItemForeground" Color="#E8FAFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundPointerOver" Color="#E8FAFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundPressed" Color="#E8FAFF" />
             <SolidColorBrush x:Key="ComboBoxItemForegroundSelected" Color="#E8FAFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPointerOver" Color="#E8FAFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedPressed" Color="#E8FAFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundSelectedUnfocused" Color="#E8FAFF" />
+            <SolidColorBrush x:Key="ComboBoxItemForegroundDisabled" Color="#466676" />
+            <SolidColorBrush x:Key="ComboBoxItemBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundPointerOver" Color="#0C2E3C" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundPressed" Color="#071923" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundDisabled" Color="Transparent" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelected" Color="#0B4151" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedUnfocused" Color="#0B4151" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPointerOver" Color="#0B4151" />
+            <SolidColorBrush x:Key="ComboBoxItemBackgroundSelectedPressed" Color="#082F3D" />
+            <SolidColorBrush x:Key="ComboBoxItemPillFillBrush" Color="#00E0F4" />
+            <CornerRadius x:Key="ComboBoxItemCornerRadius">0</CornerRadius>
             <SolidColorBrush x:Key="ListViewItemBackgroundPointerOver" Color="#0C2E3C" />
             <SolidColorBrush x:Key="ListViewItemBackgroundPressed" Color="#071923" />
             <SolidColorBrush x:Key="ListViewItemBackgroundSelected" Color="#0B4151" />
@@ -114,6 +128,14 @@
             <SolidColorBrush x:Key="SystemFillColorSuccessBrush" Color="#5CF2C3" />
             <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#FFCB7D" />
 
+            <Style TargetType="ComboBoxItem" BasedOn="{StaticResource DefaultComboBoxItemStyle}">
+                <Setter Property="CornerRadius" Value="0" />
+                <Setter Property="FocusVisualPrimaryBrush" Value="#7DF6FF" />
+                <Setter Property="FocusVisualSecondaryBrush" Value="Transparent" />
+                <Setter Property="FocusVisualPrimaryThickness" Value="1" />
+                <Setter Property="FocusVisualSecondaryThickness" Value="1" />
+                <Setter Property="FocusVisualMargin" Value="0" />
+            </Style>
             <Style TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
@@ -172,6 +194,12 @@
             </Style>
             <Style x:Key="TongaCardSoft" TargetType="controls:HudFrame" BasedOn="{StaticResource TongaCard}">
                 <Setter Property="Fill" Value="{StaticResource TongaCardSoftBrush}" />
+            </Style>
+            <Style x:Key="TongaPopupSurface" TargetType="Border">
+                <Setter Property="Background" Value="#FF06131C" />
+                <Setter Property="BorderBrush" Value="#9E00D5EA" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="0" />
             </Style>
             <Style x:Key="TongaTechLabel" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource TongaMonoFontFamily}" />
@@ -261,6 +289,20 @@
                                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                 </Grid>
             </ControlTemplate>
+            <ControlTemplate x:Key="TongaFlyoutPresenterTemplate" TargetType="FlyoutPresenter">
+                <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                  HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+            </ControlTemplate>
+            <Style x:Key="TongaFlyoutPresenterStyle" TargetType="FlyoutPresenter">
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MaxWidth" Value="1000" />
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="BorderThickness" Value="0" />
+                <Setter Property="CornerRadius" Value="0" />
+                <Setter Property="Template" Value="{StaticResource TongaFlyoutPresenterTemplate}" />
+            </Style>
             <Style x:Key="TongaButton" TargetType="Button">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="Background" Value="{StaticResource TongaSecondarySurfaceBrush}" />
@@ -293,6 +335,14 @@
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="Template" Value="{StaticResource TongaPlainButtonTemplate}" />
+            </Style>
+            <Style x:Key="TongaTopBarButton" TargetType="Button" BasedOn="{StaticResource TongaPlainButton}">
+                <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="Padding" Value="8,0" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style TargetType="HyperlinkButton">
                 <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />
@@ -373,6 +423,77 @@
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="UseSystemFocusVisuals" Value="True" />
                 <Setter Property="Template" Value="{StaticResource TongaCheckBoxTemplate}" />
+            </Style>
+            <ControlTemplate x:Key="TongaRadioButtonTemplate" TargetType="RadioButton">
+                <Grid x:Name="RadioRoot" Background="Transparent" Padding="{TemplateBinding Padding}">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="RadioRoot.Background" Value="#1600A6BF" />
+                                    <Setter Target="RadioRing.Stroke" Value="#68F2FF" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="RadioRoot.Background" Value="#2600A6BF" />
+                                    <Setter Target="RadioRing.Stroke" Value="#00E0F4" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="RadioRoot.Opacity" Value="0.45" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                        <VisualStateGroup x:Name="CheckStates">
+                            <VisualState x:Name="Checked">
+                                <VisualState.Setters>
+                                    <Setter Target="RadioDot.Visibility" Value="Visible" />
+                                    <Setter Target="RadioRing.Stroke" Value="#00E0F4" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Unchecked" />
+                            <VisualState x:Name="Indeterminate" />
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Grid ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid Width="18" Height="18" VerticalAlignment="Top" Margin="0,2,0,0">
+                            <Ellipse x:Name="RadioRing" Width="16" Height="16" Stroke="#659CB4" StrokeThickness="1"
+                                     Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            <Ellipse x:Name="RadioDot" Width="8" Height="8" Fill="#00E0F4" Visibility="Collapsed"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                        <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          HorizontalAlignment="Stretch" VerticalAlignment="Top" />
+                    </Grid>
+                </Grid>
+            </ControlTemplate>
+            <Style x:Key="TongaLaunchOptionRadio" TargetType="RadioButton">
+                <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
+                <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="MinHeight" Value="54" />
+                <Setter Property="Padding" Value="10,7" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Top" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualPrimaryBrush" Value="#7DF6FF" />
+                <Setter Property="FocusVisualSecondaryBrush" Value="Transparent" />
+                <Setter Property="FocusVisualPrimaryThickness" Value="1" />
+                <Setter Property="FocusVisualSecondaryThickness" Value="1" />
+                <Setter Property="FocusVisualMargin" Value="0" />
+                <Setter Property="Template" Value="{StaticResource TongaRadioButtonTemplate}" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

@@ -135,9 +135,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         CurrentPageId is PageIds.Console or PageIds.Rotation or PageIds.ServerSettings or PageIds.BotBehavior;
     public bool ShowReturnToStart => _featureUnlocked && CurrentPageId == PageIds.MainMenu;
     public bool ShowReturnToMain => _featureUnlocked && CurrentPageId != PageIds.MainMenu &&
-        !ShowCloseRoom && !ShowReturnRoomConsole;
-    public bool ShowBack => _featureUnlocked && CurrentPageId != PageIds.MainMenu &&
-        !ShowCloseRoom && !ShowReturnRoomConsole && CanGoBack;
+        !ShowCloseRoom && !ShowReturnRoomConsole && _history.PeekBack() != PageIds.MainMenu;
+    // Settings and Help are reachable before the runtime unlocks. Keep Back
+    // available on every recordable page except the Main Menu and room-control
+    // pages, matching the old WinForms navigation chrome.
+    public bool ShowBack => CurrentPageId != PageIds.MainMenu && !ShowCloseRoom && CanGoBack;
     public bool ShowOpenConsole => _featureUnlocked && HasJoinedRoom && CurrentPageId != PageIds.Console;
 
     public string GameStatusText => _context.Runtime.GameStatusText;
@@ -342,35 +344,39 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     public async Task<bool> GoBackAsync()
     {
-        if (_navigating || !_featureUnlocked)
+        if (_navigating)
             return false;
-        var candidateId = _history.PeekBack();
-        if (candidateId is null)
-            return false;
-        if (!_pages.TryGetValue(candidateId, out var target) || !CheckPageAccess(candidateId, out _))
+        while (true)
         {
-            // Drop entries that can no longer be entered (for example a closed
-            // room console), then try the next previous page.
-            var popped = _history.TakeBack();
-            if (popped is null)
+            var candidateId = _history.PeekBack();
+            if (candidateId is null)
+            {
+                RaiseNavigationState();
                 return false;
-            await ForceNavigateAsync(popped, clearHistory: false).ConfigureAwait(true);
-            return true;
-        }
-        if (!await ConfirmLeavingJoinedRoomAsync(candidateId).ConfigureAwait(true))
-            return false;
-        _navigating = true;
-        try
-        {
-            var pageId = _history.TakeBack();
-            if (pageId is null || !_pages.TryGetValue(pageId, out var page))
+            }
+            if (!_pages.TryGetValue(candidateId, out var target) || !CheckPageAccess(candidateId, out _) ||
+                ReferenceEquals(target, _currentPage))
+            {
+                // Drop unreachable entries without changing the active page,
+                // then continue to the next accessible back target.
+                _history.DiscardBack();
+                continue;
+            }
+            if (!await ConfirmLeavingJoinedRoomAsync(candidateId).ConfigureAwait(true))
                 return false;
-            await SwitchToAsync(page).ConfigureAwait(true);
-            return true;
-        }
-        finally
-        {
-            _navigating = false;
+            _navigating = true;
+            try
+            {
+                var pageId = _history.TakeBack();
+                if (pageId is null || !_pages.TryGetValue(pageId, out var page))
+                    return false;
+                await SwitchToAsync(page).ConfigureAwait(true);
+                return true;
+            }
+            finally
+            {
+                _navigating = false;
+            }
         }
     }
 

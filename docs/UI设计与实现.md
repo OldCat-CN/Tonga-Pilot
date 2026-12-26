@@ -12,10 +12,10 @@
 ## 2. 窗口与 HUD 外壳
 
 - 默认窗口约 1280×820、最小 1040×680 逻辑像素，按当前 DPI 换算为物理尺寸后在主显示器工作区居中并限制大小；`WM_GETMINMAXINFO` 的 `ptMinTrackSize` 随 DPI 换算。每个新窗口按主显示器工作区限制最大跟踪尺寸。
-- `Window.ExtendsContentIntoTitleBar = true`；顶部为 **36px 透明 HUD 指令轨**（`AppTitleBar`）。左侧是真实 WinUI `Button` 组成的上下文命令，中部 `DragRegion` 为可拖动区域（可双击最大化），右侧保留系统最小化/最大化（还原）/关闭按钮与 Snap Layouts。没有传统标题栏品牌块、应用图标标题或 NavigationView 侧边栏。
+- `Window.ExtendsContentIntoTitleBar = true`；顶部为 **36px 透明 HUD 指令轨**（`AppTitleBar`）。左侧是真实 WinUI `Button` 组成的上下文命令，中部 `DragRegion` 为可拖动区域（可双击最大化），右侧在系统最小化/最大化（还原）/关闭按钮之前放置右对齐的「返回」HUD 按钮；最右保留系统窗口控制与 Snap Layouts。没有传统标题栏品牌块、应用图标标题或 NavigationView 侧边栏。
 - 背景为 `Assets/launcher-background.png`（BFV 原画裁剪铺满），其上叠加与原 HUD 相同的多层蓝黑暗角遮罩（横向 scrim、纵向底部暗角、斜向 holo 色偏）与 `Assets/hud-overlay.png`（青蓝网格、扫描线、外框线、左上/右下括号、顶/底刻度、右侧标尺、中心准星）。背景固定在窗口坐标，所有页面与卡片保持透明或半透明以透出原画。
-- 顶部命令从左到右按旧顺序为：`关闭房间`、`返回`、`返回房间控制台`、`返回主菜单`、`控制台`、`返回启动页`；每个按钮按 `ShellViewModel` 的可见条件显示，不显示时整条指令轨仍可见（只剩窗口控制和拖动区）。导航历史、加入退房确认、返回启动页清理等行为与旧实现一致。
-- 底部状态行（透明背景+青蓝顶部分隔线）从左到右：`游戏: 未运行/运行中 PID …/运行中 PID … Tonga.dll/模块不可读`（Success/Error/Warning/Info 对应青绿/红/橙/青，中性为次要色，等宽 Consolas 12）、`控制: 未连接/已连接 host:port/连接已断开`、`启动器版本: v…`、仅图标 GitHub 链接；右侧为无边框文本样式的 `帮助` 按钮、`语言` 标签与唯一的全局语言下拉框，三者垂直居中。目录状态只显示在在线房间列表页工具栏。
+- 顶部左侧上下文命令按顺序为：`关闭房间`、`返回房间控制台`、`返回主菜单`、`控制台`、`返回启动页`；右对齐的 `返回` 与它们分开，始终贴近右上窗口控制但不会被其遮挡（`AppTitleBar.Padding` 根据标题栏 RightInset 更新）。每个按钮按 `ShellViewModel` 的可见条件显示，不显示时整条指令轨仍可见（只剩窗口控制和拖动区）。`NavigationHistory` 现在同时记录 Start/MainMenu 作为上一页（到达 Start/MainMenu 时再清空栈），所以从启动页进入设置/帮助时即使尚未连接也显示「返回」；从主菜单进入设置/帮助时上一页是主菜单，只显示右上的「返回」并隐藏冗余的「返回主菜单」。房间控制页以「关闭房间」代替返回，其余功能页保留上下文返回与「返回主菜单」；加入退房确认、返回启动页清理等行为保持不变。
+- 底部状态行（透明背景+青蓝顶部分隔线，上下内边距 2px，整体约 30px 高）左右内边距同为 28px，与页面内容卡片左右边缘对齐。从左到右：`游戏: 未运行/运行中 PID …/运行中 PID … Tonga.dll/模块不可读`（Success/Error/Warning/Info 对应青绿/红/橙/青，中性为次要色，等宽 Consolas 12）、`控制: 未连接/已连接 host:port/连接已断开`、`启动器版本: v…`、仅图标 GitHub 链接；右侧为无边框文本样式的 `帮助` 按钮、`语言` 标签与唯一的全局语言下拉框：`帮助` 与 `语言` 同为 14px Microsoft YaHei UI 并垂直居中（分别保留强调青和弱化色），间距 8px；下拉框宽 112、高 26、左右内边距 6/2，内容垂直居中，不再贴近窗口右边缘或显得过高。目录状态只显示在在线房间列表页工具栏。
 - 固定深色 HUD 外观：不使用 Mica/Fluent 卡片皮肤、系统浅色主题或主题切换器。`ThemeService` 只保证 `ElementTheme.Dark`、无系统 backdrop 并应用窗口按钮颜色；旧 `settings.json` 的 `theme` 字段仍可读写以保持数据兼容，但不改变 HUD 外观，也不再出现在状态栏。
 
 ## 3. HUD 视觉 tokens
@@ -24,6 +24,7 @@
 - 卡片：半透明近黑蓝 `#C2020910`（嵌套软卡片 `#96020B13` / 面板 `#CA03111B`），1px 青蓝边框 `#7E00CEE8`；由 `HudFrame` 矢量绘制左上/右下切角（大卡默认 Cut=16、嵌套卡 Cut=12、规则/预览行 Cut=6）、内描边、右上/左下角标与侧边强调线；默认内边距 22,20,22,20、卡片间距 14。共享样式为 `TongaCard`（TargetType `controls:HudFrame`）、`TongaCardSoft`。页面卡片与 MainMenu/StartPage 的嵌套卡均已换用该控件。
 - 按钮：普通按钮深蓝面 `#0D1B26`、1px 边框 `#659CB4`、悬停 `#0C2E3C`/亮青边、按下 `#071923`、禁用 `#08161F`/暗字 `#466676`；主按钮使用旧青绿半透明面 `#3000A6BF`、悬停 `#5200A1B9`、按下 `#46005A6E`、亮青边框、白字；危险按钮暗红面。全部按钮的 `ControlTemplate` 使用 `HudFrame` 矢量切角（普通 Cut=10、主按钮 Cut=11），以 `VisualState` 切换 `Fill/Stroke`；保留 16px 左右内边距、32px 最小高度与系统焦点框。`Button` 隐式样式和 `AccentButtonStyle` 都来自 `App.xaml` 的 HUD 模板，不叠加 Fluent 圆角灰色皮肤。`HudFrame.StrokeThickness=0` 时不绘制外描边，`TongaPlainButton` 使用无框模板；底部 `帮助` 使用该样式，不再出现切角外框。
 - 输入/选择：TextBox/PasswordBox/NumberBox 使用 `TextControl*` 资源映射为 `#040E16` 近黑输入面、`#2D687D` 边框、聚焦 `#061D28`/`#7DF6FF`、白字、青蓝选择高亮；ComboBox 与列表项使用对应的深色下拉/悬停/选中 `TongaAccent` 资源。全局 `ControlCornerRadius`/`OverlayCornerRadius` 设为 0，避免默认 Fluent 圆角；原生 TextBox/PasswordBox/ComboBox 的内层模板仍由 WinUI 绘制（允许的细微差异）。日志/轮换/技术标记用 Consolas；正文 Microsoft YaHei UI；标题/主菜单/按钮标题用 Bahnschrift。
+- 复选框：全局 `CheckBox` 隐式样式改用 `TongaCheckBoxTemplate`，取代 WinUI 默认亮蓝方块。18×18 的 `HudFrame` 小方框 Cut=4、深色面 `#071923`、1px 次要青蓝边 `#659CB4`；Checked 切换为 `#5200A1B9` 深青面并显示白色矢量勾，Indeterminate 显示短横，PointerOver/Pressed 切换亮青描边、Disabled 降低透明度，并保留系统焦点框。设置页自动检查更新/显示密码、在线列表自动刷新、在线开房保存默认、主机设置标记与规则面板全部 `CheckBox` 共用这一模板。
 - 文本层级：`TongaPageTitle` 为 Bahnschrift 30 Bold（旧页面标题规格），`TongaPageSubtitle` 14 弱化色，`TongaSectionTitle` Bahnschrift 16 SemiBold，`TongaBody` 14 主色，`TongaSecondary` 13 次要色，`TongaCaption` Consolas 12 弱化色，`TongaTechLabel` Consolas 12 Bold 强调青色。同行混排的字段标签/数值使用 `TongaInlineLabel`/`TongaInlineValue`（在 `TongaCaption`/`TongaBody` 基础上统一 `VerticalAlignment=Center`），同字号行（如 Bot 本地/最新）也显式中线对齐，避免小字号标签贴顶。
 
 ## 4. 页面标题与导航
@@ -60,7 +61,7 @@
 
 ## 7. 设置、帮助与功能页布局
 
-- **设置与诊断**：标题+副标题后按原顺序分卡：启动器更新、环境与连接、操作、路径信息。字段仍按原标签-控件行布局；宽窗口不再居中为窄设置卡。全部字段、校验、保存/导入/断开/打开目录/协议说明等行为保持在原位置语义。
+- **设置与诊断**：标题行右侧（底部对齐、12px 间距）直接显示说明文案「配置启动器行为、游戏路径、连接参数与诊断信息。」，不再单独占一行；窄宽度时说明省略显示。随后按原顺序分卡：启动器更新、环境与连接、操作、路径信息。字段仍按原标签-控件行布局；宽窗口不再居中为窄设置卡。全部字段、校验、保存/导入/断开/打开目录/协议说明等行为保持在原位置语义。
 - **帮助**：原左主题列表（在线联机/局域网联机/游戏房间设置/人机控制，宽 200）+ 右侧可滚动卡片正文；标题右侧 `// PLAYER GUIDE`。
 - **在线房间设置 / 局域网房间设置**：`54*` / `46*` 两列，左侧房主参数卡，右侧内嵌 `ServerRulesPanel`（47 项开房规则，分类、保存/载入/默认）；网卡字段只出现在局域网设置；底部操作区保持原位置。页面标题行技术标记分别为 `// ONLINE ROOM SETUP` / `// LAN ROOM SETUP`。
 - **房间控制台 / 局域网房间控制**：`54*` / `46*` 两列，左侧房主控制卡，右侧 `PlayerRosterPanel`；顶部上下文「关闭房间」「返回房间控制台」沿用旧行为；技术标记 `// ROOM CONSOLE` / `// LAN ROOM CONTROL`。
@@ -74,7 +75,7 @@
 
 ## 8. 启动加载窗口与 HUD 弹窗
 
-- **启动加载窗口**：`App.OnLaunched` 先显示独立的无边框 `LoadingWindow`（默认 560×300 逻辑像素，按当前 DPI 放大并按工作区等比钳制、居中、置顶、不出现在切换器），等待主窗口构造完成后关闭并激活 `MainWindow`。窗口内容 `Views/LoadingView` 为 560×300 设计画布 + `Viewbox` 等比缩放，背景使用 `Assets/launcher-loading-background.png`（原紧凑加载背景/HUD 格线），并叠加外框与青色边角、`launcher-icon.png` 图标、`// TONGA-PILOT  //  LAUNCH TERMINAL`、`TONGA-PILOT v…`、`Battlefield V 私有服务器启动器`、分隔线、状态文字“正在加载启动器...”、底部 `TONGA // LAUNCH TERMINAL` / `RUNTIME // TONGA.DLL`。动画由 `DispatcherQueueTimer` 每 40ms（25fps）驱动：圆环轨道上的高亮弧以 1500ms 周期旋转，扫描进度线在轨道内往返并叠加 glow/mid/core 三层描边；这是旧加载动画的 WinUI 矢量重绘。`LoadingWindow.Closed` 停止计时器，不泄漏回 UI 线程。
+- **启动加载窗口**：`App.OnLaunched` 先显示独立的无边框 `LoadingWindow`（默认 560×300 逻辑像素，按当前 DPI 放大并按工作区等比钳制、居中、置顶、不出现在切换器），等待主窗口构造完成后关闭并激活 `MainWindow`。`OverlappedPresenter.SetBorderAndTitleBar(false,false)` 之后还会清除 `WS_BORDER`/`WS_DLGFRAME` 非客户区样式、发送 `SWP_FRAMECHANGED`，并在 Windows 11 上设置 `DWMWA_BORDER_COLOR=NONE` 与 `DWMWCP_DONOTROUND`，去掉 WinUI 3 1.6+ 在无边框窗口外留下的 1px 浅色边线；只保留画面内自绘的青色 HUD 外框。窗口内容 `Views/LoadingView` 为 560×300 设计画布 + `Viewbox` 等比缩放，背景使用 `Assets/launcher-loading-background.png`（原紧凑加载背景/HUD 格线），并叠加外框与青色边角、`launcher-icon.png` 图标、`// TONGA-PILOT  //  LAUNCH TERMINAL`、`TONGA-PILOT v…`、`Battlefield V 私有服务器启动器`、分隔线、状态文字“正在加载启动器...”、底部 `TONGA // LAUNCH TERMINAL` / `RUNTIME // TONGA.DLL`。动画由 `DispatcherQueueTimer` 每 40ms（25fps）驱动：圆环轨道上的高亮弧以 1500ms 周期旋转，扫描进度线在轨道内往返并叠加 glow/mid/core 三层描边；这是旧加载动画的 WinUI 矢量重绘。`LoadingWindow.Closed` 停止计时器，不泄漏回 UI 线程。
 - **HUD 弹窗**：`Platform/HudDialogHost` 是挂载在 `MainWindow` 根层之上的全窗模态 overlay，取代系统 `ContentDialog`。背景为半透明深色遮罩；居中圆角资源为 0 的 `HudFrame` 面板带有青色描边、可随消息级别切换的角标（信息/询问青、警告橙、错误红）、38px 高的 Bahnschrift 粗体标题与右上关闭 `X`、青蓝标题分隔线。消息使用 Microsoft YaHei UI 白字（输入提示为次要色），长文本在框内滚动；按钮为 `HudFrame` 切角按钮，右对齐并从右到左为「主操作 → 次操作 → 取消」，危险确认的主按钮为暗红 danger 样式且默认焦点/Enter/Esc 落在取消。
 - `WinUiDialogService` 支持消息（确定）、危险/普通确认、1–3 项选择（序号与取消 -1）、文本/密码输入（自动聚焦、Enter 提交、Esc/关闭取消）、以及不可关闭的阻塞进度（HUD ProgressRing/HUD 色进度条；执行完成或异常都会关闭）。所有弹窗沿用单一信号量串行化、在任何线程调用都调度回 UI 线程、关闭后恢复之前的焦点；文件/文件夹选择器、剪贴板和 URL 打开仍使用平台原生能力。
 
@@ -89,5 +90,5 @@
 ## 10. 本地化与验证
 
 - 中文为源文案；Core `en-US*.json`（含新增 `en-US.ui.json`）提供英文。新增 HUD 标题、介绍、状态与页面标记均已纳入本地化；技术标记固定英文。
-- `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 风格/标题栏拖动区域、启动加载窗口创建与动画计时、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭；同时校验启动/设置/帮助和全部功能页根 Grid 的左右内边距至少 28 逻辑像素、底部帮助按钮使用无框 `TongaPlainButton` 模板。开发过程中还以真实窗口截图核对了启动页（含最小窗口换行）、设置页和帮助页的边距、对齐与底部状态行。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。
-- 离线测试 90 项（Core 81 + Application 9）继续覆盖门禁、会话、更新与数据兼容；新增应用层回归验证人机插件顶部按钮随安装状态在 `安装人机插件`/`更新人机插件` 之间切换并随语言即时本地化。HUD 改动不改协议或业务语义。
+- `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 风格/标题栏拖动区域、启动加载窗口创建与动画计时、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭；同时校验启动/设置/帮助和全部功能页根 Grid 的左右内边距至少 28 逻辑像素、底部帮助按钮使用无框 `TongaPlainButton` 模板、底栏左右内边距 28、帮助/语言同字号、语言下拉框高度不大于 28、返回按钮位于右上、HUD CheckBox 模板存在，以及未解锁时从设置/帮助返回启动页、返回后按钮隐藏。开发过程中还以真实窗口截图核对了启动页、设置页、帮助页、底栏、HUD 复选框和加载窗口，确认无浅色外框。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。
+- 离线测试 90 项（Core 81 + Application 9）继续覆盖门禁、会话、更新与数据兼容；应用层回归验证人机插件顶部按钮随安装状态在 `安装人机插件`/`更新人机插件` 之间切换并随语言即时本地化，并扩展导航历史回归覆盖 Start/MainMenu 作为有效返回目标、从设置/帮助返回上一层、跳过失效历史项及到达主菜单清空历史。HUD 改动不改协议或业务语义。

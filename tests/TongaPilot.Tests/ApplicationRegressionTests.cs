@@ -86,6 +86,26 @@ internal static partial class Program
         Check(popped == PageIds.OnlineList && history.Current == PageIds.OnlineList,
             "confirmed back navigation must consume exactly one history entry");
         Check(history.Entries.Count == beforeEntries.Length - 1, "confirmed back navigation must shrink history by one");
+
+        var shellHistory = new NavigationHistory();
+        shellHistory.Reset(PageIds.Start);
+        shellHistory.Navigate(PageIds.Settings, recordCurrent: true);
+        Check(shellHistory.CanGoBack() && shellHistory.PeekBack() == PageIds.Start,
+            "Settings opened from the launch page must keep Start as its back target");
+        shellHistory.Navigate(PageIds.Help, recordCurrent: true);
+        Check(shellHistory.PeekBack() == PageIds.Settings,
+            "Help opened from Settings must return to Settings");
+        var helpPage = shellHistory.Current;
+        Check(shellHistory.DiscardBack() && shellHistory.Current == helpPage &&
+              shellHistory.PeekBack() == PageIds.Start,
+            "dropping an unreachable back entry must preserve the active page");
+
+        shellHistory.Reset(PageIds.MainMenu);
+        shellHistory.Navigate(PageIds.Settings, recordCurrent: true);
+        Check(shellHistory.PeekBack() == PageIds.MainMenu,
+            "Settings opened from the Main Menu must keep the Main Menu as its back target");
+        shellHistory.Navigate(PageIds.MainMenu, recordCurrent: true, clearOnArrival: true);
+        Check(!shellHistory.CanGoBack(), "arriving at the Main Menu must clear navigation history");
         await Task.CompletedTask;
     }
 

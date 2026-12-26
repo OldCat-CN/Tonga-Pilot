@@ -414,6 +414,13 @@ public sealed partial class MainWindow : Window
             if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPlainButton", out var plainButtonStyle) ||
                 !ReferenceEquals(HelpStatusButton.Style, plainButtonStyle))
                 throw new InvalidOperationException("The status-bar Help action must stay borderless.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCheckBoxTemplate", out var checkTemplate) ||
+                checkTemplate is not ControlTemplate)
+                throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
+            if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
+                HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
+                LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right)
+                throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
             if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
                 throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
 
@@ -425,6 +432,20 @@ public sealed partial class MainWindow : Window
             {
                 if (!allowed.Contains(id))
                     throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings or help.");
+            }
+
+            // Settings and Help are available before RCON unlock. Their Back
+            // action must return to the previous shell page in that state too.
+            foreach (var id in new[] { PageIds.Settings, PageIds.Help })
+            {
+                if (!await ViewModel.NavigateAsync(id))
+                    throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
+                if (!ViewModel.ShowBack || CmdBack.Visibility != Visibility.Visible)
+                    throw new InvalidOperationException($"UI smoke test back action is missing on '{id}'.");
+                if (!await ViewModel.GoBackAsync() || ViewModel.CurrentPageId != PageIds.Start)
+                    throw new InvalidOperationException($"UI smoke test back action did not return from '{id}' to Start.");
+                if (CmdBack.Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("The back action must hide at the Start page.");
             }
 
             foreach (var id in requested)

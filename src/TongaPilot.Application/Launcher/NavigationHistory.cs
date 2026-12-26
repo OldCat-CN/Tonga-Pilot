@@ -12,8 +12,7 @@ public sealed class NavigationHistory
 
     public IReadOnlyList<string> Entries => _history;
 
-    public bool CanGoBack(bool allowSkip = true) =>
-        allowSkip ? _history.Count > 0 : _history.Count > 0 && IsRecordable(_history[^1]);
+    public bool CanGoBack(bool allowSkip = true) => _history.Count > 0;
 
     public void Reset(string pageId)
     {
@@ -23,8 +22,9 @@ public sealed class NavigationHistory
 
     public void Navigate(string pageId, bool recordCurrent, bool clearOnArrival = false)
     {
-        if (recordCurrent && Current is not null && IsRecordable(Current))
-            _history.Add(Current);
+        var current = Current;
+        if (recordCurrent && current is not null)
+            _history.Add(current);
         if (clearOnArrival)
             _history.Clear();
         Current = pageId;
@@ -32,31 +32,31 @@ public sealed class NavigationHistory
 
     public string? PeekBack()
     {
-        for (var i = _history.Count - 1; i >= 0; i--)
-        {
-            if (IsRecordable(_history[i]))
-                return _history[i];
-        }
-        return null;
+        return _history.Count > 0 ? _history[^1] : null;
     }
 
     public string? TakeBack()
     {
-        while (_history.Count > 0)
-        {
-            var page = _history[^1];
-            _history.RemoveAt(_history.Count - 1);
-            if (IsRecordable(page))
-            {
-                Current = page;
-                return page;
-            }
-        }
-        return null;
+        if (_history.Count == 0)
+            return null;
+        var page = _history[^1];
+        _history.RemoveAt(_history.Count - 1);
+        Current = page;
+        return page;
+    }
+
+    /// <summary>
+    /// Drops the newest history entry without changing Current. Used when a
+    /// previous page is no longer reachable, so the remaining stack can be
+    /// inspected safely before committing a back navigation.
+    /// </summary>
+    public bool DiscardBack()
+    {
+        if (_history.Count == 0)
+            return false;
+        _history.RemoveAt(_history.Count - 1);
+        return true;
     }
 
     public void ReplaceCurrent(string pageId) => Current = pageId;
-
-    private static bool IsRecordable(string pageId) =>
-        pageId is not (PageIds.Start or PageIds.MainMenu);
 }

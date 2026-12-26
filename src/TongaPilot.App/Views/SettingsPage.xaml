@@ -9,12 +9,16 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid x:Name="SettingsPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}" RowSpacing="0">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="12">
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
-                </StackPanel>
-                <TextBlock Text="{x:Bind ViewModel.PageSubtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.PageSubtitle, Mode=OneWay}"
+                               Style="{StaticResource TongaPageSubtitle}" VerticalAlignment="Bottom"
+                               Margin="0,0,0,5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                </Grid>
                 <controls:HudFrame Style="{StaticResource TongaCard}" Margin="0,16,0,16"
                         Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Style="{StaticResource TongaBody}"

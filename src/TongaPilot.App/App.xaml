@@ -297,9 +297,82 @@
             <Style TargetType="HyperlinkButton">
                 <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />
             </Style>
+            <ControlTemplate x:Key="TongaCheckBoxTemplate" TargetType="CheckBox">
+                <Grid x:Name="CheckRoot" Background="Transparent" MinHeight="28">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="CheckFrame.Stroke" Value="#68F2FF" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="CheckFrame.Stroke" Value="#00E0F4" />
+                                    <Setter Target="CheckFrame.Fill" Value="#2600A6BF" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="CheckRoot.Opacity" Value="0.45" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                        <VisualStateGroup x:Name="CheckStates">
+                            <VisualState x:Name="Unchecked" />
+                            <VisualState x:Name="Checked">
+                                <VisualState.Setters>
+                                    <Setter Target="CheckFrame.Fill" Value="#5200A1B9" />
+                                    <Setter Target="CheckMark.Visibility" Value="Visible" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Indeterminate">
+                                <VisualState.Setters>
+                                    <Setter Target="CheckFrame.Fill" Value="#3800A6BF" />
+                                    <Setter Target="IndeterminateMark.Visibility" Value="Visible" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <controls:HudFrame x:Name="CheckFrame" Width="18" Height="18" Cut="4"
+                                           Fill="#071923" Stroke="#659CB4" StrokeThickness="1"
+                                           Padding="0" ShowDecorations="False" VerticalAlignment="Center">
+                            <Grid>
+                                <Path x:Name="CheckMark" Width="12" Height="12" Stretch="Uniform"
+                                      Data="M 4,8.5 L 7.5,12 L 14,4.5" Stroke="#E8FAFF" StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                      Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      IsHitTestVisible="False" />
+                                <Rectangle x:Name="IndeterminateMark" Width="9" Height="2" RadiusX="1" RadiusY="1"
+                                           Fill="#E8FAFF" Visibility="Collapsed"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           IsHitTestVisible="False" />
+                            </Grid>
+                        </controls:HudFrame>
+                        <ContentPresenter Grid.Column="1" x:Name="CheckContent"
+                                          Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                          HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                    </Grid>
+                </Grid>
+            </ControlTemplate>
             <Style TargetType="CheckBox">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextSecondaryBrush}" />
                 <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template" Value="{StaticResource TongaCheckBoxTemplate}" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

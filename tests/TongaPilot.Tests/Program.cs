@@ -793,6 +793,15 @@ internal static partial class Program
                 "LAN English overlay was not loaded");
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
                 "LAN room control English text was not loaded");
+            Check(LauncherLocalization.T("局域网房间详情") == "LAN Room Details" &&
+                  LauncherLocalization.T("查看详情") == "View Details" &&
+                  LauncherLocalization.T("房间未广播") == "Not Broadcast" &&
+                  LauncherLocalization.T("允许旁观") == "Spectators Allowed" &&
+                  LauncherLocalization.F("已向局域网房间 {0} 发送请求；连接结果请查看游戏或控制台。", "ABCDEF012345") ==
+                  "Request sent to LAN room ABCDEF012345. Check the game or console for the connection result." &&
+                  LauncherLocalization.F("加入局域网房间？\n\n{0}\n{1}:{2}", "Room", "192.168.10.20", 25200) ==
+                  "Join the LAN room?\n\nRoom\n192.168.10.20:25200",
+                "LAN detail English text was not loaded");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
             Check(LauncherLocalization.T("延迟") == "Latency" &&
@@ -1003,6 +1012,25 @@ internal static partial class Program
                     "the discovered room did not carry the advertised map/mode/player metadata");
                 Check(found.LatencyMs is >= 0,
                     "the discovered room did not carry the measured LL1 query/offer latency");
+
+                using (var detailBrowser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, found.Room.Id, port))
+                {
+                    detailBrowser.Start();
+                    LanDiscoveredRoom? detailFound = null;
+                    var detailDeadline = DateTime.UtcNow.AddSeconds(6);
+                    while (DateTime.UtcNow < detailDeadline)
+                    {
+                        await Task.Delay(100);
+                        detailFound = detailBrowser.GetRooms().FirstOrDefault(item =>
+                            item.Room.Id == found.Room.Id && item.Room.Host.Equals(IPAddress.Loopback));
+                        if (detailFound is not null)
+                            break;
+                    }
+                    Check(detailFound is not null,
+                        $"the pinned LAN detail browser did not complete the handshake (browser={detailBrowser.LastError})");
+                    Check(detailFound is null || detailFound.Room.Presence == presence,
+                        "the pinned LAN detail browser did not retain the room metadata");
+                }
 
                 var revision = browser.Revision;
                 Check(revision > 0, "confirming a visible room did not advance the directory revision");

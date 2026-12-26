@@ -76,6 +76,7 @@ internal sealed class OnlineRoomDetailPage : AppPage
                 await RefreshDetailAsync();
         };
         Host.JoinedRoom.Changed += JoinedRoom_Changed;
+        Host.LanJoinedRoom.Changed += LanJoinedRoom_Changed;
         UpdateJoinedState();
     }
 
@@ -132,6 +133,7 @@ internal sealed class OnlineRoomDetailPage : AppPage
     {
         _refreshTimer.Dispose();
         Host.JoinedRoom.Changed -= JoinedRoom_Changed;
+        Host.LanJoinedRoom.Changed -= LanJoinedRoom_Changed;
         _loadCts?.Cancel();
         _loadCts?.Dispose();
         _loadCts = null;
@@ -852,6 +854,11 @@ internal sealed class OnlineRoomDetailPage : AppPage
         RunOnUi(UpdateJoinedState);
     }
 
+    private void LanJoinedRoom_Changed(object? sender, EventArgs e)
+    {
+        RunOnUi(UpdateJoinedState);
+    }
+
     private void UpdateJoinedState()
     {
         if (View.IsDisposed)
@@ -890,11 +897,12 @@ internal sealed class OnlineRoomDetailPage : AppPage
             _joinButton.Visible = true;
             _spectateButton.Visible = true;
             _exitButton.Visible = false;
-            var canJoin = _server is not null && !_unavailable && !busy && current is null;
+            var otherJoined = current is not null || Host.LanJoinedRoom.Current is not null;
+            var canJoin = _server is not null && !_unavailable && !busy && !otherJoined;
             _joinButton.Enabled = canJoin;
             _spectateButton.Enabled = canJoin;
             _actionTitleLabel.Text = Loc.T("加入前确认");
-            _actionHintLabel.Text = current is not null
+            _actionHintLabel.Text = otherJoined
                 ? Loc.T("已有其他房间的加入请求，请先退出。")
                 : Loc.T("使用当前公共目录地址连接；房间设有密码时，会在参战前询问。");
         }
@@ -1201,7 +1209,8 @@ internal sealed class OnlineRoomDetailPage : AppPage
     private async Task JoinAsync(bool spectator)
     {
         var server = _server;
-        if (server is null || _joining || _unavailable || Host.JoinedRoom.Current is not null)
+        if (server is null || _joining || _unavailable ||
+            Host.JoinedRoom.Current is not null || Host.LanJoinedRoom.Current is not null)
             return;
 
         var password = string.Empty;

@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.RotationPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -17,7 +18,7 @@
                         <ColumnDefinition Width="56*" MinWidth="420" />
                         <ColumnDefinition Width="44*" MinWidth="340" />
                     </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource TongaCard}">
+                    <controls:HudFrame Style="{StaticResource TongaCard}">
                         <StackPanel Spacing="8">
                             <TextBlock Text="{x:Bind ViewModel.ModeLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                             <Grid ColumnSpacing="8">
@@ -52,8 +53,8 @@
                             </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
                         </StackPanel>
-                    </Border>
-                    <Border Grid.Column="1" Style="{StaticResource TongaCard}">
+                    </controls:HudFrame>
+                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
                         <StackPanel Spacing="10">
                             <TextBlock Text="{x:Bind ViewModel.PreviewTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
                             <TextBlock Text="{x:Bind ViewModel.PreviewMessage, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
@@ -61,17 +62,17 @@
                             <ItemsControl ItemsSource="{x:Bind ViewModel.PreviewItems, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate x:DataType="models:RotationPreviewItem">
-                                        <Border Background="{StaticResource TongaPanelSurfaceBrush}" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                                        <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Padding="12,8" Margin="0,0,0,6" Cut="6" ShowDecorations="False">
                                             <StackPanel>
                                                 <TextBlock Text="{x:Bind Header}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
                                                 <TextBlock Text="{x:Bind Details}" Style="{StaticResource TongaCaption}" />
                                             </StackPanel>
-                                        </Border>
+                                        </controls:HudFrame>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>
                         </StackPanel>
-                    </Border>
+                    </controls:HudFrame>
                 </Grid>
             </StackPanel>
         </Grid>

@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Controls.ServerRulesPanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -23,7 +24,7 @@
         <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:ServerRuleItem">
-                    <Border Background="{StaticResource TongaPanelSurfaceBrush}" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                    <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Padding="12,8" Margin="0,0,0,6" Cut="6" ShowDecorations="False">
                         <StackPanel Spacing="4">
                             <CheckBox Content="{x:Bind Title, Mode=OneWay}"
                                       IsChecked="{x:Bind BoolValue, Mode=TwoWay}"
@@ -45,7 +46,7 @@
                                 <TextBlock Text="{x:Bind RangeText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                             </StackPanel>
                         </StackPanel>
-                    </Border>
+                    </controls:HudFrame>
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>

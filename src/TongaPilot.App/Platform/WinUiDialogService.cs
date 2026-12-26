@@ -21,10 +21,19 @@ internal sealed class WinUiDialogService : IUserDialogService
     private readonly DispatcherQueue _queue;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Window? _window;
+    private HudDialogHost? _host;
 
     public WinUiDialogService(DispatcherQueue queue) => _queue = queue;
 
-    public void Attach(Window window) => _window = window;
+    public void Attach(Window window)
+    {
+        _window = window;
+        if (_host is null && window.Content is Panel panel)
+        {
+            _host = new HudDialogHost();
+            panel.Children.Add(_host);
+        }
+    }
 
     private Task<T> OnUiAsync<T>(Func<Task<T>> action)
     {
@@ -40,127 +49,45 @@ internal sealed class WinUiDialogService : IUserDialogService
         return completion.Task;
     }
 
-    private XamlRoot RequireXamlRoot() =>
-        _window?.Content?.XamlRoot ?? throw new InvalidOperationException("The WinUI window is not ready.");
+    private HudDialogHost RequireHost() =>
+        _host ?? throw new InvalidOperationException("The HUD dialog host is not attached to the WinUI window.");
 
-    private async Task<ContentDialogResult> ShowDialogCoreAsync(Func<ContentDialog> create)
-    {
-        await _gate.WaitAsync();
-        try
-        {
-            var dialog = create();
-            dialog.XamlRoot = RequireXamlRoot();
-            return await dialog.ShowAsync();
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information) =>
+    private Task<T> WithHostAsync<T>(Func<HudDialogHost, Task<T>> action) =>
         OnUiAsync(async () =>
         {
-            await ShowDialogCoreAsync(() => new ContentDialog
+            await _gate.WaitAsync();
+            try
             {
-                Title = title,
-                Content = new TextBlock
-                {
-                    Text = message,
-                    TextWrapping = TextWrapping.Wrap,
-                    MaxWidth = 560
-                },
-                CloseButtonText = LauncherLocalization.T("确定"),
-                DefaultButton = ContentDialogButton.Close
-            });
+                return await action(RequireHost());
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        });
+
+    public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information) =>
+        WithHostAsync(async host =>
+        {
+            await host.ShowMessageAsync(title, message, kind);
             return true;
         });
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
         bool dangerous = false) =>
-        OnUiAsync(async () =>
-        {
-            var result = await ShowDialogCoreAsync(() => new ContentDialog
-            {
-                Title = title,
-                Content = new TextBlock
-                {
-                    Text = message,
-                    TextWrapping = TextWrapping.Wrap,
-                    MaxWidth = 560
-                },
-                PrimaryButtonText = confirmText,
-                CloseButtonText = cancelText,
-                DefaultButton = dangerous ? ContentDialogButton.Close : ContentDialogButton.Primary
-            });
-            return result == ContentDialogResult.Primary;
-        });
+        WithHostAsync(host => host.ConfirmAsync(title, message, confirmText, cancelText, dangerous));
 
     public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options) =>
-        OnUiAsync(async () =>
+        WithHostAsync(host =>
         {
-            if (options.Count == 0)
-                return -1;
-            if (options.Count == 1)
-            {
-                await ShowDialogCoreAsync(() => new ContentDialog
-                {
-                    Title = title,
-                    Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 },
-                    CloseButtonText = options[0],
-                    DefaultButton = ContentDialogButton.Close
-                });
-                return 0;
-            }
             if (options.Count > 3)
                 throw new ArgumentOutOfRangeException(nameof(options), "ChooseAsync supports up to three options.");
-
-            var dialog = new ContentDialog
-            {
-                Title = title,
-                Content = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 },
-                PrimaryButtonText = options[0],
-                CloseButtonText = options.Count == 2 ? options[1] : options[2],
-                DefaultButton = ContentDialogButton.Close
-            };
-            if (options.Count == 3)
-                dialog.SecondaryButtonText = options[1];
-            var result = await ShowDialogCoreAsync(() => dialog);
-            return result switch
-            {
-                ContentDialogResult.Primary => 0,
-                ContentDialogResult.Secondary => 1,
-                _ => options.Count == 2 ? 1 : 2
-            };
+            return host.ChooseAsync(title, message, options);
         });
 
     public Task<string?> PromptAsync(string title, string message, string? placeholder = null,
         bool password = false, string initialValue = "") =>
-        OnUiAsync<string?>(async () =>
-        {
-            Control input;
-            if (password)
-                input = new PasswordBox { Password = initialValue, PlaceholderText = placeholder ?? string.Empty };
-            else
-                input = new TextBox { Text = initialValue, PlaceholderText = placeholder ?? string.Empty };
-            input.MinWidth = 320;
-            var panel = new StackPanel { Spacing = 12 };
-            panel.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 });
-            panel.Children.Add(input);
-            var dialog = new ContentDialog
-            {
-                Title = title,
-                Content = panel,
-                PrimaryButtonText = LauncherLocalization.T("确定"),
-                CloseButtonText = LauncherLocalization.T("取消"),
-                DefaultButton = ContentDialogButton.Primary
-            };
-            dialog.Opened += (_, _) => input.Focus(FocusState.Programmatic);
-            var result = await ShowDialogCoreAsync(() => dialog);
-            if (result != ContentDialogResult.Primary)
-                return null;
-            return input is PasswordBox passwordBox ? passwordBox.Password : ((TextBox)input).Text;
-        });
+        WithHostAsync<string?>(host => host.PromptAsync(title, message, placeholder, password, initialValue));
 
     public Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null) =>
         OnUiAsync<string?>(async () =>
@@ -232,42 +159,5 @@ internal sealed class WinUiDialogService : IUserDialogService
         });
 
     public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) =>
-        OnUiAsync(async () =>
-        {
-            await _gate.WaitAsync();
-            var done = false;
-            var dialog = new ContentDialog
-            {
-                Title = title,
-                Content = new StackPanel
-                {
-                    Spacing = 16,
-                    Children =
-                    {
-                        new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 560 },
-                        new ProgressRing { IsActive = true, Width = 32, Height = 32 }
-                    }
-                }
-            };
-            dialog.Closing += (_, args) =>
-            {
-                if (!done)
-                    args.Cancel = true;
-            };
-            var showTask = dialog.ShowAsync();
-            try
-            {
-                var result = await work();
-                done = true;
-                dialog.Hide();
-                return result;
-            }
-            finally
-            {
-                done = true;
-                try { dialog.Hide(); } catch { }
-                try { await showTask; } catch { }
-                _gate.Release();
-            }
-        });
+        WithHostAsync(host => host.RunProgressAsync(title, message, work));
 }

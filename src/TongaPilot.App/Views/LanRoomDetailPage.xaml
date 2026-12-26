@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.LanRoomDetailPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -30,7 +31,7 @@
                         <ColumnDefinition Width="48*" MinWidth="380" />
                     </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <Border Style="{StaticResource TongaCard}">
+                        <controls:HudFrame Style="{StaticResource TongaCard}">
                             <StackPanel Spacing="8">
                                 <TextBlock Text="{x:Bind ViewModel.ParametersTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
                                 <TextBlock Text="{x:Bind ViewModel.ParametersSource, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
@@ -61,8 +62,8 @@
                                     <TextBlock Grid.Row="6" Grid.Column="1" Text="{x:Bind ViewModel.SpectatorText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
                                 </Grid>
                             </StackPanel>
-                        </Border>
-                        <Border Style="{StaticResource TongaCard}">
+                        </controls:HudFrame>
+                        <controls:HudFrame Style="{StaticResource TongaCard}">
                             <StackPanel Spacing="8">
                                 <TextBlock Text="{x:Bind ViewModel.ActionTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
                                 <TextBlock Text="{x:Bind ViewModel.JoinStateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold"
@@ -76,9 +77,9 @@
                                             Visibility="{x:Bind ViewModel.IsJoinedCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                 </StackPanel>
                             </StackPanel>
-                        </Border>
+                        </controls:HudFrame>
                     </StackPanel>
-                    <Border Grid.Column="1" Style="{StaticResource TongaCard}" VerticalAlignment="Top">
+                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}" VerticalAlignment="Top">
                         <StackPanel Spacing="8">
                             <TextBlock Text="{x:Bind ViewModel.BroadcastTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
                             <TextBlock Text="{x:Bind ViewModel.BroadcastSource, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
@@ -107,7 +108,7 @@
                             <TextBlock Text="{x:Bind ViewModel.BroadcastNote, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                             <TextBlock Text="{x:Bind ViewModel.SourceFooter, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                         </StackPanel>
-                    </Border>
+                    </controls:HudFrame>
                 </Grid>
             </StackPanel>
         </Grid>

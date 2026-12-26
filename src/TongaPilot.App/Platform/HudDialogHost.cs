@@ -1,0 +1,382 @@
+using Microsoft.UI;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using TongaPilot.Application.Services;
+using TongaPilot.Controls;
+using TongaPilot.Core;
+using Windows.System;
+using Windows.UI;
+using Windows.UI.Text;
+
+namespace TongaPilot.Platform;
+
+internal enum HudDialogChoice
+{
+    Close,
+    Primary,
+    Secondary,
+    Tertiary
+}
+
+/// <summary>
+/// Modal HUD dialogs replacing the standard ContentDialog look. The overlay is
+/// a full-window Grid; the frame, title, close glyph, message area and buttons
+/// use the original dark HUD styling and the old right-to-left button layout.
+/// </summary>
+internal sealed class HudDialogHost : Grid
+{
+    private readonly record struct ButtonSpec(string Text, HudDialogChoice Choice, bool Accent, bool Danger);
+
+    private TaskCompletionSource<HudDialogChoice>? _pending;
+    private bool _allowClose;
+    private bool _showing;
+    private Control? _previousFocus;
+
+    public HudDialogHost()
+    {
+        Visibility = Visibility.Collapsed;
+        Background = new SolidColorBrush(Color.FromArgb(165, 1, 6, 11));
+        HorizontalAlignment = HorizontalAlignment.Stretch;
+        VerticalAlignment = VerticalAlignment.Stretch;
+        IsTabStop = false;
+        Padding = new Thickness(24);
+        KeyDown += OnHostKeyDown;
+    }
+
+    public bool IsShowing => _showing;
+
+    public async Task ShowMessageAsync(string title, string message, UserMessageKind kind)
+    {
+        var accent = kind switch
+        {
+            UserMessageKind.Error => "TongaErrorBrush",
+            UserMessageKind.Warning => "TongaWarningBrush",
+            _ => "TongaAccentBrush"
+        };
+        await PresentAsync(title, message, 620, new[]
+        {
+            new ButtonSpec(LauncherLocalization.T("确定"), HudDialogChoice.Close, true, false)
+        }, 0, accent, allowClose: true);
+    }
+
+    public async Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous)
+    {
+        var buttons = new[]
+        {
+            new ButtonSpec(confirmText, HudDialogChoice.Primary, !dangerous, dangerous),
+            new ButtonSpec(cancelText, HudDialogChoice.Close, false, false)
+        };
+        var result = await PresentAsync(title, message, 620, buttons,
+            defaultIndex: dangerous ? 1 : 0,
+            accentKey: dangerous ? "TongaWarningBrush" : "TongaAccentBrush",
+            allowClose: true);
+        return result == HudDialogChoice.Primary;
+    }
+
+    public async Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options)
+    {
+        if (options.Count == 0)
+            return -1;
+        var buttons = new ButtonSpec[options.Count];
+        var choices = new[] { HudDialogChoice.Primary, HudDialogChoice.Secondary, HudDialogChoice.Tertiary };
+        for (var i = 0; i < options.Count; i++)
+            buttons[i] = new ButtonSpec(options[i], choices[i], i == 0, false);
+        var defaultIndex = options.Count >= 2 ? options.Count - 1 : 0;
+        var result = await PresentAsync(title, message, 620, buttons, defaultIndex,
+            "TongaAccentBrush", allowClose: true);
+        return result switch
+        {
+            HudDialogChoice.Primary => 0,
+            HudDialogChoice.Secondary => 1,
+            HudDialogChoice.Tertiary => 2,
+            _ => -1
+        };
+    }
+
+    public async Task<string?> PromptAsync(string title, string message, string? placeholder,
+        bool password, string initialValue)
+    {
+        Control input;
+        if (password)
+            input = new PasswordBox { Password = initialValue, PlaceholderText = placeholder ?? string.Empty };
+        else
+            input = new TextBox { Text = initialValue, PlaceholderText = placeholder ?? string.Empty };
+        input.MinWidth = 320;
+        input.HorizontalAlignment = HorizontalAlignment.Stretch;
+        input.KeyDown += (_, args) =>
+        {
+            if (args.Key == VirtualKey.Enter && _pending is not null)
+            {
+                args.Handled = true;
+                Complete(HudDialogChoice.Primary);
+            }
+        };
+        var buttons = new[]
+        {
+            new ButtonSpec(LauncherLocalization.T("确定"), HudDialogChoice.Primary, true, false),
+            new ButtonSpec(LauncherLocalization.T("取消"), HudDialogChoice.Close, false, false)
+        };
+        var dialogInput = input;
+        var result = await PresentAsync(title, message, 480, buttons, defaultIndex: 0,
+            "TongaAccentBrush", allowClose: true, extra: input, secondaryMessage: true,
+            maxMessageHeight: 220, focusControl: dialogInput, selectAllInput: true);
+        if (result != HudDialogChoice.Primary)
+            return null;
+        return input is PasswordBox passwordBox ? passwordBox.Password : ((TextBox)input).Text;
+    }
+
+    public async Task<T> RunProgressAsync<T>(string title, string message, Func<Task<T>> work)
+    {
+        var showTask = PresentAsync(title, message, 540, Array.Empty<ButtonSpec>(), defaultIndex: -1,
+            "TongaAccentBrush", allowClose: false, centered: true, progress: true);
+        try
+        {
+            await Task.Yield();
+            return await work();
+        }
+        finally
+        {
+            if (_pending is not null)
+                Complete(HudDialogChoice.Close);
+            try { await showTask; } catch { }
+        }
+    }
+
+    private async Task<HudDialogChoice> PresentAsync(string title, string message, double width,
+        IReadOnlyList<ButtonSpec> buttons, int defaultIndex, string accentKey, bool allowClose,
+        bool centered = false, bool progress = false, UIElement? extra = null,
+        bool secondaryMessage = false, double maxMessageHeight = 500, Control? focusControl = null,
+        bool selectAllInput = false)
+    {
+        if (_showing)
+            throw new InvalidOperationException("A HUD dialog is already open.");
+        _showing = true;
+        _allowClose = allowClose;
+        _pending = new TaskCompletionSource<HudDialogChoice>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var current = _pending;
+        try
+        {
+            _previousFocus = FocusManager.GetFocusedElement(XamlRoot) as Control;
+        }
+        catch
+        {
+            _previousFocus = null;
+        }
+
+        Children.Clear();
+        var accent = Brush(accentKey);
+        var frame = new HudFrame
+        {
+            Width = width,
+            MaxHeight = 720,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            Fill = new SolidColorBrush(Color.FromArgb(250, 2, 9, 16)),
+            Stroke = Brush("TongaCardBorderBrush"),
+            StrokeThickness = 1,
+            Cut = 0,
+            ShowDecorations = true,
+            Accent = accent,
+            Padding = new Thickness(8)
+        };
+        var layout = new Grid();
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+
+        var header = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var titleBlock = new TextBlock
+        {
+            Text = title,
+            FontFamily = new FontFamily("Bahnschrift"),
+            FontSize = 16.6,
+            FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+            Foreground = Brush("TongaTextPrimaryBrush"),
+            Margin = new Thickness(2, 8, 0, 0),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        header.Children.Add(titleBlock);
+        if (allowClose)
+        {
+            var closeButton = new Button
+            {
+                Width = 36,
+                Height = 28,
+                MinWidth = 0,
+                MinHeight = 0,
+                Padding = new Thickness(0),
+                Style = StyleOf("TongaPlainButton"),
+                Content = new FontIcon { Glyph = "\uE8BB", FontSize = 11 },
+                VerticalAlignment = VerticalAlignment.Top,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            AutomationProperties.SetName(closeButton, LauncherLocalization.T("关闭"));
+            ToolTipService.SetToolTip(closeButton, LauncherLocalization.T("关闭"));
+            closeButton.Click += (_, _) => { if (_allowClose) Complete(HudDialogChoice.Close); };
+            Grid.SetColumn(closeButton, 1);
+            header.Children.Add(closeButton);
+        }
+        var headerRule = new Border
+        {
+            Height = 1,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Background = new SolidColorBrush(Color.FromArgb(86, 0, 206, 232))
+        };
+        Grid.SetColumnSpan(headerRule, 2);
+        header.Children.Add(headerRule);
+        var headerAccent = new Border
+        {
+            Width = 72,
+            Height = 1,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Background = new SolidColorBrush(Color.FromArgb(190, 0, 224, 244))
+        };
+        Grid.SetColumnSpan(headerAccent, 2);
+        header.Children.Add(headerAccent);
+        layout.Children.Add(header);
+
+        var body = new StackPanel { Spacing = 12, Margin = new Thickness(4, 8, 4, 2) };
+        Grid.SetRow(body, 1);
+        layout.Children.Add(body);
+
+        var messageBlock = new TextBlock
+        {
+            Text = message,
+            TextWrapping = TextWrapping.Wrap,
+            FontFamily = new FontFamily("Microsoft YaHei UI"),
+            FontSize = 13.3,
+            Foreground = secondaryMessage ? Brush("TongaTextSecondaryBrush") : Brush("TongaTextPrimaryBrush"),
+            TextAlignment = centered ? TextAlignment.Center : TextAlignment.Left,
+            HorizontalAlignment = centered ? HorizontalAlignment.Center : HorizontalAlignment.Stretch
+        };
+        var messageHost = new ScrollViewer
+        {
+            MaxHeight = maxMessageHeight,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Content = messageBlock,
+            HorizontalAlignment = centered ? HorizontalAlignment.Center : HorizontalAlignment.Stretch
+        };
+        body.Children.Add(messageHost);
+        if (extra is not null)
+            body.Children.Add(extra);
+        if (progress)
+        {
+            body.Children.Add(new ProgressRing
+            {
+                IsActive = true,
+                Width = 32,
+                Height = 32,
+                Foreground = accent,
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            body.Children.Add(new ProgressBar
+            {
+                IsIndeterminate = true,
+                Height = 6,
+                Width = Math.Max(240, width - 80),
+                Foreground = accent,
+                Background = Brush("TongaInputSurfaceBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+        }
+
+        Control? defaultFocus = focusControl;
+        if (buttons.Count > 0)
+        {
+            var buttonRow = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 4, 0, 0)
+            };
+            for (var i = buttons.Count - 1; i >= 0; i--)
+            {
+                var spec = buttons[i];
+                var button = new Button
+                {
+                    Content = spec.Text,
+                    MinWidth = 86,
+                    Height = 32,
+                    Padding = new Thickness(16, 4, 16, 4),
+                    Style = StyleOf(spec.Danger ? "TongaDangerButton" : spec.Accent ? "AccentButtonStyle" : "TongaButton"),
+                    HorizontalAlignment = HorizontalAlignment.Left
+                };
+                var choice = spec.Choice;
+                button.Click += (_, _) => Complete(choice);
+                buttonRow.Children.Add(button);
+                if (i == defaultIndex)
+                    defaultFocus = button;
+            }
+            body.Children.Add(buttonRow);
+        }
+
+        frame.Children.Add(layout);
+        Children.Add(frame);
+        Visibility = Visibility.Visible;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!ReferenceEquals(_pending, current))
+                return;
+            try
+            {
+                defaultFocus?.Focus(FocusState.Programmatic);
+                if (selectAllInput)
+                {
+                    if (defaultFocus is TextBox textBox)
+                        textBox.SelectAll();
+                    else if (defaultFocus is PasswordBox passwordBox)
+                        passwordBox.SelectAll();
+                }
+            }
+            catch
+            {
+                // Focus is best-effort; modal input remains tabbable.
+            }
+        });
+        return await current.Task;
+    }
+
+    private void OnHostKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key == VirtualKey.Escape && _showing && _allowClose)
+        {
+            e.Handled = true;
+            Complete(HudDialogChoice.Close);
+        }
+    }
+
+    private void Complete(HudDialogChoice choice)
+    {
+        var pending = _pending;
+        if (pending is null)
+            return;
+        _pending = null;
+        _showing = false;
+        _allowClose = false;
+        Visibility = Visibility.Collapsed;
+        Children.Clear();
+        pending.TrySetResult(choice);
+        try { _previousFocus?.Focus(FocusState.Programmatic); } catch { }
+        _previousFocus = null;
+    }
+
+    private static Brush Brush(string key) =>
+        Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush
+            ? brush
+            : new SolidColorBrush(Color.FromArgb(255, 176, 220, 233));
+
+    private static Style StyleOf(string key) =>
+        Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var value) && value is Style style
+            ? style
+            : throw new InvalidOperationException("Missing HUD dialog style: " + key);
+}

@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.BotBehaviorPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -12,7 +13,7 @@
                                VerticalAlignment="Bottom" Margin="0,0,0,5" />
                 </StackPanel>
                 <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" Margin="0,4,0,16" />
-                <Border Style="{StaticResource TongaCard}">
+                <controls:HudFrame Style="{StaticResource TongaCard}">
                     <StackPanel Spacing="10">
                         <TextBlock Text="{x:Bind ViewModel.InstanceLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                         <Grid ColumnSpacing="8">
@@ -50,11 +51,11 @@
                         </Grid>
                         <TextBlock Text="{x:Bind ViewModel.TeamsDifferentNote, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                     </StackPanel>
-                </Border>
+                </controls:HudFrame>
                 <ItemsControl ItemsSource="{x:Bind ViewModel.Parameters, Mode=OneWay}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:BotParameterViewModel">
-                            <Border Style="{StaticResource TongaCard}" Padding="16,12">
+                            <controls:HudFrame Style="{StaticResource TongaCard}" Padding="16,12">
                                 <StackPanel Spacing="6">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>
@@ -91,11 +92,11 @@
                                                    Visibility="{x:Bind HasSecondsError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                     </Grid>
                                 </StackPanel>
-                            </Border>
+                            </controls:HudFrame>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <Border Style="{StaticResource TongaCard}">
+                <controls:HudFrame Style="{StaticResource TongaCard}">
                     <StackPanel Spacing="10">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <Button Content="{x:Bind ViewModel.ApplyLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ApplyCommand}"
@@ -105,7 +106,7 @@
                         </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
                     </StackPanel>
-                </Border>
+                </controls:HudFrame>
             </StackPanel>
         </Grid>
     </ScrollViewer>

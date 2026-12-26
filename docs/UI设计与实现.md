@@ -6,6 +6,7 @@
 
 - App 项目：.NET 8、`net8.0-windows10.0.19041.0`、`win-x64`、最低系统 `10.0.17763.0`（Windows 10 1809）；WinUI 3 与文字渲染来自 Windows App SDK 1.8 的 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003` 与 `Microsoft.WindowsAppSDK.DWrite 1.8.25122902` 组件包（app-local 自包含，不含元包的 AI/ML/Widgets 载荷）。
 - 页面全部为 XAML `UserControl` + ViewModel；旧 WinForms 控件、GDI 自绘画布与隐藏状态宿主已移除。渲染/输入框架变为 WinUI 3，但页面尺寸比例、内容顺序、标题/技术标记、按钮位置与主要配色沿用旧界面。
+- 共享 `Controls/HudFrame` 以 WinUI 矢量 `Path` 重新实现旧 HUD 切角外形：卡片和按钮可分别指定切角大小，自动绘制填充、1px 青蓝描边、内描边、角标与侧边强调线；内容层按 Padding 内缩，不依赖 WinForms/GDI。
 - Core 不依赖 UI；Application 不依赖 WinUI/WinForms/WPF、页面或 DispatcherQueue；App 只负责 WinUI 外壳、平台适配和 XAML 绑定。
 
 ## 2. 窗口与 HUD 外壳
@@ -20,9 +21,9 @@
 ## 3. HUD 视觉 tokens
 
 - 背景回退：`#02070C`；主文字 `#E8FAFF`；次要文字 `#B0DCE9`；弱化文字 `#7EAABC`；强调/霓虹青 `#00E0F4`、悬停 `#68F2FF`、边框 `#5CEAFF`；成功 `#5CF2C3`、错误 `#FF6377`、警告 `#FFCB7D`。
-- 卡片：半透明近黑蓝 `#C2020910`（嵌套软卡片 `#96020B13` / 面板 `#CA03111B`），1px 青蓝边框 `#7E00CEE8`；统一 `CornerRadius=0`（旧界面的切角/边框 HUD 观感由青蓝描边与背景 HUD 修饰保持）、默认内边距 22,20,22,20、卡片间距 14。共享样式为 `TongaCard`、`TongaCardSoft`。
-- 按钮：普通按钮深蓝面 `#0D1B26`、1px 边框 `#659CB4`、悬停 `#0C2E3C`/亮青边、按下 `#071923`、禁用 `#08161F`/暗字 `#466676`；主按钮使用旧青绿半透明面 `#3000A6BF`、悬停 `#5200A1B9`、按下 `#46005A6E`、亮青边框、白字；危险按钮暗红面。按钮保留 1px 方角、16px 左右内边距、32px 最小高度与系统焦点框。`Button` 隐式样式和 `AccentButtonStyle` 都来自 `App.xaml` 的 HUD 模板，不叠加 Fluent 圆角灰色皮肤。
-- 输入/选择：TextBox/PasswordBox/NumberBox 使用 `TextControl*` 资源映射为 `#040E16` 近黑输入面、`#2D687D` 边框、聚焦 `#061D28`/`#7DF6FF`、白字、青蓝选择高亮；ComboBox 与列表项使用对应的深色下拉/悬停/选中 `TongaAccent` 资源。日志/轮换/技术标记用 Consolas；正文 Microsoft YaHei UI；标题/主菜单/按钮标题用 Bahnschrift。
+- 卡片：半透明近黑蓝 `#C2020910`（嵌套软卡片 `#96020B13` / 面板 `#CA03111B`），1px 青蓝边框 `#7E00CEE8`；由 `HudFrame` 矢量绘制左上/右下切角（大卡默认 Cut=16、嵌套卡 Cut=12、规则/预览行 Cut=6）、内描边、右上/左下角标与侧边强调线；默认内边距 22,20,22,20、卡片间距 14。共享样式为 `TongaCard`（TargetType `controls:HudFrame`）、`TongaCardSoft`。页面卡片与 MainMenu/StartPage 的嵌套卡均已换用该控件。
+- 按钮：普通按钮深蓝面 `#0D1B26`、1px 边框 `#659CB4`、悬停 `#0C2E3C`/亮青边、按下 `#071923`、禁用 `#08161F`/暗字 `#466676`；主按钮使用旧青绿半透明面 `#3000A6BF`、悬停 `#5200A1B9`、按下 `#46005A6E`、亮青边框、白字；危险按钮暗红面。全部按钮的 `ControlTemplate` 使用 `HudFrame` 矢量切角（普通 Cut=10、主按钮 Cut=11），以 `VisualState` 切换 `Fill/Stroke`；保留 16px 左右内边距、32px 最小高度与系统焦点框。`Button` 隐式样式和 `AccentButtonStyle` 都来自 `App.xaml` 的 HUD 模板，不叠加 Fluent 圆角灰色皮肤。
+- 输入/选择：TextBox/PasswordBox/NumberBox 使用 `TextControl*` 资源映射为 `#040E16` 近黑输入面、`#2D687D` 边框、聚焦 `#061D28`/`#7DF6FF`、白字、青蓝选择高亮；ComboBox 与列表项使用对应的深色下拉/悬停/选中 `TongaAccent` 资源。全局 `ControlCornerRadius`/`OverlayCornerRadius` 设为 0，避免默认 Fluent 圆角；原生 TextBox/PasswordBox/ComboBox 的内层模板仍由 WinUI 绘制（允许的细微差异）。日志/轮换/技术标记用 Consolas；正文 Microsoft YaHei UI；标题/主菜单/按钮标题用 Bahnschrift。
 - 文本层级：`TongaPageTitle` 为 Bahnschrift 30 Bold（旧页面标题规格），`TongaPageSubtitle` 14 弱化色，`TongaSectionTitle` Bahnschrift 16 SemiBold，`TongaBody` 14 主色，`TongaSecondary` 13 次要色，`TongaCaption` Consolas 12 弱化色，`TongaTechLabel` Consolas 12 Bold 强调青色。
 
 ## 4. 页面标题与导航
@@ -38,7 +39,7 @@
   1. `// TONGA-PILOT  //  LAUNCH TERMINAL` 技术标记；
   2. 同一行 `TONGA-PILOT` 大标题（Bahnschrift 42 Bold）与右侧版本 `v1.4.0`（Bahnschrift 16、强调青）；
   3. `Battlefield V 私有服务器启动器` 副标题、分隔线、`先启动游戏，再进入在线或局域网模式。`；
-  4. 操作行：大型 `SplitButton`（青绿主按钮面、Bahnschrift、最小宽 250/高 54，主按钮「启动游戏」或可复用时的「继续等待」，右侧箭头展开 Steam/EA/自定义启动方式菜单）、`设置与诊断`、`安装或更新人机插件`、等待期间的 `取消等待`；自定义方式在原位置下方显示 URI 输入与保存按钮；
+  4. 操作行：自定义 `HudFrame` 分段按钮（青绿主按钮面 Cut=11、最小宽 250/高 54，主按钮「启动游戏」或可复用时的「继续等待」居中显示，右侧 46px 箭头段用 `TongaPlainButton` 打开 Steam/EA/自定义启动方式 `MenuFlyout`，中间 1px 青色分隔线）、`设置与诊断`、`安装或更新人机插件`、等待期间的 `取消等待`；自定义方式在原位置下方显示 URI 输入与保存按钮；
   5. 嵌套 `STATUS` 面板（`TongaPanelSurfaceBrush`、1px 青蓝边框、内边距 12,10）：左侧青色技术标记 `STATUS`，右侧状态文本按严重度着色；等待时下方有不定长进度条；故障处理（清理建议+危险按钮）按条件显示并用细线分隔；
   6. 嵌套 Bot 插件卡（`TongaCardSoftBrush`）：标题+检查/更新/一键按钮+危险卸载、`本地`/`最新` 提交并排、状态/详情/进度，底部 `BOT PLUGIN` 技术标记；
   7. 底部技术行 `RCON // TCP   LAN // UDP 42618   RUNTIME // TONGA.DLL`。
@@ -64,16 +65,22 @@
 - **Bot 行为**：原四组/三范围 20 项参数，滑块/秒输入/默认与待应用标记、实例目录、读取/应用/恢复默认；卡片统一为软 HUD 卡和青蓝边框。
 - **控制台**：标题、清空按钮、只读日志框与命令输入行；日志输入使用近黑 HUD 输入样式。
 
-## 8. 交互、主题、可访问性与线程
+## 8. 启动加载窗口与 HUD 弹窗
 
-- 对话框仍为原生 `ContentDialog`（串行队列、默认安全焦点，危险确认默认取消），文件/文件夹选择器、剪贴板、URL 打开由 `WinUiDialogService` 实现；所有控件是真实 WinUI 控件，支持键盘 Tab/方向键/Enter/Esc、鼠标、触摸与文本选择，不恢复旧 GDI 命中测试。
+- **启动加载窗口**：`App.OnLaunched` 先显示独立的无边框 `LoadingWindow`（默认 560×300 逻辑像素，按当前 DPI 放大并按工作区等比钳制、居中、置顶、不出现在切换器），等待主窗口构造完成后关闭并激活 `MainWindow`。窗口内容 `Views/LoadingView` 为 560×300 设计画布 + `Viewbox` 等比缩放，背景使用 `Assets/launcher-loading-background.png`（原紧凑加载背景/HUD 格线），并叠加外框与青色边角、`launcher-icon.png` 图标、`// TONGA-PILOT  //  LAUNCH TERMINAL`、`TONGA-PILOT v…`、`Battlefield V 私有服务器启动器`、分隔线、状态文字“正在加载启动器...”、底部 `TONGA // LAUNCH TERMINAL` / `RUNTIME // TONGA.DLL`。动画由 `DispatcherQueueTimer` 每 40ms（25fps）驱动：圆环轨道上的高亮弧以 1500ms 周期旋转，扫描进度线在轨道内往返并叠加 glow/mid/core 三层描边；这是旧加载动画的 WinUI 矢量重绘。`LoadingWindow.Closed` 停止计时器，不泄漏回 UI 线程。
+- **HUD 弹窗**：`Platform/HudDialogHost` 是挂载在 `MainWindow` 根层之上的全窗模态 overlay，取代系统 `ContentDialog`。背景为半透明深色遮罩；居中圆角资源为 0 的 `HudFrame` 面板带有青色描边、可随消息级别切换的角标（信息/询问青、警告橙、错误红）、38px 高的 Bahnschrift 粗体标题与右上关闭 `X`、青蓝标题分隔线。消息使用 Microsoft YaHei UI 白字（输入提示为次要色），长文本在框内滚动；按钮为 `HudFrame` 切角按钮，右对齐并从右到左为「主操作 → 次操作 → 取消」，危险确认的主按钮为暗红 danger 样式且默认焦点/Enter/Esc 落在取消。
+- `WinUiDialogService` 支持消息（确定）、危险/普通确认、1–3 项选择（序号与取消 -1）、文本/密码输入（自动聚焦、Enter 提交、Esc/关闭取消）、以及不可关闭的阻塞进度（HUD ProgressRing/HUD 色进度条；执行完成或异常都会关闭）。所有弹窗沿用单一信号量串行化、在任何线程调用都调度回 UI 线程、关闭后恢复之前的焦点；文件/文件夹选择器、剪贴板和 URL 打开仍使用平台原生能力。
+
+## 9. 交互、主题、可访问性与线程
+
+- 对话框为上述 HUD overlay（串行队列、默认安全焦点、危险确认默认取消），文件/文件夹选择器、剪贴板、URL 打开由 `WinUiDialogService` 实现；所有控件是真实 WinUI 控件，支持键盘 Tab/方向键/Enter/Esc、鼠标、触摸与文本选择，不恢复旧 GDI 命中测试。
 - 固定深色 HUD；不提供浅色/跟随系统或主题切换入口，不使用 Mica。高对比度下系统标题栏颜色可回退到系统值，应用内容保持高对比文字/描边。允许系统减少动画由原生控件处理，无自绘持续动画循环。
 - 语言：底部状态行唯一的 `ComboBox`（简中/English）；`LocalizationService` 事件让所有 ViewModel 即时重算文本，不重建页面、未保存草稿、连接或导航历史。技术标记为固定英文 HUD 标记，不随语言翻译。
 - UI 对象只在 UI 线程操作；后台服务事件经 `WinUiDispatcher`（DispatcherQueue）回 UI。页面轮询用 `PeriodicTimer` + 生命周期 `CancellationTokenSource`，隐藏/锁定/Dispose 时取消；旧请求按令牌/版本忽略。
 - 窗口关闭仍先经被跟踪 BFV 危险确认与所有功能页 `ConfirmCloseAsync`，再异步保存、清会话、恢复 EAAC、释放运行时并只关闭一次；自动更新时跳过用户确认但仍清理。单实例与 `--apply-update` 早于 WinUI/WinRT 初始化分流的行为不变。
 
-## 9. 本地化与验证
+## 10. 本地化与验证
 
 - 中文为源文案；Core `en-US*.json`（含新增 `en-US.ui.json`）提供英文。新增 HUD 标题、介绍、状态与页面标记均已纳入本地化；技术标记固定英文。
-- `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 样式/标题栏拖动区域、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。
+- `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 风格/标题栏拖动区域、启动加载窗口创建与动画计时、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。开发过程中另外用 RenderTargetBitmap 对启动页、主菜单、功能页、加载视图和消息/输入/选择 HUD 弹窗做了预览核对。
 - 离线测试 89 项（Core 81 + Application 8）继续覆盖门禁、会话、更新与数据兼容；HUD 改动不改协议或业务语义。

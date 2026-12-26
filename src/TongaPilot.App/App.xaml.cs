@@ -9,6 +9,7 @@ public partial class App : Microsoft.UI.Xaml.Application
 {
     private readonly AppLaunchState _launch;
     private MainWindow? _window;
+    private LoadingWindow? _loadingWindow;
 
     internal App(AppLaunchState launch)
     {
@@ -17,13 +18,36 @@ public partial class App : Microsoft.UI.Xaml.Application
         UnhandledException += OnUnhandledException;
     }
 
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         var context = _launch.Context ?? throw new InvalidOperationException("Application state is unavailable.");
-        _window = new MainWindow(context, _launch);
-        _launch.Window = _window;
-        _launch.Dialogs?.Attach(_window);
-        _window.Activate();
+        try
+        {
+            _loadingWindow = new LoadingWindow();
+            _loadingWindow.Activate();
+            // The original launcher kept its compact HUD splash visible
+            // while the main shell was built; keep it on screen long enough
+            // for the spinner/scanner animation to be seen before handing
+            // over to the main window.
+            await Task.Delay(650);
+        }
+        catch (Exception ex)
+        {
+            try { context.Log.Warn("Loading window could not be shown: " + ex.Message); } catch { }
+            _loadingWindow = null;
+        }
+        try
+        {
+            _window = new MainWindow(context, _launch);
+            _launch.Window = _window;
+            _launch.Dialogs?.Attach(_window);
+            _window.Activate();
+        }
+        finally
+        {
+            try { _loadingWindow?.Close(); } catch { }
+            _loadingWindow = null;
+        }
     }
 
     private void OnUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
@@ -34,6 +58,7 @@ public partial class App : Microsoft.UI.Xaml.Application
                 (_launch.IsSmokeTest ? e.Exception.ToString() : e.Exception.Message));
         }
         catch { }
+        try { _loadingWindow?.Close(); } catch { }
         e.Handled = true;
         if (_launch.IsSmokeTest)
         {

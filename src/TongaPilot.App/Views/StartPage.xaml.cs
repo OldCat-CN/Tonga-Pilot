@@ -14,7 +14,13 @@ public sealed partial class StartPage : UserControl
 
     public StartPageViewModel ViewModel { get; }
 
-    private void OnLaunchClick(SplitButton sender, SplitButtonClickEventArgs args) => Execute(ViewModel.StartCommand);
+    private void OnLaunchClick(object sender, RoutedEventArgs e) => Execute(ViewModel.StartCommand);
+
+    private void OnLaunchMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button button && button.Flyout is not null)
+            button.Flyout.ShowAt(button);
+    }
 
     private void OnSteamMenuClick(object sender, RoutedEventArgs e) => Execute(ViewModel.SelectSteamCommand);
 

@@ -63,7 +63,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <Content Include="Assets\launcher-background.png;Assets\hud-overlay.png;Assets\github-mark.png">
+    <Content Include="Assets\launcher-background.png;Assets\hud-overlay.png;Assets\github-mark.png;Assets\launcher-loading-background.png;Assets\launcher-icon.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>

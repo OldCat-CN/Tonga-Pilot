@@ -120,7 +120,7 @@ Lua 只读核对及模拟测试放在 `tests/TongaBots`，与会被重新生成�
 
 - Core 中的 `BotBehaviorCatalog` 定义参数、默认值、校验和界面映射；`BotBehaviorBridge` 负责行为和局内 Bot 管理的本机文件交换与回读；`BotPluginInstaller` 负责显式安装、备份、保留数据和安装身份清单；`BotPluginRepository` 解析并校验 GitHub/CNB 仓库地址与归档路径；`BotPluginUpdater` 负责提交号发现、固定提交归档、下载进度、基线完整性比较、ZIP 路径检查、基线更新与集成目录替换。`BotPluginAdapter` 根据嵌入式固定定义生成三类功能适配。设置保存在 `settings.json` 的 `botPluginRepositoryUrl`，无效或缺失时回退官方仓库。
 - 启动页由 `StartPage`/`StartPageViewModel` + `BotPluginService` 显示提交、检查状态与进度（原生 `ProgressBar`）；状态/自动检查/安装生命周期在 Application 服务与 ViewModel，界面不解释协议细节。
-- `BotBehaviorPage`/`BotBehaviorViewModel` 作为独立 WinUI 3 页面注册，使用原生 `Slider`、`NumberBox`、`ComboBox`、`TextBox` 与 `ContentDialog`，负责分队草稿、读取和应用；插件更新和安装统一在启动页进行。`PlayerRosterPanel` 由在线和局域网房间共用。
+- `BotBehaviorPage`/`BotBehaviorViewModel` 作为独立 WinUI 3 页面注册，使用原生 `Slider`、`NumberBox`、`ComboBox`、`TextBox`（外观包在 HUD 面板/深色主题中）与深色 HUD 弹窗，负责分队草稿、读取和应用；插件更新和安装统一在启动页进行。`PlayerRosterPanel` 由在线和局域网房间共用。
 - 对局中的应用必须同时满足已认证本地控制连接和在线或局域网房主会话。加入他人服务器时不能操作本机文件来更改远程 Bot；安装器只在无房主会话时可用。`Tonga.dll`、EAAC、注入和原有 RCON 命令保持不变。
 - 随附插件源码来源与授权边界见 `bots/SOURCE.md`；源项目当前没有独立 LICENSE，重新分发前需确认源项目授权。
 - 请求和回复位于当前插件自己的 `data` 目录，文件分别为 `tpv-request.txt` 和 `tpv-response.txt`，只通过 TONGA 已使用的 `File.Read`、`File.Write`、`File.Delete` API 访问。

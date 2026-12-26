@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.LanHostPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -16,7 +17,7 @@
                         <ColumnDefinition Width="54*" MinWidth="420" />
                         <ColumnDefinition Width="46*" MinWidth="380" />
                     </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource TongaCard}">
+                    <controls:HudFrame Style="{StaticResource TongaCard}">
                         <StackPanel Spacing="10">
                             <ContentControl x:Name="HostEditorHost" />
                             <TextBlock Text="{x:Bind ViewModel.AdapterLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
@@ -37,10 +38,10 @@
                                     Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" />
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
                         </StackPanel>
-                    </Border>
-                    <Border Grid.Column="1" Style="{StaticResource TongaCard}">
+                    </controls:HudFrame>
+                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
                         <ContentControl x:Name="RulesHost" />
-                    </Border>
+                    </controls:HudFrame>
                 </Grid>
             </StackPanel>
         </Grid>

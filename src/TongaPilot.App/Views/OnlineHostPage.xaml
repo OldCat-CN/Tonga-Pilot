@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.OnlineHostPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
@@ -16,7 +17,7 @@
                         <ColumnDefinition Width="54*" MinWidth="420" />
                         <ColumnDefinition Width="46*" MinWidth="380" />
                     </Grid.ColumnDefinitions>
-                    <Border Style="{StaticResource TongaCard}">
+                    <controls:HudFrame Style="{StaticResource TongaCard}">
                         <StackPanel Spacing="10">
                             <ContentControl x:Name="HostEditorHost" />
                             <CheckBox Content="{x:Bind ViewModel.SaveAsDefaultLabel, Mode=OneWay}"
@@ -30,10 +31,10 @@
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Visibility="{x:Bind ViewModel.HasStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
-                    </Border>
-                    <Border Grid.Column="1" Style="{StaticResource TongaCard}">
+                    </controls:HudFrame>
+                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
                         <ContentControl x:Name="RulesHost" />
-                    </Border>
+                    </controls:HudFrame>
                 </Grid>
             </StackPanel>
         </Grid>

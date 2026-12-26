@@ -1,4 +1,5 @@
 <UserControl
+    xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.StartPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -13,7 +14,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Left HUD launch terminal (the original 62/38 two-column deck). -->
-            <Border Grid.Column="0" Style="{StaticResource TongaCard}" Background="#B2020910"
+            <controls:HudFrame Grid.Column="0" Style="{StaticResource TongaCard}" Fill="#B2020910"
                     Padding="30,26,30,24" Margin="0,0,6,0">
                 <StackPanel>
                     <TextBlock Text="// TONGA-PILOT  //  LAUNCH TERMINAL" Style="{StaticResource TongaTechLabel}"
@@ -32,32 +33,49 @@
                                FontSize="15" Margin="0,0,0,14" />
 
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <SplitButton x:Name="LaunchSplitButton" Click="OnLaunchClick" MinWidth="250" MinHeight="54"
-                                     Background="{StaticResource TongaPrimaryBrush}"
-                                     BorderBrush="{StaticResource TongaAccentBorderBrush}"
-                                     BorderThickness="1" CornerRadius="0" Padding="18,0,12,0" Foreground="{StaticResource TongaTextPrimaryBrush}">
-                            <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" FontFamily="Bahnschrift"
-                                       FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <SplitButton.Flyout>
-                                <MenuFlyout>
-                                    <MenuFlyoutItem Text="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}" IsEnabled="False" />
-                                    <RadioMenuFlyoutItem Text="{x:Bind ViewModel.SteamMenuLabel, Mode=OneWay}"
-                                                         GroupName="LaunchMethod"
-                                                         IsChecked="{x:Bind ViewModel.IsSteamSelected, Mode=OneWay}"
-                                                         IsEnabled="{x:Bind ViewModel.IsSteamSelectable, Mode=OneWay}"
-                                                         Click="OnSteamMenuClick" />
-                                    <RadioMenuFlyoutItem Text="{x:Bind ViewModel.EaMenuLabel, Mode=OneWay}"
-                                                         GroupName="LaunchMethod"
-                                                         IsChecked="{x:Bind ViewModel.IsEaSelected, Mode=OneWay}"
-                                                         IsEnabled="{x:Bind ViewModel.IsEaSelectable, Mode=OneWay}"
-                                                         Click="OnEaMenuClick" />
-                                    <RadioMenuFlyoutItem Text="{x:Bind ViewModel.CustomMenuLabel, Mode=OneWay}"
-                                                         GroupName="LaunchMethod"
-                                                         IsChecked="{x:Bind ViewModel.IsCustomSelected, Mode=OneWay}"
-                                                         Click="OnCustomMenuClick" />
-                                </MenuFlyout>
-                            </SplitButton.Flyout>
-                        </SplitButton>
+                        <controls:HudFrame x:Name="LaunchFrame" MinWidth="250" Height="54" Cut="11"
+                                           Fill="{StaticResource TongaPrimaryBrush}" Stroke="{StaticResource TongaAccentBorderBrush}"
+                                           StrokeThickness="1" Padding="0" ShowDecorations="False">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="1" />
+                                    <ColumnDefinition Width="46" />
+                                </Grid.ColumnDefinitions>
+                                <Button x:Name="LaunchMainButton" Click="OnLaunchClick" Style="{StaticResource TongaPlainButton}"
+                                        MinHeight="0" MinWidth="0" Padding="18,0,12,0" HorizontalAlignment="Stretch"
+                                        VerticalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                    <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" FontFamily="Bahnschrift"
+                                               FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                </Button>
+                                <Border Grid.Column="1" Width="1" Margin="0,7" Background="{StaticResource TongaAccentBorderBrush}" Opacity="0.6" />
+                                <Button x:Name="LaunchMenuButton" Grid.Column="2" Click="OnLaunchMenuClick"
+                                        Style="{StaticResource TongaPlainButton}" MinWidth="0" MinHeight="0" Padding="0"
+                                        HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                        AutomationProperties.Name="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}">
+                                    <FontIcon Glyph="&#xE70D;" FontSize="13" Foreground="{StaticResource TongaTextPrimaryBrush}" />
+                                    <Button.Flyout>
+                                        <MenuFlyout>
+                                            <MenuFlyoutItem Text="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}" IsEnabled="False" />
+                                            <RadioMenuFlyoutItem Text="{x:Bind ViewModel.SteamMenuLabel, Mode=OneWay}"
+                                                                 GroupName="LaunchMethod"
+                                                                 IsChecked="{x:Bind ViewModel.IsSteamSelected, Mode=OneWay}"
+                                                                 IsEnabled="{x:Bind ViewModel.IsSteamSelectable, Mode=OneWay}"
+                                                                 Click="OnSteamMenuClick" />
+                                            <RadioMenuFlyoutItem Text="{x:Bind ViewModel.EaMenuLabel, Mode=OneWay}"
+                                                                 GroupName="LaunchMethod"
+                                                                 IsChecked="{x:Bind ViewModel.IsEaSelected, Mode=OneWay}"
+                                                                 IsEnabled="{x:Bind ViewModel.IsEaSelectable, Mode=OneWay}"
+                                                                 Click="OnEaMenuClick" />
+                                            <RadioMenuFlyoutItem Text="{x:Bind ViewModel.CustomMenuLabel, Mode=OneWay}"
+                                                                 GroupName="LaunchMethod"
+                                                                 IsChecked="{x:Bind ViewModel.IsCustomSelected, Mode=OneWay}"
+                                                                 Click="OnCustomMenuClick" />
+                                        </MenuFlyout>
+                                    </Button.Flyout>
+                                </Button>
+                            </Grid>
+                        </controls:HudFrame>
                         <Button Content="{x:Bind ViewModel.SettingsButtonLabel, Mode=OneWay}"
                                 Command="{x:Bind ViewModel.OpenSettingsCommand}" VerticalAlignment="Center" />
                         <Button Content="{x:Bind ViewModel.InstallBotsButtonLabel, Mode=OneWay}"
@@ -82,8 +100,7 @@
                         </Grid>
                     </StackPanel>
 
-                    <Border Background="{StaticResource TongaPanelSurfaceBrush}" BorderBrush="{StaticResource TongaCardBorderBrush}"
-                            BorderThickness="1" Padding="12,10" Margin="0,14,0,14">
+                    <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Stroke="{StaticResource TongaCardBorderBrush}" Padding="12,10" Margin="0,14,0,14" Cut="12" ShowDecorations="True">
                         <Grid ColumnSpacing="12" RowSpacing="6">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -114,10 +131,9 @@
                                 </Grid>
                             </StackPanel>
                         </Grid>
-                    </Border>
+                    </controls:HudFrame>
 
-                    <Border Background="{StaticResource TongaCardSoftBrush}" BorderBrush="{StaticResource TongaCardBorderBrush}"
-                            BorderThickness="1" Padding="12,10">
+                    <controls:HudFrame Fill="{StaticResource TongaCardSoftBrush}" Stroke="{StaticResource TongaCardBorderBrush}" Padding="12,10" Cut="12" ShowDecorations="True">
                         <StackPanel Spacing="8">
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
@@ -155,14 +171,14 @@
                                          Visibility="{x:Bind ViewModel.Bot.IsProgressActive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock Text="BOT PLUGIN" Style="{StaticResource TongaTechLabel}" FontSize="11" Margin="0,2,0,0" />
                         </StackPanel>
-                    </Border>
+                    </controls:HudFrame>
                     <TextBlock Text="RCON // TCP   LAN // UDP 42618   RUNTIME // TONGA.DLL" Style="{StaticResource TongaCaption}"
                                Margin="0,10,0,0" />
                 </StackPanel>
-            </Border>
+            </controls:HudFrame>
 
             <!-- Right update feed card. -->
-            <Border Grid.Column="1" Style="{StaticResource TongaCard}" Background="#B2020910" Padding="18,16,18,14" Margin="6,0,0,0">
+            <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}" Fill="#B2020910" Padding="18,16,18,14" Margin="6,0,0,0">
                 <StackPanel Spacing="10">
                     <TextBlock Text="// UPDATE FEED" Style="{StaticResource TongaTechLabel}" />
                     <Grid ColumnSpacing="8">
@@ -232,16 +248,15 @@
                     </Grid>
                     <TextBlock Text="{x:Bind ViewModel.Update.FallbackNotice, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                Visibility="{x:Bind ViewModel.Update.HasFallbackNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                    <Border Background="{StaticResource TongaInputSurfaceBrush}" BorderBrush="{StaticResource TongaInputBorderBrush}"
-                            BorderThickness="1" Padding="8">
+                    <controls:HudFrame Fill="{StaticResource TongaInputSurfaceBrush}" Stroke="{StaticResource TongaInputBorderBrush}" Padding="8" Cut="12" ShowDecorations="True">
                         <ScrollViewer Height="190" VerticalScrollBarVisibility="Auto">
                             <TextBlock Text="{x:Bind ViewModel.Update.NotesText, Mode=OneWay}" TextWrapping="Wrap"
                                        FontFamily="Consolas" FontSize="12" Foreground="{StaticResource TongaTextSecondaryBrush}"
                                        IsTextSelectionEnabled="True" />
                         </ScrollViewer>
-                    </Border>
+                    </controls:HudFrame>
                 </StackPanel>
-            </Border>
+            </controls:HudFrame>
         </Grid>
     </ScrollViewer>
 </UserControl>

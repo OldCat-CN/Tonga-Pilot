@@ -260,7 +260,6 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
     {
         if (Interlocked.Exchange(ref _refreshInFlight, 1) != 0)
             return;
-        var maxPages = Math.Clamp(Context.Settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
         _loading = true;
         Context.DirectoryStatus.Set("目录: 正在加载...");
         OnPropertyChanged(nameof(IsLoading));
@@ -293,7 +292,7 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
             OnPropertyChanged(nameof(CountText));
 
             string? backgroundError = null;
-            for (var page = 2; page <= Math.Min(_totalPages, maxPages); page++)
+            for (var page = 2; page <= _totalPages; page++)
             {
                 ServerPageResult next;
                 try
@@ -336,7 +335,7 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
             if (backgroundError is not null)
                 Context.Log.Warn($"Online directory background page failed after {_loadedPages} page(s): {backgroundError}");
             else if (partial)
-                Context.Log.Info($"Online directory stopped after {_loadedPages} of {_totalPages} page(s) (MaxPages={maxPages}).");
+                Context.Log.Info($"Online directory stopped after {_loadedPages} of {_totalPages} page(s).");
             OnPropertyChanged(nameof(DirectoryStatusText));
             if (partial && userInitiated)
                 await Context.Dialogs.ShowMessageAsync(T("在线房间列表"),

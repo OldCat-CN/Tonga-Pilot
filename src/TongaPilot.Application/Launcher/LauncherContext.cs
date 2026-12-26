@@ -97,7 +97,6 @@ public sealed class LauncherContext : IAsyncDisposable
 
     public void SaveSettings()
     {
-        Settings.MaxPages = Math.Clamp(Settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
         Settings.Save(Paths.LauncherSettingsPath);
     }
 

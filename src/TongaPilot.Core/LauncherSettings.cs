@@ -31,7 +31,6 @@ public sealed class LauncherSettings
     public string ControlHost { get; set; } = "127.0.0.1";
     public int ControlPort { get; set; }
     public int RconAuthTimeoutSeconds { get; set; } = RconClient.DefaultAuthenticationTimeoutSeconds;
-    public int MaxPages { get; set; } = TongaApiClient.DefaultMaxPages;
     public bool AutoRefresh { get; set; }
     public int RoomListPageSize { get; set; } = DefaultRoomListPageSize;
     public string LaunchMethod { get; set; } = BfvLaunchOptions.DefaultSettingValue;

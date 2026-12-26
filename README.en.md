@@ -42,7 +42,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ## Key Features
 
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
-- **Online server browsing**: Supports the TONGA public server directory; the first page appears immediately with a “Loading…” state, remaining pages load in the background, and pagination grows as rooms arrive.
+- **Online server browsing**: Supports the TONGA public server directory; each network page loads 50 rooms with no page-count cap. The first page appears immediately with a “Loading…” state, remaining pages load in the background, and pagination grows as rooms arrive.
 - **Room and server settings** support online and LAN hosting with 49 Community Games settings. Room setup uses the compact dual-column layout with labels on the left and controls on the right; server rules use plain category tabs and option rows without individual backgrounds. Choose a mode to see compatible maps. A second list appears alongside it when variants are available. Grand Operations offers individual stages. Firestorm supports solo, duo and squad play.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Map rotation** lets you add entries from the lists or paste a rotation. Each map and mode pair is checked before sending.

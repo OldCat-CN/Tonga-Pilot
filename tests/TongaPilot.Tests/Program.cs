@@ -528,6 +528,8 @@ internal static partial class Program
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
+            Check(!File.ReadAllText(path).Contains("\"maxPages\"", StringComparison.OrdinalIgnoreCase),
+                "the removed max-page cap must no longer be persisted");
             var loaded = LauncherSettings.Load(path);
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
@@ -550,6 +552,9 @@ internal static partial class Program
             File.WriteAllText(path, "{\"roomListPageSize\":10}");
             Check(LauncherSettings.Load(path).RoomListPageSize == 10,
                 "a supported room-list page size must be preserved");
+            File.WriteAllText(path, "{\"maxPages\":1,\"roomListPageSize\":50}");
+            Check(LauncherSettings.Load(path).RoomListPageSize == 50,
+                "an obsolete maxPages value in an existing settings file must be ignored");
             File.WriteAllText(path, "{\"launchMethod\":\"EA\"}");
             Check(LauncherSettings.Load(path).LaunchMethod == "ea",
                 "a case-insensitive EA launch method must normalize to the saved value");
@@ -1414,11 +1419,11 @@ internal static partial class Program
 
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
         var api = new TongaApiClient(http, new Uri("https://api.test/"));
-        var result = await api.GetServersAsync(maxPages: 5);
+        var result = await api.GetServersAsync();
         Check(result.Servers.Count == 3, "duplicate id was not de-duplicated");
         Check(result.Servers.Select(s => s.Id).SequenceEqual(new[] { 1, 2, 3 }), "server order changed");
         Check(result.PagesLoaded == 2 && result.Total == 3 && !result.Partial, "pagination metadata is wrong");
-        Check(requests.Count == 2 && requests[0].Contains("page=1&pageSize=100") && requests[1].Contains("page=2&pageSize=100"),
+        Check(requests.Count == 2 && requests[0].Contains("page=1&pageSize=50") && requests[1].Contains("page=2&pageSize=50"),
             "request query strings are wrong");
         Check(result.Servers[0].DisplayMap == "MP_A", "display map extraction failed");
 
@@ -1426,6 +1431,27 @@ internal static partial class Program
         Check(firstPage.Page == 1 && firstPage.Total == 3 && firstPage.TotalPages == 2 && firstPage.HasNext &&
               firstPage.Servers.Select(server => server.Id).SequenceEqual(new[] { 1, 2 }),
             "single-page loading must expose the first page and its continuation metadata");
+
+        var uncappedQueries = new List<string>();
+        var uncappedHandler = new StubHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            uncappedQueries.Add(query);
+            var page = int.Parse(query.TrimStart('?').Split('&')
+                .First(part => part.StartsWith("page=", StringComparison.Ordinal))["page=".Length..]);
+            var json = JsonSerializer.Serialize(new
+            {
+                data = new[] { new { id = page, name = "Room " + page } },
+                pagination = new { page, pageSize = 50, total = 30, totalPages = 30, hasNext = page < 30 }
+            });
+            return JsonResponse(json);
+        });
+        using var uncappedHttp = new HttpClient(uncappedHandler) { BaseAddress = new Uri("https://api.test/") };
+        var uncappedApi = new TongaApiClient(uncappedHttp, new Uri("https://api.test/"));
+        var uncapped = await uncappedApi.GetServersAsync();
+        Check(uncapped.PagesLoaded == 30 && uncapped.Servers.Count == 30 && !uncapped.Partial &&
+              uncappedQueries.Count == 30 && uncappedQueries.All(query => query.Contains("pageSize=50")),
+            "directory paging must continue beyond the old 25-page limit and request 50 rooms per page");
     }
 
     private static async Task ApiPartial()
@@ -1442,7 +1468,7 @@ internal static partial class Program
 
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
         var api = new TongaApiClient(http, new Uri("https://api.test/"));
-        var result = await api.GetServersAsync(maxPages: 5);
+        var result = await api.GetServersAsync();
         Check(result.Servers.Count == 1 && result.Partial && !string.IsNullOrWhiteSpace(result.Error),
             "partial page result was not reported");
     }

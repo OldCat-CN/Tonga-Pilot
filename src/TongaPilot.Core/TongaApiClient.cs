@@ -17,8 +17,7 @@ public sealed class TongaApiException : Exception
 public sealed class TongaApiClient
 {
     public const string DefaultBaseUrl = "https://api.marne.io/";
-    public const int DefaultPageSize = 100;
-    public const int DefaultMaxPages = 25;
+    public const int DefaultPageSize = 50;
 
     private readonly HttpClient _http;
     private readonly JsonSerializerOptions _jsonOptions = new()
@@ -37,11 +36,9 @@ public sealed class TongaApiClient
     public Uri BaseUri { get; }
 
     public async Task<ServerListResult> GetServersAsync(
-        int maxPages = DefaultMaxPages,
         int pageSize = DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        if (maxPages < 1) throw new ArgumentOutOfRangeException(nameof(maxPages));
         if (pageSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(pageSize));
 
         var servers = new List<ServerInfo>();
@@ -53,7 +50,7 @@ public sealed class TongaApiClient
         var page = 1;
         var last = 1;
 
-        while (page <= last && page <= maxPages)
+        while (page <= last)
         {
             PageResponse? response;
             try
@@ -99,8 +96,6 @@ public sealed class TongaApiClient
 
             total = pagination.Total;
             last = Math.Max(last, pagination.TotalPages);
-            if (pagination.TotalPages > maxPages)
-                partial = true;
 
             foreach (var server in response.Data)
             {
@@ -115,9 +110,6 @@ public sealed class TongaApiClient
                 break;
             page++;
         }
-
-        if (page > maxPages && last > maxPages)
-            partial = true;
 
         return new ServerListResult
         {

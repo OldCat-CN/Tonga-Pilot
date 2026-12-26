@@ -4,7 +4,7 @@
 
 ## 1. 技术基线与边界
 
-- App 项目：.NET 8、`net8.0-windows10.0.19041.0`、`win-x64`、最低系统 `10.0.17763.0`（Windows 10 1809）；WinUI 3 来自 `Microsoft.WindowsAppSDK 1.8.260921001`（Windows App SDK 1.8，app-local 自包含）。
+- App 项目：.NET 8、`net8.0-windows10.0.19041.0`、`win-x64`、最低系统 `10.0.17763.0`（Windows 10 1809）；WinUI 3 与文字渲染来自 Windows App SDK 1.8 的 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003` 与 `Microsoft.WindowsAppSDK.DWrite 1.8.25122902` 组件包（app-local 自包含，不含元包的 AI/ML/Widgets 载荷）。
 - 页面全部为 XAML `UserControl` + ViewModel；旧 WinForms 控件、GDI 自绘画布与隐藏状态宿主已移除。渲染/输入框架变为 WinUI 3，但页面尺寸比例、内容顺序、标题/技术标记、按钮位置与主要配色沿用旧界面。
 - Core 不依赖 UI；Application 不依赖 WinUI/WinForms/WPF、页面或 DispatcherQueue；App 只负责 WinUI 外壳、平台适配和 XAML 绑定。
 

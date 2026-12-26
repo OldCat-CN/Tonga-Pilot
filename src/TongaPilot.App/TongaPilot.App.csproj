@@ -29,8 +29,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
+    <!-- Use the WinUI component packages directly: the 1.8 metapackage also pulls
+         in the unused AI, ML and Widgets runtime payloads. Do not reference
+         Microsoft.WindowsAppSDK.Runtime here; its full runtime MSIX would copy
+         those payloads back even when the Windows App SDK is app-local. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.6584" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" Version="1.7.20250829.1" />
   </ItemGroup>
 
   <ItemGroup>
@@ -43,6 +49,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Keep these design/source assets in the repository, but do not ship
+         another copy beside the executable. -->
+    <Content Remove="Assets\*.svg" />
+    <None Remove="Assets\*.svg" />
     <Content Include="..\..\bots\**\*" Exclude="..\..\bots\**\tests\**">
       <Link>bots\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
@@ -53,15 +63,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <Content Include="Assets\*.svg">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </Content>
     <Content Include="Assets\launcher-background.png;Assets\hud-overlay.png;Assets\github-mark.png">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
-    <EmbeddedResource Include="Assets\launcher-background.png" LogicalName="TongaPilot.LauncherBackground.png" />
     <EmbeddedResource Include="Assets\maps\*.jpg">
       <LogicalName>TongaPilot.MapThumbnails.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
@@ -72,5 +77,35 @@
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
   </ItemGroup>
+
+  <!-- Keep only the WinUI runtime resources for the two languages the launcher
+       exposes. The package-provided MUI files under other culture directories
+       are not application localization catalogs. -->
+  <Target Name="ExcludeUnusedWindowsAppSDKLocaleResources"
+          BeforeTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents"
+          Condition="'$(WindowsAppSDKSelfContained)' == 'true'">
+    <ItemGroup>
+      <MicrosoftWindowsAppSDKFilesExcluded Include="$(PkgMicrosoft_WindowsAppSDK_WinUI)\buildTransitive\..\runtimes-framework\win-x64\native\*\*.mui" />
+      <MicrosoftWindowsAppSDKFilesExcluded Remove="$(PkgMicrosoft_WindowsAppSDK_WinUI)\buildTransitive\..\runtimes-framework\win-x64\native\en-us\*.mui;$(PkgMicrosoft_WindowsAppSDK_WinUI)\buildTransitive\..\runtimes-framework\win-x64\native\zh-CN\*.mui" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveUnusedWindowsAppSDKLocaleResources"
+          AfterTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents">
+    <ItemGroup>
+      <MicrosoftWindowsAppSDKFiles Remove="@(MicrosoftWindowsAppSDKFilesExcluded)" />
+      <None Remove="@(MicrosoftWindowsAppSDKFilesExcluded)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Symbols remain available in build output for local diagnosis, but are not
+       runtime files and are excluded from both publish layouts. -->
+  <Target Name="ExcludeDebugSymbolsFromPublish"
+          AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                              Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

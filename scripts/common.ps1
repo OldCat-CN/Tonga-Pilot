@@ -464,6 +464,7 @@ function Assert-TongaPilotArtifact {
             'Microsoft.UI.Xaml.Controls.dll',
             'Microsoft.WindowsAppRuntime.dll',
             'WinRT.Runtime.dll',
+            'DWriteCore.dll',
             'Assets\launcher-icon.ico'
         )
         foreach ($required in $requiredFiles) {
@@ -493,6 +494,45 @@ function Assert-TongaPilotArtifact {
     }
     if ($publishedBytes -gt 512MB) {
         throw "Published output expands to $publishedBytes bytes, exceeding the update package limit of 512 MiB."
+    }
+
+    $debugSymbols = @($publishedFiles | Where-Object { $_.Extension -ieq '.pdb' })
+    if ($debugSymbols.Count -gt 0) {
+        throw "Published output unexpectedly contains debugging symbols: $($debugSymbols[0].FullName)"
+    }
+
+    $svgSources = @($publishedFiles | Where-Object { $_.Extension -ieq '.svg' })
+    if ($svgSources.Count -gt 0) {
+        throw "Published output unexpectedly contains design-only SVG sources: $($svgSources[0].FullName)"
+    }
+
+    # Tonga-Pilot only uses WinUI and DWrite. Keep AI, ML and Widgets runtime
+    # payloads from creeping back in through the Windows App SDK metapackage.
+    $excludedRuntimePattern = '^(?:onnxruntime.*\.dll|DirectML\.dll|Microsoft\.Windows\.AI(?:\..+)?|Microsoft\.Windows\.Widgets(?:\..+)?|Microsoft\.Windows\.Workloads(?:\..+)?|Microsoft\.Windows\.Vision(?:.*)?|Microsoft\.Windows\.SemanticSearch(?:.*)?|Microsoft\.Graphics\.Imaging(?:.*)?|Microsoft\.Graphics\.Internal\.Imaging(?:.*)?|Microsoft\.Windows\.PrivateCommon(?:\..+)?|Microsoft\.Windows\.Private\.Workloads(?:\..+)?|Microsoft\.ML\.OnnxRuntime\.dll|System\.Numerics\.Tensors\.dll|SessionHandleIPCProxyStub\.dll|NPUDetect\.dll|workloads(?:\..+)?\.json)$'
+    $excludedRuntimeFiles = @($publishedFiles | Where-Object { $_.Name -match $excludedRuntimePattern })
+    if ($excludedRuntimeFiles.Count -gt 0) {
+        throw "Published output unexpectedly contains unused Windows App SDK AI/ML/Widgets payload: $($excludedRuntimeFiles[0].FullName)"
+    }
+
+    $muiFiles = @($publishedFiles | Where-Object { $_.Extension -ieq '.mui' })
+    $outputPrefix = [System.IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\') + '\'
+    foreach ($muiFile in $muiFiles) {
+        $relativeMui = $muiFile.FullName.Substring($outputPrefix.Length)
+        if ($relativeMui -notmatch '^(?:en-us|zh-CN)\\') {
+            throw "Published output contains a WinUI locale resource outside the retained launcher languages: $relativeMui"
+        }
+    }
+    if (Test-Path -LiteralPath $launcherDll -PathType Leaf) {
+        $muiCultures = @($muiFiles | ForEach-Object { $_.Directory.Name } | Sort-Object -Unique)
+        if (($muiCultures -join ',') -ne 'en-us,zh-CN') {
+            throw "Framework-dependent publish must contain WinUI locale resources only for en-us and zh-CN; found: $($muiCultures -join ', ')"
+        }
+        $depsText = Get-Content -LiteralPath (Join-Path $OutputDirectory 'TongaPilotLauncher.deps.json') -Raw
+        foreach ($excludedPackage in @('Microsoft.WindowsAppSDK.AI/', 'Microsoft.WindowsAppSDK.ML/', 'Microsoft.WindowsAppSDK.Widgets/')) {
+            if ($depsText.Contains($excludedPackage)) {
+                throw "Framework-dependent publish unexpectedly depends on $excludedPackage"
+            }
+        }
     }
 
     $publishedName = Split-Path -Leaf $OutputDirectory

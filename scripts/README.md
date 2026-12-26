@@ -139,7 +139,7 @@
 | 框架依赖版 | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含 |
 | 自包含版 | `dist\Tonga-Pilot-selfcontained` | .NET 与 Windows App SDK 均自包含的单文件 exe，仍需同目录 `Tonga.dll` 与 `bots` |
 
-`Tonga.dll` 始终作为外部伴随文件与 `TongaPilotLauncher.exe` 放在同一目录，不会被嵌入单文件 exe。框架依赖版发布带 `-p:EnableMsixTooling=true` 以生成/携带 `TongaPilotLauncher.pri`，并校验 `TongaPilotLauncher.dll`、Core/Application DLL、WinUI 原生 DLL、WinUI/resources 与图标文件齐全；自包含版校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查 exe 版本与项目 `<Version>` 一致、`Tonga.dll` 与 `runtime\Tonga.dll` 大小/SHA-256 一致、文件数 ≤4096、展开大小 ≤512 MiB。
+`Tonga.dll` 始终作为外部伴随文件与 `TongaPilotLauncher.exe` 放在同一目录，不会被嵌入单文件 exe。App 直接引用 Windows App SDK 1.8 的 WinUI/DWrite 组件包而不使用元包，发布不携带 AI/ML/Widgets 运行时；WinUI 的 `.mui` 只保留 `en-us`、`zh-CN` 两个目录，PDB、SVG 设计源不进入发布包。框架依赖版发布带 `-p:EnableMsixTooling=true` 以生成/携带 `TongaPilotLauncher.pri`，并校验 `TongaPilotLauncher.dll`、Core/Application DLL、WinUI 原生 DLL、`DWriteCore.dll`、WinUI/resources 与图标文件齐全；自包含版校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查 exe 版本与项目 `<Version>` 一致、`Tonga.dll` 与 `runtime\Tonga.dll` 大小/SHA-256 一致、文件数 ≤4096、展开大小 ≤512 MiB，并拒绝 PDB、SVG、已排除的 AI/ML/Widgets 载荷及保留语言之外的 `.mui`。
 
 | 参数 | 说明 |
 | --- | --- |

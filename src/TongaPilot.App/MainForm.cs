@@ -825,6 +825,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         try
         {
             VerifyBotPluginStatusCardCaptions();
+            VerifyLauncherUpdateCardCacheState();
             VerifyRoomControlActions();
             VerifyLanRoomDetailPage();
             VerifyServerListColumnLayout();

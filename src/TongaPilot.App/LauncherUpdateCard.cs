@@ -27,6 +27,7 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         Extracting,
         Applying,
         CheckFailed,
+        SourceRegression,
         UpdateFailed
     }
 
@@ -82,6 +83,8 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     internal event EventHandler? StateChanged;
 
     internal UiTextBox NotesBox => _notes;
+
+    internal bool IsUpdateActionVisible => ControlPrewarm.IsOwnVisible(_updateButton);
 
     internal RectangleF CanvasNotesBounds { get; private set; }
 
@@ -402,6 +405,28 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         ApplyState();
     }
 
+    /// <summary>
+    /// Shows the last validated manifest before a network check has completed.
+    /// Cached metadata is for display only and must not enable an update action
+    /// until the current check confirms both the version and the matching asset.
+    /// </summary>
+    public void ShowCachedManifest(
+        LauncherReleaseManifest manifest,
+        DateTimeOffset? manifestUpdatedAtUtc)
+    {
+        _manifest = manifest;
+        _asset = null;
+        _manifestUpdatedAtUtc = manifestUpdatedAtUtc;
+        _updateAvailable = false;
+        _progressActive = false;
+        _progressPercent = null;
+        _state = CardState.Idle;
+        _latestValue.Text = "v" + manifest.Version;
+        RefreshNotes();
+        RefreshUpdatedLabel();
+        ApplyState();
+    }
+
     public void ApplyCheckResult(
         LauncherReleaseManifest manifest,
         LauncherReleaseAsset? asset,
@@ -442,6 +467,17 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _progressActive = false;
         _progressPercent = null;
         SetMessage("无法检查更新，请稍后重试。", UiTheme.Warning);
+        ApplyState();
+    }
+
+    public void SetSourceRegression()
+    {
+        _updateAvailable = false;
+        _asset = null;
+        _state = CardState.SourceRegression;
+        _progressActive = false;
+        _progressPercent = null;
+        SetMessage("更新源返回的版本低于本地缓存，已保留缓存。", UiTheme.Warning);
         ApplyState();
     }
 
@@ -1017,13 +1053,14 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
             CardState.Extracting => "展开中",
             CardState.Applying => "重启中",
             CardState.CheckFailed => "检查失败",
+            CardState.SourceRegression => "更新源异常",
             CardState.UpdateFailed => "更新失败",
             _ => "待检查"
         });
         _stateBadge.ForeColor = _state switch
         {
             CardState.UpToDate => UiTheme.Success,
-            CardState.CheckFailed or CardState.NoAsset => UiTheme.Warning,
+            CardState.CheckFailed or CardState.NoAsset or CardState.SourceRegression => UiTheme.Warning,
             CardState.UpdateFailed => UiTheme.Error,
             _ => UiTheme.Accent
         };

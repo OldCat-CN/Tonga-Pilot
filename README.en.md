@@ -77,7 +77,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - In the LAN room list, select a room to view its details and confirm joining; after joining you stay on the detail page and can leave the room or open Console from the top bar.
    - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page. Player teams refresh automatically with the round and runtime state; if old teams are still shown, click “Resync Teams” and wait for the runtime to push the current teams.
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
-5. **Update the launcher**: The update card on the right side of the Start page automatically checks for the latest Release according to the setting; you can also click “Check for updates”. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
+5. **Update the launcher**: The Start page first shows the cached release notes, then automatically checks for the latest Release according to the setting; you can also click “Check for updates”. Unchanged notes are not downloaded again. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu or close the launcher; either action disconnects and restores the anti-cheat file.
 
 > [!TIP]
@@ -117,7 +117,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 %LOCALAPPDATA%\TongaPilot\   # Launcher-owned data
 ├── settings.json            # Global preferences (launch method, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
-├── updates\                 # Launcher update downloads, staging, and result file (managed by the launcher)
+├── updates\                 # Cached release notes plus launcher update downloads, staging, and result file (managed by the launcher)
 ├── profiles\
 │   ├── room.json            # Room defaults (room name, map, mode, player count, tick rate, etc.; no join password)
 │   └── server-settings.json # 49 independent native fields plus export-only unknown/custom lines

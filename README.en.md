@@ -61,8 +61,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Operating system**: Windows 10 / 11 x64
 - **Game**: *Battlefield V* installed (the launcher detects it automatically; you can also select `bfv.exe` manually in “Settings and Diagnostics”)
 - **Runtime environment**: Both editions ship the managed and native components required by Windows App SDK 1.8 / WinUI 3, so Windows App Runtime does not need to be installed separately.
-  - **Framework-dependent** (`Tonga-Pilot`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). This is a multi-file WinUI runtime folder; copying only the exe is not sufficient.
-  - **Self-contained** (`Tonga-Pilot-selfcontained`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
+  - **lite** (Release ZIP file name ends in `-win-x64-lite.zip`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). This is a multi-file WinUI runtime folder; copying only the exe is not sufficient. If .NET is missing at startup, a system dialog offers the official .NET download page and the full release page; after installing it, select Check again.
+  - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
 - **Permissions**: Before launch, the launcher temporarily renames `EAAntiCheat.GameServiceLauncher.exe` in the BFV folder; if the folder is not writable, run the launcher as administrator.
 
 ### Steps
@@ -114,9 +114,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 ```text
 <launcher folder>/
-├── TongaPilotLauncher.exe   # Main launcher executable (the framework-dependent edition also needs the WinUI runtime files beside it)
-├── TongaPilotLauncher.pri   # Framework-dependent XAML/resource index (embedded in the self-contained single file)
-├── *.dll, Assets\\, ...      # Framework-dependent WinUI 3 / Windows App SDK app-local payload
+├── TongaPilotLauncher.exe   # Main launcher for full; native startup entry for lite (checks .NET, then starts the managed payload)
+├── TongaPilotLauncher.Managed.* # lite only: managed payload, WinUI 3 / Windows App SDK local payload and XAML resources
 ├── Tonga.dll                # Bundled TONGA runtime (Tonga-Admin-V9 + LAN patch + specialization reset fix; loaded first by default)
 └── bots\\Tonga-Bots\\       # Bundled Bot plugin; install explicitly to adjust bots in a hosted match
 
@@ -179,7 +178,7 @@ Requires Windows 10 1809 / 11 x64 and **.NET SDK 8.0 or later**. Windows App SDK
 # 4. Optional: run the Debug and Release UI smoke tests (one run per configuration)
 .\scripts\ui-smoke-test.ps1
 
-# 5. Publish the framework-dependent and self-contained builds under dist\
+# 5. Publish the lite and full staging builds under dist\
 .\scripts\publish.ps1
 
 # 6. Full pre-commit/pre-release verification (build, tests, UI smoke, publish, and artifact checks)
@@ -188,7 +187,7 @@ Requires Windows 10 1809 / 11 x64 and **.NET SDK 8.0 or later**. Windows App SDK
 
 The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](docs/编译与构建.md) to run the commands manually.
 
-Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The framework-dependent build is a multi-file folder and requires the .NET Runtime 8 or later installed on the PC; the self-contained build is a single-file exe that still keeps `Tonga.dll` and `bots` beside it and runs directly. Both editions include the Windows App SDK 1.8 / WinUI 3 app-local runtime. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
+Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The Release ZIP assets are named `Tonga-Pilot-x.y.z-win-x64-lite.zip` and `Tonga-Pilot-x.y.z-win-x64-full.zip`. The lite build is a multi-file folder and requires the .NET Runtime 8 or later installed on the PC; the full build is a single-file exe that still keeps `Tonga.dll` and `bots` beside it and runs directly. Both editions include the Windows App SDK 1.8 / WinUI 3 app-local runtime. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
 
 ---
 

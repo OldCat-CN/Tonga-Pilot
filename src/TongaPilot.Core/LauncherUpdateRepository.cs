@@ -26,6 +26,13 @@ public sealed record LauncherUpdateRepository(string Host, string Path, string U
     public string AssetUrl(string tag, string fileName) =>
         Url + "/releases/download/" + tag + "/" + fileName;
 
+    /// <summary>
+    /// Stable release listing that does not depend on a successfully loaded
+    /// manifest. It is the manual-download fallback for update failures and
+    /// unsupported update sources.
+    /// </summary>
+    public string ReleasesUrl => Url + "/releases";
+
     public string ReleaseUrl(string tag) => Url + "/releases/tag/" + tag;
 
     public static bool TryParse(string? value, out LauncherUpdateRepository? repository)

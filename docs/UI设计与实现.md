@@ -47,7 +47,7 @@
 - 右卡自上而下：
   1. `// UPDATE FEED` 技术标记；`启动器更新` 标题（22px）与右侧检查更新按钮同行居中；
   2. 单行版本区 `当前 v… → 最新 v…`（标签与 18px Bahnschrift 版本值均垂直居中），最右侧状态徽标（待检查/检查中/已是最新/有新版本/失败等）按 `Update.StateSeverity` 着色；
-  3. 左侧来源标识（Consolas 13 弱化色）+ 右侧打开发布页按钮（有清单时可用），下方细分隔线；
+  3. 左侧来源标识（Consolas 13 弱化色）+ 右侧打开发布页按钮（不依赖清单，始终可用；更新操作运行中禁用），下方细分隔线；
   4. 更新日志标题+右侧更新时间；可选回退提示；日志正文由 `LauncherReleaseManifest.ResolveNotes(当前界面语言)` 选择（优先 `notesI18n` 当前语言，其次本地化中文、旧版 notes、英文及其他语言）。`LauncherUpdateService` 订阅 `LocalizationService.LanguageChanged`：即时在缓存清单上重新解析当前语言的日志并通知界面，无需重新联网或重新检查更新；
   5. 深色只读日志框（`TongaInputSurfaceBrush`、Consolas 12、保留选择/复制/滚动）位于 `*` 行，随右卡剩余高度伸缩，替代固定的 190px 高度；
   6. 底部固定状态区：状态文本/详情/进度（按状态严重度着色）、立即更新/取消下载按钮、常驻退出游戏与重启提示`更新前请完全退出 Battlefield V；更新完成后启动器会自动重启。`。空闲时不再在日志框下方重复显示“检查更新后在此显示版本更新日志。”占位句。
@@ -91,9 +91,10 @@
 - 语言：底部状态行唯一的语言 `HudComboBox`（简中/English）；`LocalizationService` 事件让所有 ViewModel 与 `LauncherUpdateService` 的当前语言更新日志即时重算文本，不重建页面、未保存草稿、连接或导航历史。技术标记为固定英文 HUD 标记，不随语言翻译。
 - UI 对象只在 UI 线程操作；后台服务事件经 `WinUiDispatcher`（DispatcherQueue）回 UI。页面轮询用 `PeriodicTimer` + 生命周期 `CancellationTokenSource`，隐藏/锁定/Dispose 时取消；旧请求按令牌/版本忽略。
 - 窗口关闭仍先经被跟踪 BFV 危险确认与所有功能页 `ConfirmCloseAsync`，再异步保存、清会话、恢复 EAAC、释放运行时并只关闭一次；自动更新时跳过用户确认但仍清理。单实例与 `--apply-update` 早于 WinUI/WinRT 初始化分流的行为不变。
+- lite 缺少可用 .NET Runtime 时不会进入上述 WinUI 流程：`TongaPilotLauncher.exe` 原生启动壳先显示 Windows 系统任务对话框（非 HUD 自绘），主指令为缺少 x64 .NET Runtime 8+，两个命令链接提供官方 .NET 下载页与 full 发布页，底部使用系统原生的“重试/关闭”按钮（随系统语言本地化）；不额外改写按钮文字，也不显示说明性页脚。点击链接保持对话框并提示已打开浏览器；重试仍缺失时在同一对话框内给出未检测到 x64 Runtime 的说明。提示语言按系统用户默认 UI 语言选择简体中文/英文，运行环境检查通过后仍启动原有 WinUI 流程。
 
 ## 10. 本地化与验证
 
 - 中文为源文案；Core `en-US*.json`（含新增 `en-US.ui.json`）提供英文。新增 HUD 标题、介绍、状态与页面标记均已纳入本地化；技术标记固定英文。
 - `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 风格/标题栏拖动区域、启动加载窗口创建与动画计时、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭；同时校验启动/设置/帮助和全部功能页根 Grid 的左右内边距至少 28 逻辑像素、主菜单双战区的 `OnlineTheaterFrame`/`LanTheaterFrame` 与四个动作 `Button` 存在、底部帮助按钮使用无框 `TongaPlainButton` 模板、底栏左右内边距 28、帮助/语言同字号、语言下拉框高度不大于 28、所有标题栏按钮位于右侧 `ActionBar` 且使用白色无框 `TongaTopBarButton`、HUD CheckBox/RadioButton/Flyout/规则分类标签模板存在、`LanguageCombo` 是 `HudComboBox`。冒烟现在实际打开语言下拉并验证 `Popup.VerticalOffset >= ActualHeight - 0.5`、`Popup.IsOpen`、原 `ContentPresenter` 可见且内容等于当前选项；在弹出期间把 `SelectedIndex` 切到另一语言，关闭后等待 `Popup.IsOpen == false` 并校验索引、`ViewModel.SelectedLanguage` 与字段文本均更新；随后再次打开确认新选中值仍在原字段显示、再次关闭并切回原语言（覆盖 SplitClose 缺失导致卡住、ItemsSource 重置导致回退和字段空白三个回归）。另用 `LanHostViewModel.Host` 验证多变体模式 `HasModeVariants=true`、单变体模式显示占位符并恢复原模式/地图。验证未解锁时设置/帮助返回启动页、返回后按钮隐藏；开发过程中以真实窗口截图核对启动页、设置页、主菜单、中英文局域网房间设置与规则页、底栏、HUD 复选框、启动方式弹层、ComboBox 弹出窗口、阻塞进度弹窗和加载窗口，确认紧凑宽度、原字段值显示、模式占位符和进度轨道可见。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。
-- 离线测试 **91 项**（Core 81 + Application 10）继续覆盖门禁、会话、更新与数据兼容；`LanguageSupport` 补充双战区主菜单新增中英文文案断言；`ApplicationUpdateNotesFollowLanguage` 验证缓存清单切换中英文时 `NotesText` 立即跟随且不回退提示；既有 API 测试补充 `GetServerPageAsync(1)` 的页数据/分页元数据验证。应用层回归继续验证人机插件顶部按钮随安装状态和语言切换，以及导航历史 Start/MainMenu 返回、跳过失效历史等行为。HUD/目录加载改动不改协议或业务语义。
+- 离线测试 **92 项**（Core 81 + Application 11）继续覆盖门禁、会话、更新与数据兼容；`LanguageSupport` 补充双战区主菜单新增中英文文案断言；`ApplicationUpdateNotesFollowLanguage` 验证缓存清单切换中英文时 `NotesText` 立即跟随且不回退提示；`ApplicationReleasePageDoesNotDependOnManifest` 验证无缓存/无清单时更新页会直接配置仓库的 Releases 页面；既有 API 测试补充 `GetServerPageAsync(1)` 的页数据/分页元数据验证。应用层回归继续验证人机插件顶部按钮随安装状态和语言切换，以及导航历史 Start/MainMenu 返回、跳过失效历史等行为。HUD/目录加载改动不改协议或业务语义。

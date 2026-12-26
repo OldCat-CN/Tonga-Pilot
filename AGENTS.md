@@ -7,7 +7,7 @@
 Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.4.0，最新 release 版本为 1.3.18，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
 - 仅支持 Windows 10 1809 及以上 / 11 x64。Core、Application、测试目标框架为 `net8.0-windows`；App 为 `net8.0-windows10.0.19041.0` + `win-x64`，最低系统版本 `10.0.17763.0`。
-- Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。框架依赖版为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64）；自包含版为 .NET 自包含单文件，二者都保留 ZIP 分发与自更新。
+- Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。lite 为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64），根 `TongaPilotLauncher.exe` 是不依赖 .NET 的原生启动壳，缺失运行时时显示系统任务对话框；托管主体为 `TongaPilotLauncher.Managed.*`。full 为 .NET 与 Windows App SDK 自包含单文件。Release ZIP 分别以 `-win-x64-lite.zip` / `-win-x64-full.zip` 结尾，清单 flavor 仍为 `framework-dependent` / `self-contained`。
 - 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
@@ -19,9 +19,10 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Core/` | 与 UI 无关的核心逻辑：配置、协议、进程/文件、目录、设置与本地化等 |
 | `src/TongaPilot.Application/` | 与 UI 框架无关的应用服务：会话/门禁、启动与 RCON 运行时服务、更新与 Bot 插件协调、展示模型、MVVM 基类 |
 | `src/TongaPilot.App/` | WinUI 3 入口、`MainWindow` 外壳、平台适配（`Platform/`）、ViewModel（`ViewModels/`）与 XAML 页面/共享控件（`Views/`、`Controls/`） |
+| `src/TongaPilot.Startup/` | 原生 Win32 lite 启动壳：启动前检查可用 .NET、显示系统任务对话框，向托管主体透传参数/退出码；仅由 lite 发布构建 |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（81 项既有 + 8 项应用层回归） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（81 项 Core + 11 项应用层回归，共 92 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为历史过程与验证记录 |
@@ -65,6 +66,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 ```
 
 - 完整验证与发布入口是 `scripts/verify.ps1`，覆盖构建、离线测试、UI 冒烟、发布和产物校验。
+- 发布 lite 需要 Visual Studio 2022 的 MSVC x64 生成工具；普通 .NET 构建和 full 发布不要求，CI 的 `windows-latest` 已提供。
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。

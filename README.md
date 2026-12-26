@@ -61,8 +61,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **操作系统**：Windows 10 / 11 x64
 - **游戏本体**：已安装《战地 5》（启动器会自动探测，也可在「设置与诊断」中手动指定 `bfv.exe`）
 - **运行时环境**：两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 所需的原生与托管组件，无需另装 Windows App Runtime。
-  - **框架依赖版**（`Tonga-Pilot`）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；这是包含多个 WinUI 运行时文件的目录，不能只复制 exe。
-  - **自包含版**（`Tonga-Pilot-selfcontained`）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll` 与 `bots`。
+  - **lite 版**（Release ZIP 文件名以 `-win-x64-lite.zip` 结尾）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；这是包含多个 WinUI 运行时文件的目录，不能只复制 exe。启动时若未找到可用的 .NET，系统对话框会提供官方 .NET 下载页和 full 版发布页；安装后可直接重新检测。
+  - **full 版**（Release ZIP 文件名以 `-win-x64-full.zip` 结尾）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll` 与 `bots`。
 - **权限说明**：启动前需要对 BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 做临时重命名；若目录权限不足，请以管理员身份运行启动器
 
 ### 使用步骤
@@ -114,9 +114,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 ```text
 <启动器目录>/
-├── TongaPilotLauncher.exe   # 启动器主程序（框架依赖版还需要同目录 WinUI 运行时文件）
-├── TongaPilotLauncher.pri   # 框架依赖版的 XAML/资源索引（自包含单文件版已内嵌）
-├── *.dll, Assets\\, ...      # 框架依赖版的 WinUI 3 / Windows App SDK 本地载荷
+├── TongaPilotLauncher.exe   # full 的主程序；lite 的原生启动入口（先检查 .NET，再启动托管主体）
+├── TongaPilotLauncher.Managed.* # 仅 lite：托管主体、WinUI 3 / Windows App SDK 本地载荷与 XAML 资源
 ├── Tonga.dll                # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复；默认优先加载）
 └── bots\\Tonga-Bots\\       # 随附 Bot 插件，显式安装后可在房主对局中调节
 
@@ -179,7 +178,7 @@ TongaPilot.sln
 # 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（每个配置运行一次）
 .\scripts\ui-smoke-test.ps1
 
-# 5. 发布框架依赖版和自包含版到 dist\ 下
+# 5. 发布 lite 和 full 的内部构建目录到 dist\ 下
 .\scripts\publish.ps1
 
 # 6. 提交前/发布前的完整验证（构建、测试、UI 冒烟、发布与产物校验）
@@ -188,7 +187,7 @@ TongaPilot.sln
 
 脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
-两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版是多文件目录，需要本机安装 .NET Runtime 8 或更高版本；自包含版为单文件 exe（仍需同目录 `Tonga.dll` 与 `bots`），可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
+发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 是多文件目录，需要本机安装 .NET Runtime 8 或更高版本；full 为单文件 exe（仍需同目录 `Tonga.dll` 与 `bots`），可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
 ---
 

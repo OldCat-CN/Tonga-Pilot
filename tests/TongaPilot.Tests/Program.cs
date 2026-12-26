@@ -113,6 +113,7 @@ internal static partial class Program
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
+        await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

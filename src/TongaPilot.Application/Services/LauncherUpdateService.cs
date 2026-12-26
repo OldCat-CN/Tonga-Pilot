@@ -59,7 +59,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     public string LatestVersionText =>
         _manifest is null ? "—" : "v" + _manifest.Version;
     public string SourceLabel => $"{_repository.Name} · {_repository.OwnerRepository}";
-    public bool CanOpenRelease => _manifest is not null && !_running;
+    public bool CanOpenRelease => !_running;
     public bool CanCheck => !_checking && !_running;
     public bool CanUpdate => !_checking && !_running && _updateAvailable && _asset is not null && _manifest is not null &&
                             _state is UpdateState.Available or UpdateState.CheckFailed or UpdateState.UpdateFailed;
@@ -453,11 +453,11 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
 
     public async Task OpenReleaseAsync()
     {
-        if (_manifest is null)
+        if (_running)
             return;
         try
         {
-            await _context.Dialogs.OpenUrlAsync(_repository.ReleaseUrl(_manifest.Tag)).ConfigureAwait(true);
+            await _context.Dialogs.OpenUrlAsync(_repository.ReleasesUrl).ConfigureAwait(true);
         }
         catch (Exception ex)
         {

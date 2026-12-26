@@ -45,6 +45,15 @@ if ($null -eq $supportedSdk) {
 }
 Write-TongaPilotSuccess ".NET SDK available: $supportedSdk"
 
+try {
+    $vcvars = Find-TongaPilotVcVars64
+    Write-TongaPilotSuccess "MSVC x64 build tools available (required for the native lite startup shell): $vcvars"
+}
+catch {
+    $warnings++
+    Write-Host '  WARN: MSVC x64 build tools were not found; publishing lite needs Visual Studio 2022 Build Tools with the Desktop development with C++ workload. Publishing full is still available.' -ForegroundColor Yellow
+}
+
 $runtimes = @(& $dotnet --list-runtimes)
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not list the installed .NET runtimes.'
@@ -60,7 +69,7 @@ foreach ($line in $runtimes) {
 }
 if ($null -eq $netRuntime) {
     $warnings++
-    Write-Host '  WARN: Microsoft.NETCore.App 8+ runtime was not found; the framework-dependent WinUI folder cannot run directly. Self-contained publishing is still available. Windows App SDK 1.8 is app-local for both editions.' -ForegroundColor Yellow
+    Write-Host '  WARN: Microsoft.NETCore.App 8+ runtime was not found; the lite WinUI folder cannot run directly. Publishing full is still available. Windows App SDK 1.8 is app-local for both editions.' -ForegroundColor Yellow
 }
 else {
     Write-TongaPilotSuccess ".NET Runtime available: $netRuntime (Windows App SDK 1.8 is app-local for both editions)"

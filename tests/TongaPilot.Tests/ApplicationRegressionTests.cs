@@ -15,6 +15,7 @@ internal static partial class Program
         public int ChoiceResult { get; set; } = 0;
         public string? PromptResult { get; set; } = string.Empty;
         public List<string> Messages { get; } = new();
+        public List<string> OpenedUrls { get; } = new();
         public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
         {
             Messages.Add(title + ": " + message);
@@ -30,7 +31,11 @@ internal static partial class Program
             Task.FromResult<string?>(null);
         public Task<string?> PickFolderAsync(string title, string? initialPath = null) => Task.FromResult<string?>(null);
         public Task<bool> CopyTextAsync(string text) => Task.FromResult(true);
-        public Task OpenUrlAsync(string url) => Task.CompletedTask;
+        public Task OpenUrlAsync(string url)
+        {
+            OpenedUrls.Add(url);
+            return Task.CompletedTask;
+        }
         public Task OpenPathAsync(string path) => Task.CompletedTask;
         public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) => work();
     }
@@ -388,5 +393,21 @@ internal static partial class Program
         {
             await app.DisposeAsync();
         }
+    }
+
+    private static async Task ApplicationReleasePageDoesNotDependOnManifest()
+    {
+        await using var app = new TempApplication();
+        using var update = new LauncherUpdateService(app.Context);
+
+        Check(update.LatestVersionText == "—",
+            "the release-page fallback test should start without a cached or fetched manifest");
+        Check(update.CanOpenRelease,
+            "the release page must be available even when no manifest has been loaded");
+
+        await update.OpenReleaseAsync();
+        Check(app.Dialogs.OpenedUrls.Count == 1 &&
+              app.Dialogs.OpenedUrls[0] == LauncherUpdateRepository.Default.ReleasesUrl,
+            "the manifest-independent release action must open the configured repository's releases list");
     }
 }

@@ -9,8 +9,9 @@
 - Windows 10 / 11 x64。
 - PowerShell 5.1（Windows 自带）或 PowerShell 7+。
 - .NET SDK 8.0 或更高版本，需能够构建 `net8.0-windows`；可先运行“环境检查”脚本。
+- 发布 lite 需要 Visual Studio 2022 的 MSVC x64 生成工具（Desktop development with C++ 工作负载），用于编译不依赖 .NET 的原生启动壳；仅构建托管项目或只发布 full 不要求。`windows-latest` 运行器已自带。
 - 仓库中存在 `runtime/Tonga.dll`；脚本只读取，并在构建、测试入口和发布前对照 `common.ps1` 中固定记录的大小与 SHA-256 校验它，不会修改或替换。普通改动不得替换该文件；确需升级时必须在同一审核改动中同步更新记录和文档。
-- 两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 app-local 运行时。框架依赖版是多文件目录，运行还需要本机 x64 .NET Runtime 8+；自包含版是单文件 exe，不需要另装 .NET 或 Windows App Runtime。
+- 两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 app-local 运行时。lite（框架依赖）是多文件目录，运行还需要本机 x64 .NET Runtime 8+，并由原生 `TongaPilotLauncher.exe` 在启动前检查、缺失时显示系统任务对话框；full（自包含）是单文件 exe，不需要另装 .NET 或 Windows App Runtime。Release ZIP 分别使用 `-win-x64-lite.zip` / `-win-x64-full.zip` 后缀，清单的 flavor 仍为 `framework-dependent` / `self-contained`。
 - 可选：Git。若检测到仓库使用 SHA-256 Git 对象格式，脚本会自动为构建、清理和发布命令附加 `-p:EnableSourceControlManagerQueries=false -p:IncludeSourceRevisionInInformationalVersion=false`，避免部分 .NET SDK 8 版本读取源版本信息失败。
 - 如果本机 PowerShell 执行策略阻止脚本，可使用：
 
@@ -32,7 +33,7 @@
 # 3. 运行 Debug 和 Release 的离线自动化测试（默认会先构建）
 .\scripts\test.ps1
 
-# 4. 发布框架依赖版和自包含版到 dist\ 下
+# 4. 发布 lite 和 full 的内部构建目录到 dist\ 下
 .\scripts\publish.ps1
 
 # 5. 提交前/发布前的完整验证（构建 -> 测试 -> UI 冒烟 -> 发布 -> 产物校验）
@@ -48,7 +49,7 @@
 | [build.ps1](build.ps1) | 编译解决方案 | 依次构建 Debug、Release |
 | [test.ps1](test.ps1) | 运行离线自动化测试 | 先构建所选配置，再运行对应的 `TongaPilot.Tests.exe` |
 | [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行一次 UI 冒烟（依次检查启动页、设置页、帮助页） |
-| [publish.ps1](publish.ps1) | 发布发行版本 | 清理并发布框架依赖多文件版和自包含单文件版 |
+| [publish.ps1](publish.ps1) | 发布发行版本 | 清理并发布 lite 多文件版和 full 单文件版；lite 同时编译并放入原生启动壳 |
 | [package-release.ps1](package-release.ps1) | 生成 GitHub Release 资产 | 使用 `dist\` 中已发布的两种版本和 `docs\releases\v<version>.md` 生成 ZIP、更新清单与校验和 |
 | [verify.ps1](verify.ps1) | 完整验证流程 | 构建、测试、UI 冒烟、发布并校验发布产物 |
 | [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
@@ -136,10 +137,10 @@
 
 | 模式 | 输出目录 | 说明 |
 | --- | --- | --- |
-| 框架依赖版 | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含 |
-| 自包含版 | `dist\Tonga-Pilot-selfcontained` | .NET 与 Windows App SDK 均自包含的单文件 exe，仍需同目录 `Tonga.dll` 与 `bots` |
+| lite（框架依赖） | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含；根 `TongaPilotLauncher.exe` 是原生启动壳，真正的托管主体为 `TongaPilotLauncher.Managed.exe` |
+| full（自包含） | `dist\Tonga-Pilot-selfcontained` | .NET 与 Windows App SDK 均自包含的单文件 exe，仍需同目录 `Tonga.dll` 与 `bots` |
 
-`Tonga.dll` 始终作为外部伴随文件与 `TongaPilotLauncher.exe` 放在同一目录，不会被嵌入单文件 exe。App 直接引用 Windows App SDK 1.8 的 WinUI/DWrite 组件包而不使用元包，发布不携带 AI/ML/Widgets 运行时；WinUI 的 `.mui` 只保留 `en-us`、`zh-CN` 两个目录，PDB、SVG 设计源不进入发布包。框架依赖版发布带 `-p:EnableMsixTooling=true` 以生成/携带 `TongaPilotLauncher.pri`，并校验 `TongaPilotLauncher.dll`、Core/Application DLL、WinUI 原生 DLL、`DWriteCore.dll`、WinUI/resources 与图标文件齐全；自包含版校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查 exe 版本与项目 `<Version>` 一致、`Tonga.dll` 与 `runtime\Tonga.dll` 大小/SHA-256 一致、文件数 ≤4096、展开大小 ≤512 MiB，并拒绝 PDB、SVG、已排除的 AI/ML/Widgets 载荷及保留语言之外的 `.mui`。
+`Tonga.dll` 始终作为外部伴随文件与 `TongaPilotLauncher.exe` 放在同一目录，不会被嵌入单文件 exe。App 直接引用 Windows App SDK 1.8 的 WinUI/DWrite 组件包而不使用元包，发布不携带 AI/ML/Widgets 运行时；WinUI 的 `.mui` 只保留 `en-us`、`zh-CN` 两个目录，PDB、SVG 设计源不进入发布包。lite 使用 `ManagedLauncherAssemblyName=TongaPilotLauncher.Managed` 发布托管主体，带 `-p:EnableMsixTooling=true` 以生成/携带 `TongaPilotLauncher.Managed.pri`，并由 `Build-TongaPilotNativeStartup` 用 MSVC 编译 `src\TongaPilot.Startup\TongaPilot.Startup.cpp` 为根 `TongaPilotLauncher.exe`；校验 `TongaPilotLauncher.Managed.exe/.dll/.deps.json/.runtimeconfig.json/.pri`、Core/Application DLL、WinUI 原生 DLL、`DWriteCore.dll` 与图标文件齐全，且拒绝旧命名文件。full 校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查 exe 版本与项目 `<Version>` 一致、`Tonga.dll` 与 `runtime\Tonga.dll` 大小/SHA-256 一致、文件数 ≤4096、展开大小 ≤512 MiB，并拒绝 PDB、SVG、已排除的 AI/ML/Widgets 载荷及保留语言之外的 `.mui`。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -157,7 +158,7 @@
 
 ### package-release.ps1
 
-读取 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained` 中已生成的发布目录，校验启动器版本、随附 `Tonga.dll` 与发布产物，然后在 `dist\release`（或 `-OutputDirectory` 指定的目录）生成框架依赖版、自包含版的 ZIP、`update-manifest.json` 和 `SHA256SUMS.txt`。脚本不重新构建、不发布，也不修改源码或两个发布目录。
+读取 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained` 中已生成的发布目录，校验启动器版本、随附 `Tonga.dll` 与发布产物，然后在 `dist\release`（或 `-OutputDirectory` 指定的目录）生成 `Tonga-Pilot-<version>-win-x64-lite.zip`、`Tonga-Pilot-<version>-win-x64-full.zip`、`update-manifest.json` 和 `SHA256SUMS.txt`。清单的 `flavor` 仍分别是 `framework-dependent` / `self-contained`，`file` 指向新的 lite/full 文件名。脚本不重新构建、不发布，也不修改源码或两个发布目录。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -182,8 +183,8 @@
 2. 构建 Debug 和 Release；
 3. 在 Debug 和 Release 下运行离线自动化测试；
 4. 在 Debug 和 Release 下各运行一次 UI 冒烟（隔离数据目录，检查 HUD 外壳、启动页/设置页/帮助页、语言、全部功能页 XAML 构造与关闭）；
-5. 清理并发布框架依赖版和自包含版；
-6. 校验两个发布目录的启动器版本、关键 WinUI 文件/布局和 `Tonga.dll` 大小、固定哈希、文件数与展开大小；
+5. 清理并发布 lite 与 full；lite 同时编译原生启动壳；
+6. 校验两个发布目录的启动器版本、lite 原生与托管入口、关键 WinUI 文件/布局和 `Tonga.dll` 大小、固定哈希、文件数与展开大小；
 7. 对两个发布版各运行一次同样的 UI 冒烟；
 8. 清理发布版冒烟可能残留的根 `settings.json`、`launcher.log`（新冒烟自身使用临时隔离目录）。
 
@@ -219,7 +220,7 @@
 
 ### check-environment.ps1
 
-只读检查脚本：输出操作系统/x64、PowerShell 版本、dotnet 路径与版本、可用的 .NET 8+ SDK、.NET Runtime 状态、项目版本、`runtime/Tonga.dll` 的大小与 SHA-256，并对照固定记录校验；还会报告是否检测到 SHA-256 Git 对象格式。缺少 Microsoft.NETCore.App 8+ 或 Git 时给出警告而不是错误，因为仍可构建或发布自包含版；Windows App SDK 1.8 / WinUI 3 运行时在两版中均为 app-local 自包含。运行时文件大小或哈希不符则直接失败。
+只读检查脚本：输出操作系统/x64、PowerShell 版本、dotnet 路径与版本、可用的 .NET 8+ SDK、.NET Runtime 状态、项目版本、`runtime/Tonga.dll` 的大小与 SHA-256，并对照固定记录校验；还会报告是否检测到 SHA-256 Git 对象格式和 Visual Studio/MSVC x64 工具链。缺少 Microsoft.NETCore.App 8+、Git 或 MSVC 时给出警告而不是错误，因为仍可构建或发布 full；Windows App SDK 1.8 / WinUI 3 运行时在两版中均为 app-local 自包含。运行时文件大小或哈希不符则直接失败。
 
 ```powershell
 .\scripts\check-environment.ps1

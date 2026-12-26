@@ -7,8 +7,8 @@
     Reads the two release directories already produced by publish.ps1 or verify.ps1, validates the
     launcher version and bundled Tonga.dll, then writes upload-ready assets to dist\release by default:
 
-      - Tonga-Pilot-<version>-win-x64-framework-dependent.zip
-      - Tonga-Pilot-<version>-win-x64-self-contained.zip
+      - Tonga-Pilot-<version>-win-x64-lite.zip      (framework-dependent)
+      - Tonga-Pilot-<version>-win-x64-full.zip      (self-contained)
       - update-manifest.json
       - SHA256SUMS.txt
 
@@ -247,10 +247,12 @@ function New-TongaPilotReleaseZip {
                 throw "Generated ZIP is missing required file ${required}: $DestinationPath"
             }
         }
-        $hasFrameworkDependentLayout = $names -contains 'TongaPilotLauncher.dll'
+        $hasFrameworkDependentLayout = $names -contains 'TongaPilotLauncher.Managed.dll'
         if ($hasFrameworkDependentLayout) {
             foreach ($required in @(
-                'TongaPilotLauncher.pri',
+                'TongaPilotLauncher.Managed.exe',
+                'TongaPilotLauncher.Managed.pri',
+                'TongaPilotLauncher.Managed.runtimeconfig.json',
                 'TongaPilot.Core.dll',
                 'TongaPilot.Application.dll',
                 'Microsoft.WinUI.dll',
@@ -391,8 +393,10 @@ New-Item -ItemType Directory -Path $releaseOutput -Force | Out-Null
 
 $assets = @()
 foreach ($target in $targets) {
-    $flavor = if ($target.SelfContained) { 'self-contained' } else { 'framework-dependent' }
-    $zipName = "Tonga-Pilot-$version-win-x64-$flavor.zip"
+    # The manifest flavor remains the update-protocol identity. lite/full is
+    # only the public package label.
+    $flavor = $target.UpdateFlavor
+    $zipName = "Tonga-Pilot-$version-win-x64-$($target.ReleaseLabel).zip"
     $zipPath = Join-Path $releaseOutput $zipName
     $sourceDirectory = Join-Path (Join-Path $root 'dist') $target.Name
 

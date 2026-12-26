@@ -14,10 +14,10 @@
 
 1. 校验随附 `runtime\Tonga.dll` 的大小与 SHA-256（9,444,352 字节 / `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`）。
 2. `Invoke-TongaPilotBuild`：`dotnet build TongaPilot.sln -c Debug` 与 `-c Release`（自动附加 SHA-256 Git 仓库的两个 SCM 属性）；预期 0 警告 0 错误。
-3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 各跑一次；Debug/Release 各 91 项通过（81 项既有 Core + 10 项 Application 回归）。
+3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 各跑一次；Debug/Release 各 92 项通过（81 项既有 Core + 11 项 Application 回归，包含无清单时发布页入口仍可用）。
 4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；Debug/Release 各一次，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉，切换另一语言，检查弹出层在输入框下方、原字段仍显示当前值、`Popup.IsOpen` 在关闭后为 false、可再次打开并恢复原语言；另检查单/多变体游戏模式占位切换、所有标题栏按钮位于右侧并采用白字无框样式。
-5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（.NET 框架依赖 + Windows App SDK 自包含多文件）与 `dist\Tonga-Pilot-selfcontained`（.NET 与 Windows App SDK 自包含单文件）。
-6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、Tonga.dll 大小/哈希、框架依赖版必要 WinUI/PRI/deps/runtimeconfig/图标文件、单文件版无外置 app DLL/PRI 且 exe ≥150 MB、文件数 ≤4096、展开大小 ≤512 MiB。
+5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（lite：原生启动壳 + .NET 框架依赖托管主体 + Windows App SDK 自包含多文件）与 `dist\Tonga-Pilot-selfcontained`（full：.NET 与 Windows App SDK 自包含单文件）。lite 的原生启动壳需要 MSVC x64 生成工具，`windows-latest` 已提供；CI 不安装运行时或启动 BFV。
+6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、Tonga.dll 大小/哈希、lite 原生与 `TongaPilotLauncher.Managed.*` 入口及必要 WinUI/PRI/deps/runtimeconfig/图标文件、full 无外置 app DLL/PRI 且 exe ≥150 MB、文件数 ≤4096、展开大小 ≤512 MiB；拒绝 lite 下旧命名托管文件。
 7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
 
 当前完整入口在本机已通过；`verify.ps1` 成功时以退出码 0 结束。
@@ -52,6 +52,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 
 ## 5. 自动检查边界
 
-- 自动验证覆盖离线 Core/Application 单元行为、构建、两种发布布局、产物完整性与 WinUI 窗口/页面 XAML 冒烟；测试替身成功不替代真实游戏端到端验证。
+- 自动验证覆盖离线 Core/Application 单元行为、构建、lite/full 发布布局、lite 原生启动壳的普通启动与退出码透传、产物完整性与 WinUI 窗口/页面 XAML 冒烟；测试替身成功不替代真实游戏端到端验证。
 - 真实 BFV 启动/注入/EAAC 临时改名恢复、真实 RCON、BOT 插件游戏内确认、在线目录/更新源网络访问、双机 LAN、跨显示器真实 DPI 移动与高对比度视觉检查默认不在自动/离线验证内，需要用户明确授权后在真实环境进行。
 - 本机完整验证实际结果见 `docs/development/开发版本更新说明.md` 最新 1.4.0 WinUI 重构记录；正式发布记录在 `docs/releases/`，本次不修改。

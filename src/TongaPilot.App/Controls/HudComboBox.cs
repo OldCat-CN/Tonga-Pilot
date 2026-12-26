@@ -1,3 +1,4 @@
+using System.Reflection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -22,6 +23,7 @@ public sealed class HudComboBox : ComboBox
             if (IsDropDownOpen)
                 SchedulePlacement();
         };
+        LayoutUpdated += (_, _) => EnsurePopupBelow();
     }
 
     protected override void OnApplyTemplate()
@@ -35,7 +37,10 @@ public sealed class HudComboBox : ComboBox
                 continue;
             foreach (var state in group.States)
             {
-                if (state.Name is "Opened" or "Closed")
+                // Keep the Closed storyboard: ComboBox waits for its Completed
+                // callback before it actually closes the popup and restores the
+                // selected value. Only the split-open animation is unwanted.
+                if (state.Name == "Opened")
                     state.Storyboard = null;
             }
         }
@@ -48,25 +53,62 @@ public sealed class HudComboBox : ComboBox
 
     private void PlaceBelow()
     {
-        if (!IsDropDownOpen || GetTemplateChild("Popup") is not Popup popup)
+        if (!IsDropDownOpen || GetTemplateChild("Popup") is not Popup)
             return;
-        var desired = Math.Max(0, ActualHeight) + DropDownGap;
-        if (Math.Abs(popup.VerticalOffset - desired) > 0.01)
-            popup.VerticalOffset = desired;
-        // The stock overlay dropdown hides the closed selection while the
-        // popup is open. Keep it visible now that the popup sits below it.
-        if (GetTemplateChild("ContentPresenter") is UIElement selectedContent)
-        {
-            selectedContent.Opacity = 1;
-            selectedContent.Visibility = Visibility.Visible;
-        }
+        EnsurePopupBelow();
+        ShowSelectedValue();
 
         // ComboBox performs one more placement pass when the popup finishes
         // measuring; apply our offset once more on the next dispatcher turn.
         DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
         {
-            if (IsDropDownOpen && GetTemplateChild("Popup") is Popup latest)
-                latest.VerticalOffset = Math.Max(0, ActualHeight) + DropDownGap;
+            if (IsDropDownOpen && GetTemplateChild("Popup") is Popup)
+            {
+                EnsurePopupBelow();
+                ShowSelectedValue();
+            }
         });
+    }
+
+    private void EnsurePopupBelow()
+    {
+        if (!IsDropDownOpen || GetTemplateChild("Popup") is not Popup popup)
+            return;
+        var desired = Math.Max(0, ActualHeight) + DropDownGap;
+        if (Math.Abs(popup.VerticalOffset - desired) > 0.01)
+            popup.VerticalOffset = desired;
+    }
+
+    private void ShowSelectedValue()
+    {
+        // Stock ComboBox clears the faceplate while the overlay popup is open.
+        // Since our popup sits below the field, mirror the selected display text
+        // back into the presenter so the field never looks empty.
+        if (GetTemplateChild("ContentPresenter") is not ContentPresenter presenter)
+            return;
+        var selectedText = GetSelectedDisplayText();
+        if (presenter.ContentTemplate is not null || !Equals(presenter.Content, selectedText))
+        {
+            presenter.ContentTemplate = null;
+            presenter.Content = selectedText;
+        }
+        presenter.Opacity = 1;
+        presenter.Visibility = Visibility.Visible;
+    }
+
+    private string GetSelectedDisplayText()
+    {
+        var item = SelectedItem;
+        if (item is null)
+            return string.Empty;
+        if (item is ComboBoxItem comboItem)
+            return comboItem.Content?.ToString() ?? string.Empty;
+        if (!string.IsNullOrWhiteSpace(DisplayMemberPath))
+        {
+            var property = item.GetType().GetProperty(DisplayMemberPath, BindingFlags.Public | BindingFlags.Instance);
+            if (property?.GetValue(item) is { } value)
+                return value.ToString() ?? string.Empty;
+        }
+        return item.ToString() ?? string.Empty;
     }
 }

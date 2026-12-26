@@ -525,9 +525,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        LanguageOptions = LauncherLocalization.SupportedLanguages.ToList();
+        // Native language names do not change with the selected UI language.
+        // Keep the same option instances/collection so the global ComboBox
+        // retains its selected item instead of resetting to the first row.
         ThemeOptions = BuildThemeOptions();
-        OnPropertyChanged(nameof(LanguageOptions));
         OnPropertyChanged(nameof(ThemeOptions));
         OnPropertyChanged(nameof(SelectedLanguage));
         OnPropertyChanged(nameof(SelectedTheme));

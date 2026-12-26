@@ -98,6 +98,7 @@ public sealed class HostSettingsViewModel : ObservableObject
     public IReadOnlyList<MapChoice> ModeChoices { get => _modeChoices; private set => SetProperty(ref _modeChoices, value); }
     public IReadOnlyList<MapChoice> MapChoices { get => _mapChoices; private set => SetProperty(ref _mapChoices, value); }
     public IReadOnlyList<RefreshRateChoice> RefreshRateChoices { get => _refreshRateChoices; private set => SetProperty(ref _refreshRateChoices, value); }
+    public bool HasModeVariants => ModeChoices.Count > 1;
 
     public int SelectedGroupIndex
     {
@@ -340,6 +341,7 @@ public sealed class HostSettingsViewModel : ObservableObject
         SelectRefreshRate(tickRate);
         OnPropertyChanged(nameof(GroupChoices));
         OnPropertyChanged(nameof(ModeChoices));
+        OnPropertyChanged(nameof(HasModeVariants));
         OnPropertyChanged(nameof(MapChoices));
         OnPropertyChanged(nameof(RefreshRateChoices));
     }
@@ -373,6 +375,7 @@ public sealed class HostSettingsViewModel : ObservableObject
             _selectedModeIndex = Math.Clamp(preferredIndex, 0, Math.Max(0, ModeChoices.Count - 1));
             RebuildMaps(null);
             OnPropertyChanged(nameof(ModeChoices));
+            OnPropertyChanged(nameof(HasModeVariants));
             OnPropertyChanged(nameof(MapChoices));
             OnPropertyChanged(nameof(SelectedModeIndex));
             OnPropertyChanged(nameof(SelectedMapIndex));
@@ -443,6 +446,7 @@ public sealed class HostSettingsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(SelectedGroupIndex));
         OnPropertyChanged(nameof(SelectedModeIndex));
+        OnPropertyChanged(nameof(HasModeVariants));
         OnPropertyChanged(nameof(SelectedMapIndex));
         OnPropertyChanged(nameof(SelectedRefreshRateIndex));
         OnPropertyChanged(nameof(Mode));

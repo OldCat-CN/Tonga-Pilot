@@ -15,7 +15,7 @@
 1. 校验随附 `runtime\Tonga.dll` 的大小与 SHA-256（9,444,352 字节 / `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`）。
 2. `Invoke-TongaPilotBuild`：`dotnet build TongaPilot.sln -c Debug` 与 `-c Release`（自动附加 SHA-256 Git 仓库的两个 SCM 属性）；预期 0 警告 0 错误。
 3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 各跑一次；Debug/Release 各 91 项通过（81 项既有 Core + 10 项 Application 回归）。
-4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；Debug/Release 各一次，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉检查弹出层在输入框下方且关闭态选中值保持可见、所有标题栏按钮位于右侧并采用白字无框样式。
+4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；Debug/Release 各一次，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉，切换另一语言，检查弹出层在输入框下方、原字段仍显示当前值、`Popup.IsOpen` 在关闭后为 false、可再次打开并恢复原语言；另检查单/多变体游戏模式占位切换、所有标题栏按钮位于右侧并采用白字无框样式。
 5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（.NET 框架依赖 + Windows App SDK 自包含多文件）与 `dist\Tonga-Pilot-selfcontained`（.NET 与 Windows App SDK 自包含单文件）。
 6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、Tonga.dll 大小/哈希、框架依赖版必要 WinUI/PRI/deps/runtimeconfig/图标文件、单文件版无外置 app DLL/PRI 且 exe ≥150 MB、文件数 ≤4096、展开大小 ≤512 MiB。
 7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。

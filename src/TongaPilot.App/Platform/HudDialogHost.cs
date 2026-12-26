@@ -57,7 +57,7 @@ internal sealed class HudDialogHost : Grid
             UserMessageKind.Warning => "TongaWarningBrush",
             _ => "TongaAccentBrush"
         };
-        await PresentAsync(title, message, 620, new[]
+        await PresentAsync(title, message, 500, new[]
         {
             new ButtonSpec(LauncherLocalization.T("确定"), HudDialogChoice.Close, true, false)
         }, 0, accent, allowClose: true);
@@ -70,7 +70,7 @@ internal sealed class HudDialogHost : Grid
             new ButtonSpec(confirmText, HudDialogChoice.Primary, !dangerous, dangerous),
             new ButtonSpec(cancelText, HudDialogChoice.Close, false, false)
         };
-        var result = await PresentAsync(title, message, 620, buttons,
+        var result = await PresentAsync(title, message, 500, buttons,
             defaultIndex: dangerous ? 1 : 0,
             accentKey: dangerous ? "TongaWarningBrush" : "TongaAccentBrush",
             allowClose: true);
@@ -86,7 +86,7 @@ internal sealed class HudDialogHost : Grid
         for (var i = 0; i < options.Count; i++)
             buttons[i] = new ButtonSpec(options[i], choices[i], i == 0, false);
         var defaultIndex = options.Count >= 2 ? options.Count - 1 : 0;
-        var result = await PresentAsync(title, message, 620, buttons, defaultIndex,
+        var result = await PresentAsync(title, message, 500, buttons, defaultIndex,
             "TongaAccentBrush", allowClose: true);
         return result switch
         {
@@ -121,7 +121,7 @@ internal sealed class HudDialogHost : Grid
             new ButtonSpec(LauncherLocalization.T("取消"), HudDialogChoice.Close, false, false)
         };
         var dialogInput = input;
-        var result = await PresentAsync(title, message, 480, buttons, defaultIndex: 0,
+        var result = await PresentAsync(title, message, 440, buttons, defaultIndex: 0,
             "TongaAccentBrush", allowClose: true, extra: input, secondaryMessage: true,
             maxMessageHeight: 220, focusControl: dialogInput, selectAllInput: true);
         if (result != HudDialogChoice.Primary)
@@ -131,7 +131,7 @@ internal sealed class HudDialogHost : Grid
 
     public async Task<T> RunProgressAsync<T>(string title, string message, Func<Task<T>> work)
     {
-        var showTask = PresentAsync(title, message, 540, Array.Empty<ButtonSpec>(), defaultIndex: -1,
+        var showTask = PresentAsync(title, message, 360, Array.Empty<ButtonSpec>(), defaultIndex: -1,
             "TongaAccentBrush", allowClose: false, centered: true, progress: true);
         try
         {
@@ -265,28 +265,56 @@ internal sealed class HudDialogHost : Grid
             Content = messageBlock,
             HorizontalAlignment = centered ? HorizontalAlignment.Center : HorizontalAlignment.Stretch
         };
-        body.Children.Add(messageHost);
-        if (extra is not null)
-            body.Children.Add(extra);
         if (progress)
         {
-            body.Children.Add(new ProgressRing
+            body.Spacing = 10;
+            body.Margin = new Thickness(8, 10, 8, 10);
+            var progressRow = new Grid { ColumnSpacing = 14 };
+            progressRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+            progressRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            progressRow.Children.Add(new ProgressRing
             {
                 IsActive = true,
-                Width = 32,
-                Height = 32,
+                Width = 28,
+                Height = 28,
                 Foreground = accent,
                 HorizontalAlignment = HorizontalAlignment.Center
             });
-            body.Children.Add(new ProgressBar
+            messageBlock.TextAlignment = TextAlignment.Left;
+            messageBlock.HorizontalAlignment = HorizontalAlignment.Stretch;
+            messageHost.HorizontalAlignment = HorizontalAlignment.Stretch;
+            messageHost.MaxHeight = Math.Min(maxMessageHeight, 160);
+            Grid.SetColumn(messageHost, 1);
+            progressRow.Children.Add(messageHost);
+            body.Children.Add(progressRow);
+            var barWidth = Math.Max(200, width - 80);
+            var barHost = new Grid
+            {
+                Width = barWidth,
+                Height = 4,
+                HorizontalAlignment = HorizontalAlignment.Center
+            };
+            barHost.Children.Add(new Border
+            {
+                Height = 4,
+                Background = new SolidColorBrush(Color.FromArgb(96, 0, 166, 191))
+            });
+            barHost.Children.Add(new ProgressBar
             {
                 IsIndeterminate = true,
-                Height = 6,
-                Width = Math.Max(240, width - 80),
+                Height = 4,
+                Width = barWidth,
                 Foreground = accent,
-                Background = Brush("TongaInputSurfaceBrush"),
+                Background = new SolidColorBrush(Colors.Transparent),
                 HorizontalAlignment = HorizontalAlignment.Center
             });
+            body.Children.Add(barHost);
+        }
+        else
+        {
+            body.Children.Add(messageHost);
+            if (extra is not null)
+                body.Children.Add(extra);
         }
 
         Control? defaultFocus = focusControl;

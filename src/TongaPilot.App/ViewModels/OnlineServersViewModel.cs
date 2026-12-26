@@ -615,6 +615,7 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
             new FilterChoice("proxy", T("代理"))
         };
         OnPropertyChanged(nameof(Statuses));
+        OnPropertyChanged(nameof(SelectedStatusIndex));
         RebuildFilterChoices();
         OnPropertyChanged(nameof(DirectoryStatusText));
         if (_loaded)

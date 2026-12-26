@@ -487,15 +487,53 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
             }
             LanguageCombo.IsDropDownOpen = true;
-            await Task.Delay(120);
+            await Task.Delay(160);
             var languagePopup = FindVisualDescendant<Microsoft.UI.Xaml.Controls.Primitives.Popup>(LanguageCombo);
-            var languageField = FindVisualDescendantByName<FrameworkElement>(LanguageCombo, "ContentPresenter");
-            if (languagePopup is null || languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
+            var languageField = FindVisualDescendantByName<ContentPresenter>(LanguageCombo, "ContentPresenter");
+            if (languagePopup is null || !languagePopup.IsOpen ||
+                languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
                 languageField is null || languageField.Visibility != Visibility.Visible ||
-                languageField.Opacity < 0.99 || languageField.ActualWidth <= 0)
-                throw new InvalidOperationException("The HUD ComboBox popup must open below the field and keep the selected value visible.");
-            LanguageCombo.IsDropDownOpen = false;
+                languageField.Opacity < 0.99 || languageField.ActualWidth <= 0 ||
+                languageField.Content?.ToString() != LanguageCombo.SelectedItem?.ToString())
+                throw new InvalidOperationException(
+                    "The HUD ComboBox popup must open below the field and keep the selected value visible. " +
+                    $"open={languagePopup?.IsOpen} offset={languagePopup?.VerticalOffset} " +
+                    $"visibility={languageField?.Visibility} opacity={languageField?.Opacity} width={languageField?.ActualWidth} " +
+                    $"content='{languageField?.Content}' selected='{LanguageCombo.SelectedItem}'.");
+            var originalLanguageIndex = LanguageCombo.SelectedIndex;
+            var alternateLanguageIndex = (originalLanguageIndex + 1) % ViewModel.LanguageOptions.Count;
+            var originalOption = ViewModel.LanguageOptions[originalLanguageIndex];
+            var alternateOption = ViewModel.LanguageOptions[alternateLanguageIndex];
+            LanguageCombo.SelectedIndex = alternateLanguageIndex;
             await Task.Delay(80);
+            LanguageCombo.IsDropDownOpen = false;
+            await Task.Delay(450);
+            if (LanguageCombo.IsDropDownOpen || languagePopup.IsOpen)
+                throw new InvalidOperationException("The HUD ComboBox popup did not close after selecting another item.");
+            if (LanguageCombo.SelectedIndex != alternateLanguageIndex ||
+                ViewModel.SelectedLanguage?.Code != alternateOption.Code ||
+                languageField?.Content?.ToString() != alternateOption.ToString())
+                throw new InvalidOperationException(
+                    "The HUD ComboBox did not apply and display the selected item after closing. " +
+                    $"index={LanguageCombo.SelectedIndex}/{alternateLanguageIndex} " +
+                    $"language={ViewModel.SelectedLanguage?.Code}/{alternateOption.Code} " +
+                    $"content='{languageField?.Content}' expected='{alternateOption}'.");
+            LanguageCombo.IsDropDownOpen = true;
+            await Task.Delay(160);
+            if (!LanguageCombo.IsDropDownOpen || !languagePopup.IsOpen ||
+                languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
+                languageField?.Content?.ToString() != alternateOption.ToString())
+                throw new InvalidOperationException("The HUD ComboBox must reopen and keep its new selected value after a selection.");
+            LanguageCombo.IsDropDownOpen = false;
+            await Task.Delay(450);
+            if (LanguageCombo.IsDropDownOpen || languagePopup.IsOpen)
+                throw new InvalidOperationException("The HUD ComboBox popup did not close on the second attempt.");
+            LanguageCombo.SelectedIndex = originalLanguageIndex;
+            await Task.Delay(160);
+            if (LanguageCombo.SelectedIndex != originalLanguageIndex ||
+                ViewModel.SelectedLanguage?.Code != originalOption.Code ||
+                languageField?.Content?.ToString() != originalOption.ToString())
+                throw new InvalidOperationException("The HUD ComboBox did not switch back to its original selection.");
             // Language switch must be immediate and must not reconstruct pages
             // or discard an in-progress draft held by a page view model.
             var originalLanguage = LauncherLocalization.CurrentLanguage;
@@ -545,6 +583,34 @@ public sealed partial class MainWindow : Window
                 featurePageCount++;
             }
             _context.Log.Info($"UI smoke test constructed {featurePageCount} feature page views without unlocking or navigating to them.");
+
+            if (ViewModel.Pages.OfType<LanHostViewModel>().FirstOrDefault() is { } hostSmoke)
+            {
+                var host = hostSmoke.Host;
+                var originalMode = host.Mode;
+                var originalMap = host.Level;
+                var originalGroup = host.SelectedGroupIndex;
+                var singleGroup = -1;
+                var multiGroup = -1;
+                for (var index = 0; index < BattlefieldModeCatalog.Groups.Count; index++)
+                {
+                    if (BattlefieldModeCatalog.Groups[index].Modes.Count == 1)
+                        singleGroup = singleGroup < 0 ? index : singleGroup;
+                    else
+                        multiGroup = multiGroup < 0 ? index : multiGroup;
+                }
+                if (singleGroup < 0 || multiGroup < 0)
+                    throw new InvalidOperationException("The game-mode placeholder smoke check needs both single- and multi-variant groups.");
+                host.SelectedGroupIndex = multiGroup;
+                if (!host.HasModeVariants || host.ModeChoices.Count <= 1)
+                    throw new InvalidOperationException("A multi-variant game mode must keep its secondary selector visible.");
+                host.SelectedGroupIndex = singleGroup;
+                if (host.HasModeVariants || host.ModeChoices.Count != 1)
+                    throw new InvalidOperationException("A single-variant game mode must show the dash placeholder instead of a duplicate selector.");
+                host.SelectModeAndMap(originalMode, originalMap);
+                if (host.SelectedGroupIndex != originalGroup || host.Mode != originalMode || host.Level != originalMap)
+                    throw new InvalidOperationException("The game-mode placeholder smoke check did not restore the original selection.");
+            }
 
             if (_launch.SmokeDpiTransition)
             {

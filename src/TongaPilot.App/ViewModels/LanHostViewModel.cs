@@ -407,6 +407,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 choice.Adapter.InterfaceIndex == selected.InterfaceIndex &&
                 choice.Adapter.Address.Equals(selected.Address));
         }
+        OnPropertyChanged(nameof(SelectedAdapterIndex));
         RaiseInteractiveState();
     }
 

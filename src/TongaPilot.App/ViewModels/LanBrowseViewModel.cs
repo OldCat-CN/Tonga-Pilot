@@ -494,6 +494,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
             SelectedAdapterIndex = rebuilt.FindIndex(choice =>
                 choice.Adapter.InterfaceIndex == selected.InterfaceIndex &&
                 choice.Adapter.Address.Equals(selected.Address));
+        OnPropertyChanged(nameof(SelectedAdapterIndex));
         if (_rooms.Count > 0)
         {
             var currentRooms = _rooms;

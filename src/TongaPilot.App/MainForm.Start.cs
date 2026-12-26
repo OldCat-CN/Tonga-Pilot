@@ -1218,6 +1218,7 @@ public sealed partial class MainForm
 
         var rcon = _rcon;
         _rcon = null;
+        MarkRuntimeSessionEndedSilently();
         if (rcon is not null)
         {
             try { await rcon.DisposeAsync(); } catch { }
@@ -1381,6 +1382,8 @@ public sealed partial class MainForm
 
             var rcon = _rcon;
             _rcon = null;
+            MarkRuntimeSessionEndedSilently();
+            SuppressTrackedGameExitNotice();
             if (rcon is not null)
             {
                 try { await rcon.DisposeAsync(); } catch { }
@@ -1399,7 +1402,7 @@ public sealed partial class MainForm
 
             LogBackgroundCleanupResult(result);
             _startupCleanupSuggested = !result.Succeeded;
-            UpdateStartPageState();
+            UpdateStatusLabels();
             if (result.Succeeded)
             {
                 if (result.HadTargets)
@@ -1429,6 +1432,7 @@ public sealed partial class MainForm
             if (gateHeld)
                 _runtimeGate.Release();
             _backgroundCleanupRunning = false;
+            RestoreTrackedGameExitNoticeIfAlive();
             if (!_closing && !IsDisposed)
             {
                 if (!_botPluginOperationRunning)

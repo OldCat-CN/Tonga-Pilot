@@ -224,6 +224,9 @@ public sealed partial class MainForm
                 return true;
             }
 
+            // A new launch/attach attempt starts a new user-visible session;
+            // do not let an old control-loss classification pop up over it.
+            MarkRuntimeSessionEndedSilently();
             _startGameButton.Enabled = false;
             SetStartPageStatus("正在检查 BFV、Tonga.dll 与 EAAC 状态...");
             _log.Info("Starting/attaching the TONGA runtime...");
@@ -330,7 +333,7 @@ public sealed partial class MainForm
 
                     waitForLaunchedGame = true;
                     process = null;
-                    _game = null;
+                    SetTrackedGame(null);
                     BeginLaunchProgress(
                         LaunchProgressStage.WaitingForSteam,
                         _pendingLaunch.RequestedAtUtc ?? DateTime.UtcNow);
@@ -355,7 +358,7 @@ public sealed partial class MainForm
             }
             else
             {
-                _game = process;
+                SetTrackedGame(process);
             }
 
             if (waitForLaunchedGame)
@@ -367,7 +370,7 @@ public sealed partial class MainForm
                 {
                     var launchInjection = await WaitForLaunchedGameInjectionAsync(waitCts.Token);
                     process = launchInjection.Process;
-                    _game = process;
+                    SetTrackedGame(process);
 
                     if (launchInjection.Canceled || _closing)
                     {
@@ -998,6 +1001,7 @@ public sealed partial class MainForm
         {
             var old = _rcon;
             _rcon = null;
+            MarkRuntimeSessionEndedSilently();
             Volatile.Write(ref _runtimeSettings, null);
             Volatile.Write(ref _runtimeConsoleFeedback, null);
             try { await old.DisposeAsync(); } catch { }
@@ -1026,6 +1030,7 @@ public sealed partial class MainForm
                     LogRconReceivedMessage(message);
                 });
             _rcon = rcon;
+            BeginRuntimeSession();
             rcon.Notice += notice =>
             {
                 if (!_closing)
@@ -1037,16 +1042,7 @@ public sealed partial class MainForm
                     return;
                 PostToUi(() =>
                 {
-                    if (!ReferenceEquals(_rcon, rcon))
-                        return;
-                    _rcon = null;
-                    Volatile.Write(ref _runtimeSettings, null);
-                    Volatile.Write(ref _runtimeConsoleFeedback, null);
-                    _log.Warn("RCON connection closed: " + reason);
-                    RestoreEaac("RCON disconnected", showError: false);
-                    SetFeatureUi(false);
-                    UpdateStatusLabels();
-                    _ = rcon.DisposeAsync();
+                    HandleRconDisconnected(rcon, reason);
                 });
             };
 

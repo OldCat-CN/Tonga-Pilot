@@ -55,6 +55,10 @@
 
 “帮助”链接、“语言”标签和语言下拉框位于同一个单行 `TableLayoutPanel`，每个子控件使用 `CenterRowControl` 垂直居中；不要使用 `FlowLayoutPanel` + `CenterFlowChildren`，短文本在组合框旁边会偏高，与左侧状态文字不在同一中线。
 
+“游戏”状态不能只依赖配置绑定、RCON 事件或启动流程结束时重算：外壳对已跟踪的 BFV 和状态栏 fallback 显示的外部 BFV 使用进程退出事件，并以 1 秒 UI 线程 watchdog 仅检查已持有进程句柄的 `HasExited`。watchdog 不调用完整 `UpdateStatusLabels()`、不周期性枚举 BFV 或探测模块；发现退出后仍由原有 `UpdateStatusLabels()` 统一刷新标签和启动页状态。
+
+已跟踪的 BFV 退出时，启动器断开仍存在的 RCON、恢复 EAAC、重新锁定功能页并选中启动页；当前连接会话尚未提示过时显示一次“游戏已退出”确认框。RCON 意外断开时立即回启动页，若已跟踪的 BFV 仍存活则短暂等待其退出事件归类：先退出时显示“游戏已退出”，否则显示“控制连接已断开”；一次会话只弹一个“确定”提示。手动断开 RCON、返回启动页、清理后台进程和退出启动器主动关闭游戏不显示这些提示。fallback 发现的外部 BFV 只自动刷新状态，不弹确认框，也不改变启动器退出时只关闭已跟踪 BFV 的规则。
+
 ## 3. 启动页与功能门禁
 
 ### 3.1 启动页
@@ -229,7 +233,7 @@
 
 - 与在线房间设置共用 `HostSettingsEditor` 控件组，但页面状态独立；UseProxy 选项在此页隐藏，房间默认值来自启动器房间 profile，规则值来自启动器规则 profile。0.17.1 起页面同样采用左侧约 54%、右侧约 46% 的左右布局。
 - 额外字段仅有 `局域网网卡`；不再有独立“局域网显示名称”。唯一服务器名称既作为 TONGA 服务器名，也作为 LL1 局域网目录标签，创建前要求 1–32 个字符且不含控制字符或首尾空格。
-- 0.25.8 起网卡列表不再在页面构造时同步枚举，首次进入页面后在后台线程读取网卡并禁用相关操作，完成后恢复选择；页面隐藏期间完成的读取不会自动开始广播。
+- 0.25.8 起网卡列表不再在页面构造时同步枚举，首次进入页面后在后台线程读取网卡并禁用相关操作，完成后恢复选择，状态栏从“正在读取局域网网卡...”恢复为读取前的提示（没有可用网卡时显示未找到提示）；页面隐藏期间完成的读取不会自动开始广播。
 - 创建页只保留 `创建局域网对战`。查房码复制统一位于开服后的局域网房间控制页，页面返回使用顶部公共导航，结束房间使用顶部“关闭房间”。
 - 创建前校验参数、网卡、UseProxy 和运行时 LAN 标记；确认后写入 `lan-mode.bin`（host），启动本地目录广播并发送 RCON `server`。成功后写入中立 `LanRoomSession` 快照并自动进入“局域网房间控制”页；顶部切换为“关闭房间”，不显示“返回启动页”。
 - 未创建房间时使用顶部导航。活动房间由控制页管理，顶部“关闭房间”执行完整的断开与广播清理流程。返回启动页、控制断开、BFV 退出、关闭启动器和门禁锁定仍清理广播与 LAN 会话文件。
@@ -387,6 +391,7 @@
 | [LauncherVersion.cs](../src/TongaPilot.App/LauncherVersion.cs) | 从程序集元数据读取启动器版本号和发布 flavor，供启动页、状态栏和更新流程共用 |
 | [AppIcon.cs](../src/TongaPilot.App/AppIcon.cs) | 从内嵌 ICO 资源加载图标，设置主窗口和 HUD 弹窗的窗口图标 |
 | [MainForm.Runtime.cs](../src/TongaPilot.App/MainForm.Runtime.cs) | 启动/附加、路径确认、等待/注入、端口发现、RCON |
+| [MainForm.RuntimeStatus.cs](../src/TongaPilot.App/MainForm.RuntimeStatus.cs) | BFV 退出事件与 watchdog、状态栏进程刷新、控制断线/游戏退出确认及回启动页 |
 | [MainForm.Settings.cs](../src/TongaPilot.App/MainForm.Settings.cs) | 设置字段、启动器更新仓库/自动检查、语言选择、DLL 哈希缓存、诊断、路径/日志打开 |
 | [AppPage.cs](../src/TongaPilot.App/AppPage.cs)、[AppPageRegistry.cs](../src/TongaPilot.App/AppPageRegistry.cs)、[PageCatalog.cs](../src/TongaPilot.App/PageCatalog.cs) | 页面契约、生命周期/注册表、页面组装 |
 | [ILauncherHost.cs](../src/TongaPilot.App/ILauncherHost.cs)、[PageIds.cs](../src/TongaPilot.App/PageIds.cs)、[PageContracts.cs](../src/TongaPilot.App/PageContracts.cs) | 页面共享接口、页面 id、链接/目录契约 |

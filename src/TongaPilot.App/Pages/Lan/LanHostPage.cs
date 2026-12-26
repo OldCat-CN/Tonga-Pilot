@@ -14,8 +14,11 @@ namespace TongaPilot;
 /// </summary>
 internal sealed class LanHostPage : AppPage
 {
+    private const string AdapterLoadingStatusSource = "正在读取局域网网卡...";
+
     private HostSettingsEditor _editor = null!;
     private ServerSettingsPanel _serverSettings = null!;
+    private readonly Func<IReadOnlyList<LanNetworkAdapter>> _discoverAdapters;
     private ComboBox _adapterCombo = null!;
     private Button _refreshAdaptersButton = null!;
     private Button _createButton = null!;
@@ -30,9 +33,14 @@ internal sealed class LanHostPage : AppPage
     private object?[] _statusArgs = Array.Empty<object?>();
     private bool _languageDirty;
 
-    public LanHostPage(ILauncherHost host)
+    public LanHostPage(ILauncherHost host) : this(host, LanNetworkAdapter.Discover)
+    {
+    }
+
+    internal LanHostPage(ILauncherHost host, Func<IReadOnlyList<LanNetworkAdapter>> discoverAdapters)
         : base(PageIds.LanSetup, "局域网房间设置", host)
     {
+        _discoverAdapters = discoverAdapters ?? throw new ArgumentNullException(nameof(discoverAdapters));
         View.AutoScroll = false;
         BuildUi();
         _lifecycleTimer.Tick += (_, _) => OnLanLifecycleTick();
@@ -312,7 +320,7 @@ internal sealed class LanHostPage : AppPage
         var previous = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
         var previousStatusSource = _statusSource;
         var previousStatusArgs = _statusArgs;
-        SetStatus("正在读取局域网网卡...");
+        SetStatus(AdapterLoadingStatusSource);
         UpdateButtons();
 
         IReadOnlyList<LanNetworkAdapter> discovered;
@@ -320,7 +328,7 @@ internal sealed class LanHostPage : AppPage
         {
             // Enumerate off the UI thread; the page stays responsive while
             // NetworkInterface reads adapter state.
-            discovered = await Task.Run(LanNetworkAdapter.Discover);
+            discovered = await Task.Run(_discoverAdapters);
         }
         catch (Exception ex)
         {
@@ -366,7 +374,7 @@ internal sealed class LanHostPage : AppPage
         _adaptersLoaded = true;
         if (_adapterCombo.Items.Count == 0)
             SetStatus("未找到可用的私有 IPv4 网卡。");
-        else if (_statusSource == "正在读取局域网网卡。")
+        else if (_statusSource == AdapterLoadingStatusSource)
             SetStatus(previousStatusSource, previousStatusArgs);
         UpdateButtons();
     }

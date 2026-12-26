@@ -71,6 +71,7 @@ internal static partial class Program
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
+        await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("BFV kit mapping and existing profile compatibility", ServerSettingsKitMapping);
@@ -745,6 +746,16 @@ internal static partial class Program
                   LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==
                   "Steam and the EAAC service will not be ended.",
                 "background process cleanup text was not translated");
+            Check(LauncherLocalization.T("关闭游戏并退出？") == "Close Game and Exit?" &&
+                  LauncherLocalization.T("确认关闭") == "Close Game and Exit" &&
+                  LauncherLocalization.T("正在关闭游戏…") == "Closing the game..." &&
+                  LauncherLocalization.T("无法关闭游戏") == "Could Not Close the Game",
+                "launcher exit confirmation text was not translated");
+            Check(LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "关闭启动器将同时关闭正在运行的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
+                      "如果游戏没有及时响应关闭，将被强制结束。不会结束 Steam 或 EAAC 服务。\n\n" +
+                      "是否关闭游戏并退出启动器？"),
+                "launcher exit confirmation body was not translated");
             Check(LauncherLocalization.T(
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
                   "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",

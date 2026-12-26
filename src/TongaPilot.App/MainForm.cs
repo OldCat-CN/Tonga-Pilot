@@ -1558,10 +1558,52 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (!_launcherUpdateApplying && _shellInitialized && !_closing && !_pages.ConfirmClose())
+        if (_closing)
+            return;
+        if (_exitGameShutdownInProgress)
         {
             e.Cancel = true;
             return;
+        }
+
+        var closeTrackedGame = false;
+        if (!_launcherUpdateApplying && !_exitConfirmationPassed && _shellInitialized)
+        {
+            if (!_uiSmokeTest &&
+                e.CloseReason == CloseReason.UserClosing &&
+                HasRunningTrackedGame())
+            {
+                if (!ExitGameDialog.Confirm(this))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                closeTrackedGame = true;
+            }
+
+            if (!_pages.ConfirmClose())
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+
+        if (closeTrackedGame)
+        {
+            e.Cancel = true;
+            _exitGameShutdownInProgress = true;
+            try
+            {
+                BeginInvoke(new Action(() => _ = ShutdownTrackedGameAndCloseAsync()));
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                // The window is already going away; do not leave the close stuck.
+                _exitGameShutdownInProgress = false;
+                e.Cancel = false;
+            }
         }
 
         _closing = true;

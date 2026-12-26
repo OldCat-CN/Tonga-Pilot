@@ -824,6 +824,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         {
             VerifyBotPluginStatusCardCaptions();
             VerifyRoomControlActions();
+            VerifyServerListColumnLayout();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)

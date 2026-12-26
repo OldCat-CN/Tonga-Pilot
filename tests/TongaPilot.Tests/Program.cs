@@ -748,6 +748,10 @@ internal static partial class Program
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
                   "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",
                 "control-closed status text was not translated");
+            Check(LauncherLocalization.T("重新同步队伍") == "Resync Teams" &&
+                  LauncherLocalization.T("已清除旧队伍信息，正在等待运行时同步当前队伍。") ==
+                  "Old team assignments were cleared; waiting for the runtime to synchronize the current teams.",
+                "team resynchronization text was not translated");
             Check(LauncherLocalization.EnglishTranslations.ContainsKey(
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 本地控制连接已关闭。\n\n" +
                       "关闭启动器或断开控制连接会使最后一个控制连接断开；TONGA 随后停止本地控制监听。" +
@@ -1116,6 +1120,26 @@ internal static partial class Program
         })), "removeplayer must remove the matching player");
         Check(roster.Snapshot().Select(player => player.Name).SequenceEqual(new[] { "Bob" }),
             "removeplayer removed the wrong player");
+
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "switchteam",
+            ["m_Name"] = "Bob",
+            ["m_TeamId"] = 1
+        })), "the remaining player must receive a team before resync testing");
+        Check(roster.ClearTeamAssignments(), "manual team resync must invalidate a cached team assignment");
+        var bob = roster.Snapshot().Single();
+        Check(bob.TeamId is null && bob.Latency == "45" && roster.LastUpdateUtc is not null,
+            "team resync must keep player rows, statistics and the observed timestamp");
+        Check(!roster.ClearTeamAssignments(), "a second team resync without assignments must report no change");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "switchteam",
+            ["m_Name"] = "bob",
+            ["m_TeamId"] = 2
+        })), "a switchteam push after resync must restore the team");
+        Check(roster.Snapshot().Single().TeamId == 2,
+            "a switchteam push after resync did not restore the current team");
 
         Check(roster.Apply(new RconMessage(new JsonObject
         {

@@ -46,6 +46,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Room and server settings**: Supports creating online and LAN rooms and configuring 49 native room settings for Battlefield V community games.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Map rotation**: Supports configuring map rotation.
+- **Room team synchronization**: Player teams refresh automatically with runtime state in the next round; use “Resync Teams” in Room Control to clear old team assignments and wait for the runtime to repopulate them.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, as well as custom code repositories.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
@@ -74,7 +75,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. When the host starts the map, the bundled runtime applies the supported room rules before the game builds its initial settings batch. Select maps and game modes from the drop-down lists.
    - Click a room in the online room list to view details and join or spectate.
    - In the LAN room list, select a room to view its details and confirm joining; after joining you stay on the detail page and can leave the room or open Console from the top bar.
-   - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page;
+   - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page. Player teams refresh automatically with the round and runtime state; if old teams are still shown, click “Resync Teams” and wait for the runtime to push the current teams.
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
 5. **Update the launcher**: The update card on the right side of the Start page automatically checks for the latest Release according to the setting; you can also click “Check for updates”. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu or close the launcher; either action disconnects and restores the anti-cheat file.

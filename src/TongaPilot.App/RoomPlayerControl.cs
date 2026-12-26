@@ -40,6 +40,7 @@ internal sealed class RoomPlayerControl : UserControl
     private UiTextBox _reasonBox = null!;
     private Button _switchButton = null!;
     private Button _kickButton = null!;
+    private Button _resyncButton = null!;
     private Button _removeBotButton = null!;
     private Button _addBotButton = null!;
     private bool _busy;
@@ -144,7 +145,7 @@ internal sealed class RoomPlayerControl : UserControl
 
         _hintLabel = new Label
         {
-            Text = "玩家状态来自运行时推送；换边与踢出会立即影响当前房间。",
+            Text = "玩家队伍随运行时状态自动同步；换边与踢出会立即影响当前房间。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
@@ -200,12 +201,15 @@ internal sealed class RoomPlayerControl : UserControl
         _switchButton.Click += async (_, _) => await SendPlayerActionAsync(PlayerAction.SwitchTeam);
         _kickButton = UiFactory.MakeSmallButton("踢出玩家");
         _kickButton.Click += async (_, _) => await SendPlayerActionAsync(PlayerAction.Kick);
+        _resyncButton = UiFactory.MakeSmallButton("重新同步队伍");
+        _resyncButton.Click += (_, _) => ResyncTeams();
         _removeBotButton = UiFactory.MakeSmallButton("移除 Bot");
         _removeBotButton.Click += async (_, _) => await RemoveBotAsync();
         _addBotButton = UiFactory.MakeSmallButton("新增 Bot");
         _addBotButton.Click += async (_, _) => await AddBotsAsync();
         actions.Controls.Add(_switchButton);
         actions.Controls.Add(_kickButton);
+        actions.Controls.Add(_resyncButton);
         actions.Controls.Add(_removeBotButton);
         actions.Controls.Add(_addBotButton);
         UiTheme.CenterFlowChildren(actions);
@@ -383,7 +387,7 @@ internal sealed class RoomPlayerControl : UserControl
             ? Loc.T("尚未收到运行时推送的玩家状态。")
             : unknown > 0
                 ? Loc.F("玩家状态来自运行时推送；仍有 {0} 名玩家未收到队伍信息。", unknown)
-                : Loc.T("玩家状态来自运行时推送；换边与踢出会立即影响当前房间。");
+                : Loc.T("玩家队伍随运行时状态自动同步；换边与踢出会立即影响当前房间。");
         UpdateActionButtons();
     }
 
@@ -537,11 +541,29 @@ internal sealed class RoomPlayerControl : UserControl
         _switchButton.Enabled = hasPlayer;
         _kickButton.Enabled = hasPlayer;
         _reasonBox.Enabled = hasPlayer;
+        var hasRoom = _host.RoomSession.Current is not null || _host.LanSession.Current is not null;
+        _resyncButton.Enabled = !_busy && _host.IsFeatureUiShown && _host.IsRconAuthenticated && hasRoom;
         var canManageBots = !_busy && _host.IsFeatureUiShown && _host.IsRconAuthenticated &&
-            (_host.RoomSession.Current is not null || _host.LanSession.Current is not null) &&
+            hasRoom &&
             !string.IsNullOrWhiteSpace(BotInstanceDirectory());
         _removeBotButton.Enabled = canManageBots;
         _addBotButton.Enabled = canManageBots;
+    }
+
+    private void ResyncTeams()
+    {
+        if (_busy)
+            return;
+
+        var hadTeamAssignments = _host.RoomRoster.ClearTeamAssignments();
+        _host.Log.Info(hadTeamAssignments
+            ? "Room player teams invalidated for runtime resynchronization."
+            : "Room player team resynchronization requested without cached assignments.");
+        SetStatus(hadTeamAssignments
+            ? "已清除旧队伍信息，正在等待运行时同步当前队伍。"
+            : "当前没有缓存的队伍信息，正在等待运行时推送。");
+        _lastRosterSignature = string.Empty;
+        UpdateRoster();
     }
 
     private string BotInstanceDirectory()

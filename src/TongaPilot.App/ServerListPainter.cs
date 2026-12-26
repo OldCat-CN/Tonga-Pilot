@@ -49,20 +49,24 @@ internal static class ServerListPainter
         var latencyWidth = (int)Math.Round(LatencyColumnLogicalWidth * scale);
         var natWidth = (int)Math.Round(NatColumnLogicalWidth * scale);
         var minimumRoomWidth = (int)Math.Round(MinRoomColumnLogicalWidth * scale);
+        // UiTheme appends an empty header filler column to every details list.
+        // It is not a data column: counting it would make the five-column LAN
+        // list look like it has a NAT column and reserve one at the right edge.
+        var dataColumnCount = UiTheme.GetListViewDataColumnCount(list);
         var fixedWidth = mapWidth + statusWidth + playersWidth;
         var widths = new List<int> { 0, mapWidth, statusWidth, playersWidth };
-        if (list.Columns.Count >= 5)
+        if (dataColumnCount >= 5)
         {
             fixedWidth += latencyWidth;
             widths.Add(latencyWidth);
         }
-        if (list.Columns.Count >= 6)
+        if (dataColumnCount >= 6)
         {
             fixedWidth += natWidth;
             widths.Add(natWidth);
         }
         widths[0] = Math.Max(minimumRoomWidth, list.ClientSize.Width - fixedWidth);
-        var count = Math.Min(list.Columns.Count, widths.Count);
+        var count = Math.Min(dataColumnCount, widths.Count);
         for (var i = 0; i < count; i++)
             list.Columns[i].Width = widths[i];
         list.ApplyRowHeight(GetRowHeight(list));
@@ -95,7 +99,8 @@ internal static class ServerListPainter
             bounds.Right,
             bounds.Bottom - 1);
 
-        if (row is null || e.ColumnIndex is < 0 or > 5)
+        if (row is null || e.ColumnIndex is < 0 or > 5 ||
+            UiTheme.IsListViewHeaderFiller(e.Item?.ListView, e.ColumnIndex))
             return;
 
         var scale = Math.Max(1f, (e.Item?.ListView?.DeviceDpi ?? 96) / 96f);

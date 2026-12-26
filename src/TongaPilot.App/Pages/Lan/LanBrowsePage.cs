@@ -9,14 +9,15 @@ using TongaPilot.Core;
 namespace TongaPilot;
 
 /// <summary>
-/// LAN room discovery/join. It does not reference LAN host or online pages;
-/// all shared operations go through ILauncherHost.
+/// LAN room discovery and the entry point to the LAN room detail page. It does
+/// not reference LAN host or online pages; all shared operations go through
+/// ILauncherHost or the neutral LanRoomDetailContext.
 /// </summary>
 internal sealed class LanBrowsePage : AppPage
 {
     private static readonly string[] LanColumnHeaderSources =
     {
-        "房间", "地图 / 模式", "状态", "玩家", "延迟"
+        "房间", "地图 / 模式", "状态", "玩家", "首次延迟"
     };
     private const int LanSubItemCount = 5;
     private const string AdapterLoadingCaptionSource = "正在读取局域网网卡...";
@@ -29,7 +30,7 @@ internal sealed class LanBrowsePage : AppPage
     private UiTextBox _manualBox = null!;
     private Button _manualButton = null!;
     private HudRichListView _list = null!;
-    private Button _joinButton = null!;
+    private Button _detailButton = null!;
     private Button _copyCodeButton = null!;
     private Label _statusLabel = null!;
     private HudLoadingView _loadingView = null!;
@@ -46,11 +47,15 @@ internal sealed class LanBrowsePage : AppPage
     private string _statusSource = "选择网卡开始发现。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private string _lastSignature = string.Empty;
+    private long _lastBrowserRevision = long.MinValue;
+    private readonly List<int> _changedLanRowIndexes = new();
     private readonly Dictionary<string, ListViewItem> _rowsByKey = new(StringComparer.Ordinal);
+    private readonly LanRoomDetailContext _detailContext;
 
-    public LanBrowsePage(ILauncherHost host)
+    public LanBrowsePage(ILauncherHost host, LanRoomDetailContext detailContext)
         : base(PageIds.LanList, "局域网房间列表", host)
     {
+        _detailContext = detailContext ?? throw new ArgumentNullException(nameof(detailContext));
         BuildUi();
         _timer.Tick += (_, _) => UpdateDiscoveryList();
         View.HandleCreated += (_, _) => ApplyLanListLayout();
@@ -117,6 +122,7 @@ internal sealed class LanBrowsePage : AppPage
             }
             _list.Invalidate();
         }
+        _lastBrowserRevision = long.MinValue;
         if (_browser is not null)
             UpdateDiscoveryList();
     }
@@ -290,8 +296,9 @@ internal sealed class LanBrowsePage : AppPage
         }
         _list.PaintItem = e => ServerListPainter.PaintItem(e, PresentationOf(e.Item));
         _list.PaintSubItem = e => ServerListPainter.PaintSubItem(e, PresentationOf(e.Item));
-        _list.SelectedIndexChanged += (_, _) => UpdateJoinButton();
-        _list.DoubleClick += async (_, _) => await JoinSelectedLanRoomAsync();
+        _list.SelectedIndexChanged += (_, _) => UpdateDetailButton();
+        _list.DoubleClick += (_, _) => OpenSelectedLanRoomDetail();
+        _list.KeyDown += LanList_KeyDown;
 
         _loadingView = new HudLoadingView
         {
@@ -332,11 +339,11 @@ internal sealed class LanBrowsePage : AppPage
             WrapContents = true,
             BackColor = Color.Transparent
         };
-        _joinButton = UiFactory.MakeSmallButton("加入房间");
-        _joinButton.Click += async (_, _) => await JoinSelectedLanRoomAsync();
+        _detailButton = UiFactory.MakeSmallButton("查看详情");
+        _detailButton.Click += (_, _) => OpenSelectedLanRoomDetail();
         _copyCodeButton = UiFactory.MakeSmallButton("复制查房码");
         _copyCodeButton.Click += (_, _) => CopySelectedShareCode();
-        buttons.Controls.Add(_joinButton);
+        buttons.Controls.Add(_detailButton);
         buttons.Controls.Add(_copyCodeButton);
         bottom.Controls.Add(_pager, 0, 0);
         bottom.Controls.Add(buttons, 0, 1);
@@ -354,7 +361,7 @@ internal sealed class LanBrowsePage : AppPage
 
         View.Controls.Add(layout);
         SetStatus("选择网卡开始发现。");
-        UpdateJoinButton();
+        UpdateDetailButton();
         UpdateListenButtonText();
         UpdateButtons();
     }
@@ -395,14 +402,18 @@ internal sealed class LanBrowsePage : AppPage
 
     private sealed class LanRowItem
     {
-        public LanRowItem(LanRoom room, ServerRowPresentation presentation, string signature)
+        public LanRowItem(LanDiscoveredRoom discovered, ServerRowPresentation presentation, string signature)
         {
-            Room = room;
+            Room = discovered.Room;
+            FirstSeenUtc = discovered.FirstSeenUtc;
+            LatencyMs = discovered.LatencyMs;
             Presentation = presentation;
             Signature = signature;
         }
 
         public LanRoom Room { get; set; }
+        public DateTimeOffset FirstSeenUtc { get; set; }
+        public int? LatencyMs { get; set; }
         public ServerRowPresentation Presentation { get; set; }
         public string Signature { get; set; }
     }
@@ -600,8 +611,10 @@ internal sealed class LanBrowsePage : AppPage
     private void ClearRoomRows()
     {
         _lastSignature = string.Empty;
+        _lastBrowserRevision = long.MinValue;
         _lastRooms = Array.Empty<LanDiscoveredRoom>();
         _rowsByKey.Clear();
+        _changedLanRowIndexes.Clear();
         _pager?.SetState(0, 0);
         if (_list is not null && !_list.IsDisposed)
             _list.Items.Clear();
@@ -616,16 +629,23 @@ internal sealed class LanBrowsePage : AppPage
             return;
         }
 
-        var rooms = browser.GetRooms();
-        _lastRooms = rooms;
+        var revision = browser.Revision;
+        var revisionChanged = revision != _lastBrowserRevision;
+        if (revisionChanged)
+        {
+            _lastBrowserRevision = revision;
+            _lastRooms = browser.GetRooms();
+        }
+
         if (_discoveryLoadingStartedUtc is { } loadingStarted &&
-            (rooms.Count > 0 || DateTime.UtcNow - loadingStarted >= DiscoveryLoadingGrace))
+            (_lastRooms.Count > 0 || DateTime.UtcNow - loadingStarted >= DiscoveryLoadingGrace))
         {
             _discoveryLoadingStartedUtc = null;
             HideLoadingView();
         }
 
-        RefreshLanRoomPage(revealSelection: false);
+        if (revisionChanged)
+            RefreshLanRoomPage(revealSelection: false);
 
         if (!string.IsNullOrEmpty(browser.LastError))
             SetStatus("局域网发现失败：{0}", browser.LastError);
@@ -643,25 +663,26 @@ internal sealed class LanBrowsePage : AppPage
         var selectedKey = SelectedRoomKey();
         var signature = BuildRoomStructureSignature(pageRooms);
         var structureChanged = !string.Equals(signature, _lastSignature, StringComparison.Ordinal);
-        var now = DateTimeOffset.UtcNow;
-        var changed = false;
         if (structureChanged)
         {
             _lastSignature = signature;
-            RebuildRoomRows(pageRooms, selectedKey, now);
-            changed = true;
+            RebuildRoomRows(pageRooms, selectedKey);
+            _list.Invalidate();
         }
         else
         {
-            changed = UpdateRoomRows(pageRooms, now);
+            _changedLanRowIndexes.Clear();
+            UpdateRoomRows(pageRooms, _changedLanRowIndexes);
+            foreach (var index in _changedLanRowIndexes)
+            {
+                if (index >= 0 && index < _list.Items.Count)
+                    _list.Invalidate(_list.Items[index].Bounds);
+            }
         }
-
-        if (changed)
-            _list.Invalidate();
 
         if (structureChanged)
         {
-            UpdateJoinButton();
+            UpdateDetailButton();
             if (revealSelection && _list.SelectedItems.Count > 0)
                 _list.SelectedItems[0].EnsureVisible();
         }
@@ -672,14 +693,14 @@ internal sealed class LanBrowsePage : AppPage
     private static string BuildRoomStructureSignature(IReadOnlyList<LanDiscoveredRoom> rooms)
     {
         // Only the row set and order determine the structure. Map/mode/player
-        // metadata and the age are updated in place without rebuilding rows.
+        // metadata and the last-confirm time are updated in place without
+        // rebuilding rows.
         return string.Join("\n", rooms.Select(item => RoomKey(item.Room)));
     }
 
     private void RebuildRoomRows(
         IReadOnlyList<LanDiscoveredRoom> rooms,
-        string? selectedKey,
-        DateTimeOffset now)
+        string? selectedKey)
     {
         _list.BeginUpdate();
         try
@@ -690,8 +711,7 @@ internal sealed class LanBrowsePage : AppPage
             {
                 var room = item.Room;
                 var key = RoomKey(room);
-                var age = MaxAgeSeconds(now, item.LastSeenUtc);
-                var listItem = CreateLanItem(room, age, item.LatencyMs);
+                var listItem = CreateLanItem(item);
                 _list.Items.Add(listItem);
                 _rowsByKey[key] = listItem;
                 if (selectedKey is not null && selectedKey == key)
@@ -704,11 +724,12 @@ internal sealed class LanBrowsePage : AppPage
         }
     }
 
-    private ListViewItem CreateLanItem(LanRoom room, int ageSeconds, int? latencyMs)
+    private ListViewItem CreateLanItem(LanDiscoveredRoom discovered)
     {
-        var signature = BuildLanRowSignature(room, ageSeconds, latencyMs);
-        var presentation = BuildLanPresentation(room, ageSeconds, latencyMs);
-        var row = new LanRowItem(room, presentation, signature);
+        var room = discovered.Room;
+        var signature = BuildLanRowSignature(room, discovered.FirstSeenUtc, discovered.LatencyMs);
+        var presentation = BuildLanPresentation(room, discovered.FirstSeenUtc, discovered.LatencyMs);
+        var row = new LanRowItem(discovered, presentation, signature);
         var item = new ListViewItem(presentation.Title)
         {
             Tag = row,
@@ -720,50 +741,58 @@ internal sealed class LanBrowsePage : AppPage
         return item;
     }
 
-    private bool UpdateRoomRows(IReadOnlyList<LanDiscoveredRoom> rooms, DateTimeOffset now)
+    private void UpdateRoomRows(
+        IReadOnlyList<LanDiscoveredRoom> rooms,
+        List<int> changedRowIndexes)
     {
-        var changed = false;
-        foreach (var item in rooms)
+        for (var i = 0; i < rooms.Count; i++)
         {
+            var item = rooms[i];
             var key = RoomKey(item.Room);
             if (!_rowsByKey.TryGetValue(key, out var listItem))
                 continue;
 
-            var ageSeconds = MaxAgeSeconds(now, item.LastSeenUtc);
-            var signature = BuildLanRowSignature(item.Room, ageSeconds, item.LatencyMs);
+            var signature = BuildLanRowSignature(item.Room, item.FirstSeenUtc, item.LatencyMs);
             if (listItem.Tag is LanRowItem existing &&
                 string.Equals(existing.Signature, signature, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var presentation = BuildLanPresentation(item.Room, ageSeconds, item.LatencyMs);
+            var presentation = BuildLanPresentation(item.Room, item.FirstSeenUtc, item.LatencyMs);
             if (listItem.Tag is LanRowItem row)
             {
                 row.Room = item.Room;
+                row.FirstSeenUtc = item.FirstSeenUtc;
+                row.LatencyMs = item.LatencyMs;
                 row.Presentation = presentation;
                 row.Signature = signature;
             }
             else
             {
-                listItem.Tag = new LanRowItem(item.Room, presentation, signature);
+                listItem.Tag = new LanRowItem(item, presentation, signature);
             }
             ApplyLanPresentation(listItem, presentation);
-            changed = true;
+            changedRowIndexes.Add(i);
         }
-        return changed;
     }
 
-    private static string BuildLanRowSignature(LanRoom room, int ageSeconds, int? latencyMs)
+    private static string BuildLanRowSignature(
+        LanRoom room,
+        DateTimeOffset firstSeenUtc,
+        int? latencyMs)
     {
         var presence = room.Presence;
         return $"{room.Host}\n{room.Id}\n{room.Label}\n{room.GamePort}\n" +
                $"{presence.Level}\n{presence.Mode}\n{presence.CurrentPlayers}\n{presence.MaxPlayers}\n" +
                $"{presence.TickRate}\n{presence.PasswordRequired}\n{presence.PlayersKnown}\n" +
-               $"{presence.SpectatorAllowed}\n{ageSeconds}\n{latencyMs}";
+               $"{presence.SpectatorAllowed}\n{firstSeenUtc.UtcTicks}\n{latencyMs}";
     }
 
-    private static ServerRowPresentation BuildLanPresentation(LanRoom room, int ageSeconds, int? latencyMs)
+    private static ServerRowPresentation BuildLanPresentation(
+        LanRoom room,
+        DateTimeOffset firstSeenUtc,
+        int? latencyMs)
     {
         var presence = room.Presence;
         var badges = new List<ServerBadge>();
@@ -818,7 +847,8 @@ internal sealed class LanBrowsePage : AppPage
         {
             MapPath = presence.Level,
             Title = room.Label,
-            Subtitle = $"{room.Host}:{room.GamePort} · {Loc.F("{0} 秒前", ageSeconds)}",
+            Subtitle = $"{room.Host}:{room.GamePort} · " +
+                       Loc.F("首次发现 {0:HH:mm:ss}", firstSeenUtc.LocalDateTime),
             MapName = MapCatalog.DisplayName(presence.Level),
             ModeLine = modeLine,
             Badges = badges,
@@ -867,9 +897,6 @@ internal sealed class LanBrowsePage : AppPage
         item.SubItems[index].Text = text;
     }
 
-    private static int MaxAgeSeconds(DateTimeOffset now, DateTimeOffset lastSeenUtc)
-        => Math.Max(0, (int)(now - lastSeenUtc).TotalSeconds);
-
     private static string RoomKey(LanRoom room) => $"{room.Host}|{room.Id}";
 
     private string? SelectedRoomKey()
@@ -882,74 +909,41 @@ internal sealed class LanBrowsePage : AppPage
         return RoomKey(row.Room);
     }
 
-    private LanRoom? SelectedRoom => _list.SelectedItems.Count > 0
-        ? (_list.SelectedItems[0].Tag as LanRowItem)?.Room
-        : null;
-
-    private async Task JoinSelectedLanRoomAsync()
+    private LanDiscoveredRoom? SelectedDiscoveredRoom
     {
-        var room = SelectedRoom;
-        if (room is null)
-            return;
-
-        if (!room.IsDirectJoinable)
+        get
         {
-            UiMessageBox.Show(View, Loc.T("该房间当前不可直接加入。"), Loc.T("局域网房间"),
-                MessageBoxButtons.OK, MessageBoxIcon.Information);
-            return;
-        }
-
-        if (!Host.RuntimeSupportsLanMode)
-        {
-            UiMessageBox.Show(View,
-                Loc.T("当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。"),
-                Loc.T("加入局域网房间"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        var password = UiPrompt.Text(View, Loc.T("局域网房间密码"),
-            Loc.T("输入加入密码（无密码可留空）："), password: true);
-        if (password is null)
-            return;
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        try
-        {
-            LanRuntimeMode.ArmClient(Host.Paths, room.Id, room.Host, room.GamePort);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not arm the LAN runtime session: " + ex.Message);
-            if (!View.IsDisposed)
+            if (_list.SelectedItems.Count == 0 ||
+                _list.SelectedItems[0].Tag is not LanRowItem row)
             {
-                UiMessageBox.Show(View, Loc.T("无法准备 LAN 运行时模式，请重试。"),
-                    Loc.T("加入局域网房间"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return null;
             }
-            return;
-        }
 
-        try
-        {
-            await Host.SendRconAsync(
-                RconCommands.Client(room.Host.ToString(), room.GamePort, spectator: false, password),
-                Host.Lifetime);
-            Host.Log.Info($"LAN join command sent for room {room.Id} ({room.Host}:{room.GamePort}).");
-            Host.Log.Info("LAN runtime mode armed for the client join.");
-            SetStatus("已发送局域网加入命令，等待游戏响应。");
-            Host.Navigate(PageIds.Console);
+            return new LanDiscoveredRoom(row.Room, row.FirstSeenUtc) { LatencyMs = row.LatencyMs };
         }
-        catch (Exception ex)
-        {
-            try { LanRuntimeMode.Clear(Host.Paths); } catch { }
-            Host.Log.Error("Could not send the LAN join command: " + ex.Message);
-            if (!View.IsDisposed)
-            {
-                UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                    Loc.T("加入局域网房间"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
-        }
+    }
+
+    private LanRoom? SelectedRoom => SelectedDiscoveredRoom?.Room;
+
+    private void LanList_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode != Keys.Enter)
+            return;
+
+        e.Handled = true;
+        e.SuppressKeyPress = true;
+        OpenSelectedLanRoomDetail();
+    }
+
+    private void OpenSelectedLanRoomDetail()
+    {
+        var discovered = SelectedDiscoveredRoom;
+        var adapter = (_adapterCombo.SelectedItem as LanAdapterItem)?.Adapter;
+        if (discovered is null || adapter is null)
+            return;
+
+        _detailContext.Select(adapter, discovered);
+        Host.Navigate(PageIds.LanRoomDetail);
     }
 
     private void CopySelectedShareCode()
@@ -970,13 +964,13 @@ internal sealed class LanBrowsePage : AppPage
         }
     }
 
-    private void UpdateJoinButton()
+    private void UpdateDetailButton()
     {
-        if (_joinButton is null)
+        if (_detailButton is null)
             return;
 
         var room = SelectedRoom;
-        _joinButton.Enabled = room is not null && room.IsDirectJoinable;
+        _detailButton.Enabled = room is not null;
         if (_copyCodeButton is not null)
             _copyCodeButton.Enabled = room is not null;
     }
@@ -992,7 +986,7 @@ internal sealed class LanBrowsePage : AppPage
         _manualButton.Enabled = hasAdapter && !_adapterLoading;
         _adapterCombo.Enabled = !running && !_adapterLoading;
         _refreshButton.Enabled = !running && !_adapterLoading;
-        UpdateJoinButton();
+        UpdateDetailButton();
     }
 
     private void UpdateListenButtonText()

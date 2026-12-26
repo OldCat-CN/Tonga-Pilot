@@ -533,9 +533,10 @@ internal sealed class StartPageCanvas : Control
                 // Keep the native overlay's size fixed while dragging; moving
                 // it does not require the EDIT to reflow or repaint its plate.
                 // The final bounds are applied from UiInteractiveResize.Ended.
-                _notes.Location = target.Location;
+                if (_notes.Location != target.Location)
+                    _notes.Location = target.Location;
             }
-            else
+            else if (_notes.Bounds != target)
             {
                 _notes.Bounds = target;
             }
@@ -550,13 +551,21 @@ internal sealed class StartPageCanvas : Control
     {
         foreach (Control child in root.Controls)
         {
+            if (child is LauncherUpdateCard updateCard)
+            {
+                // The update card raises StateChanged once after its complete
+                // visual transition. Watching its internal labels as well
+                // caused several synchronous relayouts and native-EDIT resizes
+                // for a single status change.
+                updateCard.StateChanged += OnCanvasStateChanged;
+                continue;
+            }
+
             child.TextChanged += OnCanvasStateChanged;
             child.VisibleChanged += OnCanvasStateChanged;
             child.EnabledChanged += OnCanvasStateChanged;
             child.ForeColorChanged += OnCanvasStateChanged;
-            if (child is LauncherUpdateCard updateCard)
-                updateCard.StateChanged += OnCanvasStateChanged;
-            else if (child is BotPluginStatusCard botCard)
+            if (child is BotPluginStatusCard botCard)
                 botCard.StateChanged += OnCanvasStateChanged;
             WatchState(child);
         }

@@ -20,7 +20,6 @@ internal sealed class LanRoomPage : AppPage
     private Label _statusLabel = null!;
     private Button _copyCodeButton = null!;
     private Button _startNextRoundButton = null!;
-    private Button _restartButton = null!;
     private Button _saveConfigButton = null!;
     private Button _rotationButton = null!;
     private Button _serverSettingsButton = null!;
@@ -291,10 +290,7 @@ internal sealed class LanRoomPage : AppPage
         };
         _startNextRoundButton = UiFactory.MakeActionButton("开始下一回合");
         _startNextRoundButton.Click += async (_, _) => await StartNextRoundAsync();
-        _restartButton = UiFactory.MakeSmallButton("重启当前回合");
-        _restartButton.Click += async (_, _) => await RestartRoundAsync();
         primaryActions.Controls.Add(_startNextRoundButton);
-        primaryActions.Controls.Add(_restartButton);
         UiTheme.CenterFlowChildren(primaryActions);
         settings.Controls.Add(primaryActions, 0, settingsRow);
         settings.SetColumnSpan(primaryActions, 2);
@@ -326,8 +322,7 @@ internal sealed class LanRoomPage : AppPage
 
         _actionButtons.AddRange(new[]
         {
-            _startNextRoundButton, _restartButton,
-            _saveConfigButton, _rotationButton, _serverSettingsButton
+            _startNextRoundButton, _saveConfigButton, _rotationButton, _serverSettingsButton
         });
 
         content.Controls.Add(settings, 0, row);
@@ -470,41 +465,6 @@ internal sealed class LanRoomPage : AppPage
             SetStatus("发送开始下一回合命令失败。", UiTheme.Error);
             UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
                 Loc.T("开始下一回合"), MessageBoxButtons.OK, MessageBoxIcon.Error);
-        }
-        finally
-        {
-            SetBusy(false);
-        }
-    }
-
-    private async Task RestartRoundAsync()
-    {
-        if (_busy)
-            return;
-
-        if (UiMessageBox.Show(View,
-                Loc.T("重启当前回合？"),
-                Loc.T("重启回合"), MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
-        {
-            return;
-        }
-
-        if (!await Host.EnsureRuntimeAsync())
-            return;
-
-        SetBusy(true);
-        try
-        {
-            await Host.SendRconAsync(RconCommands.RestartRound(), Host.Lifetime);
-            Host.Log.Info("LAN restart-round command sent.");
-            SetStatus("已发送重启回合命令。", UiTheme.Success);
-        }
-        catch (Exception ex)
-        {
-            Host.Log.Error("Could not send the LAN restart-round command: " + ex.Message);
-            SetStatus("发送重启回合命令失败。", UiTheme.Error);
-            UiMessageBox.Show(View, Loc.T("操作失败，请确认游戏仍在运行后重试。"),
-                Loc.T("重启回合"), MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         finally
         {

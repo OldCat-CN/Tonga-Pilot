@@ -5,7 +5,8 @@ namespace TongaPilot.Core;
 /// <summary>
 /// Best-effort cleanup for the updater's own download and staging folders.
 /// User data and the one-shot result file are outside these directories and
-/// are never touched here.
+/// are never touched here. The cached release manifest sits beside these
+/// directories and is preserved as well.
 /// </summary>
 public static class LauncherUpdateStorage
 {

@@ -1081,7 +1081,7 @@ public sealed partial class MainForm
 
     private async Task ReturnToMainMenuAsync()
     {
-        if (_joinedRoom.Current is not null && !await ConfirmLeaveJoinedRoomAsync())
+        if (HasJoinedRoom && !await ConfirmLeaveJoinedRoomAsync())
             return;
 
         ShowFeaturePage(PageIds.MainMenu);
@@ -1147,6 +1147,7 @@ public sealed partial class MainForm
             _navigationHistory.Clear();
             _roomSession.Clear();
             _joinedRoom.Clear();
+            _lanJoinedRoom.Clear();
             _roomRoster.Clear();
             _runtimeSettings = null;
             NotifyFeatureAccessChanged();

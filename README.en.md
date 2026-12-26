@@ -46,6 +46,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Room and server settings**: Supports creating online and LAN rooms and configuring 49 native room settings for Battlefield V community games.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Map rotation**: Supports configuring map rotation.
+- **Room team synchronization**: Player teams refresh automatically with runtime state in the next round.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, as well as custom code repositories.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
@@ -73,10 +74,11 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - The 2×2 command deck on the left opens “Create Online Match”, “Join Online Match”, “Create LAN Match”, and “Browse LAN Matches”;
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. When the host starts the map, the bundled runtime applies the supported room rules before the game builds its initial settings batch. Select maps and game modes from the drop-down lists.
    - Click a room in the online room list to view details and join or spectate.
-   - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page;
+   - In the LAN room list, select a room to view its details and confirm joining; after joining you stay on the detail page and can leave the room or open Console from the top bar.
+   - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page. Player teams refresh automatically with the round and runtime state.
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
-5. **Update the launcher**: The update card on the right side of the Start page automatically checks for the latest Release according to the setting; you can also click “Check for updates”. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
-6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu or close the launcher; either action disconnects and restores the anti-cheat file.
+5. **Update the launcher**: The Start page first shows the cached release notes, then automatically checks for the latest Release according to the setting; you can also click “Check for updates”. Unchanged notes are not downloaded again. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
+6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu to disconnect and restore the anti-cheat file without closing the game. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
 
 > [!TIP]
 > **LAN mode tip**: The host and all players must use the same version of Tonga-Pilot and the bundled `Tonga.dll` that supports LAN mode and ships with the launcher. Only the same private IPv4 subnet is supported; allow Private network access when Windows Firewall first prompts. The game still requires EA/Steam sign-in.
@@ -115,7 +117,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 %LOCALAPPDATA%\TongaPilot\   # Launcher-owned data
 ├── settings.json            # Global preferences (launch method, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
-├── updates\                 # Launcher update downloads, staging, and result file (managed by the launcher)
+├── updates\                 # Cached release notes plus launcher update downloads, staging, and result file (managed by the launcher)
 ├── profiles\
 │   ├── room.json            # Room defaults (room name, map, mode, player count, tick rate, etc.; no join password)
 │   └── server-settings.json # 49 independent native fields plus export-only unknown/custom lines

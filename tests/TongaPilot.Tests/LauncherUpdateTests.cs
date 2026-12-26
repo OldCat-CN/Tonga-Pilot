@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using TongaPilot.Core;
@@ -231,6 +232,174 @@ internal static partial class Program
             Check(failed && !File.Exists(Path.Combine(root, "bad.zip")) &&
                   !File.Exists(Path.Combine(root, "bad.zip.part")),
                 "a SHA-256 mismatch should fail and remove the partial file");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
+    private static async Task LauncherUpdateManifestCache()
+    {
+        var runtimeHash = new string('A', 64);
+        var assetHash = new string('B', 64);
+        var manifestJson = BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", runtimeHash, assetHash, "cached release notes");
+        var manifest = LauncherReleaseManifest.Parse(manifestJson);
+        var repository = LauncherUpdateRepository.Default;
+        var otherRepository = LauncherUpdateRepository.Resolve("https://github.com/example/Tonga-Pilot");
+        var updatedAt = new DateTimeOffset(2026, 12, 26, 8, 30, 0, TimeSpan.Zero);
+        var cachedAt = new DateTimeOffset(2026, 12, 26, 8, 31, 0, TimeSpan.Zero);
+        const string etag = "\"manifest-1\"";
+        var entry = new LauncherUpdateCacheEntry(
+            repository.Url, manifest, manifestJson, updatedAt, etag, cachedAt);
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotUpdateCache-" + Guid.NewGuid().ToString("N"));
+        var updates = Path.Combine(root, "updates");
+        var cachePath = Path.Combine(updates, "manifest-cache.json");
+        Directory.CreateDirectory(root);
+        try
+        {
+            Check(LauncherUpdateCache.TrySave(cachePath, entry),
+                "the validated update manifest cache should be saved");
+            var loaded = LauncherUpdateCache.TryLoad(cachePath, repository);
+            Check(loaded is not null &&
+                  loaded.RepositoryUrl == repository.Url &&
+                  loaded.Manifest.Version == manifest.Version &&
+                  loaded.ManifestJson == manifestJson &&
+                  loaded.ManifestUpdatedAtUtc == updatedAt &&
+                  loaded.ETag == etag &&
+                  loaded.CachedAtUtc == cachedAt &&
+                  loaded.Manifest.ResolveNotes(LauncherLocalization.SimplifiedChinese).Text ==
+                      "cached release notes",
+                "the saved update manifest cache should round-trip with its validators and release notes");
+            Check(LauncherUpdateCache.TryLoad(cachePath, otherRepository) is null,
+                "a cache from another update repository should not be displayed");
+
+            var downloads = Path.Combine(updates, "downloads");
+            var staging = Path.Combine(updates, "staging");
+            Directory.CreateDirectory(downloads);
+            Directory.CreateDirectory(staging);
+            File.WriteAllText(Path.Combine(downloads, "partial.zip.part"), "partial");
+            File.WriteAllText(Path.Combine(staging, "plan.json"), "plan");
+            LauncherUpdateStorage.Cleanup(downloads, staging);
+            Check(!Directory.Exists(downloads) && !Directory.Exists(staging) &&
+                  File.Exists(cachePath) && LauncherUpdateCache.TryLoad(cachePath, repository) is not null,
+                "update cleanup should remove only downloads and staging and preserve the manifest cache");
+
+            var corruptPath = Path.Combine(root, "corrupt-cache.json");
+            File.WriteAllText(corruptPath, "{");
+            Check(LauncherUpdateCache.TryLoad(corruptPath, repository) is null,
+                "a corrupt update manifest cache should be treated as a cache miss");
+            File.WriteAllText(corruptPath, "{\"schemaVersion\":99,\"repositoryUrl\":\"" + repository.Url +
+                                           "\",\"manifestJson\":\"{}\"}");
+            Check(LauncherUpdateCache.TryLoad(corruptPath, repository) is null,
+                "an unknown update manifest cache schema should be rejected");
+
+            var firstCheck = new LauncherUpdateCheckResult(
+                manifest, updatedAt, etag, manifestJson, IsNotModified: false);
+            Check(LauncherUpdateCache.Classify(null, firstCheck) == LauncherUpdateCacheChange.NoCache,
+                "the first validated manifest should populate the cache");
+            Check(LauncherUpdateCache.Classify(entry, firstCheck) == LauncherUpdateCacheChange.Unchanged,
+                "an identical manifest should not replace the cache");
+            Check(LauncherUpdateCache.Classify(entry, firstCheck with { IsNotModified = true }) ==
+                  LauncherUpdateCacheChange.Unchanged,
+                "a not-modified response should reuse the cache");
+
+            var correctedJson = BuildLauncherUpdateManifestJson(
+                "1.0.1", "v1.0.1", runtimeHash, assetHash, "corrected release notes");
+            var corrected = new LauncherUpdateCheckResult(
+                LauncherReleaseManifest.Parse(correctedJson),
+                updatedAt.AddMinutes(1),
+                "\"manifest-1b\"",
+                correctedJson,
+                IsNotModified: false);
+            Check(LauncherUpdateCache.Classify(entry, corrected) == LauncherUpdateCacheChange.Updated,
+                "corrected notes for the same release version should replace the cached notes");
+
+            var newerJson = BuildLauncherUpdateManifestJson(
+                "1.0.2", "v1.0.2", runtimeHash, assetHash, "new release notes");
+            var newer = new LauncherUpdateCheckResult(
+                LauncherReleaseManifest.Parse(newerJson),
+                updatedAt.AddDays(1),
+                "\"manifest-2\"",
+                newerJson,
+                IsNotModified: false);
+            Check(LauncherUpdateCache.Classify(entry, newer) == LauncherUpdateCacheChange.Updated,
+                "a newer release should replace the cached manifest");
+
+            var olderJson = BuildLauncherUpdateManifestJson(
+                "1.0.0", "v1.0.0", runtimeHash, assetHash, "older release notes");
+            var older = new LauncherUpdateCheckResult(
+                LauncherReleaseManifest.Parse(olderJson),
+                updatedAt.AddDays(-1),
+                "\"manifest-0\"",
+                olderJson,
+                IsNotModified: false);
+            Check(LauncherUpdateCache.Classify(entry, older) == LauncherUpdateCacheChange.SourceOlder,
+                "a source that returns an older release must not overwrite the cache");
+
+            string? seenIfNoneMatch = null;
+            DateTimeOffset? seenIfModifiedSince = null;
+            var remoteJson = manifestJson;
+            var remoteETag = etag;
+            var remoteUpdatedAt = updatedAt;
+            var handler = new StubHandler(request =>
+            {
+                if (request.RequestUri!.AbsoluteUri != repository.ManifestUrl)
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                seenIfNoneMatch = request.Headers.IfNoneMatch.FirstOrDefault()?.ToString();
+                seenIfModifiedSince = request.Headers.IfModifiedSince;
+                if (seenIfNoneMatch == remoteETag ||
+                    seenIfNoneMatch is null && seenIfModifiedSince == remoteUpdatedAt)
+                {
+                    var notModified = new HttpResponseMessage(HttpStatusCode.NotModified);
+                    notModified.Headers.ETag = new EntityTagHeaderValue(remoteETag);
+                    return notModified;
+                }
+
+                var response = JsonResponse(remoteJson);
+                response.Headers.ETag = new EntityTagHeaderValue(remoteETag);
+                response.Content.Headers.LastModified = remoteUpdatedAt;
+                return response;
+            });
+            using var http = new HttpClient(handler);
+            var updateClient = new LauncherUpdateClient(http, repository);
+
+            var initial = await updateClient.FetchLatestAsync();
+            Check(!initial.IsNotModified &&
+                  initial.ETag == etag &&
+                  initial.ManifestJson == manifestJson &&
+                  initial.ManifestUpdatedAtUtc == updatedAt &&
+                  seenIfNoneMatch is null && seenIfModifiedSince is null,
+                "the first manifest request should be unconditional and expose validators plus raw manifest JSON");
+
+            var notModifiedResult = await updateClient.FetchLatestAsync(entry);
+            Check(notModifiedResult.IsNotModified &&
+                  ReferenceEquals(notModifiedResult.Manifest, entry.Manifest) &&
+                  notModifiedResult.ManifestJson == entry.ManifestJson &&
+                  notModifiedResult.ETag == etag &&
+                  notModifiedResult.ManifestUpdatedAtUtc == updatedAt &&
+                  seenIfNoneMatch == etag,
+                "a cached manifest should send If-None-Match and a 304 should reuse it without a body");
+
+            var noETagEntry = entry with { ETag = null };
+            var ifModifiedSinceResult = await updateClient.FetchLatestAsync(noETagEntry);
+            Check(seenIfNoneMatch is null &&
+                  seenIfModifiedSince == updatedAt &&
+                  ifModifiedSinceResult.IsNotModified,
+                "without an ETag the cached Last-Modified time should be sent as If-Modified-Since");
+
+            remoteJson = newerJson;
+            remoteETag = "\"manifest-2\"";
+            remoteUpdatedAt = updatedAt.AddDays(1);
+            var changed = await updateClient.FetchLatestAsync(entry);
+            Check(!changed.IsNotModified &&
+                  changed.ETag == remoteETag &&
+                  changed.ManifestJson == newerJson &&
+                  changed.ManifestUpdatedAtUtc == remoteUpdatedAt &&
+                  changed.Manifest.Version == LauncherSemanticVersion.Parse("1.0.2") &&
+                  seenIfNoneMatch == etag,
+                "a changed manifest should return the new body, ETag and last-modified time");
         }
         finally
         {

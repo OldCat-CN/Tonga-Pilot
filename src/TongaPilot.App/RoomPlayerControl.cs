@@ -144,7 +144,7 @@ internal sealed class RoomPlayerControl : UserControl
 
         _hintLabel = new Label
         {
-            Text = "玩家状态来自运行时推送；换边与踢出会立即影响当前房间。",
+            Text = "玩家队伍随运行时状态自动同步；换边与踢出会立即影响当前房间。",
             AutoSize = true,
             ForeColor = UiTheme.TextMuted,
             BackColor = Color.Transparent,
@@ -383,7 +383,7 @@ internal sealed class RoomPlayerControl : UserControl
             ? Loc.T("尚未收到运行时推送的玩家状态。")
             : unknown > 0
                 ? Loc.F("玩家状态来自运行时推送；仍有 {0} 名玩家未收到队伍信息。", unknown)
-                : Loc.T("玩家状态来自运行时推送；换边与踢出会立即影响当前房间。");
+                : Loc.T("玩家队伍随运行时状态自动同步；换边与踢出会立即影响当前房间。");
         UpdateActionButtons();
     }
 
@@ -413,6 +413,9 @@ internal sealed class RoomPlayerControl : UserControl
 
     private static void PopulateTeam(HudListView list, IReadOnlyList<RconRoomPlayer> players, string? selectedName)
     {
+        if (TryUpdateTeamInPlace(list, players))
+            return;
+
         list.BeginUpdate();
         try
         {
@@ -440,6 +443,53 @@ internal sealed class RoomPlayerControl : UserControl
         }
     }
 
+    /// <summary>
+    /// A playerstats push often changes only a kill/death/latency value. Reuse
+    /// the existing rows when the team membership and order are unchanged so
+    /// selection is not dropped and the whole team list is not rebuilt.
+    /// </summary>
+    private static bool TryUpdateTeamInPlace(
+        HudListView list,
+        IReadOnlyList<RconRoomPlayer> players)
+    {
+        if (list.Items.Count != players.Count)
+            return false;
+
+        for (var i = 0; i < players.Count; i++)
+        {
+            if (list.Items[i].Tag is not RconRoomPlayer existing ||
+                !string.Equals(existing.Name, players[i].Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        for (var i = 0; i < players.Count; i++)
+        {
+            var item = list.Items[i];
+            var player = players[i];
+            if (!string.Equals(item.Text, player.Name, StringComparison.Ordinal))
+                item.Text = player.Name;
+            SetPlayerCell(item, 1, player.Kills ?? "—");
+            SetPlayerCell(item, 2, player.Deaths ?? "—");
+            SetPlayerCell(item, 3, player.Latency ?? "—");
+            item.Tag = player;
+        }
+
+        return true;
+    }
+
+    private static void SetPlayerCell(ListViewItem item, int index, string text)
+    {
+        if (index >= item.SubItems.Count ||
+            string.Equals(item.SubItems[index].Text, text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        item.SubItems[index].Text = text;
+    }
+
     private static string BuildRosterSignature(
         IReadOnlyList<RconRoomPlayer> players,
         bool hasData,
@@ -449,7 +499,7 @@ internal sealed class RoomPlayerControl : UserControl
     {
         return (hasData ? "1" : "0") + "|" + level + "|" + mode + "|" + unknown + "|" +
                string.Join("\n", players.Select(player =>
-                   $"{player.Name}|{player.TeamId}|{player.Rank}|{player.Kills}|{player.Deaths}|{player.Score}|{player.Latency}"));
+                   $"{player.Name}|{player.TeamId}|{player.Kills}|{player.Deaths}|{player.Latency}"));
     }
 
     private void OnTeamSelectionChanged(HudListView source, HudListView other)
@@ -487,8 +537,9 @@ internal sealed class RoomPlayerControl : UserControl
         _switchButton.Enabled = hasPlayer;
         _kickButton.Enabled = hasPlayer;
         _reasonBox.Enabled = hasPlayer;
+        var hasRoom = _host.RoomSession.Current is not null || _host.LanSession.Current is not null;
         var canManageBots = !_busy && _host.IsFeatureUiShown && _host.IsRconAuthenticated &&
-            (_host.RoomSession.Current is not null || _host.LanSession.Current is not null) &&
+            hasRoom &&
             !string.IsNullOrWhiteSpace(BotInstanceDirectory());
         _removeBotButton.Enabled = canManageBots;
         _addBotButton.Enabled = canManageBots;

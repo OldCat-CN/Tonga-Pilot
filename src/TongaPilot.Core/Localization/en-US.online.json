@@ -24,7 +24,6 @@
   "房间 #{0} 没有有效的连接地址，可能已离线。": "Room #{0} has no valid connection address; it may be offline.",
   "房间 #{0} 需要密码。请输入服务器密码：": "Room #{0} requires a password. Enter the server password:",
   "打开 TONGA 链接": "Open TONGA Link",
-  "打开 TONGA 链接...": "Open TONGA Link...",
   "无法解析 TONGA 链接：\n\n": "Could not resolve the TONGA link:\n\n",
   "显示 {0} / {1} 个房间": "Showing {0} / {1} rooms",
   "未加载": "Not loaded",

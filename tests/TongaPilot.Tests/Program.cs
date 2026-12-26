@@ -71,6 +71,7 @@ internal static partial class Program
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
+        await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("BFV kit mapping and existing profile compatibility", ServerSettingsKitMapping);
@@ -97,6 +98,7 @@ internal static partial class Program
         await RunAsync("launcher update manifest validation", LauncherUpdateManifestValidation);
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
+        await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
         await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
@@ -744,6 +746,16 @@ internal static partial class Program
                   LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==
                   "Steam and the EAAC service will not be ended.",
                 "background process cleanup text was not translated");
+            Check(LauncherLocalization.T("关闭游戏并退出？") == "Close Game and Exit?" &&
+                  LauncherLocalization.T("确认关闭") == "Close Game and Exit" &&
+                  LauncherLocalization.T("正在关闭游戏…") == "Closing the game..." &&
+                  LauncherLocalization.T("无法关闭游戏") == "Could Not Close the Game",
+                "launcher exit confirmation text was not translated");
+            Check(LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "关闭启动器将同时关闭正在运行的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
+                      "如果游戏没有及时响应关闭，将被强制结束。不会结束 Steam 或 EAAC 服务。\n\n" +
+                      "是否关闭游戏并退出启动器？"),
+                "launcher exit confirmation body was not translated");
             Check(LauncherLocalization.T(
                       "BFV 正在运行并加载了 Tonga.dll，但 TONGA 控制连接已关闭；请完全退出 BFV 后重新启动。") ==
                   "BFV is running with Tonga.dll loaded, but the TONGA control connection is closed; fully exit BFV and start the game again.",
@@ -768,6 +780,10 @@ internal static partial class Program
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
+            Check(LauncherLocalization.F("首次发现 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
+                  "First seen 09:08:07" &&
+                  LauncherLocalization.T("首次延迟") == "First Ping",
+                "LAN room first-seen text was not translated");
             Check(LauncherLocalization.T("迷你地图标记") == "Minimap Spotting" &&
                   LauncherLocalization.T("医疗兵") == "Medic" &&
                   LauncherLocalization.T("配备") == "Gadgets" &&
@@ -790,6 +806,15 @@ internal static partial class Program
                 "LAN English overlay was not loaded");
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
                 "LAN room control English text was not loaded");
+            Check(LauncherLocalization.T("局域网房间详情") == "LAN Room Details" &&
+                  LauncherLocalization.T("查看详情") == "View Details" &&
+                  LauncherLocalization.T("房间未广播") == "Not Broadcast" &&
+                  LauncherLocalization.T("允许旁观") == "Spectators Allowed" &&
+                  LauncherLocalization.F("已向局域网房间 {0} 发送请求；连接结果请查看游戏或控制台。", "ABCDEF012345") ==
+                  "Request sent to LAN room ABCDEF012345. Check the game or console for the connection result." &&
+                  LauncherLocalization.F("加入局域网房间？\n\n{0}\n{1}:{2}", "Room", "192.168.10.20", 25200) ==
+                  "Join the LAN room?\n\nRoom\n192.168.10.20:25200",
+                "LAN detail English text was not loaded");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
             Check(LauncherLocalization.T("延迟") == "Latency" &&
@@ -1000,6 +1025,74 @@ internal static partial class Program
                     "the discovered room did not carry the advertised map/mode/player metadata");
                 Check(found.LatencyMs is >= 0,
                     "the discovered room did not carry the measured LL1 query/offer latency");
+
+                var revision = browser.Revision;
+                var firstSeenUtc = found.FirstSeenUtc;
+                var firstLatencyMs = found.LatencyMs;
+                Check(revision > 0, "confirming a visible room did not advance the directory revision");
+                _ = browser.GetRooms();
+                Check(browser.Revision == revision,
+                    "reading the visible rooms without new packets must not advance the revision");
+
+                // Wait past the 4-second query interval so an identical room is
+                // confirmed again. Lease renewal must not look like new room data.
+                await Task.Delay(5000);
+                var renewed = browser.GetRooms().SingleOrDefault(item =>
+                    item.Room.Id == found.Room.Id && item.Room.Host.Equals(IPAddress.Loopback));
+                Check(renewed is not null, "the room disappeared during an identical renewal");
+                Check(browser.Revision == revision,
+                    "an identical periodic confirmation must not advance the directory revision");
+                Check(renewed is null || renewed.FirstSeenUtc == firstSeenUtc,
+                    "an identical periodic confirmation changed the first-seen time");
+                Check(renewed is null || renewed.LatencyMs == firstLatencyMs,
+                    "an identical periodic confirmation replaced the first latency sample");
+
+                presence = presence with { CurrentPlayers = 6 };
+                var presenceDeadline = DateTime.UtcNow.AddSeconds(6);
+                while (DateTime.UtcNow < presenceDeadline && browser.Revision == revision)
+                    await Task.Delay(100);
+                var updated = browser.GetRooms().SingleOrDefault(item =>
+                    item.Room.Id == found.Room.Id && item.Room.Host.Equals(IPAddress.Loopback));
+                Check(browser.Revision > revision,
+                    "changed room metadata did not advance the directory revision");
+                Check(updated is not null && updated.Room.Presence.CurrentPlayers == 6,
+                    "the renewal did not publish the updated room metadata");
+                Check(updated is null || updated.FirstSeenUtc == firstSeenUtc,
+                    "changed room metadata replaced the original first-seen time");
+                Check(updated is null || updated.LatencyMs == firstLatencyMs,
+                    "changed room metadata replaced the original first latency sample");
+                revision = browser.Revision;
+
+                using (var detailBrowser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, found.Room.Id, port))
+                {
+                    detailBrowser.Start();
+                    LanDiscoveredRoom? detailFound = null;
+                    var detailDeadline = DateTime.UtcNow.AddSeconds(6);
+                    while (DateTime.UtcNow < detailDeadline)
+                    {
+                        await Task.Delay(100);
+                        detailFound = detailBrowser.GetRooms().FirstOrDefault(item =>
+                            item.Room.Id == found.Room.Id && item.Room.Host.Equals(IPAddress.Loopback));
+                        if (detailFound is not null)
+                            break;
+                    }
+                    Check(detailFound is not null,
+                        $"the pinned LAN detail browser did not complete the handshake (browser={detailBrowser.LastError})");
+                    Check(detailFound is null || detailFound.Room.Presence == presence,
+                        "the pinned LAN detail browser did not retain the room metadata");
+                }
+
+                host.Dispose();
+                var withdrawDeadline = DateTime.UtcNow.AddSeconds(3);
+                while (DateTime.UtcNow < withdrawDeadline &&
+                       browser.GetRooms().Any(item => item.Room.Id == found.Room.Id))
+                {
+                    await Task.Delay(50);
+                }
+                Check(browser.GetRooms().All(item => item.Room.Id != found.Room.Id),
+                    "the host withdrawal was not reflected in the visible rooms");
+                Check(browser.Revision > revision,
+                    "withdrawing a visible room did not advance the directory revision");
             }
         }
         finally
@@ -1067,6 +1160,26 @@ internal static partial class Program
         })), "removeplayer must remove the matching player");
         Check(roster.Snapshot().Select(player => player.Name).SequenceEqual(new[] { "Bob" }),
             "removeplayer removed the wrong player");
+
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "switchteam",
+            ["m_Name"] = "Bob",
+            ["m_TeamId"] = 1
+        })), "the remaining player must receive a team before resync testing");
+        Check(roster.ClearTeamAssignments(), "manual team resync must invalidate a cached team assignment");
+        var bob = roster.Snapshot().Single();
+        Check(bob.TeamId is null && bob.Latency == "45" && roster.LastUpdateUtc is not null,
+            "team resync must keep player rows, statistics and the observed timestamp");
+        Check(!roster.ClearTeamAssignments(), "a second team resync without assignments must report no change");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "switchteam",
+            ["m_Name"] = "bob",
+            ["m_TeamId"] = 2
+        })), "a switchteam push after resync must restore the team");
+        Check(roster.Snapshot().Single().TeamId == 2,
+            "a switchteam push after resync did not restore the current team");
 
         Check(roster.Apply(new RconMessage(new JsonObject
         {

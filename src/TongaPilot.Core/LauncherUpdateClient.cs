@@ -1,7 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -14,11 +16,15 @@ public sealed record LauncherUpdateDownloadProgress(long BytesReceived, long? To
 /// <summary>
 /// Result of reading the latest official release manifest. The timestamp is
 /// the manifest asset's HTTP Last-Modified value, which does not require the
-/// rate-limited GitHub REST API.
+/// rate-limited GitHub REST API. A not-modified response reuses the supplied
+/// cached manifest without downloading its body.
 /// </summary>
 public sealed record LauncherUpdateCheckResult(
     LauncherReleaseManifest Manifest,
-    DateTimeOffset? ManifestUpdatedAtUtc);
+    DateTimeOffset? ManifestUpdatedAtUtc,
+    string? ETag,
+    string ManifestJson,
+    bool IsNotModified);
 
 /// <summary>
 /// Network client for the manifest and release archive. It deliberately uses
@@ -39,13 +45,47 @@ public sealed class LauncherUpdateClient
 
     public LauncherUpdateRepository Repository => _repository;
 
-    public async Task<LauncherUpdateCheckResult> FetchLatestAsync(CancellationToken cancellationToken = default)
+    public async Task<LauncherUpdateCheckResult> FetchLatestAsync(
+        LauncherUpdateCacheEntry? cached = null,
+        CancellationToken cancellationToken = default)
     {
+        if (cached is not null &&
+            !string.Equals(cached.RepositoryUrl, _repository.Url, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException(
+                "The cached update manifest belongs to another repository.",
+                nameof(cached));
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, _repository.ManifestUrl);
         request.Headers.Accept.ParseAdd("application/json");
+        if (cached is not null)
+        {
+            if (!string.IsNullOrWhiteSpace(cached.ETag) &&
+                EntityTagHeaderValue.TryParse(cached.ETag, out var entityTag))
+            {
+                request.Headers.IfNoneMatch.Add(entityTag);
+            }
+            else if (cached.ManifestUpdatedAtUtc is { } lastModified)
+            {
+                request.Headers.IfModifiedSince = lastModified;
+            }
+        }
+
         using var response = await _client
             .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
             .ConfigureAwait(false);
+        if (response.StatusCode == HttpStatusCode.NotModified)
+        {
+            if (cached is null)
+                throw new InvalidDataException("The update manifest was not modified but no cached manifest is available.");
+            return new LauncherUpdateCheckResult(
+                cached.Manifest,
+                cached.ManifestUpdatedAtUtc,
+                response.Headers.ETag?.ToString() ?? cached.ETag,
+                cached.ManifestJson,
+                IsNotModified: true);
+        }
         if (!response.IsSuccessStatusCode)
             throw new HttpRequestException(
                 $"The update manifest request failed with HTTP {(int)response.StatusCode}.");
@@ -68,9 +108,13 @@ public sealed class LauncherUpdateClient
             await memory.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
         }
 
+        var manifestJson = Encoding.UTF8.GetString(memory.ToArray());
         return new LauncherUpdateCheckResult(
-            LauncherReleaseManifest.Parse(Encoding.UTF8.GetString(memory.ToArray())),
-            updatedAt);
+            LauncherReleaseManifest.Parse(manifestJson),
+            updatedAt,
+            response.Headers.ETag?.ToString(),
+            manifestJson,
+            IsNotModified: false);
     }
 
     public async Task DownloadAndVerifyAsync(

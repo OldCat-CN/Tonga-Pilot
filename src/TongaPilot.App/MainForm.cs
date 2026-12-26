@@ -38,6 +38,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
     private readonly JoinedRoomSession _joinedRoom = new();
+    private readonly LanJoinedRoomSession _lanJoinedRoom = new();
     private readonly LanRoomSession _lanSession = new();
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
@@ -185,6 +186,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         InitializeBackdropRefresh();
         _instance.ArgumentsReceived += OnForwardedArguments;
         _joinedRoom.Changed += (_, _) => UpdateNavigationChrome();
+        _lanJoinedRoom.Changed += (_, _) => UpdateNavigationChrome();
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
@@ -823,7 +825,12 @@ public sealed partial class MainForm : Form, ILauncherHost
         try
         {
             VerifyBotPluginStatusCardCaptions();
+            VerifyLauncherUpdateCardCacheState();
+            VerifyLauncherUpdateCardStableCheckLayout();
             VerifyRoomControlActions();
+            VerifyLanRoomDetailPage();
+            VerifyServerListColumnLayout();
+            VerifyOnlineServersToolbar();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)
@@ -1551,10 +1558,52 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (!_launcherUpdateApplying && _shellInitialized && !_closing && !_pages.ConfirmClose())
+        if (_closing)
+            return;
+        if (_exitGameShutdownInProgress)
         {
             e.Cancel = true;
             return;
+        }
+
+        var closeTrackedGame = false;
+        if (!_launcherUpdateApplying && !_exitConfirmationPassed && _shellInitialized)
+        {
+            if (!_uiSmokeTest &&
+                e.CloseReason == CloseReason.UserClosing &&
+                HasRunningTrackedGame())
+            {
+                if (!ExitGameDialog.Confirm(this))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                closeTrackedGame = true;
+            }
+
+            if (!_pages.ConfirmClose())
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+
+        if (closeTrackedGame)
+        {
+            e.Cancel = true;
+            _exitGameShutdownInProgress = true;
+            try
+            {
+                BeginInvoke(new Action(() => _ = ShutdownTrackedGameAndCloseAsync()));
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                // The window is already going away; do not leave the close stuck.
+                _exitGameShutdownInProgress = false;
+                e.Cancel = false;
+            }
         }
 
         _closing = true;
@@ -1575,6 +1624,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
         _joinedRoom.Clear();
+        _lanJoinedRoom.Clear();
         RestoreEaac("Launcher exit", showError: false);
         try { _instance.ArgumentsReceived -= OnForwardedArguments; } catch { }
         try { _lifetime.Cancel(); } catch { }
@@ -1608,6 +1658,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
     JoinedRoomSession ILauncherHost.JoinedRoom => _joinedRoom;
+    LanJoinedRoomSession ILauncherHost.LanJoinedRoom => _lanJoinedRoom;
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
     RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);

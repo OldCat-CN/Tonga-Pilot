@@ -28,6 +28,8 @@ internal sealed class HudDialog : Form
 
     public DialogResult DefaultCloseResult { get; set; } = DialogResult.Cancel;
 
+    public bool AllowClose { get; set; } = true;
+
     public HudDialog(IWin32Window? owner, string title, Size clientSize, Color? accent = null)
     {
         _accent = accent ?? UiTheme.Accent;
@@ -111,7 +113,11 @@ internal sealed class HudDialog : Form
             Margin = new Padding(0, 4, 0, 0),
             Anchor = AnchorStyles.Top | AnchorStyles.Right
         };
-        closeButton.Click += (_, _) => Close();
+        closeButton.Click += (_, _) =>
+        {
+            if (AllowClose)
+                Close();
+        };
 
         header.Controls.Add(titleLabel, 0, 0);
         header.Controls.Add(closeButton, 1, 0);
@@ -138,8 +144,14 @@ internal sealed class HudDialog : Form
         root.Controls.Add(Content, 0, 1);
         Controls.Add(root);
 
-        FormClosing += (_, _) =>
+        FormClosing += (_, e) =>
         {
+            if (!AllowClose)
+            {
+                e.Cancel = true;
+                return;
+            }
+
             if (DialogResult == DialogResult.None)
                 DialogResult = DefaultCloseResult;
         };

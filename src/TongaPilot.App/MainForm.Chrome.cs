@@ -475,6 +475,7 @@ public sealed partial class MainForm
         var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
         var joined = _joinedRoom.Current;
+        var lanJoined = _lanJoinedRoom.Current;
         var lanHosting = _lanSession.Current is not null;
         var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
@@ -491,8 +492,9 @@ public sealed partial class MainForm
         var showReturnStart = _featureUiShown && onMainMenu;
         var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
         var showOpenConsole = _featureUiShown &&
-                              joined?.State == JoinedRoomState.JoinRequested &&
-                             !onConsole;
+                              (joined?.State == JoinedRoomState.JoinRequested ||
+                               lanJoined?.State == LanJoinedRoomState.JoinRequested) &&
+                              !onConsole;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
         _backButton.Visible = showBack;
@@ -511,11 +513,14 @@ public sealed partial class MainForm
 
         var current = _tabs.SelectedTab;
         var previous = _navigationHistory.Count > 0 ? _navigationHistory.Peek() : null;
-        var returningToRoomDetail = previous is not null &&
-                                    ReferenceEquals(previous, _pages.Find(PageIds.OnlineRoomDetail)?.View);
-        if (_joinedRoom.Current is not null &&
-            !returningToRoomDetail &&
-            !await ConfirmLeaveJoinedRoomAsync())
+        var returningToOnlineDetail = previous is not null &&
+                                      ReferenceEquals(previous, _pages.Find(PageIds.OnlineRoomDetail)?.View);
+        var returningToLanDetail = previous is not null &&
+                                   ReferenceEquals(previous, _pages.Find(PageIds.LanRoomDetail)?.View);
+        var returningToJoinedRoomDetail =
+            (_joinedRoom.Current is not null && returningToOnlineDetail) ||
+            (_lanJoinedRoom.Current is not null && returningToLanDetail);
+        if (HasJoinedRoom && !returningToJoinedRoomDetail && !await ConfirmLeaveJoinedRoomAsync())
         {
             return;
         }
@@ -562,7 +567,7 @@ public sealed partial class MainForm
 
     private async Task<bool> ConfirmLeaveJoinedRoomAsync()
     {
-        if (_joinedRoom.Current is null)
+        if (!HasJoinedRoom)
             return true;
 
         if (UiMessageBox.Show(this,
@@ -578,15 +583,25 @@ public sealed partial class MainForm
 
     private async Task LeaveJoinedRoomAsync()
     {
-        if (_joinedRoom.Current is null)
+        var online = _joinedRoom.Current;
+        var lan = _lanJoinedRoom.Current;
+        if (online is null && lan is null)
             return;
 
-        _joinedRoom.BeginLeaving();
+        if (online is not null)
+            _joinedRoom.BeginLeaving();
+        if (lan is not null)
+            _lanJoinedRoom.BeginLeaving();
         await TryReturnGameToLobbyAsync();
-        _joinedRoom.Clear();
+        if (online is not null)
+            _joinedRoom.Clear();
+        if (lan is not null)
+            _lanJoinedRoom.Clear();
         _roomRoster.Clear();
-        _log.Info("Joined room session closed.");
+        _log.Info(lan is not null ? "Joined LAN room session closed." : "Joined room session closed.");
     }
+
+    private bool HasJoinedRoom => _joinedRoom.Current is not null || _lanJoinedRoom.Current is not null;
 
     private async Task CloseHostedRoomAsync()
     {

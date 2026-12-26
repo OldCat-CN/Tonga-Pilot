@@ -193,3 +193,12 @@ tools\TongaLanPatch\test_lan_runtime.exe
 最终字段分组为兵种 4、配备 10、其他 12、规则 5、载具 5、武器 13。两个运输节点分别读取，配备总开关和爆炸物加入配备分组，手榴弹只输出一次。缺失节点省略，禁止用 false 代替缺失。
 
 启动器只发送这 49 个 GameSettings 键，全部请求标量继续使用字符串。旧命令名仅用于导入迁移，准备阶段单独使用房间的 m_DisablePreRound。完整字段表与单位见 [服务器设置字段映射](../../docs/服务器设置字段映射.md)。
+
+## 玩家队伍同步
+
+[build_roster_runtime.py](build_roster_runtime.py) 在第五阶段输出上追加 [roster_runtime.c](roster_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5` 的运行时；输出大小仍为 9,444,352 字节，SHA-256 为 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`。
+
+- `playerstats` 的发送函数 RVA `0x264180` 有三条调用路径。`0x26A403` 路径原本就在统计消息后发送同一玩家的 `switchteam`；`0x269D4E` 和 `0x26AA78` 只发送统计。补丁将后两条调用改接 `roster_stats_via_rsi`，先执行原统计发送，再从同一玩家对象读取当前 `m_TeamId`，调用现有 `switchteam` 发送函数 RVA `0x2675A0`。
+- `switchteam` 完成发送后的 RVA `0x267795` 原指令改为进入 `roster_after_team_send`。补发的发送会在这里直接走函数正常收尾返回，不输出“assigned to team”日志，也不调用被包装的原生换边函数；正常游戏换边路径保持原行为。
+- 补发只使用当前线程标记；`.tgstate` 尾部最后 8 字节保存拥有补发的线程 ID，不新增绝对重定位或节。构建脚本校验两条统计调用路径、发送后入口、原始字节、输出大小与最终哈希。
+- 离线测试：`gcc -O2 -Wall -Werror -o <临时exe> tools/TongaLanPatch/test_roster_runtime.c` 后运行，预期输出 `roster runtime hook tests passed`。测试覆盖先统计后补发、当前线程标记、空玩家、空名称和非法队伍编号。补丁不修改 `playerstats` 格式、不新增启动器命令，也不改变正常 `switchteam`、`removeplayer` 的处理。

@@ -24,6 +24,7 @@ internal static class PageCatalog
     public static IEnumerable<Func<AppPage>> CreateFeatureFactories(ILauncherHost host)
     {
         var roomDetailContext = new OnlineRoomDetailContext();
+        var lanRoomDetailContext = new LanRoomDetailContext();
         yield return () => new MainMenuPage(host);
         yield return () => new OnlineHostPage(host);
         yield return () => new OnlineRoomPage(host);
@@ -31,7 +32,8 @@ internal static class PageCatalog
         yield return () => new OnlineRoomDetailPage(host, roomDetailContext);
         yield return () => new LanHostPage(host);
         yield return () => new LanRoomPage(host);
-        yield return () => new LanBrowsePage(host);
+        yield return () => new LanBrowsePage(host, lanRoomDetailContext);
+        yield return () => new LanRoomDetailPage(host, lanRoomDetailContext);
         yield return () => new RotationPage(host);
         yield return () => new ServerSettingsPage(host);
         yield return () => new BotBehaviorPage(host);

@@ -49,7 +49,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private HudRichListView _serverList = null!;
     private Label _countLabel = null!;
     private Label _directoryStatusLabel = null!;
-    private Button _openLinkButton = null!;
     private HudLoadingView _loadingView = null!;
     private RoomListPager _pager = null!;
     private int _refreshInFlight;
@@ -377,8 +376,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
         _refreshButton = UiFactory.MakeSmallButton("刷新目录");
         _refreshButton.Click += async (_, _) => await RefreshAsync(userInitiated: true);
-        _openLinkButton = UiFactory.MakeSmallButton("打开 TONGA 链接...");
-        _openLinkButton.Click += async (_, _) => await OpenLinkPromptAsync();
 
         _autoRefreshCheck = new UiCheckBox
         {
@@ -408,7 +405,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
 
         toolbar.Controls.Add(_refreshButton);
-        toolbar.Controls.Add(_openLinkButton);
         toolbar.Controls.Add(_autoRefreshCheck);
         toolbar.Controls.Add(_countLabel);
         toolbar.Controls.Add(_directoryStatusLabel);
@@ -876,12 +872,16 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         try
         {
             _serverList.BeginUpdate();
+            var changedRows = new List<int>();
             try
             {
                 if (sameOrder)
                 {
                     for (var i = 0; i < pageCount; i++)
-                        UpdateServerRow(_serverList.Items[i], visible[pageStart + i]);
+                    {
+                        if (UpdateServerRow(_serverList.Items[i], visible[pageStart + i]))
+                            changedRows.Add(i);
+                    }
                 }
                 else
                 {
@@ -903,10 +903,17 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 _serverList.EndUpdate();
             }
 
-            _serverList.Invalidate();
-
-            if (!sameOrder)
+            if (sameOrder)
             {
+                foreach (var index in changedRows)
+                {
+                    if (index >= 0 && index < _serverList.Items.Count)
+                        _serverList.Invalidate(_serverList.Items[index].Bounds);
+                }
+            }
+            else
+            {
+                _serverList.Invalidate();
                 if (revealSelection && _serverList.SelectedItems.Count > 0)
                     _serverList.SelectedItems[0].EnsureVisible();
                 else if (!revealSelection && topId is not null)
@@ -1022,12 +1029,13 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (_disposed || _serverList is null || _serverList.IsDisposed)
             return;
 
-        var changed = false;
+        var changedRows = new List<int>();
         _serverList.BeginUpdate();
         try
         {
-            foreach (ListViewItem item in _serverList.Items)
+            for (var i = 0; i < _serverList.Items.Count; i++)
             {
+                var item = _serverList.Items[i];
                 if (item.Tag is not ServerRowItem row)
                     continue;
                 if (!HostLatencyProbe.TryParseHost(row.Server.EndpointIp, out var rowKey, out _) ||
@@ -1037,9 +1045,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 }
 
                 var presentation = BuildServerPresentation(row.Server);
+                if (row.Presentation.HasSameVisuals(presentation))
+                    continue;
                 row.Presentation = presentation;
                 ApplyServerPresentation(item, presentation);
-                changed = true;
+                changedRows.Add(i);
             }
         }
         finally
@@ -1047,8 +1057,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _serverList.EndUpdate();
         }
 
-        if (changed)
-            _serverList.Invalidate();
+        foreach (var index in changedRows)
+        {
+            if (index >= 0 && index < _serverList.Items.Count)
+                _serverList.Invalidate(_serverList.Items[index].Bounds);
+        }
     }
 
     private ListViewItem CreateServerItem(ServerInfo server)
@@ -1065,24 +1078,23 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         return item;
     }
 
-    private void UpdateServerRow(ListViewItem item, ServerInfo server)
+    private bool UpdateServerRow(ListViewItem item, ServerInfo server)
     {
         var presentation = BuildServerPresentation(server);
-        var row = item.Tag as ServerRowItem;
-        if (row is null)
-        {
-            row = new ServerRowItem(server, presentation);
-            item.Tag = row;
-            item.ImageIndex = 0;
-        }
-        else
+        if (item.Tag is ServerRowItem row)
         {
             row.Server = server;
+            if (row.Presentation.HasSameVisuals(presentation))
+                return false;
             row.Presentation = presentation;
-            item.Tag = row;
+            ApplyServerPresentation(item, presentation);
+            return true;
         }
 
+        item.Tag = new ServerRowItem(server, presentation);
+        item.ImageIndex = 0;
         ApplyServerPresentation(item, presentation);
+        return true;
     }
 
     private ServerRowPresentation BuildServerPresentation(ServerInfo server)
@@ -1355,36 +1367,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         SetDirectoryStatus("目录: 已解析房间 #{0}", server.Id);
         await JoinServerAsync(server, link.Spectator, password);
-    }
-
-    public async Task OpenLinkPromptAsync()
-    {
-        var initial = string.Empty;
-        try
-        {
-            if (Clipboard.ContainsText())
-            {
-                var clip = Clipboard.GetText().Trim();
-                if (clip.StartsWith("tonga://", StringComparison.OrdinalIgnoreCase))
-                    initial = clip;
-            }
-        }
-        catch
-        {
-        }
-
-        var text = UiPrompt.Text(View, Loc.T("打开 TONGA 链接"),
-            Loc.T("请输入 TONGA 房间链接："), initial);
-        if (text is null)
-            return;
-        if (!TongaUri.TryParse(text, out var link))
-        {
-            UiMessageBox.Show(View, Loc.T("链接格式无效。"), Loc.T("打开 TONGA 链接"),
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        await HandleLinkAsync(link);
     }
 
 }

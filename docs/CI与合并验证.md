@@ -1,6 +1,6 @@
 # CI 与合并验证
 
-当前版本：`1.4.0`（最新 release）。
+当前版本：`1.4.1`（最新 release 为 `1.4.0`）。
 
 ## 1. 工作流
 
@@ -17,7 +17,7 @@
 3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 对所选配置各跑一次；默认 Debug/Release 各 92 项通过（81 项既有 Core + 11 项 Application 回归，包含无清单时发布页入口仍可用），CI 只运行 Release 的 92 项。
 4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；默认对 Debug/Release 各运行一次，CI 只运行 Release。冒烟等待真实首帧呈现信号（最多 5 秒）后再检查布局，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉，切换另一语言，检查弹出层在输入框下方、原字段仍显示当前值、`Popup.IsOpen` 在关闭后为 false、可再次打开并恢复原语言；另检查单/多变体游戏模式占位切换、所有标题栏按钮位于右侧并采用白字无框样式。
 5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（lite：根原生引导器、受保护的 `bots\`、`runtime\app\` 托管主体与 `runtime\Tonga.dll`）与 `dist\Tonga-Pilot-selfcontained`（full：.NET 与 Windows App SDK 自包含单文件，根 `Tonga.dll` 与 `bots`）。lite 的原生引导器需要 MSVC x64 生成工具，`windows-latest` 已提供；CI 不安装运行时或启动 BFV。
-6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
+6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.1、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
 7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
 
 当前完整入口和 `-Configuration Release` 快速入口均在本机通过；`verify.ps1` 成功时以退出码 0 结束。
@@ -50,11 +50,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1 -Config
 
 - 每个提交必须带已验证签名（SSH 签名，本地 `.git\ssh-allowed-signers` 验证）；未签名不得绕过，签名不可用时停止并报告需要的用户步骤。
 - 推送到当前分支上游；未经明确要求不推送到 `main` 或其它分支，不强推、不重写远端历史。PR 只在明确要求时创建。
-- 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.4.0`。`docs\releases\` 仅记录已发布 tag 的正式说明，开发过程/验证记录写入 `docs\development\开发版本更新说明.md`。
+- 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.4.1`。`docs\releases\` 仅记录已发布 tag 的正式说明，开发过程/验证记录写入 `docs\development\开发版本更新说明.md`。
 - CI `verify` 为合入 `main` 的必需检查；tag release 仍只在负责人确认 dist 与源码一致后手动创建。
 
 ## 5. 自动检查边界
 
 - 自动验证覆盖离线 Core/Application 单元行为、构建、lite/full 发布布局、lite 原生启动壳的普通启动与退出码透传、产物完整性与 WinUI 窗口/页面 XAML 冒烟；测试替身成功不替代真实游戏端到端验证。
 - 真实 BFV 启动/注入/EAAC 临时改名恢复、真实 RCON、BOT 插件游戏内确认、在线目录/更新源网络访问、双机 LAN、跨显示器真实 DPI 移动与高对比度视觉检查默认不在自动/离线验证内，需要用户明确授权后在真实环境进行。
-- 本机完整验证实际结果见 `docs/development/开发版本更新说明.md` 最新 1.4.0 WinUI 重构记录；正式发布记录见 `docs/releases/`。
+- 本机完整验证实际结果见 `docs/development/开发版本更新说明.md` 最新 1.4.1 版本更新记录及此前 1.4.0 WinUI 重构记录；正式发布记录见 `docs/releases/`。

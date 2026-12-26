@@ -828,6 +828,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             VerifyBotPluginStatusCardCaptions();
             VerifyLauncherUpdateCardCacheState();
             VerifyLauncherUpdateCardStableCheckLayout();
+            await VerifyLanHostAdapterStatusAsync();
             VerifyRoomControlActions();
             VerifyLanRoomDetailPage();
             VerifyServerListColumnLayout();

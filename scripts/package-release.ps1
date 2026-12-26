@@ -183,6 +183,9 @@ function New-TongaPilotReleaseZip {
         [string]$SourceDirectory,
         [Parameter(Mandatory = $true)]
         [string]$DestinationPath,
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('framework-dependent', 'self-contained')]
+        [string]$Flavor,
         [string[]]$ExcludedRootFiles = @()
     )
 
@@ -242,27 +245,44 @@ function New-TongaPilotReleaseZip {
     $check = [System.IO.Compression.ZipFile]::OpenRead($DestinationPath)
     try {
         $names = @($check.Entries | ForEach-Object { $_.FullName })
-        foreach ($required in @('TongaPilotLauncher.exe', 'Tonga.dll')) {
+        foreach ($required in @('TongaPilotLauncher.exe')) {
             if ($names -notcontains $required) {
                 throw "Generated ZIP is missing required file ${required}: $DestinationPath"
             }
         }
-        $hasFrameworkDependentLayout = $names -contains 'TongaPilotLauncher.Managed.dll'
-        if ($hasFrameworkDependentLayout) {
+        if ($Flavor -eq 'framework-dependent') {
+            if ($names -contains 'Tonga.dll') {
+                throw "Framework-dependent ZIP must not keep Tonga.dll at the archive root: $DestinationPath"
+            }
+            if ($names -contains 'TongaPilotLauncher.dll' -or $names -contains 'Assets/launcher-icon.ico') {
+                throw "Framework-dependent ZIP contains launcher payload outside runtime/app: $DestinationPath"
+            }
             foreach ($required in @(
-                'TongaPilotLauncher.Managed.exe',
-                'TongaPilotLauncher.Managed.pri',
-                'TongaPilotLauncher.Managed.runtimeconfig.json',
-                'TongaPilot.Core.dll',
-                'TongaPilot.Application.dll',
-                'Microsoft.WinUI.dll',
-                'Microsoft.ui.xaml.dll',
-                'Microsoft.WindowsAppRuntime.dll',
-                'WinRT.Runtime.dll',
-                'Assets/launcher-icon.ico')) {
+                'runtime/Tonga.dll',
+                'runtime/app/TongaPilotLauncher.exe',
+                'runtime/app/TongaPilotLauncher.dll',
+                'runtime/app/TongaPilotLauncher.pri',
+                'runtime/app/TongaPilotLauncher.deps.json',
+                'runtime/app/TongaPilotLauncher.runtimeconfig.json',
+                'runtime/app/TongaPilot.Core.dll',
+                'runtime/app/TongaPilot.Application.dll',
+                'runtime/app/Microsoft.WinUI.dll',
+                'runtime/app/Microsoft.ui.xaml.dll',
+                'runtime/app/Microsoft.WindowsAppRuntime.dll',
+                'runtime/app/WinRT.Runtime.dll',
+                'runtime/app/DWriteCore.dll',
+                'runtime/app/Assets/launcher-icon.ico')) {
                 if ($names -notcontains $required) {
                     throw "Framework-dependent ZIP is missing required WinUI file ${required}: $DestinationPath"
                 }
+            }
+        }
+        else {
+            if ($names -notcontains 'Tonga.dll') {
+                throw "Generated ZIP is missing required file Tonga.dll: $DestinationPath"
+            }
+            if ($names | Where-Object { $_ -like 'runtime/*' }) {
+                throw "Self-contained ZIP unexpectedly contains the framework-dependent runtime tree: $DestinationPath"
             }
         }
         if ($names -contains 'settings.json' -or $names -contains 'launcher.log') {
@@ -400,7 +420,7 @@ foreach ($target in $targets) {
     $zipPath = Join-Path $releaseOutput $zipName
     $sourceDirectory = Join-Path (Join-Path $root 'dist') $target.Name
 
-    New-TongaPilotReleaseZip -SourceDirectory $sourceDirectory -DestinationPath $zipPath `
+    New-TongaPilotReleaseZip -SourceDirectory $sourceDirectory -DestinationPath $zipPath -Flavor $flavor `
         -ExcludedRootFiles @('settings.json', 'launcher.log')
 
     $zipFile = Get-Item -LiteralPath $zipPath

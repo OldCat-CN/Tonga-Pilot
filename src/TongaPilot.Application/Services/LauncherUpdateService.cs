@@ -354,7 +354,9 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
                 manifest.Version + "-" + Guid.NewGuid().ToString("N")[..8]);
             var packageDirectory = Path.Combine(stagingVersion, "package");
             Directory.CreateDirectory(stagingVersion);
-            var extraction = await Task.Run(() => LauncherUpdatePackage.Extract(archivePath, packageDirectory, manifest), token)
+            var extraction = await Task.Run(
+                    () => LauncherUpdatePackage.Extract(archivePath, packageDirectory, manifest, asset.Flavor),
+                    token)
                 .ConfigureAwait(true);
 
             _state = UpdateState.Extracting;

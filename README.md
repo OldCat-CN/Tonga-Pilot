@@ -61,7 +61,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **操作系统**：Windows 10 / 11 x64
 - **游戏本体**：已安装《战地 5》（启动器会自动探测，也可在「设置与诊断」中手动指定 `bfv.exe`）
 - **运行时环境**：两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 所需的原生与托管组件，无需另装 Windows App Runtime。
-  - **lite 版**（Release ZIP 文件名以 `-win-x64-lite.zip` 结尾）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；这是包含多个 WinUI 运行时文件的目录，不能只复制 exe。启动时若未找到可用的 .NET，系统对话框会提供官方 .NET 下载页和 full 版发布页；安装后可直接重新检测。
+  - **lite 版**（Release ZIP 文件名以 `-win-x64-lite.zip` 结尾）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；根目录的原生引导器会启动 `runtime\app\` 中的 WinUI 主体，不能只复制根 exe。启动时若未找到可用的 .NET，系统对话框会提供官方 .NET 下载页和 full 版发布页；安装后可直接重新检测。
   - **full 版**（Release ZIP 文件名以 `-win-x64-full.zip` 结尾）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll` 与 `bots`。
 - **权限说明**：启动前需要对 BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 做临时重命名；若目录权限不足，请以管理员身份运行启动器
 
@@ -113,11 +113,17 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ### 发布包结构与数据目录
 
 ```text
-<启动器目录>/
-├── TongaPilotLauncher.exe   # full 的主程序；lite 的原生启动入口（先检查 .NET，再启动托管主体）
-├── TongaPilotLauncher.Managed.* # 仅 lite：托管主体、WinUI 3 / Windows App SDK 本地载荷与 XAML 资源
-├── Tonga.dll                # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复；默认优先加载）
-└── bots\\Tonga-Bots\\       # 随附 Bot 插件，显式安装后可在房主对局中调节
+lite（框架依赖）/
+├── TongaPilotLauncher.exe   # 原生引导器（检查 .NET 后启动托管主体）
+├── bots\                    # 随附 Bot 插件与基线；更新启动器时原样保留
+└── runtime\
+    ├── Tonga.dll            # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复）
+    └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷与 XAML 资源
+
+full（自包含）/
+├── TongaPilotLauncher.exe   # 自包含单文件主程序
+├── Tonga.dll                # 随附 TONGA 运行时
+└── bots\                    # 随附 Bot 插件与基线
 
 %LOCALAPPDATA%\TongaPilot\   # 启动器自有数据
 ├── settings.json            # 全局偏好（含启动方式、语言、主题、人机插件仓库、启动器更新仓库与自动检查、房间列表每页数量；不含主机密码和 RCON 密码）
@@ -136,7 +142,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ```
 
 - **数据位置与迁移**：启动器默认使用 `%LOCALAPPDATA%\TongaPilot`。首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，旧文件保留；旧版设置中的地图/模式/代理选项会迁移到房间默认值。TONGA 运行时数据不会复制到启动器目录，`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
-- **`Tonga.dll` 加载优先级**：`用户手动指定路径` > `启动器同目录 Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换启动器同目录的随附副本，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
+- **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
+- **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，原样保留 `bots\`，再整体切换并替换引导器与 `runtime\`。因此旧版本独有的 DLL、资源或目录会随旧载荷一起清理；用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。full 同样整体替换启动器载荷并保留 `bots\`。
 
 ---
 
@@ -187,7 +194,7 @@ TongaPilot.sln
 
 脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
-发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 是多文件目录，需要本机安装 .NET Runtime 8 或更高版本；full 为单文件 exe（仍需同目录 `Tonga.dll` 与 `bots`），可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
+两个发布目录都会生成 `TongaPilotLauncher.exe`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 的根目录为原生引导器、`bots\` 和 `runtime\`，随附运行时位于 `runtime\Tonga.dll`，托管主体位于 `runtime\app\`；它需要本机安装 .NET Runtime 8 或更高版本。full 为单文件 exe，仍在同目录保留 `Tonga.dll` 与 `bots`，可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
 ---
 

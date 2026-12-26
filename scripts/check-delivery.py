@@ -20,8 +20,12 @@ names = sys.argv[1:] or ["Tonga-Pilot", "Tonga-Pilot-selfcontained"]
 for name in names:
     output = root / "dist" / name
     assert (output / "TongaPilotLauncher.exe").is_file()
-    assert sha(output / "Tonga.dll") == expected_runtime
-    assert (output / "Tonga.dll").stat().st_size == expected_runtime_size
+    runtime_dll = output / "runtime" / "Tonga.dll"
+    if not runtime_dll.is_file():
+        runtime_dll = output / "Tonga.dll"
+    assert runtime_dll.is_file(), "Tonga.dll is missing from the release directory"
+    assert sha(runtime_dll) == expected_runtime
+    assert runtime_dll.stat().st_size == expected_runtime_size
     count = 0
     for folder in ("Server", "Shared", "Client"):
         source = root / "bots" / "Tonga-Bots" / folder
@@ -44,7 +48,7 @@ for name in names:
     assert baseline_count > 0
     report[name] = {"version": version, "pluginFiles": count, "launcherBytes": (output / "TongaPilotLauncher.exe").stat().st_size,
                     "baselineFiles": baseline_count, "launcherSha256": sha(output / "TongaPilotLauncher.exe"),
-                    "runtimeSha256": sha(output / "Tonga.dll")}
+                    "runtimeSha256": sha(runtime_dll)}
 manifest = root / "dist" / "delivery-verification.json"
 manifest.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(report, ensure_ascii=False, indent=2))

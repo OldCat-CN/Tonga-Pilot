@@ -137,15 +137,15 @@
 
 | 模式 | 输出目录 | 说明 |
 | --- | --- | --- |
-| lite（框架依赖） | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含；根 `TongaPilotLauncher.exe` 是原生启动壳，真正的托管主体为 `TongaPilotLauncher.Managed.exe` |
+| lite（框架依赖） | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含；根目录为原生引导器 `TongaPilotLauncher.exe`、`bots\` 和 `runtime\`，真正的 WinUI 主体位于 `runtime\app\TongaPilotLauncher.exe`，随附运行时位于 `runtime\Tonga.dll` |
 | full（自包含） | `dist\Tonga-Pilot-selfcontained` | .NET 与 Windows App SDK 均自包含的单文件 exe，仍需同目录 `Tonga.dll` 与 `bots` |
 
-`Tonga.dll` 始终作为外部伴随文件与 `TongaPilotLauncher.exe` 放在同一目录，不会被嵌入单文件 exe。App 直接引用 Windows App SDK 1.8 的 WinUI/DWrite 组件包而不使用元包，发布不携带 AI/ML/Widgets 运行时；WinUI 的 `.mui` 只保留 `en-us`、`zh-CN` 两个目录，PDB、SVG 设计源不进入发布包。lite 使用 `ManagedLauncherAssemblyName=TongaPilotLauncher.Managed` 发布托管主体，带 `-p:EnableMsixTooling=true` 以生成/携带 `TongaPilotLauncher.Managed.pri`，并由 `Build-TongaPilotNativeStartup` 用 MSVC 编译 `src\TongaPilot.Startup\TongaPilot.Startup.cpp` 为根 `TongaPilotLauncher.exe`；校验 `TongaPilotLauncher.Managed.exe/.dll/.deps.json/.runtimeconfig.json/.pri`、Core/Application DLL、WinUI 原生 DLL、`DWriteCore.dll` 与图标文件齐全，且拒绝旧命名文件。full 校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查 exe 版本与项目 `<Version>` 一致、`Tonga.dll` 与 `runtime\Tonga.dll` 大小/SHA-256 一致、文件数 ≤4096、展开大小 ≤512 MiB，并拒绝 PDB、SVG、已排除的 AI/ML/Widgets 载荷及保留语言之外的 `.mui`。
+`Tonga.dll` 始终是外部伴随文件，不会被嵌入单文件 exe；lite 中位于 `runtime\Tonga.dll`，full 中位于根目录 `Tonga.dll`。App 直接引用 Windows App SDK 1.8 的 WinUI/DWrite 组件包而不使用元包，发布不携带 AI/ML/Widgets 运行时；WinUI 的 `.mui` 只保留 `en-us`、`zh-CN` 两个目录，PDB、SVG 设计源不进入发布包。lite 先把 App 发布到暂存 `runtime\app\`，再把 `Tonga.dll` 移到 `runtime\`、把 `bots\` 放到根目录，并由 `Build-TongaPilotNativeStartup` 用 MSVC 把 `src\TongaPilot.Startup\TongaPilot.Startup.cpp` 编译为根 `TongaPilotLauncher.exe`，最后整体切换到 `dist\Tonga-Pilot`。产物校验要求 lite 根目录恰为引导器、`bots` 与 `runtime`，`runtime\app\` 中 `TongaPilotLauncher.exe/.dll/.deps.json/.runtimeconfig.json/.pri`、Core/Application DLL、关键 WinUI 原生 DLL、`DWriteCore.dll` 与图标齐全，且拒绝旧 `TongaPilotLauncher.Managed.*`。full 校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查版本与项目 `<Version>` 一致、随附 `Tonga.dll` 大小/SHA-256、文件数 ≤4096、展开大小 ≤512 MiB，并拒绝 PDB、SVG、已排除的 AI/ML/Widgets 载荷及保留语言之外的 `.mui`。
 
 | 参数 | 说明 |
 | --- | --- |
 | `-Mode` | `Both`（默认）、`FrameworkDependent`、`SelfContained` |
-| `-SkipClean` | 保留发布目录中的旧文件，直接发布；一般不建议使用 |
+| `-SkipClean` | 跳过发布前预清理；full 直接写入现有目录，lite 仍完整暂存后替换发布目录；一般不建议使用 |
 | `-DotNetPath` | dotnet 可执行文件或命令名 |
 
 ```powershell
@@ -158,7 +158,7 @@
 
 ### package-release.ps1
 
-读取 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained` 中已生成的发布目录，校验启动器版本、随附 `Tonga.dll` 与发布产物，然后在 `dist\release`（或 `-OutputDirectory` 指定的目录）生成 `Tonga-Pilot-<version>-win-x64-lite.zip`、`Tonga-Pilot-<version>-win-x64-full.zip`、`update-manifest.json` 和 `SHA256SUMS.txt`。清单的 `flavor` 仍分别是 `framework-dependent` / `self-contained`，`file` 指向新的 lite/full 文件名。脚本不重新构建、不发布，也不修改源码或两个发布目录。
+读取 `dist\Tonga-Pilot` 和 `dist\Tonga-Pilot-selfcontained` 中已生成的发布目录，校验启动器版本、随附 `Tonga.dll` 与发布产物，然后在 `dist\release`（或 `-OutputDirectory` 指定的目录）生成 `Tonga-Pilot-<version>-win-x64-lite.zip`、`Tonga-Pilot-<version>-win-x64-full.zip`、`update-manifest.json` 和 `SHA256SUMS.txt`。清单的 `flavor` 仍分别是 `framework-dependent` / `self-contained`，`file` 指向新的 lite/full 文件名。lite ZIP 用根引导器、`bots/*`、`runtime/Tonga.dll` 与 `runtime/app/*` 组成新布局；full ZIP 保持根 `Tonga.dll`。脚本不重新构建、不发布，也不修改源码或两个发布目录。
 
 | 参数 | 说明 |
 | --- | --- |

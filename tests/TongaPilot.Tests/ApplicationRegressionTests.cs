@@ -297,8 +297,10 @@ internal static partial class Program
             "self-update must never overwrite user configuration, logs or the Bot tree");
         var runtimeFiles = new[]
         {
-            "TongaPilotLauncher.exe", "Tonga.dll", "resources.pri", "Microsoft.UI.Xaml.dll",
-            "runtimes/win-x64/native/Microsoft.ui.xaml.dll", "Assets/launcher-icon.ico"
+            "TongaPilotLauncher.exe", "Tonga.dll", "runtime/Tonga.dll",
+            "runtime/app/TongaPilotLauncher.exe", "runtime/app/TongaPilotLauncher.pri",
+            "runtime/app/Assets/launcher-icon.ico", "resources.pri", "Microsoft.UI.Xaml.dll",
+            "runtimes/win-x64/native/Microsoft.ui.xaml.dll"
         };
         Check(runtimeFiles.All(path => LauncherUpdatePackage.IsSafeRelativePath(path) &&
                                        !LauncherUpdatePackage.IsUserManagedPath(path)),

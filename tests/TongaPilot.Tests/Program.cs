@@ -742,6 +742,20 @@ internal static partial class Program
             File.Delete(paths.LauncherRuntimeDllPath);
             Check(string.Equals(paths.FindRuntimeDll(), paths.InstalledRuntimeDllPath, StringComparison.OrdinalIgnoreCase),
                 "missing launcher Tonga.dll should fall back to %APPDATA%");
+
+            var nestedLauncher = Path.Combine(root, "nested-launcher");
+            Directory.CreateDirectory(Path.Combine(nestedLauncher, "runtime"));
+            var nestedPaths = new AppPaths(
+                roaming, local, nestedLauncher, nestedLauncher, useRuntimeDirectoryLayout: true);
+            Check(string.Equals(
+                      nestedPaths.LauncherRuntimeDllPath,
+                      Path.Combine(nestedLauncher, "runtime", "Tonga.dll"),
+                      StringComparison.OrdinalIgnoreCase) &&
+                  string.Equals(nestedPaths.BaseDirectory, nestedLauncher, StringComparison.OrdinalIgnoreCase),
+                "the framework-dependent runtime directory layout should keep its install root and use runtime\\Tonga.dll");
+            File.WriteAllText(nestedPaths.LauncherRuntimeDllPath, "nested-runtime", new UTF8Encoding(false));
+            Check(string.Equals(nestedPaths.FindRuntimeDll(), nestedPaths.LauncherRuntimeDllPath, StringComparison.OrdinalIgnoreCase),
+                "nested layout Tonga.dll should be preferred over %APPDATA%");
         }
         finally
         {

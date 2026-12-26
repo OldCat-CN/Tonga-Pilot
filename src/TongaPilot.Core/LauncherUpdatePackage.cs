@@ -19,13 +19,72 @@ public static class LauncherUpdatePackage
 {
     public const string ExecutableName = "TongaPilotLauncher.exe";
     public const string RuntimeFileName = "Tonga.dll";
+    public const string FrameworkDependentFlavor = "framework-dependent";
+    public const string SelfContainedFlavor = "self-contained";
+    public const string RuntimeV2RuntimePath = "runtime/Tonga.dll";
+    public const string RuntimeV2ExecutablePath = "runtime/app/TongaPilotLauncher.exe";
     public const int MaxEntries = 4096;
     public const long MaxExpandedBytes = 512L * 1024 * 1024;
+
+    private static readonly string[] RuntimeV2RequiredFiles =
+    {
+        ExecutableName,
+        RuntimeV2RuntimePath,
+        RuntimeV2ExecutablePath,
+        "runtime/app/TongaPilotLauncher.dll",
+        "runtime/app/TongaPilotLauncher.deps.json",
+        "runtime/app/TongaPilotLauncher.runtimeconfig.json",
+        "runtime/app/TongaPilotLauncher.pri",
+        "runtime/app/TongaPilot.Core.dll",
+        "runtime/app/TongaPilot.Application.dll",
+        "runtime/app/Microsoft.WinUI.dll",
+        "runtime/app/Microsoft.ui.xaml.dll",
+        "runtime/app/Microsoft.WindowsAppRuntime.dll",
+        "runtime/app/WinRT.Runtime.dll",
+        "runtime/app/DWriteCore.dll",
+        "runtime/app/Assets/launcher-icon.ico"
+    };
+
+    private static readonly string[] SelfContainedRequiredFiles =
+    {
+        ExecutableName,
+        RuntimeFileName
+    };
+
+    public static bool UsesRuntimeDirectoryLayout(string? flavor) =>
+        string.Equals(flavor, FrameworkDependentFlavor, StringComparison.OrdinalIgnoreCase);
+
+    public static void ValidatePayloadFiles(string flavor, IEnumerable<string> relativePaths)
+    {
+        string[] required;
+        if (UsesRuntimeDirectoryLayout(flavor))
+        {
+            required = RuntimeV2RequiredFiles;
+        }
+        else if (string.Equals(flavor, SelfContainedFlavor, StringComparison.OrdinalIgnoreCase))
+        {
+            required = SelfContainedRequiredFiles;
+        }
+        else
+        {
+            throw new InvalidDataException($"Unsupported launcher update flavor: {flavor}.");
+        }
+
+        var files = new HashSet<string>(
+            relativePaths.Select(path => path.Replace('\\', '/')),
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var path in required)
+        {
+            if (!files.Contains(path))
+                throw new InvalidDataException($"The update payload is missing required file: {path}.");
+        }
+    }
 
     public static IReadOnlyList<LauncherUpdateFile> Extract(
         string archivePath,
         string destinationDirectory,
-        LauncherReleaseManifest manifest)
+        LauncherReleaseManifest manifest,
+        string flavor)
     {
         if (!File.Exists(archivePath))
             throw new FileNotFoundException("Update archive not found.", archivePath);
@@ -70,10 +129,7 @@ public static class LauncherUpdatePackage
             string.Equals(file.RelativePath, ExecutableName, StringComparison.OrdinalIgnoreCase));
         if (executable is null)
             throw new InvalidDataException("The update archive does not contain TongaPilotLauncher.exe.");
-        var runtime = files.FirstOrDefault(file =>
-            string.Equals(file.RelativePath, RuntimeFileName, StringComparison.OrdinalIgnoreCase));
-        if (runtime is null)
-            throw new InvalidDataException("The update archive does not contain Tonga.dll.");
+        ValidatePayloadFiles(flavor, files.Select(file => file.RelativePath));
 
         var result = new List<LauncherUpdateFile>(files.Count);
         foreach (var file in files)
@@ -84,8 +140,9 @@ public static class LauncherUpdatePackage
             result.Add(new LauncherUpdateFile(file.RelativePath, info.Length, hash));
         }
 
+        var runtimeRelativePath = UsesRuntimeDirectoryLayout(flavor) ? RuntimeV2RuntimePath : RuntimeFileName;
         var runtimeFile = result.First(file =>
-            string.Equals(file.RelativePath, RuntimeFileName, StringComparison.OrdinalIgnoreCase));
+            string.Equals(file.RelativePath, runtimeRelativePath, StringComparison.OrdinalIgnoreCase));
         if (!string.Equals(runtimeFile.Sha256, manifest.RuntimeSha256, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The update archive Tonga.dll does not match the manifest runtime hash.");
 
@@ -96,6 +153,17 @@ public static class LauncherUpdatePackage
         {
             throw new InvalidDataException(
                 "The update archive launcher version does not match the manifest.");
+        }
+        if (UsesRuntimeDirectoryLayout(flavor))
+        {
+            var managedExecutablePath = SafeTargetPath(destination, RuntimeV2ExecutablePath);
+            var managedVersion = FileVersionInfo.GetVersionInfo(managedExecutablePath).ProductVersion;
+            if (!LauncherSemanticVersion.TryParse(managedVersion, out var parsedManagedVersion) ||
+                parsedManagedVersion != manifest.Version)
+            {
+                throw new InvalidDataException(
+                    "The update archive managed launcher version does not match the manifest.");
+            }
         }
 
         return result;

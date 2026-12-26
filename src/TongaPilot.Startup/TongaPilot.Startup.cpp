@@ -1,6 +1,7 @@
 // Native lite-edition startup shell. This program must not depend on .NET:
 // it is the only code that can explain a missing runtime before the managed
-// launcher starts.
+// launcher starts. Normal starts hand off to the managed payload and exit so
+// the launcher directory is not held open during a directory-swap update.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #ifndef UNICODE
@@ -31,7 +32,7 @@ namespace
     constexpr int kCommandOpenFull = 101;
     constexpr wchar_t kDotNetDownloadUrl[] = L"https://dotnet.microsoft.com/download/dotnet/8.0";
     constexpr wchar_t kFullReleaseUrl[] = L"https://github.com/OldCat-CN/Tonga-Pilot/releases";
-    constexpr wchar_t kManagedLauncherName[] = L"TongaPilotLauncher.Managed.exe";
+    constexpr wchar_t kManagedLauncherRelativePath[] = L"runtime\\app\\TongaPilotLauncher.exe";
 
     struct UiStrings
     {
@@ -326,25 +327,19 @@ namespace
         return quoted;
     }
 
-    bool AttachKillOnCloseJob(HANDLE process)
+    bool ShouldWaitForChild(int argumentCount, LPWSTR* arguments)
     {
-        const HANDLE job = CreateJobObjectW(nullptr, nullptr);
-        if (job == nullptr)
+        if (arguments == nullptr)
             return false;
-
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) ||
-            !AssignProcessToJobObject(job, process))
+        for (int index = 1; index < argumentCount; ++index)
         {
-            CloseHandle(job);
-            return false;
+            if (_wcsicmp(arguments[index], L"--ui-smoke-test") == 0 ||
+                _wcsicmp(arguments[index], L"--apply-update") == 0)
+            {
+                return true;
+            }
         }
-
-        // The job handle is deliberately kept open for the lifetime of this
-        // process. If the native shell is terminated, Windows closes the job
-        // and terminates the managed child as well.
-        return true;
+        return false;
     }
 
     DWORD RunManagedLauncher()
@@ -372,7 +367,8 @@ namespace
             return 1;
         }
         const std::wstring directory = executable.substr(0, separator);
-        const std::wstring managedPath = directory + L"\\" + kManagedLauncherName;
+        const std::wstring appDirectory = directory + L"\\runtime\\app";
+        const std::wstring managedPath = directory + L"\\" + kManagedLauncherRelativePath;
         if (GetFileAttributesW(managedPath.c_str()) == INVALID_FILE_ATTRIBUTES)
         {
             showLaunchError();
@@ -386,6 +382,7 @@ namespace
             showLaunchError();
             return 1;
         }
+        const bool waitForChild = ShouldWaitForChild(argumentCount, arguments);
 
         std::wstring commandLine = QuoteArgument(managedPath.c_str());
         for (int index = 1; index < argumentCount; ++index)
@@ -408,7 +405,7 @@ namespace
                 FALSE,
                 0,
                 nullptr,
-                directory.c_str(),
+                appDirectory.c_str(),
                 &startup,
                 &process))
         {
@@ -416,8 +413,13 @@ namespace
             return 1;
         }
 
-        AttachKillOnCloseJob(process.hProcess);
         CloseHandle(process.hThread);
+        if (!waitForChild)
+        {
+            CloseHandle(process.hProcess);
+            return 0;
+        }
+
         const DWORD wait = WaitForSingleObject(process.hProcess, INFINITE);
         DWORD exitCode = 1;
         if (wait == WAIT_OBJECT_0)

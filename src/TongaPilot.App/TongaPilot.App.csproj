@@ -12,11 +12,7 @@
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <!-- The framework-dependent release keeps the native TongaPilotLauncher.exe
-         as its entrypoint and publishes the managed WinUI payload under this
-         separate assembly name so its PRI/resources remain self-consistent. -->
-    <AssemblyName Condition="'$(ManagedLauncherAssemblyName)' == ''">TongaPilotLauncher</AssemblyName>
-    <AssemblyName Condition="'$(ManagedLauncherAssemblyName)' != ''">$(ManagedLauncherAssemblyName)</AssemblyName>
+    <AssemblyName>TongaPilotLauncher</AssemblyName>
     <RootNamespace>TongaPilot</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>

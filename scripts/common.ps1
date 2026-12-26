@@ -665,13 +665,65 @@ function Assert-TongaPilotArtifact {
             throw "Self-contained single-file publish unexpectedly left an external app PRI beside the bundled executable: $priPath"
         }
         $exeSize = (Get-Item -LiteralPath $exePath).Length
-        if ($exeSize -lt 150MB) {
+        # The trimmed full payload is about 148 MiB. Keep a lower bound that
+        # still catches a missing WinUI/.NET payload after removing the unused
+        # optional components.
+        if ($exeSize -lt 140MB) {
             throw "Self-contained single-file executable is unexpectedly small ($exeSize bytes); the Windows App SDK payload may be missing: $exePath"
         }
     }
 
     $publishedFiles = @(Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File -Force)
     $publishedBytes = ($publishedFiles | Measure-Object -Property Length -Sum).Sum
+
+    if ($isLite) {
+        # Keep this list in sync with TongaPilotUnusedWindowsAppSDKPayload in
+        # TongaPilot.App.csproj. These components are copied by the Windows App
+        # SDK/WinUI packages even though the launcher does not use them.
+        $trimmedPayloadNames = @(
+            'Microsoft.UI.Designer.dll',
+            'Microsoft.UI.Xaml.Phone.dll',
+            'Microsoft.UI.Xaml.Phone.dll.mui',
+            'Microsoft.UI.pri',
+            'Microsoft.UI.Xaml.Controls.pri',
+            'Microsoft.WindowsAppRuntime.pri',
+            'Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll',
+            'PushNotificationsLongRunningTask.ProxyStub.dll',
+            'RestartAgent.exe',
+            'DwmSceneI.dll',
+            'Microsoft.Graphics.Display.dll',
+            'Microsoft.Web.WebView2.Core.dll',
+            'WebView2Loader.dll',
+            'Microsoft.WindowsAppRuntime.Bootstrap.dll',
+            'Microsoft.WindowsAppRuntime.Bootstrap.Net.dll',
+            'map.html',
+            'NoiseAsset_256x256_PNG.png',
+            'Microsoft.Security.Authentication.OAuth.Projection.dll',
+            'Microsoft.Windows.ApplicationModel.Background.Projection.dll',
+            'Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll',
+            'Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll',
+            'Microsoft.Windows.AppLifecycle.Projection.dll',
+            'Microsoft.Windows.AppNotifications.Builder.Projection.dll',
+            'Microsoft.Windows.AppNotifications.Projection.dll',
+            'Microsoft.Windows.BadgeNotifications.Projection.dll',
+            'Microsoft.Windows.Foundation.Projection.dll',
+            'Microsoft.Windows.Management.Deployment.Projection.dll',
+            'Microsoft.Windows.Media.Capture.Projection.dll',
+            'Microsoft.Windows.PushNotifications.Projection.dll',
+            'Microsoft.Windows.Security.AccessControl.Projection.dll',
+            'Microsoft.Windows.Storage.Pickers.Projection.dll',
+            'Microsoft.Windows.Storage.Projection.dll',
+            'Microsoft.Windows.System.Power.Projection.dll',
+            'Microsoft.Windows.System.Projection.dll'
+        )
+        $trimmedPayloadFiles = @($publishedFiles | Where-Object {
+            $_.Extension -ieq '.winmd' -or $_.Name -in $trimmedPayloadNames
+        })
+        if ($trimmedPayloadFiles.Count -gt 0) {
+            throw "Published output unexpectedly contains trimmed Windows App SDK/WinUI payload: $($trimmedPayloadFiles[0].FullName)"
+        }
+    }
+
     if ($publishedFiles.Count -gt 4096) {
         throw "Published output has $($publishedFiles.Count) files, exceeding the update package limit of 4096."
     }

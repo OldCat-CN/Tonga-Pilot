@@ -63,6 +63,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Runtime environment**: Both editions ship the managed and native components required by Windows App SDK 1.8 / WinUI 3, so Windows App Runtime does not need to be installed separately.
   - **lite** (Release ZIP file name ends in `-win-x64-lite.zip`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). The native launcher in the root starts the WinUI payload under `runtime\app\`; copying only the root exe is not sufficient. If .NET is missing at startup, a system dialog offers the official .NET download page and the full release page; after installing it, select Check again.
   - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
+- **Trimmed payload**: Both lite and full omit Windows App SDK / WinUI optional components, resources, and compile-time-only metadata that the launcher does not use, reducing the installation size without changing the runtime requirements.
 - **Permissions**: Before launch, the launcher temporarily renames `EAAntiCheat.GameServiceLauncher.exe` in the BFV folder; if the folder is not writable, run the launcher as administrator.
 
 ### Steps

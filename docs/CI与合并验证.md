@@ -17,7 +17,7 @@
 3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 各跑一次；Debug/Release 各 92 项通过（81 项既有 Core + 11 项 Application 回归，包含无清单时发布页入口仍可用）。
 4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；Debug/Release 各一次，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉，切换另一语言，检查弹出层在输入框下方、原字段仍显示当前值、`Popup.IsOpen` 在关闭后为 false、可再次打开并恢复原语言；另检查单/多变体游戏模式占位切换、所有标题栏按钮位于右侧并采用白字无框样式。
 5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（lite：根原生引导器、受保护的 `bots\`、`runtime\app\` 托管主体与 `runtime\Tonga.dll`）与 `dist\Tonga-Pilot-selfcontained`（full：.NET 与 Windows App SDK 自包含单文件，根 `Tonga.dll` 与 `bots`）。lite 的原生引导器需要 MSVC x64 生成工具，`windows-latest` 已提供；CI 不安装运行时或启动 BFV。
-6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥150 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名及非保留语言 MUI。
+6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
 7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
 
 当前完整入口在本机已通过；`verify.ps1` 成功时以退出码 0 结束。

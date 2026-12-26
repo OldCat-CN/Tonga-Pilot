@@ -4,52 +4,102 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:TongaPilot.ViewModels">
-    <StackPanel x:Name="ServerRulesPanelRoot" Spacing="8">
-        <TextBlock Text="{x:Bind ViewModel.SectionTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-        <TextBlock Text="{x:Bind ViewModel.PathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                   Visibility="{x:Bind ViewModel.ShowFullHeader, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-        <TextBlock Text="{x:Bind ViewModel.RuntimeStatus, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="{x:Bind ViewModel.SaveLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveCommand}" />
+    <Grid x:Name="ServerRulesPanelRoot">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Spacing="4">
+            <TextBlock Text="{x:Bind ViewModel.SectionTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+            <TextBlock Text="{x:Bind ViewModel.PathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                       Visibility="{x:Bind ViewModel.ShowFullHeader, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+            <TextBlock Text="{x:Bind ViewModel.RuntimeStatus, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                       IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="8" Margin="0,8,0,0">
+            <Button Content="{x:Bind ViewModel.SaveLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveCommand}"
+                    Style="{StaticResource AccentButtonStyle}" />
             <Button Content="{x:Bind ViewModel.LoadLabel, Mode=OneWay}" Command="{x:Bind ViewModel.LoadCommand}" />
             <Button Content="{x:Bind ViewModel.DefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RestoreDefaultsCommand}" />
         </StackPanel>
-        <TextBlock Text="{x:Bind ViewModel.DirtyText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-        <TextBlock Text="{x:Bind ViewModel.SaveHint, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                   Visibility="{x:Bind ViewModel.ShowFullHeader, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-        <ComboBox ItemsSource="{x:Bind ViewModel.Categories, Mode=OneWay}"
-                  SelectedIndex="{x:Bind ViewModel.SelectedCategoryIndex, Mode=TwoWay}"
-                  DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
-        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" TextWrapping="Wrap"
-                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
-        <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
+
+        <StackPanel Grid.Row="2" Spacing="2" Margin="0,6,0,2">
+            <TextBlock Text="{x:Bind ViewModel.DirtyText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                       Foreground="{StaticResource TongaWarningBrush}" />
+            <TextBlock Text="{x:Bind ViewModel.SaveHint, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                       Visibility="{x:Bind ViewModel.ShowFullHeader, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+        </StackPanel>
+
+        <ItemsControl Grid.Row="3" x:Name="CategoryItems" ItemsSource="{x:Bind ViewModel.Categories, Mode=OneWay}"
+                      Margin="0,2,0,2">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <controls:WrapPanel HorizontalSpacing="2" VerticalSpacing="2" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
-                <DataTemplate x:DataType="models:ServerRuleItem">
-                    <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Padding="12,8" Margin="0,0,0,6" Cut="6" ShowDecorations="False">
-                        <StackPanel Spacing="4">
-                            <CheckBox Content="{x:Bind Title, Mode=OneWay}"
-                                      IsChecked="{x:Bind BoolValue, Mode=TwoWay}"
-                                      ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}"
-                                      Visibility="{x:Bind IsBoolean, Converter={StaticResource BoolToVisibility}}" />
-                            <StackPanel Spacing="2" Visibility="{x:Bind IsPercent, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                           ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
-                                <Grid ColumnSpacing="10">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="86" />
-                                    </Grid.ColumnDefinitions>
-                                    <Slider Minimum="0" Maximum="{x:Bind PercentMaximum}" StepFrequency="10"
-                                            Value="{x:Bind PercentValue, Mode=TwoWay}" VerticalAlignment="Center" />
-                                    <NumberBox Grid.Column="1" Minimum="0" Maximum="{x:Bind PercentMaximum}" SmallChange="1"
-                                               Value="{x:Bind PercentValue, Mode=TwoWay}" />
-                                </Grid>
-                                <TextBlock Text="{x:Bind RangeText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </controls:HudFrame>
+                <DataTemplate x:DataType="models:ServerCategoryChoice">
+                    <RadioButton Content="{x:Bind Display}" GroupName="ServerRuleCategory"
+                                 Style="{StaticResource TongaRuleCategoryTab}"
+                                 IsChecked="{x:Bind IsSelected, Mode=OneWay}"
+                                 Click="OnCategoryClick" />
                 </DataTemplate>
             </ItemsControl.ItemTemplate>
         </ItemsControl>
-    </StackPanel>
+
+        <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                   TextWrapping="Wrap" Margin="0,2,0,4"
+                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+
+        <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Spacing="2" Padding="0,0,4,0">
+                <ItemsControl ItemsSource="{x:Bind ViewModel.BooleanRules, Mode=OneWay}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <controls:WrapPanel HorizontalSpacing="12" VerticalSpacing="2" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:ServerRuleItem">
+                            <CheckBox IsChecked="{x:Bind BoolValue, Mode=TwoWay}"
+                                      Width="250" HorizontalContentAlignment="Stretch"
+                                      ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}">
+                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap"
+                                           Foreground="{StaticResource TongaTextSecondaryBrush}" />
+                            </CheckBox>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <ItemsControl ItemsSource="{x:Bind ViewModel.PercentRules, Mode=OneWay}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="models:ServerRuleItem">
+                            <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="170" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="86" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                           VerticalAlignment="Center" TextWrapping="Wrap"
+                                           ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
+                                <Slider Grid.Column="1" Minimum="0" Maximum="{x:Bind PercentMaximum}"
+                                        StepFrequency="10" Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                        VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
+                                <NumberBox Grid.Column="2" Minimum="0" Maximum="{x:Bind PercentMaximum}"
+                                           SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                           VerticalAlignment="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

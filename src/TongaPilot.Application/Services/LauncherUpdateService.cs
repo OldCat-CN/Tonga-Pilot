@@ -48,6 +48,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(context.Version.UserAgent);
         _repository = LauncherUpdateRepository.Resolve(context.Settings.LauncherUpdateRepositoryUrl);
         LoadCacheForRepository();
+        _context.Localization.LanguageChanged += OnLanguageChanged;
     }
 
     /// <summary>Set by the start view model to include bot/launch gating.</summary>
@@ -493,6 +494,14 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         return string.Join("\n", lines).Trim();
     }
 
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (_manifest is null)
+            return;
+        _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
+        NotifyAll();
+    }
+
     private void NotifyAll() => RaiseAllPropertiesChanged();
     private static string T(string source) => LauncherLocalization.T(source);
     private static string F(string source, params object?[] args) => LauncherLocalization.F(source, args);
@@ -503,6 +512,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _context.Localization.LanguageChanged -= OnLanguageChanged;
         CancelCheck();
         if (_state != UpdateState.Applying)
         {

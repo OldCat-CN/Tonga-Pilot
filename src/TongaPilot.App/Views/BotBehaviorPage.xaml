@@ -34,15 +34,15 @@
                             </Grid.ColumnDefinitions>
                             <StackPanel Spacing="2">
                                 <TextBlock Text="{x:Bind ViewModel.ScopeLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <ComboBox ItemsSource="{x:Bind ViewModel.ScopeChoices, Mode=OneWay}"
-                                          SelectedIndex="{x:Bind ViewModel.SelectedScopeIndex, Mode=TwoWay}"
-                                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.ScopeChoices, Mode=OneWay}"
+                                                      SelectedIndex="{x:Bind ViewModel.SelectedScopeIndex, Mode=TwoWay}"
+                                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
                             </StackPanel>
                             <StackPanel Grid.Column="1" Spacing="2">
                                 <TextBlock Text="{x:Bind ViewModel.GroupLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <ComboBox ItemsSource="{x:Bind ViewModel.GroupChoices, Mode=OneWay}"
-                                          SelectedIndex="{x:Bind ViewModel.SelectedGroupIndex, Mode=TwoWay}"
-                                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.GroupChoices, Mode=OneWay}"
+                                                      SelectedIndex="{x:Bind ViewModel.SelectedGroupIndex, Mode=TwoWay}"
+                                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
                             </StackPanel>
                             <StackPanel Grid.Column="2" VerticalAlignment="Bottom" Spacing="2">
                                 <TextBlock Text="{x:Bind ViewModel.PendingText, Mode=OneWay}" Style="{StaticResource TongaBody}" />

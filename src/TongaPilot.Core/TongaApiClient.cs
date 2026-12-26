@@ -129,6 +129,56 @@ public sealed class TongaApiClient
         };
     }
 
+    /// <summary>
+    /// Reads one directory page so callers can show the first page immediately
+    /// and continue loading later pages in the background.
+    /// </summary>
+    public async Task<ServerPageResult> GetServerPageAsync(
+        int page,
+        int pageSize = DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+        if (pageSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(pageSize));
+
+        PageResponse? response;
+        try
+        {
+            response = await ReadPageAsync(page, pageSize, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TongaApiException("TONGA server directory request timed out.", new TimeoutException());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or OperationCanceledException)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                throw;
+            throw new TongaApiException("Could not read the TONGA server directory.", ex);
+        }
+
+        if (response is null || response.Data is null || response.Pagination is null)
+            throw new TongaApiException("The TONGA server directory returned an unexpected shape.");
+        if (response.Pagination.Page != page)
+            throw new TongaApiException("The TONGA server directory returned the wrong page.");
+
+        var servers = new List<ServerInfo>();
+        var seen = new HashSet<int>();
+        foreach (var server in response.Data)
+        {
+            if (server.Id > 0 && seen.Add(server.Id))
+                servers.Add(server);
+        }
+        return new ServerPageResult
+        {
+            Servers = servers,
+            Page = page,
+            Total = Math.Max(0, response.Pagination.Total),
+            TotalPages = Math.Max(1, response.Pagination.TotalPages),
+            HasNext = response.Pagination.HasNext
+        };
+    }
+
     public async Task<ServerInfo?> GetServerAsync(long id, CancellationToken cancellationToken = default)
     {
         if (id <= 0 || id > int.MaxValue)

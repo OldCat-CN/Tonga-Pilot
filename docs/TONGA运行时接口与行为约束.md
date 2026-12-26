@@ -74,7 +74,7 @@
 
 ## 4. 公共目录与外部服务
 
-- 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。当前详情响应的顶层 `settings`/`playerList` 可能也在 `details` 中重复出现；`playerList` 条目只有 `name` 和 `team`，已知 1/2 分列，其他队伍单独显示。`settings` 使用公共字段名，子弹伤害、兵力、重生和载具重生为倍率，回合时限直接使用百分比。详情页可见时每 30 秒刷新并保留最近成功数据。公共规则映射使用 `PublicRoomSettingsCatalog`，不得直接套用 RCON 运行时字段的极性或单位；详情未提供的字段不得用本地 profile 推断。加入后公共目录不会因此补充击杀、阵亡或延迟字段。
+- 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。启动器通过 `TongaApiClient.GetServerPageAsync` 按页读取并校验分页元数据：先显示第 1 页（每页 100 项、按房间号去重），再在后台顺序加载后续页，每页到达都合并到本地已加载集合并更新筛选项/分页；不改变 API 的最大页数上限。当前详情响应的顶层 `settings`/`playerList` 可能也在 `details` 中重复出现；`playerList` 条目只有 `name` 和 `team`，已知 1/2 分列，其他队伍单独显示。`settings` 使用公共字段名，子弹伤害、兵力、重生和载具重生为倍率，回合时限直接使用百分比。详情页可见时每 30 秒刷新并保留最近成功数据。公共规则映射使用 `PublicRoomSettingsCatalog`，不得直接套用 RCON 运行时字段的极性或单位；详情未提供的字段不得用本地 profile 推断。加入后公共目录不会因此补充击杀、阵亡或延迟字段。
 - 运行时或官方工具还可能使用 `rendezvous.marne.io`、服务器身份文件和请求签名等机制；启动器自身只实现公共目录读取和本地控制，不实现私有会合、私有中继或请求签名。0.10.0 LAN 模式由随附运行时补丁使用本地会话密钥绕过 Rendezvous，不是启动器实现了 Rendezvous 协议。
 - `tonga://<房间号>/<0 或 1>` 由启动器解析为房间链接；启动器不注册系统协议处理程序，也不读写 `HKCU\Software\Classes\tonga`。
 - Longa/LongaLocal/Friends 等外部工具只作为兼容性背景：它们仍依赖 TONGA 官方会合或服务，不代表离线运行方式；启动器不复用其私有 TUN/路由代码。

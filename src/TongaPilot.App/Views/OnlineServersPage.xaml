@@ -2,6 +2,7 @@
     x:Class="TongaPilot.Views.OnlineServersPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:TongaPilot.Controls"
     xmlns:models="using:TongaPilot.ViewModels">
     <UserControl.Resources>
         <Style x:Key="ServerListItem" TargetType="ListViewItem">
@@ -65,23 +66,23 @@
             </StackPanel>
             <StackPanel Grid.Column="2" Spacing="2">
                 <TextBlock Text="{x:Bind ViewModel.RegionLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                <ComboBox ItemsSource="{x:Bind ViewModel.Regions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedRegionIndex, Mode=TwoWay}"
-                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Regions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedRegionIndex, Mode=TwoWay}"
+                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
             </StackPanel>
             <StackPanel Grid.Column="3" Spacing="2">
                 <TextBlock Text="{x:Bind ViewModel.MapFilterLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                <ComboBox ItemsSource="{x:Bind ViewModel.Maps, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedMapIndex, Mode=TwoWay}"
-                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Maps, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedMapIndex, Mode=TwoWay}"
+                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
             </StackPanel>
             <StackPanel Grid.Column="4" Spacing="2">
                 <TextBlock Text="{x:Bind ViewModel.ModeFilterLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                <ComboBox ItemsSource="{x:Bind ViewModel.Modes, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}"
-                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Modes, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}"
+                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
             </StackPanel>
             <StackPanel Grid.Column="5" Spacing="2">
                 <TextBlock Text="{x:Bind ViewModel.StatusFilterLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                <ComboBox ItemsSource="{x:Bind ViewModel.Statuses, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedStatusIndex, Mode=TwoWay}"
-                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Statuses, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedStatusIndex, Mode=TwoWay}"
+                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
             </StackPanel>
             <Button Grid.Column="6" Content="{x:Bind ViewModel.SearchLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SearchCommand}"
                     VerticalAlignment="Bottom" />
@@ -153,8 +154,8 @@
         </Grid>
         <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
             <TextBlock Text="{x:Bind ViewModel.PageSizeLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
-            <ComboBox Width="72" ItemsSource="{x:Bind ViewModel.PageSizes, Mode=OneWay}"
-                      SelectedIndex="{x:Bind ViewModel.PageSizeIndex, Mode=TwoWay}" />
+            <controls:HudComboBox Width="72" ItemsSource="{x:Bind ViewModel.PageSizes, Mode=OneWay}"
+                                  SelectedIndex="{x:Bind ViewModel.PageSizeIndex, Mode=TwoWay}" />
             <Button Content="{x:Bind ViewModel.FirstPageLabel, Mode=OneWay}" Command="{x:Bind ViewModel.FirstPageCommand}" />
             <Button Content="{x:Bind ViewModel.PreviousPageLabel, Mode=OneWay}" Command="{x:Bind ViewModel.PreviousPageCommand}" />
             <TextBlock Text="{x:Bind ViewModel.PageText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />

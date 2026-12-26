@@ -171,3 +171,13 @@ public sealed class ServerListResult
     public bool Partial { get; init; }
     public string? Error { get; init; }
 }
+
+/// <summary>One validated page from the public TONGA server directory.</summary>
+public sealed class ServerPageResult
+{
+    public List<ServerInfo> Servers { get; init; } = new();
+    public int Page { get; init; }
+    public int Total { get; init; }
+    public int TotalPages { get; init; }
+    public bool HasNext { get; init; }
+}

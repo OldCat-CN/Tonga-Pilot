@@ -6,8 +6,19 @@ using TongaPilot.Core;
 
 namespace TongaPilot.ViewModels;
 
-public sealed record ServerCategoryChoice(ServerSettingGroup Group, string Display)
+public sealed class ServerCategoryChoice : ObservableObject
 {
+    private bool _isSelected;
+
+    public ServerCategoryChoice(ServerSettingGroup group, string display)
+    {
+        Group = group;
+        Display = display;
+    }
+
+    public ServerSettingGroup Group { get; }
+    public string Display { get; }
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
     public override string ToString() => Display;
 }
 
@@ -92,6 +103,8 @@ public sealed class ServerRulesViewModel : ObservableObject
     private string _baselineSignature;
     private IReadOnlyList<ServerCategoryChoice> _categories = Array.Empty<ServerCategoryChoice>();
     private IReadOnlyList<ServerRuleItem> _rules = Array.Empty<ServerRuleItem>();
+    private IReadOnlyList<ServerRuleItem> _booleanRules = Array.Empty<ServerRuleItem>();
+    private IReadOnlyList<ServerRuleItem> _percentRules = Array.Empty<ServerRuleItem>();
     private int _selectedCategoryIndex;
     private bool _isDirty;
     private bool _busy;
@@ -140,6 +153,8 @@ public sealed class ServerRulesViewModel : ObservableObject
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public IReadOnlyList<ServerCategoryChoice> Categories { get => _categories; private set => SetProperty(ref _categories, value); }
     public IReadOnlyList<ServerRuleItem> Rules { get => _rules; private set => SetProperty(ref _rules, value); }
+    public IReadOnlyList<ServerRuleItem> BooleanRules { get => _booleanRules; private set => SetProperty(ref _booleanRules, value); }
+    public IReadOnlyList<ServerRuleItem> PercentRules { get => _percentRules; private set => SetProperty(ref _percentRules, value); }
     public int SelectedCategoryIndex
     {
         get => _selectedCategoryIndex;
@@ -147,7 +162,9 @@ public sealed class ServerRulesViewModel : ObservableObject
         {
             if (value < 0 || value >= Categories.Count || value == _selectedCategoryIndex)
                 return;
+            Categories[_selectedCategoryIndex].IsSelected = false;
             _selectedCategoryIndex = value;
+            Categories[_selectedCategoryIndex].IsSelected = true;
             OnPropertyChanged();
             RebuildRules();
             RaiseAllPropertiesChanged();
@@ -402,10 +419,13 @@ public sealed class ServerRulesViewModel : ObservableObject
     private void RefreshCategories()
     {
         var selected = _selectedCategoryIndex;
-        Categories = ServerSettingsCatalog.Groups
+        var categories = ServerSettingsCatalog.Groups
             .Select(info => new ServerCategoryChoice(info.Group, LauncherLocalization.T(info.Label)))
             .ToList();
-        _selectedCategoryIndex = Math.Clamp(selected, 0, Math.Max(0, Categories.Count - 1));
+        _selectedCategoryIndex = Math.Clamp(selected, 0, Math.Max(0, categories.Count - 1));
+        for (var index = 0; index < categories.Count; index++)
+            categories[index].IsSelected = index == _selectedCategoryIndex;
+        Categories = categories;
         OnPropertyChanged(nameof(Categories));
         OnPropertyChanged(nameof(SelectedCategoryIndex));
     }
@@ -415,6 +435,8 @@ public sealed class ServerRulesViewModel : ObservableObject
         if (Categories.Count == 0)
         {
             Rules = Array.Empty<ServerRuleItem>();
+            BooleanRules = Array.Empty<ServerRuleItem>();
+            PercentRules = Array.Empty<ServerRuleItem>();
             return;
         }
         var group = Categories[Math.Clamp(_selectedCategoryIndex, 0, Categories.Count - 1)].Group;
@@ -424,6 +446,8 @@ public sealed class ServerRulesViewModel : ObservableObject
             items.Add(new ServerRuleItem(definition, _draft, OnRuleChanged));
         }
         Rules = items;
+        BooleanRules = items.Where(item => item.IsBoolean).ToList();
+        PercentRules = items.Where(item => !item.IsBoolean).ToList();
     }
 
     private void OnRuleChanged(ServerRuleItem item)

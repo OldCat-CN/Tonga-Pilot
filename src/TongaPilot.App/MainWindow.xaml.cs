@@ -422,12 +422,20 @@ public sealed partial class MainWindow : Window
                 !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
                 radioTemplate is not ControlTemplate ||
                 !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
-                flyoutStyle is not Style)
+                flyoutStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRuleCategoryTab", out var ruleTabStyle) ||
+                ruleTabStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTextPrimaryBrush", out var navigationBrush) ||
+                navigationBrush is not Brush)
                 throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
             if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
                 StatusFooter.Margin.Bottom < 6 ||
                 HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
+                LanguageCombo is not TongaPilot.Controls.HudComboBox ||
                 LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
+                ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
+                !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
+                StatusActionStack.Margin.Bottom < 3 ||
                 !ReferenceEquals(CmdBack.Style, topBarStyle) ||
                 ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
                 throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
@@ -478,6 +486,16 @@ public sealed partial class MainWindow : Window
                 if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
             }
+            LanguageCombo.IsDropDownOpen = true;
+            await Task.Delay(120);
+            var languagePopup = FindVisualDescendant<Microsoft.UI.Xaml.Controls.Primitives.Popup>(LanguageCombo);
+            var languageField = FindVisualDescendantByName<FrameworkElement>(LanguageCombo, "ContentPresenter");
+            if (languagePopup is null || languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
+                languageField is null || languageField.Visibility != Visibility.Visible ||
+                languageField.Opacity < 0.99 || languageField.ActualWidth <= 0)
+                throw new InvalidOperationException("The HUD ComboBox popup must open below the field and keep the selected value visible.");
+            LanguageCombo.IsDropDownOpen = false;
+            await Task.Delay(80);
             // Language switch must be immediate and must not reconstruct pages
             // or discard an in-progress draft held by a page view model.
             var originalLanguage = LauncherLocalization.CurrentLanguage;
@@ -571,6 +589,32 @@ public sealed partial class MainWindow : Window
         PageIds.Console => "ConsolePageRoot",
         _ => string.Empty
     };
+
+    private static T? FindVisualDescendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+                return match;
+            if (FindVisualDescendant<T>(child) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
+    private static T? FindVisualDescendantByName<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match && match.Name == name)
+                return match;
+            if (FindVisualDescendantByName<T>(child, name) is { } nested)
+                return nested;
+        }
+        return null;
+    }
 
     private nint WindowSubclassProc(nint hWnd, uint message, nint wParam, nint lParam, nuint uIdSubclass, nint dwRefData)
     {

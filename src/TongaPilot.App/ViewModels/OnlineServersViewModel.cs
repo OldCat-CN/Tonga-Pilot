@@ -83,6 +83,9 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
     private int _pageSize = LauncherSettings.DefaultRoomListPageSize;
     private int _totalCount;
     private int _pageCount = 1;
+    private int _loadedPages;
+    private int _totalPages = 1;
+    private int _totalAvailable;
     private bool _loaded;
     private bool _loading;
     private bool _active;
@@ -176,7 +179,17 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
     public int PageCount => _pageCount;
     public int TotalCount => _totalCount;
     public string PageText => F("第 {0} / {1} 页 · 共 {2} 个房间", _pageIndex + 1, Math.Max(1, _pageCount), _totalCount);
-    public string CountText => _loaded ? F("显示 {0} / {1} 个房间", _totalCount, _servers.Count) : T("未加载");
+    public string CountText
+    {
+        get
+        {
+            if (_loading)
+                return _loaded
+                    ? F("正在加载 {0} / {1} 个房间", _servers.Count, Math.Max(_totalAvailable, _servers.Count))
+                    : T("加载中...");
+            return _loaded ? F("显示 {0} / {1} 个房间", _totalCount, _servers.Count) : T("未加载");
+        }
+    }
     public string DirectoryStatusText => Context.DirectoryStatus.Text;
     public bool IsLoading => _loading;
     public string LoadingText => T("正在加载房间目录...");
@@ -247,24 +260,85 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
     {
         if (Interlocked.Exchange(ref _refreshInFlight, 1) != 0)
             return;
+        var maxPages = Math.Clamp(Context.Settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
         _loading = true;
+        Context.DirectoryStatus.Set("目录: 正在加载...");
         OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(DirectoryStatusText));
         RefreshCommand.RaiseCanExecuteChanged();
         try
         {
-            var maxPages = Math.Clamp(Context.Settings.MaxPages, 1, TongaApiClient.DefaultMaxPages);
-            var result = await Context.Api.GetServersAsync(maxPages, TongaApiClient.DefaultPageSize, Context.Lifetime)
+            var first = await Context.Api.GetServerPageAsync(1, TongaApiClient.DefaultPageSize, Context.Lifetime)
                 .ConfigureAwait(true);
-            _servers = result.Servers;
+            var loaded = new List<ServerInfo>();
+            var seen = new HashSet<int>();
+            foreach (var server in first.Servers)
+            {
+                if (server.Id > 0 && seen.Add(server.Id))
+                    loaded.Add(server);
+            }
+            _servers = loaded;
             _loaded = true;
-            _needsRefresh = false;
-            Context.DirectoryStatus.RoomCount = result.Total;
-            Context.DirectoryStatus.Set(result.Partial ? "目录: {0} 个房间 / {1} 页（部分）" : "目录: {0} 个房间 / {1} 页",
-                result.Total, Math.Max(1, result.PagesLoaded));
-            Context.Log.Info($"Online directory loaded: rooms={result.Servers.Count}, total={result.Total}, pages={result.PagesLoaded}, partial={result.Partial}.");
+            _loadedPages = 1;
+            _totalAvailable = Math.Max(first.Total, loaded.Count);
+            _totalPages = first.HasNext ? Math.Max(1, first.TotalPages) : 1;
+            Context.DirectoryStatus.RoomCount = _totalAvailable;
+            Context.DirectoryStatus.Set("正在加载 {0} / {1} 个房间", loaded.Count, _totalAvailable);
+            OnPropertyChanged(nameof(DirectoryStatusText));
             RebuildFilterChoices();
-            ApplyFilter();
-            if (result.Partial && userInitiated)
+            // Show the first directory page immediately; later pages keep
+            // arriving in the background and only extend the loaded set.
+            ApplyFilter(rebuildRows: true);
+            OnPropertyChanged(nameof(CountText));
+
+            string? backgroundError = null;
+            for (var page = 2; page <= Math.Min(_totalPages, maxPages); page++)
+            {
+                ServerPageResult next;
+                try
+                {
+                    next = await Context.Api.GetServerPageAsync(page, TongaApiClient.DefaultPageSize, Context.Lifetime)
+                        .ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    backgroundError = ex.Message;
+                    break;
+                }
+
+                foreach (var server in next.Servers)
+                {
+                    if (server.Id > 0 && seen.Add(server.Id))
+                        loaded.Add(server);
+                }
+                _loadedPages = page;
+                _totalAvailable = Math.Max(next.Total, Math.Max(_totalAvailable, loaded.Count));
+                _totalPages = next.HasNext ? Math.Max(page + 1, next.TotalPages) : page;
+                Context.DirectoryStatus.RoomCount = _totalAvailable;
+                Context.DirectoryStatus.Set("正在加载 {0} / {1} 个房间", loaded.Count, _totalAvailable);
+                OnPropertyChanged(nameof(DirectoryStatusText));
+                RebuildFilterChoices();
+                ApplyFilter();
+                OnPropertyChanged(nameof(CountText));
+            }
+
+            var partial = backgroundError is not null || _loadedPages < _totalPages;
+            Context.DirectoryStatus.RoomCount = _totalAvailable;
+            Context.DirectoryStatus.Set(partial ? "目录: {0} 个房间 / {1} 页（部分）" : "目录: {0} 个房间 / {1} 页",
+                _totalAvailable, Math.Max(1, _loadedPages));
+            Context.Log.Info($"Online directory loaded: rooms={_servers.Count}, total={_totalAvailable}, pages={_loadedPages}/{_totalPages}, partial={partial}.");
+            _needsRefresh = !_active;
+            if (backgroundError is not null)
+                Context.Log.Warn($"Online directory background page failed after {_loadedPages} page(s): {backgroundError}");
+            else if (partial)
+                Context.Log.Info($"Online directory stopped after {_loadedPages} of {_totalPages} page(s) (MaxPages={maxPages}).");
+            OnPropertyChanged(nameof(DirectoryStatusText));
+            if (partial && userInitiated)
                 await Context.Dialogs.ShowMessageAsync(T("在线房间列表"),
                     T("房间目录只加载了一部分。"), UserMessageKind.Warning).ConfigureAwait(true);
         }
@@ -303,7 +377,7 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
         ApplyFilter();
     }
 
-    private void ApplyFilter()
+    private void ApplyFilter(bool rebuildRows = false)
     {
         IEnumerable<ServerInfo> query = _servers;
         if (_applied.Name.Length > 0)
@@ -336,9 +410,24 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
         _totalCount = _filtered.Count;
         _pageCount = Math.Max(1, (_totalCount + _pageSize - 1) / _pageSize);
         _pageIndex = Math.Clamp(_pageIndex, 0, _pageCount - 1);
-        _pageItems.Clear();
-        foreach (var server in _filtered.Skip(_pageIndex * _pageSize).Take(_pageSize))
-            _pageItems.Add(new ServerRowViewModel(server));
+        var visible = _filtered.Skip(_pageIndex * _pageSize).Take(_pageSize).ToList();
+        var sameRows = !rebuildRows && _pageItems.Count == visible.Count;
+        if (sameRows)
+        {
+            for (var index = 0; index < visible.Count; index++)
+            {
+                if (_pageItems[index].Server.Id == visible[index].Id)
+                    continue;
+                sameRows = false;
+                break;
+            }
+        }
+        if (!sameRows)
+        {
+            _pageItems.Clear();
+            foreach (var server in visible)
+                _pageItems.Add(new ServerRowViewModel(server));
+        }
         OnPropertyChanged(nameof(PageIndex));
         OnPropertyChanged(nameof(PageCount));
         OnPropertyChanged(nameof(TotalCount));
@@ -348,7 +437,8 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
         PreviousPageCommand.RaiseCanExecuteChanged();
         NextPageCommand.RaiseCanExecuteChanged();
         LastPageCommand.RaiseCanExecuteChanged();
-        _ = ProbeVisibleRowsAsync();
+        if (!sameRows)
+            _ = ProbeVisibleRowsAsync();
     }
 
     private void GoToPage(int pageIndex)
@@ -528,7 +618,7 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
         RebuildFilterChoices();
         OnPropertyChanged(nameof(DirectoryStatusText));
         if (_loaded)
-            ApplyFilter();
+            ApplyFilter(rebuildRows: true);
     }
 
     private void HandleError(Exception ex)

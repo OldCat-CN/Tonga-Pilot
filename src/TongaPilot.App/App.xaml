@@ -136,6 +136,7 @@
                 <Setter Property="FocusVisualSecondaryThickness" Value="1" />
                 <Setter Property="FocusVisualMargin" Value="0" />
             </Style>
+            <Style TargetType="controls:HudComboBox" BasedOn="{StaticResource DefaultComboBoxStyle}" />
             <Style TargetType="TextBlock">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
@@ -337,7 +338,7 @@
                 <Setter Property="Template" Value="{StaticResource TongaPlainButtonTemplate}" />
             </Style>
             <Style x:Key="TongaTopBarButton" TargetType="Button" BasedOn="{StaticResource TongaPlainButton}">
-                <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="FontSize" Value="14" />
                 <Setter Property="Padding" Value="8,0" />
                 <Setter Property="MinWidth" Value="0" />
@@ -494,6 +495,67 @@
                 <Setter Property="FocusVisualSecondaryThickness" Value="1" />
                 <Setter Property="FocusVisualMargin" Value="0" />
                 <Setter Property="Template" Value="{StaticResource TongaRadioButtonTemplate}" />
+            </Style>
+            <ControlTemplate x:Key="TongaRuleCategoryTabTemplate" TargetType="RadioButton">
+                <Grid x:Name="TabRoot" Background="Transparent" MinHeight="30">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="TabContent.Foreground" Value="#E8FAFF" />
+                                    <Setter Target="TabUnderline.Opacity" Value="0.45" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="TabContent.Foreground" Value="#00E0F4" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="TabRoot.Opacity" Value="0.45" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                        <VisualStateGroup x:Name="CheckStates">
+                            <VisualState x:Name="Unchecked" />
+                            <VisualState x:Name="Checked">
+                                <VisualState.Setters>
+                                    <Setter Target="TabContent.Foreground" Value="#E8FAFF" />
+                                    <Setter Target="TabUnderline.Opacity" Value="1" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Indeterminate" />
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter x:Name="TabContent" Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Foreground="{TemplateBinding Foreground}"
+                                      Margin="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                    <Border x:Name="TabUnderline" Height="2" VerticalAlignment="Bottom"
+                            Background="#00E0F4" Opacity="0" Margin="4,0,4,0" />
+                </Grid>
+            </ControlTemplate>
+            <Style x:Key="TongaRuleCategoryTab" TargetType="RadioButton">
+                <Setter Property="Foreground" Value="{StaticResource TongaTextMutedBrush}" />
+                <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="30" />
+                <Setter Property="Padding" Value="10,3,10,5" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="FocusVisualPrimaryBrush" Value="#7DF6FF" />
+                <Setter Property="FocusVisualSecondaryBrush" Value="Transparent" />
+                <Setter Property="FocusVisualPrimaryThickness" Value="1" />
+                <Setter Property="FocusVisualSecondaryThickness" Value="1" />
+                <Setter Property="FocusVisualMargin" Value="0" />
+                <Setter Property="Template" Value="{StaticResource TongaRuleCategoryTabTemplate}" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

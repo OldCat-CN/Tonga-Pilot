@@ -332,4 +332,41 @@ internal static partial class Program
             "the installed bot action label must localize immediately");
         app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
     }
+
+    private static async Task ApplicationUpdateNotesFollowLanguage()
+    {
+        var app = new TempApplication();
+        try
+        {
+            var runtimeHash = new string('A', 64);
+            var assetHash = new string('B', 64);
+            var manifestJson = BuildLauncherUpdateManifestJson(
+                "1.0.1", "v1.0.1", runtimeHash, assetHash, "中文说明",
+                notesI18nJson: "{\"zh-CN\":\"中文说明\",\"en-US\":\"English notes\"}");
+            var manifest = LauncherReleaseManifest.Parse(manifestJson);
+            var repository = LauncherUpdateRepository.Default;
+            var entry = new LauncherUpdateCacheEntry(
+                repository.Url, manifest, manifestJson, new DateTimeOffset(2026, 12, 26, 8, 30, 0, TimeSpan.Zero),
+                "\"manifest-language-test\"", DateTimeOffset.UtcNow);
+            Directory.CreateDirectory(Path.GetDirectoryName(app.Context.Paths.LauncherUpdateCachePath)!);
+            Check(LauncherUpdateCache.TrySave(app.Context.Paths.LauncherUpdateCachePath, entry),
+                "the language-switch test needs a cached manifest");
+
+            using var update = new LauncherUpdateService(app.Context);
+            Check(update.NotesText == "中文说明" && update.FallbackNotice.Length == 0,
+                "cached release notes should start in the current Chinese UI language");
+
+            app.Context.SetLanguage(LauncherLocalization.English);
+            Check(update.NotesText == "English notes" && update.FallbackNotice.Length == 0,
+                "switching to English should re-select cached localized notes without refetching");
+
+            app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(update.NotesText == "中文说明",
+                "switching back to Chinese should restore the cached Chinese notes");
+        }
+        finally
+        {
+            await app.DisposeAsync();
+        }
+    }
 }

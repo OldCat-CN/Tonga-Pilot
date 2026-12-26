@@ -112,6 +112,7 @@ internal static partial class Program
         await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
+        await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -1420,6 +1421,11 @@ internal static partial class Program
         Check(requests.Count == 2 && requests[0].Contains("page=1&pageSize=100") && requests[1].Contains("page=2&pageSize=100"),
             "request query strings are wrong");
         Check(result.Servers[0].DisplayMap == "MP_A", "display map extraction failed");
+
+        var firstPage = await api.GetServerPageAsync(page: 1);
+        Check(firstPage.Page == 1 && firstPage.Total == 3 && firstPage.TotalPages == 2 && firstPage.HasNext &&
+              firstPage.Servers.Select(server => server.Id).SequenceEqual(new[] { 1, 2 }),
+            "single-page loading must expose the first page and its continuation metadata");
     }
 
     private static async Task ApiPartial()

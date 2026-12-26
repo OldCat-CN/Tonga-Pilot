@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:TongaPilot.ViewModels">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="BotBehaviorPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16">
+        <Grid x:Name="BotBehaviorPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
@@ -62,8 +62,8 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
-                                        <TextBlock Grid.Column="1" Text="{x:Bind ChangedText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                        <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ChangedText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
                                     </Grid>
                                     <TextBlock Text="{x:Bind Description, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                                     <Grid ColumnSpacing="12">
@@ -104,7 +104,8 @@
                             <Button Content="{x:Bind ViewModel.ReadLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ReadCommand}" />
                             <Button Content="{x:Bind ViewModel.RestoreDefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RestoreDefaultsCommand}" />
                         </StackPanel>
-                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
+                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                     </StackPanel>
                 </controls:HudFrame>
             </StackPanel>

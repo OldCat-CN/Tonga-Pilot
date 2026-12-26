@@ -110,7 +110,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public string CustomUriLabel => T("自定义启动 URI");
     public string SaveCustomUriLabel => T("保存");
     public string SettingsButtonLabel => T("设置与诊断");
-    public string InstallBotsButtonLabel => T("安装或更新人机插件");
+    public string InstallBotsButtonLabel => Bot.InstallActionLabel;
     public string CleanupButtonLabel => T("清理后台进程");
     public string CancelWaitLabel => T("取消等待");
     public string CleanupSuggestionLabel => T("多次启动失败时可尝试清理；会结束 BFV / EA 后台进程。");
@@ -125,6 +125,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public string UninstallLabel => T("卸载");
     public string StartPageHeroSubtitle => T("Battlefield V 私有服务器启动器");
     public string StartPageHeroHint => T("先启动游戏，再进入在线或局域网模式。");
+    public string UpdateSafetyHint => T("更新前请完全退出 Battlefield V；更新完成后启动器会自动重启。");
 
     public async Task InitializeAsync()
     {

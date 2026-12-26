@@ -13,7 +13,7 @@
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
     </UserControl.Resources>
-    <Grid x:Name="OnlineServersPageRoot" Padding="18,12,18,14" RowSpacing="10">
+    <Grid x:Name="OnlineServersPageRoot" Padding="{StaticResource TongaPagePaddingFooter}" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -36,9 +36,9 @@
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <Button Content="{x:Bind ViewModel.RefreshLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RefreshCommand}" />
+            <Button Content="{x:Bind ViewModel.RefreshLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RefreshCommand}" VerticalAlignment="Center" />
             <CheckBox Grid.Column="1" Content="{x:Bind ViewModel.AutoRefreshLabel, Mode=OneWay}"
-                      IsChecked="{x:Bind ViewModel.AutoRefresh, Mode=TwoWay}" />
+                      IsChecked="{x:Bind ViewModel.AutoRefresh, Mode=TwoWay}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                 <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="16" Height="16"
                               Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />

@@ -102,8 +102,8 @@
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <Button x:Name="HelpStatusButton" Click="OnHelpStatusClick" Content="帮助"
-                                Background="Transparent" BorderThickness="0" Padding="6,1,6,1" MinHeight="24"
-                                Foreground="{StaticResource TongaAccentBrush}" VerticalAlignment="Center" />
+                                Style="{StaticResource TongaPlainButton}" Foreground="{StaticResource TongaAccentBrush}"
+                                Padding="4,0" MinWidth="0" MinHeight="24" VerticalAlignment="Center" />
                         <TextBlock x:Name="LanguageStatusLabel" VerticalAlignment="Center" FontFamily="Consolas"
                                    FontSize="12" Foreground="{StaticResource TongaTextMutedBrush}" />
                         <ComboBox x:Name="LanguageCombo" Width="132" MinHeight="26" Padding="8,1,4,1"

@@ -13,7 +13,7 @@
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
     </UserControl.Resources>
-    <Grid x:Name="LanBrowsePageRoot" Padding="18,12,18,14" RowSpacing="10">
+    <Grid x:Name="LanBrowsePageRoot" Padding="{StaticResource TongaPagePaddingFooter}" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -55,7 +55,7 @@
             <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ManualQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                      PlaceholderText="{x:Bind ViewModel.QueryHint, Mode=OneWay}" KeyDown="OnManualQueryKeyDown" />
             <Button Grid.Column="2" Content="{x:Bind ViewModel.QueryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ManualQueryCommand}" />
-            <ProgressRing Grid.Column="3" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="18" Height="18"
+            <ProgressRing Grid.Column="3" IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="18" Height="18" VerticalAlignment="Center"
                           Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
         </Grid>
         <Grid Grid.Row="3" RowSpacing="4">
@@ -130,7 +130,8 @@
             <Button Content="{x:Bind ViewModel.OpenDetailLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenDetailCommand}"
                     Style="{StaticResource AccentButtonStyle}" />
             <Button Grid.Column="1" Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CopyShareCodeCommand}" />
-            <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center"
+                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
         </Grid>
     </Grid>
 </UserControl>

@@ -7,7 +7,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="SettingsPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16" RowSpacing="0">
+        <Grid x:Name="SettingsPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}" RowSpacing="0">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
@@ -17,7 +17,8 @@
                 <TextBlock Text="{x:Bind ViewModel.PageSubtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                 <controls:HudFrame Style="{StaticResource TongaCard}" Margin="0,16,0,16"
                         Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Style="{StaticResource TongaBody}" />
+                    <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                               Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                 </controls:HudFrame>
 
                 <controls:HudFrame Style="{StaticResource TongaCard}">
@@ -170,16 +171,16 @@
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <TextBlock Text="{x:Bind ViewModel.ConfigPathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.ConfigPath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
-                            <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.LauncherSettingsPathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.LauncherSettingsPath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
-                            <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.LauncherLogPathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.LauncherLogPath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
-                            <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.RoomProfilePathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.RoomProfilePath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
-                            <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.ServerSettingsProfilePathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.ServerSettingsProfilePath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
+                            <TextBlock Text="{x:Bind ViewModel.ConfigPathLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.ConfigPath, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.LauncherSettingsPathLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.LauncherSettingsPath, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.LauncherLogPathLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.LauncherLogPath, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.RoomProfilePathLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.RoomProfilePath, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.ServerSettingsProfilePathLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.ServerSettingsProfilePath, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" IsTextSelectionEnabled="True" />
                         </Grid>
                     </StackPanel>
                 </controls:HudFrame>

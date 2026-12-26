@@ -20,7 +20,8 @@
         <ComboBox ItemsSource="{x:Bind ViewModel.Categories, Mode=OneWay}"
                   SelectedIndex="{x:Bind ViewModel.SelectedCategoryIndex, Mode=TwoWay}"
                   DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
-        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" TextWrapping="Wrap" />
+        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" TextWrapping="Wrap"
+                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
         <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:ServerRuleItem">

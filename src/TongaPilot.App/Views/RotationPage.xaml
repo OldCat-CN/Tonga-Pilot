@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:TongaPilot.ViewModels">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="RotationPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16">
+        <Grid x:Name="RotationPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
@@ -51,7 +51,8 @@
                                         Style="{StaticResource AccentButtonStyle}" />
                                 <Button Content="{x:Bind ViewModel.ClearLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ClearCommand}" />
                             </StackPanel>
-                            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
+                            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                         </StackPanel>
                     </controls:HudFrame>
                     <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">

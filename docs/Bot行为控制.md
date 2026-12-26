@@ -141,4 +141,4 @@ Lua 只读核对及模拟测试放在 `tests/TongaBots`，与会被重新生成�
 
 `scripts/check-bots.py` 接受包含 `luau.exe`、`luau-compile.exe` 的目录，编译全部 74 个 Lua 源文件，运行参数、原交战、上游 Director 对照、原补员规则及数量适配、模式倒地规则和桥接场景，同时核对 20 个跨语言键与英文翻译。它不启动 BFV，不连接真实 RCON。
 
-WinUI 3 版本通过 89 项离线测试及 Debug/Release、两个发布目录的 UI 冒烟检查；Bot 行为目录、草稿分区与桥接确认/超时逻辑由既有 Core 离线测试覆盖，`BotBehaviorPage` 及其依赖控件的 XAML 构造由 UI 冒烟验证。各版已完成的构建、发布和新增回归测试结果记录在 [开发版本更新说明](development/开发版本更新说明.md)。
+WinUI 3 版本通过 90 项离线测试及 Debug/Release、两个发布目录的 UI 冒烟检查；Bot 行为目录、草稿分区与桥接确认/超时逻辑由既有 Core 离线测试覆盖，`BotBehaviorPage` 及其依赖控件的 XAML 构造由 UI 冒烟验证。各版已完成的构建、发布和新增回归测试结果记录在 [开发版本更新说明](development/开发版本更新说明.md)。

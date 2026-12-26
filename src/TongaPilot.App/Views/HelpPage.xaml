@@ -7,7 +7,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:models="using:TongaPilot.ViewModels"
     mc:Ignorable="d">
-    <Grid x:Name="HelpPageRoot" Padding="18,12,18,14" RowSpacing="16">
+    <Grid x:Name="HelpPageRoot" Padding="{StaticResource TongaPagePaddingFooter}" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />

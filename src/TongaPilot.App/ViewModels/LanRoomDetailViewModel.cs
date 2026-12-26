@@ -21,6 +21,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     private DateTime _startedUtc;
     private string _statusSource = string.Empty;
     private object?[] _statusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
     private string? _lastLoggedError;
 
     public LanRoomDetailViewModel(LauncherContext context)
@@ -42,6 +43,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     public string StatusText => _statusSource.Length == 0 ? string.Empty :
         _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
     public bool HasStatus => _statusSource.Length > 0;
+    public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public string RoomName => _room?.Label ?? "—";
     public string SubtitleText => _room is null ? EmptyText :
         $"{MapCatalog.DisplayName(_room.Presence.Level)} · {MapCatalog.ModeDisplayName(_room.Presence.Mode)} · {PlayersText}";
@@ -402,8 +404,10 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     {
         _statusSource = source;
         _statusArgs = args;
+        _statusSeverity = severity;
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(HasStatus));
+        OnPropertyChanged(nameof(StatusSeverity));
     }
 
     private void HandleError(Exception ex)

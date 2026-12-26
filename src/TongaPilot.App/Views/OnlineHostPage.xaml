@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="OnlineHostPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16">
+        <Grid x:Name="OnlineHostPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
             <StackPanel>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
@@ -29,6 +29,7 @@
                             </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                        Visibility="{x:Bind ViewModel.HasStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                     </controls:HudFrame>

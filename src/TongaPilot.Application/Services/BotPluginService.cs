@@ -42,6 +42,8 @@ public sealed class BotPluginService : ObservableObject, IDisposable
 
     public string LocalCaption => T("本地");
     public string LatestCaption => T("最新");
+    public bool IsInstalled => _inspection?.IsInstalled == true;
+    public string InstallActionLabel => T(IsInstalled ? "更新人机插件" : "安装人机插件");
     public bool IsChecking => _checkState == BotPluginCheckState.Checking;
     public bool IsBusy => _operationRunning || IsChecking;
     public bool IsOperationRunning => _operationRunning;
@@ -112,9 +114,23 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         _statusOverrideSource is not null
             ? Format(_statusOverrideSource, _statusArgs)
             : Format(ComputeDefaultStatusSource(), Array.Empty<object?>());
-    public RuntimeStatusSeverity StatusSeverity => _statusOverrideSource is not null
-        ? _statusSeverity
-        : _successSource is not null ? RuntimeStatusSeverity.Success : RuntimeStatusSeverity.Neutral;
+    public RuntimeStatusSeverity StatusSeverity
+    {
+        get
+        {
+            if (_statusOverrideSource is not null)
+                return _statusSeverity;
+            if (_successSource is not null)
+                return RuntimeStatusSeverity.Success;
+            if (_inspectFailed || _checkState == BotPluginCheckState.Failed)
+                return RuntimeStatusSeverity.Warning;
+            if (_inspection is { IsInstalled: true })
+                return RuntimeStatusSeverity.Success;
+            if (_inspection is { IsInstalled: false } && (_inspection.PluginDirectoryExists || _inspection.BotEnabled))
+                return RuntimeStatusSeverity.Warning;
+            return RuntimeStatusSeverity.Neutral;
+        }
+    }
     public string DetailText => _detailSource is null ? string.Empty : Format(_detailSource, _detailArgs);
     public bool HasDetail => !string.IsNullOrEmpty(DetailText);
 

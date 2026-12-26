@@ -93,7 +93,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         UpdateState.Available => RuntimeStatusSeverity.Success,
         UpdateState.CheckFailed or UpdateState.SourceRegression or UpdateState.UpdateFailed => RuntimeStatusSeverity.Error,
         UpdateState.NoAsset => RuntimeStatusSeverity.Warning,
-        _ => RuntimeStatusSeverity.Neutral
+        _ => RuntimeStatusSeverity.Info
     };
 
     public string StatusText => _statusOverrideSource is not null
@@ -111,7 +111,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
             UpdateState.CheckFailed => T("无法检查更新，请稍后重试。"),
             UpdateState.SourceRegression => T("更新源返回的版本低于本地缓存，已保留缓存。"),
             UpdateState.UpdateFailed => T("更新失败，现有文件未被替换。"),
-            _ => T("检查更新后在此显示版本更新日志。")
+            _ => string.Empty
         };
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public string DetailText => _detailSource is null ? string.Empty : Format(_detailSource, _detailArgs);

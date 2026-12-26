@@ -280,4 +280,36 @@ internal static partial class Program
         Check(session.RequestClose() && session.Current is null, "a normal LAN close must stop and clear the session");
         await Task.CompletedTask;
     }
+
+    private static async Task ApplicationBotInstallActionLabel()
+    {
+        await using var app = new TempApplication();
+        using var service = new BotPluginService(app.Context);
+        await service.RefreshLocalStateAsync();
+        Check(!service.IsInstalled && service.InstallActionLabel == "安装人机插件",
+            "a fresh launcher profile must label the bot action as install");
+
+        app.Context.SetLanguage(LauncherLocalization.English);
+        Check(service.InstallActionLabel == "Install bot plugin",
+            "the bot install action label must localize immediately");
+        app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
+
+        var bundle = Path.Combine(app.Root, "bot-bundle");
+        var instance = Path.Combine(app.Root, "game-instance");
+        Directory.CreateDirectory(instance);
+        WritePluginFixture(bundle, "require('LauncherBridge').Install(BotManager)",
+            "function Commands.SaveBehavior() end", includeIntegration: true);
+        var identity = new BotPluginInstallIdentity(
+            new string('a', 40), new string('b', 64), "fixture", "1.4.0", DateTimeOffset.UtcNow);
+        BotPluginInstaller.Install(bundle, instance, identity);
+        app.Context.Settings.BotServerInstancePath = instance;
+        await service.RefreshLocalStateAsync();
+        Check(service.IsInstalled && service.InstallActionLabel == "更新人机插件",
+            "an installed bot plugin must switch the top action label to update");
+
+        app.Context.SetLanguage(LauncherLocalization.English);
+        Check(service.InstallActionLabel == "Update bot plugin",
+            "the installed bot action label must localize immediately");
+        app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
+    }
 }

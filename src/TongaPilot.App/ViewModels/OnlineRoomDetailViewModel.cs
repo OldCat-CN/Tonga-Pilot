@@ -23,6 +23,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     private CancellationTokenSource? _refreshCts;
     private string _detailStatusSource = string.Empty;
     private object?[] _detailStatusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _detailStatusSeverity = RuntimeStatusSeverity.Neutral;
     private IReadOnlyList<PublicRuleGroup> _publicRuleGroups = Array.Empty<PublicRuleGroup>();
     private IReadOnlyList<PublicPlayerRow> _team1Players = Array.Empty<PublicPlayerRow>();
     private IReadOnlyList<PublicPlayerRow> _team2Players = Array.Empty<PublicPlayerRow>();
@@ -166,6 +167,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public string DetailStatusText => _detailStatusSource.Length == 0 ? string.Empty :
         _detailStatusArgs.Length == 0 ? T(_detailStatusSource) : F(_detailStatusSource, _detailStatusArgs);
     public bool HasDetailStatus => _detailStatusSource.Length > 0;
+    public RuntimeStatusSeverity DetailStatusSeverity => _detailStatusSeverity;
     public bool IsLoading => _loading;
     public string CapacityBadgeText
     {
@@ -256,7 +258,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
             if (detail is null)
             {
                 _unavailable = true;
-                SetDetailStatus("房间已下线。");
+                SetDetailStatus("房间已下线。", RuntimeStatusSeverity.Warning);
             }
             else
             {
@@ -278,7 +280,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
             if (version != _loadVersion)
                 return;
             Context.Log.Warn($"Could not refresh online room #{roomId}: {ex.Message}");
-            SetDetailStatus("无法刷新房间详情，显示上次数据。");
+            SetDetailStatus("无法刷新房间详情，显示上次数据。", RuntimeStatusSeverity.Warning);
         }
         finally
         {
@@ -426,12 +428,15 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(CanExit));
     }
 
-    private void SetDetailStatus(string source, params object?[] args)
+    private void SetDetailStatus(string source, RuntimeStatusSeverity severity = RuntimeStatusSeverity.Neutral,
+        params object?[] args)
     {
         _detailStatusSource = source;
         _detailStatusArgs = args;
+        _detailStatusSeverity = severity;
         OnPropertyChanged(nameof(DetailStatusText));
         OnPropertyChanged(nameof(HasDetailStatus));
+        OnPropertyChanged(nameof(DetailStatusSeverity));
     }
 
     private void StartRefreshLoop()

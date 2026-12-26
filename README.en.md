@@ -48,7 +48,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Map rotation** lets you add entries from the lists or paste a rotation. Each map and mode pair is checked before sending.
 - **Room team synchronization**: Player teams refresh automatically with runtime state in the next round.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
-- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, as well as custom code repositories.
+- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin and custom code repositories; the Start page action reads “Install bot plugin” or “Update bot plugin” according to the current installation state.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.
 

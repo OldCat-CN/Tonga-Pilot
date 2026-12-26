@@ -111,6 +111,7 @@ internal static partial class Program
         await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
         await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
+        await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

@@ -11,8 +11,10 @@
             </ResourceDictionary.MergedDictionaries>
 
             <!-- The WinUI port keeps the original dark HUD / Sci-Fi FUI palette. -->
-            <x:Double x:Key="TongaPageHorizontalMargin">20</x:Double>
-            <x:Double x:Key="TongaPageTopMargin">12</x:Double>
+            <!-- Preserve the old 6 px shell inset and keep page titles/cards
+                 comfortably inside the WinUI HUD background frame. -->
+            <Thickness x:Key="TongaPagePadding">28,18,28,22</Thickness>
+            <Thickness x:Key="TongaPagePaddingFooter">28,18,28,20</Thickness>
             <x:Double x:Key="TongaCardCornerRadius">0</x:Double>
             <Thickness x:Key="TongaCardPadding">22,20,22,20</Thickness>
             <Thickness x:Key="TongaCardMargin">0,0,0,14</Thickness>
@@ -60,6 +62,9 @@
             <local:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
             <local:InverseBooleanConverter x:Key="InverseBool" />
             <local:RuntimeSeverityToBrushConverter x:Key="SeverityToBrush" />
+            <local:BoolToBrushConverter x:Key="LatestUpdateBrush"
+                                        TrueBrush="{StaticResource TongaSuccessBrush}"
+                                        FalseBrush="{StaticResource TongaTextPrimaryBrush}" />
 
             <!-- HUD input colors for the native WinUI templates. -->
             <SolidColorBrush x:Key="TextControlBackground" Color="#040E16" />
@@ -149,6 +154,12 @@
                 <Setter Property="FontFamily" Value="{StaticResource TongaMonoFontFamily}" />
                 <Setter Property="Foreground" Value="{StaticResource TongaTextMutedBrush}" />
                 <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+            <Style x:Key="TongaInlineLabel" TargetType="TextBlock" BasedOn="{StaticResource TongaCaption}">
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="TongaInlineValue" TargetType="TextBlock" BasedOn="{StaticResource TongaBody}">
+                <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
             <Style x:Key="TongaCard" TargetType="controls:HudFrame">
                 <Setter Property="Fill" Value="{StaticResource TongaCardBrush}" />

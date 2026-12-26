@@ -167,8 +167,10 @@ internal sealed class HudFrameChrome : Grid
             };
         _outline.Data = Polygon(outerPoints, closed: true);
         _outline.Fill = fill;
-        _outline.Stroke = stroke;
-        _outline.StrokeThickness = Math.Max(1, thickness);
+        // A zero thickness means no outline. This keeps transparent HUD buttons
+        // truly borderless instead of silently promoting them to a 1 px frame.
+        _outline.Stroke = thickness > 0 ? stroke : null;
+        _outline.StrokeThickness = Math.Max(0, thickness);
         _outline.StrokeLineJoin = PenLineJoin.Miter;
 
         if (!decorations)

@@ -408,6 +408,12 @@ public sealed partial class MainWindow : Window
             if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||
                 !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageTitle", out var titleStyle) || titleStyle is not Style)
                 throw new InvalidOperationException("The shared WinUI styles are missing.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPagePadding", out var pagePadding) ||
+                pagePadding is not Thickness inset || inset.Left < 28 || inset.Right < 28)
+                throw new InvalidOperationException("The shared page inset does not clear the HUD background frame.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPlainButton", out var plainButtonStyle) ||
+                !ReferenceEquals(HelpStatusButton.Style, plainButtonStyle))
+                throw new InvalidOperationException("The status-bar Help action must stay borderless.");
             if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
                 throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
 
@@ -438,8 +444,8 @@ public sealed partial class MainWindow : Window
                     PageIds.Settings => "SettingsPageRoot",
                     _ => "HelpPageRoot"
                 };
-                if (view.FindName(rootName) is null)
-                    throw new InvalidOperationException($"UI smoke test page '{id}' root resource is missing.");
+                if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
+                    throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
             }
 
             // Language switch must be immediate and must not reconstruct pages
@@ -484,8 +490,9 @@ public sealed partial class MainWindow : Window
                 await Task.Delay(55);
                 if (featureView.ActualWidth <= 0 || featureView.ActualHeight <= 0)
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' did not lay out in the smoke host.");
-                if (featureView.FindName(GetSmokeRootName(page.PageId)) is null)
-                    throw new InvalidOperationException($"Feature page view '{page.PageId}' root resource is missing.");
+                if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot ||
+                    featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28)
+                    throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }

@@ -285,6 +285,7 @@ public sealed partial class MainForm
             if (rcon is null)
                 return;
             _rcon = null;
+            MarkRuntimeSessionEndedSilently();
             try { await rcon.DisposeAsync(); } catch { }
             RestoreEaac("RCON connection closed by user", showError: false);
             SetFeatureUi(false);

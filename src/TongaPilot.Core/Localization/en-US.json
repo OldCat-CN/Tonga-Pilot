@@ -489,5 +489,9 @@
   "正在关闭游戏…": "Closing the game...",
   "正在等待 Battlefield V 退出，请稍候。": "Waiting for Battlefield V to exit. Please wait.",
   "无法关闭游戏": "Could Not Close the Game",
-  "无法关闭 Battlefield V。启动器将保持打开，请手动退出游戏后重试。": "Could not close Battlefield V. The launcher will stay open; exit the game manually and try again."
+  "无法关闭 Battlefield V。启动器将保持打开，请手动退出游戏后重试。": "Could not close Battlefield V. The launcher will stay open; exit the game manually and try again.",
+  "游戏已退出": "The Game Exited",
+  "控制连接已断开": "Control Connection Lost",
+  "Battlefield V 已退出。\n\n启动器已返回启动页。请重新启动游戏。": "Battlefield V has exited.\n\nThe launcher has returned to the start page. Start the game again.",
+  "与游戏的控制连接已断开。\n\n启动器已返回启动页。请完全退出 Battlefield V 并重新启动游戏。": "The control connection to the game was lost.\n\nThe launcher has returned to the start page. Fully exit Battlefield V and start the game again."
 }

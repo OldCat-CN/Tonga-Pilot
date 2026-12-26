@@ -184,6 +184,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         Opacity = 0;
 
         InitializeBackdropRefresh();
+        InitializeRuntimeStatusMonitoring();
         _instance.ArgumentsReceived += OnForwardedArguments;
         _joinedRoom.Changed += (_, _) => UpdateNavigationChrome();
         _lanJoinedRoom.Changed += (_, _) => UpdateNavigationChrome();
@@ -1029,6 +1030,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
 
         _shellInitialized = true;
+        StartRuntimeStatusWatchdog();
         _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
 
         // Heavy disk/network work starts only after the shell is on screen and
@@ -1306,16 +1308,17 @@ public sealed partial class MainForm : Form, ILauncherHost
             {
                 _game.Refresh();
                 if (_game.HasExited)
-                    _game = null;
+                    _trackedGameExitWatcher.PollForExit();
             }
             catch
             {
-                _game = null;
+                _trackedGameExitWatcher.PollForExit();
             }
         }
 
         if (_game is not null)
         {
+            ClearObservedGame();
             _gameStatusSource = "游戏: 运行中 PID {0}";
             _gameStatusArgs = new object?[] { _game.Id };
             _gameStatusColor = UiTheme.Success;
@@ -1325,12 +1328,14 @@ public sealed partial class MainForm : Form, ILauncherHost
             var running = BfvLocator.FindRunning();
             if (running is null)
             {
+                ClearObservedGame();
                 _gameStatusSource = "游戏: 未运行";
                 _gameStatusArgs = Array.Empty<object?>();
                 _gameStatusColor = UiTheme.TextMuted;
             }
             else
             {
+                ObserveRunningGame(running.Pid);
                 _gameStatusSource = running.TongaModuleState switch
                 {
                     TongaModuleState.Loaded => "游戏: 运行中 PID {0} Tonga.dll",
@@ -1611,6 +1616,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         UiInteractiveResize.End();
         ShutdownBackdropRefresh();
         StopFeaturePageBuild();
+        StopRuntimeStatusMonitoring();
         CancelShellBuild();
         CloseLoadingWindow();
         if (_launchMethodMenu is { IsDisposed: false } launchMenu)

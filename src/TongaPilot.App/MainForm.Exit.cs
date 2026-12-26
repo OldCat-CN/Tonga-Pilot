@@ -18,7 +18,7 @@ public sealed partial class MainForm
             return false;
         if (HasProcessExited(game))
         {
-            _game = null;
+            SetTrackedGame(null);
             return false;
         }
 

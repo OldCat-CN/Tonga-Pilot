@@ -72,6 +72,7 @@ internal static partial class Program
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);
+        await RunAsync("process exit watcher", ProcessExitWatcherTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
         await RunAsync("BFV kit mapping and existing profile compatibility", ServerSettingsKitMapping);
@@ -751,6 +752,15 @@ internal static partial class Program
                   LauncherLocalization.T("正在关闭游戏…") == "Closing the game..." &&
                   LauncherLocalization.T("无法关闭游戏") == "Could Not Close the Game",
                 "launcher exit confirmation text was not translated");
+            Check(LauncherLocalization.T("游戏已退出") == "The Game Exited" &&
+                  LauncherLocalization.T("控制连接已断开") == "Control Connection Lost" &&
+                  LauncherLocalization.T(
+                      "Battlefield V 已退出。\n\n启动器已返回启动页。请重新启动游戏。") ==
+                  "Battlefield V has exited.\n\nThe launcher has returned to the start page. Start the game again." &&
+                  LauncherLocalization.T(
+                      "与游戏的控制连接已断开。\n\n启动器已返回启动页。请完全退出 Battlefield V 并重新启动游戏。") ==
+                  "The control connection to the game was lost.\n\nThe launcher has returned to the start page. Fully exit Battlefield V and start the game again.",
+                "runtime-loss confirmation text was not translated");
             Check(LauncherLocalization.EnglishTranslations.ContainsKey(
                       "关闭启动器将同时关闭正在运行的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
                       "如果游戏没有及时响应关闭，将被强制结束。不会结束 Steam 或 EAAC 服务。\n\n" +

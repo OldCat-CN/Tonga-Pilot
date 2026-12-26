@@ -23,7 +23,7 @@
         <ItemsControl ItemsSource="{x:Bind ViewModel.Rules, Mode=OneWay}">
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:ServerRuleItem">
-                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
+                    <Border Background="{StaticResource TongaPanelSurfaceBrush}" CornerRadius="4" Padding="12,8" Margin="0,0,0,6">
                         <StackPanel Spacing="4">
                             <CheckBox Content="{x:Bind Title, Mode=OneWay}"
                                       IsChecked="{x:Bind BoolValue, Mode=TwoWay}"

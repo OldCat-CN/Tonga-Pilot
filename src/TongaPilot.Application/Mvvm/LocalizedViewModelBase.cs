@@ -28,6 +28,20 @@ public abstract class LocalizedViewModelBase : ObservableObject, IPageViewModel
     public string PageId { get; }
     public string TitleSource { get; }
     public string Title => LauncherLocalization.T(TitleSource);
+    /// <summary>Original HUD technical marker shown beside the page title.</summary>
+    public string TechMarker => PageId switch
+    {
+        PageIds.MainMenu => "// COMMAND DECK",
+        PageIds.OnlineSetup => "// ONLINE ROOM SETUP",
+        PageIds.OnlineRoomDetail => "// ONLINE ROOM DETAIL",
+        PageIds.RoomConsole => "// ROOM CONSOLE",
+        PageIds.LanSetup => "// LAN ROOM SETUP",
+        PageIds.LanRoomDetail => "// LAN ROOM DETAIL",
+        PageIds.LanRoom => "// LAN ROOM CONTROL",
+        PageIds.Rotation => "// MAP ROTATION",
+        PageIds.Help => "// PLAYER GUIDE",
+        _ => string.Empty
+    };
     public bool IsFeaturePage { get; }
 
     public virtual void OnActivated()

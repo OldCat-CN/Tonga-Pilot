@@ -6,9 +6,13 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="SettingsPageRoot" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="32,24,32,32" RowSpacing="0">
+        <Grid x:Name="SettingsPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16" RowSpacing="0">
             <StackPanel>
-                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                </StackPanel>
                 <TextBlock Text="{x:Bind ViewModel.PageSubtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                 <Border Style="{StaticResource TongaCard}" Margin="0,16,0,16"
                         Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
@@ -28,7 +32,7 @@
                             <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
                                     Command="{x:Bind ViewModel.ResetLauncherUpdateRepositoryCommand}" />
                         </Grid>
-                        <TextBlock Text="{x:Bind ViewModel.LauncherUpdateRepositoryError, Mode=OneWay}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        <TextBlock Text="{x:Bind ViewModel.LauncherUpdateRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
                                    TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasLauncherUpdateRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.UpdateRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                         <CheckBox Content="{x:Bind ViewModel.AutoCheckLabel, Mode=OneWay}"
@@ -81,7 +85,7 @@
                             <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
                                     Command="{x:Bind ViewModel.ResetBotRepositoryCommand}" />
                         </Grid>
-                        <TextBlock Text="{x:Bind ViewModel.BotRepositoryError, Mode=OneWay}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        <TextBlock Text="{x:Bind ViewModel.BotRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
                                    TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
 

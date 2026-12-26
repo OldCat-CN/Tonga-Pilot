@@ -5,145 +5,109 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
-    <Grid x:Name="Root" Background="Transparent">
-        <Border x:Name="SolidFallbackBackground" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}" />
+    <Grid x:Name="Root" Background="#02070C">
+        <!-- The original dark HUD backdrop: BFV artwork, blue-black scrim,
+             vignette, fine grid/scanlines, frame brackets, ruler and reticle. -->
+        <Border x:Name="SolidFallbackBackground" Background="#02070C" IsHitTestVisible="False">
+            <Grid>
+                <Image Source="ms-appx:///Assets/launcher-background.png" Stretch="UniformToFill" />
+                <Border>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="#E201060B" Offset="0" />
+                            <GradientStop Color="#7E01090F" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Border>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                            <GradientStop Color="#0A01060B" Offset="0" />
+                            <GradientStop Color="#A801060B" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Border>
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#18007494" Offset="0" />
+                            <GradientStop Color="#00004460" Offset="1" />
+                        </LinearGradientBrush>
+                    </Border.Background>
+                </Border>
+                <Image Source="ms-appx:///Assets/hud-overlay.png" Stretch="UniformToFill" />
+            </Grid>
+        </Border>
+
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="48" />
+                <RowDefinition Height="36" />
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
-            <Grid x:Name="AppTitleBar" Grid.Row="0" Height="48" Padding="16,0,140,0" ColumnSpacing="10">
+            <!-- Transparent HUD command rail. The drag region is separate from
+                 the real buttons so every command remains a WinUI input target. -->
+            <Grid x:Name="AppTitleBar" Grid.Row="0" Height="36" Padding="14,0,14,0" Background="Transparent">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
-                <Image Width="20" Height="20" VerticalAlignment="Center">
-                    <Image.Source>
-                        <SvgImageSource UriSource="ms-appx:///Assets/launcher-icon-small.svg" />
-                    </Image.Source>
-                </Image>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                    <TextBlock Text="Tonga-Pilot" FontWeight="SemiBold" />
-                    <TextBlock Text="{x:Bind ViewModel.CurrentPageTitle, Mode=OneWay}"
-                               Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                <StackPanel x:Name="ActionBar" Grid.Column="0" Orientation="Horizontal" Spacing="6"
+                            VerticalAlignment="Center">
+                    <Button x:Name="CmdCloseRoom" Click="OnCloseRoomClick" Visibility="Collapsed"
+                            Padding="12,2,12,2" MinHeight="28" Content="关闭房间" />
+                    <Button x:Name="CmdBack" Click="OnBackClick" Visibility="Collapsed"
+                            Padding="12,2,12,2" MinHeight="28" Content="返回" />
+                    <Button x:Name="CmdReturnRoomConsole" Click="OnReturnRoomConsoleClick" Visibility="Collapsed"
+                            Padding="12,2,12,2" MinHeight="28" Content="返回房间控制台" />
+                    <Button x:Name="CmdReturnMain" Click="OnReturnMainClick" Visibility="Collapsed"
+                            Padding="12,2,12,2" MinHeight="28" Content="返回主菜单" />
+                    <Button x:Name="CmdOpenConsole" Click="OnOpenConsoleClick" Visibility="Collapsed"
+                            Padding="12,2,12,2" MinHeight="28" Content="控制台" />
+                    <Button x:Name="CmdReturnStart" Click="OnReturnStartClick" Visibility="Collapsed"
+                            Padding="12,2,12,2" MinHeight="28" Content="返回启动页" />
                 </StackPanel>
+                <Border x:Name="DragRegion" Grid.Column="1" Background="Transparent" Height="34"
+                        VerticalAlignment="Center" Margin="8,0,0,0" />
             </Grid>
 
-            <NavigationView
-                x:Name="Nav"
-                Grid.Row="1"
-                AlwaysShowHeader="False"
-                IsBackButtonVisible="Collapsed"
-                IsSettingsVisible="False"
-                IsPaneToggleButtonVisible="True"
-                PaneDisplayMode="Auto"
-                OpenPaneLength="228"
-                CompactPaneLength="48"
-                SelectionChanged="OnNavSelectionChanged">
-                <NavigationView.MenuItems>
-                    <NavigationViewItem x:Name="NavStart" Tag="start">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItemHeader x:Name="FeatureHeader" Content="功能" Visibility="Collapsed" />
-                    <NavigationViewItem x:Name="NavMainMenu" Tag="main-menu" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE80F;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavOnlineList" Tag="online-list" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE774;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavOnlineHost" Tag="online-setup" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE710;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavOnlineRoom" Tag="room-console" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE768;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavLanList" Tag="lan-list" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE909;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavLanHost" Tag="lan-setup" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE898;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavLanRoom" Tag="lan-room" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE7F4;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItemHeader x:Name="ToolsHeader" Content="工具" Visibility="Collapsed" />
-                    <NavigationViewItem x:Name="NavRotation" Tag="rotation" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE72C;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavServerSettings" Tag="server-settings" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavBotBehavior" Tag="bot-behavior" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE716;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavConsole" Tag="console" Visibility="Collapsed">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE756;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                </NavigationView.MenuItems>
-                <NavigationView.FooterMenuItems>
-                    <NavigationViewItem x:Name="NavHelp" Tag="help">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE897;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                    <NavigationViewItem x:Name="NavSettings" Tag="settings">
-                        <NavigationViewItem.Icon><FontIcon Glyph="&#xE713;" /></NavigationViewItem.Icon>
-                    </NavigationViewItem>
-                </NavigationView.FooterMenuItems>
-                <NavigationView.Content>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <CommandBar Grid.Row="0" Background="Transparent" DefaultLabelPosition="Right"
-                                    HorizontalAlignment="Left" Margin="8,0,8,0">
-                            <AppBarButton x:Name="CmdBack" Click="OnBackClick" Label="返回" />
-                            <AppBarButton x:Name="CmdReturnMain" Click="OnReturnMainClick" Label="返回主菜单" />
-                            <AppBarButton x:Name="CmdCloseRoom" Click="OnCloseRoomClick" Label="关闭房间" />
-                            <AppBarButton x:Name="CmdReturnRoomConsole" Click="OnReturnRoomConsoleClick" Label="返回房间控制台" />
-                            <AppBarButton x:Name="CmdOpenConsole" Click="OnOpenConsoleClick" Label="控制台" />
-                            <AppBarButton x:Name="CmdReturnStart" Click="OnReturnStartClick" Label="返回启动页" />
-                        </CommandBar>
-                        <Grid x:Name="PageHost" Grid.Row="1" />
-                    </Grid>
-                </NavigationView.Content>
-            </NavigationView>
+            <Grid x:Name="PageHost" Grid.Row="1" />
 
-            <Border Grid.Row="2" Background="{ThemeResource LayerFillColorDefaultBrush}"
-                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}" BorderThickness="0,1,0,0" Padding="16,6">
-                <Grid ColumnSpacing="14">
+            <!-- Bottom HUD status line: game / control / version / GitHub on the
+                 left, Help and the single global language selector on the right. -->
+            <Border Grid.Row="2" Background="Transparent" BorderBrush="#5200CEE8" BorderThickness="0,1,0,0"
+                    Padding="14,5,14,5">
+                <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="●" VerticalAlignment="Center" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.GameStatusText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.RconStatusText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                               VerticalAlignment="Center" HorizontalAlignment="Left" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                               VerticalAlignment="Center" />
-                    <HyperlinkButton Grid.Column="4" Content="GitHub" Padding="6,0" MinWidth="0" VerticalAlignment="Center"
-                                     NavigateUri="{x:Bind ViewModel.GitHubUrl}" />
-                    <Button x:Name="HelpStatusButton" Grid.Column="5" Click="OnHelpStatusClick" Background="Transparent"
-                            BorderThickness="0" Padding="8,2" VerticalAlignment="Center" />
-                    <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <TextBlock x:Name="ThemeStatusLabel" VerticalAlignment="Center" Style="{StaticResource TongaCaption}" />
-                        <ComboBox Width="118" MinHeight="28" Padding="8,2,4,2" VerticalAlignment="Center"
-                                  ItemsSource="{x:Bind ViewModel.ThemeOptions, Mode=OneWay}"
-                                  SelectedItem="{x:Bind ViewModel.SelectedTheme, Mode=TwoWay}"
-                                  DisplayMemberPath="Title" />
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                        <TextBlock Text="{x:Bind ViewModel.GameStatusText, Mode=OneWay}"
+                                   Foreground="{x:Bind ViewModel.GameStatusBrush, Mode=OneWay}"
+                                   FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind ViewModel.RconStatusText, Mode=OneWay}"
+                                   Foreground="{x:Bind ViewModel.RconStatusBrush, Mode=OneWay}"
+                                   FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind ViewModel.VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                   VerticalAlignment="Center" />
+                        <HyperlinkButton NavigateUri="{x:Bind ViewModel.GitHubUrl}" Padding="4,0" MinWidth="0"
+                                         VerticalAlignment="Center" ToolTipService.ToolTip="GitHub"
+                                         AutomationProperties.Name="GitHub">
+                            <Image Source="ms-appx:///Assets/github-mark.png" Width="15" Height="15" />
+                        </HyperlinkButton>
                     </StackPanel>
-                    <StackPanel Grid.Column="7" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                        <TextBlock x:Name="LanguageStatusLabel" VerticalAlignment="Center" Style="{StaticResource TongaCaption}" />
-                        <ComboBox Width="130" MinHeight="28" Padding="8,2,4,2" VerticalAlignment="Center"
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Button x:Name="HelpStatusButton" Click="OnHelpStatusClick" Content="帮助"
+                                Background="Transparent" BorderThickness="0" Padding="6,1,6,1" MinHeight="24"
+                                Foreground="{StaticResource TongaAccentBrush}" VerticalAlignment="Center" />
+                        <TextBlock x:Name="LanguageStatusLabel" VerticalAlignment="Center" FontFamily="Consolas"
+                                   FontSize="12" Foreground="{StaticResource TongaTextMutedBrush}" />
+                        <ComboBox x:Name="LanguageCombo" Width="132" MinHeight="26" Padding="8,1,4,1"
+                                  VerticalAlignment="Center" FontFamily="Microsoft YaHei UI" FontSize="12"
                                   ItemsSource="{x:Bind ViewModel.LanguageOptions, Mode=OneWay}"
                                   SelectedItem="{x:Bind ViewModel.SelectedLanguage, Mode=TwoWay}"
                                   DisplayMemberPath="NativeName" />

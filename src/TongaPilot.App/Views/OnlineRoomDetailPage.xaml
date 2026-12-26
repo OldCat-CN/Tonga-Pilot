@@ -4,7 +4,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:models="using:TongaPilot.ViewModels">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="OnlineRoomDetailPageRoot" MaxWidth="1320" HorizontalAlignment="Stretch" Padding="32,24,32,32">
+        <Grid x:Name="OnlineRoomDetailPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16">
             <StackPanel>
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
@@ -12,7 +12,11 @@
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <StackPanel>
-                        <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.SubtitleText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="{x:Bind ViewModel.CopyLinkLabel, Mode=OneWay}"
@@ -32,10 +36,10 @@
                                 <TextBlock Text="{x:Bind ViewModel.ParametersSource, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                                 <TextBlock Text="{x:Bind ViewModel.RoomName, Mode=OneWay}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <StackPanel Orientation="Horizontal" Spacing="6">
-                                    <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="4" Padding="8,2">
-                                        <TextBlock Text="{x:Bind ViewModel.CapacityBadgeText, Mode=OneWay}" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}" Style="{StaticResource TongaCaption}" />
+                                    <Border Background="{StaticResource TongaPrimaryBrush}" CornerRadius="4" Padding="8,2">
+                                        <TextBlock Text="{x:Bind ViewModel.CapacityBadgeText, Mode=OneWay}" Foreground="{StaticResource TongaTextPrimaryBrush}" Style="{StaticResource TongaCaption}" />
                                     </Border>
-                                    <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="4" Padding="8,2">
+                                    <Border Background="{StaticResource TongaPanelSurfaceBrush}" CornerRadius="4" Padding="8,2">
                                         <TextBlock Text="{x:Bind ViewModel.FlagsBadgeText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                                     </Border>
                                 </StackPanel>

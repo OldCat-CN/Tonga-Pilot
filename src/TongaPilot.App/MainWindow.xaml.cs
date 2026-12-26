@@ -21,22 +21,19 @@ namespace TongaPilot;
 public sealed partial class MainWindow : Window
 {
     private const uint WmGetMinMaxInfo = 0x0024;
-    private const double MinimumLogicalWidth = 1080;
-    private const double MinimumLogicalHeight = 700;
+    private const double MinimumLogicalWidth = 1040;
+    private const double MinimumLogicalHeight = 680;
     private readonly LauncherContext _context;
     private readonly AppLaunchState _launch;
     private readonly AppWindow _appWindow;
     private readonly OverlappedPresenter? _presenter;
     private readonly ThemeService _themeService;
     private readonly Dictionary<string, FrameworkElement> _views = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, NavigationViewItem> _navItems = new(StringComparer.Ordinal);
-    private readonly Dictionary<NavigationViewItem, string> _navSourceLabels = new();
     private readonly SubclassProc _subclassProc;
     private bool _subclassed;
     private bool _loaded;
     private bool _closeApproved;
     private bool _closeInProgress;
-    private bool _syncingNav;
     private bool _smokeCompleted;
     private int _subclassId;
 
@@ -53,7 +50,6 @@ public sealed partial class MainWindow : Window
         _subclassProc = WindowSubclassProc;
 
         ConfigureWindow();
-        RegisterNavigationItems();
         ApplyLanguageToChrome();
 
         ViewModel.PageChanged += OnPageChanged;
@@ -90,8 +86,7 @@ public sealed partial class MainWindow : Window
         try
         {
             ExtendsContentIntoTitleBar = true;
-            SetTitleBar(AppTitleBar);
-            _appWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
+            SetTitleBar(DragRegion);
         }
         catch
         {
@@ -113,49 +108,16 @@ public sealed partial class MainWindow : Window
             var scale = Math.Max(1.0, dpi / 96.0);
             var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
             var work = display.WorkArea;
-            var width = Math.Min((int)Math.Round(1320 * scale), Math.Max(860, work.Width - 64));
-            var height = Math.Min((int)Math.Round(880 * scale), Math.Max(600, work.Height - 64));
+            var width = Math.Min((int)Math.Round(1280 * scale), Math.Max(860, work.Width - 64));
+            var height = Math.Min((int)Math.Round(820 * scale), Math.Max(600, work.Height - 64));
             var x = work.X + Math.Max(0, (work.Width - width) / 2);
             var y = work.Y + Math.Max(0, (work.Height - height) / 2);
             _appWindow.MoveAndResize(new RectInt32(x, y, width, height));
         }
         catch
         {
-            _appWindow.Resize(new SizeInt32(1320, 880));
+            _appWindow.Resize(new SizeInt32(1280, 820));
         }
-    }
-
-    private void RegisterNavigationItems()
-    {
-        _navItems[PageIds.Start] = NavStart;
-        _navItems[PageIds.MainMenu] = NavMainMenu;
-        _navItems[PageIds.OnlineList] = NavOnlineList;
-        _navItems[PageIds.OnlineSetup] = NavOnlineHost;
-        _navItems[PageIds.RoomConsole] = NavOnlineRoom;
-        _navItems[PageIds.LanList] = NavLanList;
-        _navItems[PageIds.LanSetup] = NavLanHost;
-        _navItems[PageIds.LanRoom] = NavLanRoom;
-        _navItems[PageIds.Rotation] = NavRotation;
-        _navItems[PageIds.ServerSettings] = NavServerSettings;
-        _navItems[PageIds.BotBehavior] = NavBotBehavior;
-        _navItems[PageIds.Console] = NavConsole;
-        _navItems[PageIds.Help] = NavHelp;
-        _navItems[PageIds.Settings] = NavSettings;
-
-        _navSourceLabels[NavStart] = "启动";
-        _navSourceLabels[NavMainMenu] = "主菜单";
-        _navSourceLabels[NavOnlineList] = "在线房间列表";
-        _navSourceLabels[NavOnlineHost] = "在线房间设置";
-        _navSourceLabels[NavOnlineRoom] = "房间控制台";
-        _navSourceLabels[NavLanList] = "局域网房间列表";
-        _navSourceLabels[NavLanHost] = "局域网房间设置";
-        _navSourceLabels[NavLanRoom] = "局域网房间控制";
-        _navSourceLabels[NavRotation] = "地图轮换";
-        _navSourceLabels[NavServerSettings] = "服务器设置";
-        _navSourceLabels[NavBotBehavior] = "Bot 行为";
-        _navSourceLabels[NavConsole] = "控制台";
-        _navSourceLabels[NavHelp] = "帮助";
-        _navSourceLabels[NavSettings] = "设置与诊断";
     }
 
     private async void OnRootLoaded(object sender, RoutedEventArgs e)
@@ -197,7 +159,7 @@ public sealed partial class MainWindow : Window
         {
             var scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
             var inset = _appWindow.TitleBar.RightInset;
-            AppTitleBar.Padding = new Thickness(16, 0, Math.Max(16, inset / scale + 8), 0);
+            AppTitleBar.Padding = new Thickness(14, 0, Math.Max(14, inset / scale + 8), 0);
         }
         catch
         {
@@ -213,18 +175,13 @@ public sealed partial class MainWindow : Window
 
     private void ApplyLanguageToChrome()
     {
-        foreach (var pair in _navSourceLabels)
-            pair.Key.Content = T(pair.Value);
-        FeatureHeader.Content = T("功能");
-        ToolsHeader.Content = T("工具");
-        CmdBack.Label = T("返回");
-        CmdReturnMain.Label = T("返回主菜单");
-        CmdCloseRoom.Label = T("关闭房间");
-        CmdReturnRoomConsole.Label = T("返回房间控制台");
-        CmdOpenConsole.Label = T("控制台");
-        CmdReturnStart.Label = T("返回启动页");
+        CmdBack.Content = T("返回");
+        CmdReturnMain.Content = T("返回主菜单");
+        CmdCloseRoom.Content = T("关闭房间");
+        CmdReturnRoomConsole.Content = T("返回房间控制台");
+        CmdOpenConsole.Content = T("控制台");
+        CmdReturnStart.Content = T("返回启动页");
         HelpStatusButton.Content = T("帮助");
-        ThemeStatusLabel.Text = T("主题");
         LanguageStatusLabel.Text = T("语言");
     }
 
@@ -271,55 +228,14 @@ public sealed partial class MainWindow : Window
 
     private void SyncNavigationState()
     {
-        if (!_loaded && _navItems.Count == 0)
+        if (!_loaded)
             return;
-        _syncingNav = true;
-        try
-        {
-            var feature = ViewModel.FeatureUnlocked;
-            NavStart.Visibility = feature ? Visibility.Collapsed : Visibility.Visible;
-            FeatureHeader.Visibility = feature ? Visibility.Visible : Visibility.Collapsed;
-            ToolsHeader.Visibility = feature ? Visibility.Visible : Visibility.Collapsed;
-            foreach (var pageId in new[]
-                     {
-                         PageIds.MainMenu, PageIds.OnlineList, PageIds.OnlineSetup, PageIds.RoomConsole,
-                         PageIds.LanList, PageIds.LanSetup, PageIds.LanRoom, PageIds.Rotation,
-                         PageIds.ServerSettings, PageIds.BotBehavior, PageIds.Console
-                     })
-            {
-                _navItems[pageId].Visibility = feature ? Visibility.Visible : Visibility.Collapsed;
-            }
-            _navItems[PageIds.RoomConsole].IsEnabled = ViewModel.IsHostingOnline;
-            _navItems[PageIds.LanRoom].IsEnabled = ViewModel.IsHostingLan;
-            _navItems[PageIds.ServerSettings].IsEnabled = ViewModel.IsHosting;
-
-            if (_navItems.TryGetValue(ViewModel.CurrentPageId, out var selected))
-                Nav.SelectedItem = selected;
-            else
-                Nav.SelectedItem = null;
-
-            CmdBack.Visibility = ViewModel.ShowBack ? Visibility.Visible : Visibility.Collapsed;
-            CmdReturnMain.Visibility = ViewModel.ShowReturnToMain ? Visibility.Visible : Visibility.Collapsed;
-            CmdCloseRoom.Visibility = ViewModel.ShowCloseRoom ? Visibility.Visible : Visibility.Collapsed;
-            CmdReturnRoomConsole.Visibility = ViewModel.ShowReturnRoomConsole ? Visibility.Visible : Visibility.Collapsed;
-            CmdOpenConsole.Visibility = ViewModel.ShowOpenConsole ? Visibility.Visible : Visibility.Collapsed;
-            CmdReturnStart.Visibility = ViewModel.ShowReturnToStart ? Visibility.Visible : Visibility.Collapsed;
-        }
-        finally
-        {
-            _syncingNav = false;
-        }
-    }
-
-    private async void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
-    {
-        if (_syncingNav)
-            return;
-        if (args.SelectedItem is not NavigationViewItem item || item.Tag is not string pageId)
-            return;
-        var ok = await ViewModel.NavigateAsync(pageId);
-        if (!ok)
-            SyncNavigationState();
+        CmdBack.Visibility = ViewModel.ShowBack ? Visibility.Visible : Visibility.Collapsed;
+        CmdReturnMain.Visibility = ViewModel.ShowReturnToMain ? Visibility.Visible : Visibility.Collapsed;
+        CmdCloseRoom.Visibility = ViewModel.ShowCloseRoom ? Visibility.Visible : Visibility.Collapsed;
+        CmdReturnRoomConsole.Visibility = ViewModel.ShowReturnRoomConsole ? Visibility.Visible : Visibility.Collapsed;
+        CmdOpenConsole.Visibility = ViewModel.ShowOpenConsole ? Visibility.Visible : Visibility.Collapsed;
+        CmdReturnStart.Visibility = ViewModel.ShowReturnToStart ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OnBackClick(object sender, RoutedEventArgs e) => await ViewModel.GoBackAsync();
@@ -492,8 +408,8 @@ public sealed partial class MainWindow : Window
             if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||
                 !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageTitle", out var titleStyle) || titleStyle is not Style)
                 throw new InvalidOperationException("The shared WinUI styles are missing.");
-            if (AppTitleBar.ActualHeight < 40)
-                throw new InvalidOperationException("The custom title bar is not laid out.");
+            if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
+                throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
 
             var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help };
             var requested = _launch.SmokePageIds.Count == 0
@@ -551,22 +467,9 @@ public sealed partial class MainWindow : Window
             if (ViewModel.CurrentPageId != currentPage || settingsVm.BfvPath != savedDraft)
                 throw new InvalidOperationException("Language switch back changed the page or draft.");
 
-            var originalTheme = _context.Settings.Theme;
-            foreach (var (key, expected) in new[]
-                     {
-                         (LauncherSettings.DarkTheme, ElementTheme.Dark),
-                         (LauncherSettings.LightTheme, ElementTheme.Light),
-                         (LauncherSettings.SystemTheme, ElementTheme.Default)
-                     })
-            {
-                ViewModel.SelectedTheme = ViewModel.ThemeOptions.First(option => option.Key == key);
-                await Task.Delay(80);
-                if (Root.RequestedTheme != expected)
-                    throw new InvalidOperationException($"Theme '{key}' was not applied to the root.");
-            }
-            ViewModel.SelectedTheme = ViewModel.ThemeOptions.First(option => option.Key == originalTheme);
-            await Task.Delay(80);
-            _context.Log.Info($"UI smoke theme/backdrop: {_themeService.BackdropMode} (MicaSupported={_themeService.MicaSupported}).");
+            if (Root.RequestedTheme != ElementTheme.Dark)
+                throw new InvalidOperationException("The dark HUD theme was not applied to the root.");
+            _context.Log.Info($"UI smoke HUD backdrop: {_themeService.BackdropMode}.");
 
             // Construct every feature page view without navigating to it or
             // unlocking any feature. This catches XAML/resource failures in

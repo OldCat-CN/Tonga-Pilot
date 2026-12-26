@@ -3,70 +3,91 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="MainMenuPageRoot" MaxWidth="1180" HorizontalAlignment="Stretch" Padding="32,24,32,32">
-            <StackPanel>
+        <Grid x:Name="MainMenuPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16" RowSpacing="10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" Margin="0,4,0,20" />
-                <Grid ColumnSpacing="24">
+                <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                           VerticalAlignment="Bottom" Margin="0,0,0,5" />
+            </StackPanel>
+            <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+            <Grid Grid.Row="2" ColumnSpacing="20" RowSpacing="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="70*" />
+                    <ColumnDefinition Width="30*" />
+                </Grid.ColumnDefinitions>
+                <Grid Grid.Column="0" ColumnSpacing="0" RowSpacing="0" VerticalAlignment="Top">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="2*" />
-                        <ColumnDefinition Width="*" MinWidth="260" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
-                    <Grid ColumnSpacing="16" RowSpacing="16">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-                        <Border Style="{StaticResource TongaCard}" Margin="0">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="{x:Bind ViewModel.CreateOnlineTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                                <TextBlock Text="{x:Bind ViewModel.CreateOnlineDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <Button Content="{x:Bind ViewModel.CreateOnlineTitle, Mode=OneWay}" Command="{x:Bind ViewModel.CreateOnlineCommand}"
-                                        Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Column="1" Style="{StaticResource TongaCard}" Margin="0">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="{x:Bind ViewModel.JoinOnlineTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                                <TextBlock Text="{x:Bind ViewModel.JoinOnlineDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <Button Content="{x:Bind ViewModel.JoinOnlineTitle, Mode=OneWay}" Command="{x:Bind ViewModel.JoinOnlineCommand}"
-                                        Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Row="1" Style="{StaticResource TongaCard}" Margin="0">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="{x:Bind ViewModel.CreateLanTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                                <TextBlock Text="{x:Bind ViewModel.CreateLanDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <Button Content="{x:Bind ViewModel.CreateLanTitle, Mode=OneWay}" Command="{x:Bind ViewModel.CreateLanCommand}"
-                                        HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </Border>
-                        <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource TongaCard}" Margin="0">
-                            <StackPanel Spacing="8">
-                                <TextBlock Text="{x:Bind ViewModel.BrowseLanTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                                <TextBlock Text="{x:Bind ViewModel.BrowseLanDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <Button Content="{x:Bind ViewModel.BrowseLanTitle, Mode=OneWay}" Command="{x:Bind ViewModel.BrowseLanCommand}"
-                                        HorizontalAlignment="Left" />
-                            </StackPanel>
-                        </Border>
-                    </Grid>
-                    <Border Grid.Column="1" Style="{StaticResource TongaCard}" VerticalAlignment="Top">
-                        <StackPanel Spacing="10">
-                            <TextBlock Text="{x:Bind ViewModel.ToolsTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                            <Button Content="{x:Bind ViewModel.BotBehaviorTitle, Mode=OneWay}" Command="{x:Bind ViewModel.BotBehaviorCommand}"
-                                    HorizontalAlignment="Stretch" />
-                            <Button Content="{x:Bind ViewModel.ConsoleTitle, Mode=OneWay}" Command="{x:Bind ViewModel.ConsoleCommand}"
-                                    HorizontalAlignment="Stretch" />
-                            <Button Content="{x:Bind ViewModel.SettingsTitle, Mode=OneWay}" Command="{x:Bind ViewModel.SettingsCommand}"
-                                    HorizontalAlignment="Stretch" />
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Grid.Column="0" Style="{StaticResource TongaCardSoft}" Margin="5" Padding="12,11,12,9">
+                        <StackPanel>
+                            <Button Content="{x:Bind ViewModel.CreateOnlineTitle, Mode=OneWay}" Command="{x:Bind ViewModel.CreateOnlineCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" Height="72" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left" Padding="18,0" FontFamily="Bahnschrift" FontSize="22" />
+                            <TextBlock Text="{x:Bind ViewModel.CreateOnlineDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       Margin="8,7,8,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="0" Grid.Column="1" Style="{StaticResource TongaCardSoft}" Margin="5" Padding="12,11,12,9">
+                        <StackPanel>
+                            <Button Content="{x:Bind ViewModel.CreateLanTitle, Mode=OneWay}" Command="{x:Bind ViewModel.CreateLanCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" Height="72" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left" Padding="18,0" FontFamily="Bahnschrift" FontSize="22" />
+                            <TextBlock Text="{x:Bind ViewModel.CreateLanDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       Margin="8,7,8,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource TongaCardSoft}" Margin="5" Padding="12,11,12,9">
+                        <StackPanel>
+                            <Button Content="{x:Bind ViewModel.JoinOnlineTitle, Mode=OneWay}" Command="{x:Bind ViewModel.JoinOnlineCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" Height="72" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left" Padding="18,0" FontFamily="Bahnschrift" FontSize="22" />
+                            <TextBlock Text="{x:Bind ViewModel.JoinOnlineDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       Margin="8,7,8,0" />
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="1" Grid.Column="1" Style="{StaticResource TongaCardSoft}" Margin="5" Padding="12,11,12,9">
+                        <StackPanel>
+                            <Button Content="{x:Bind ViewModel.BrowseLanTitle, Mode=OneWay}" Command="{x:Bind ViewModel.BrowseLanCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" Height="72" HorizontalAlignment="Stretch"
+                                    HorizontalContentAlignment="Left" Padding="18,0" FontFamily="Bahnschrift" FontSize="22" />
+                            <TextBlock Text="{x:Bind ViewModel.BrowseLanDescription, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       Margin="8,7,8,0" />
                         </StackPanel>
                     </Border>
                 </Grid>
-            </StackPanel>
+
+                <Border Grid.Column="1" Style="{StaticResource TongaCard}" Background="#AA020A11" Padding="14,16,14,14"
+                        Margin="0" VerticalAlignment="Stretch">
+                    <StackPanel>
+                        <TextBlock Text="COMMAND // TOOLS" Style="{StaticResource TongaTechLabel}" />
+                        <Border Height="1" Background="#5200CEE8" Margin="0,4,0,6" />
+                        <TextBlock Text="{x:Bind ViewModel.ToolsTitle, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                   Foreground="{StaticResource TongaTextMutedBrush}" />
+                        <Border Height="1" Background="#5200CEE8" Margin="0,4,0,10" />
+                        <Button Content="{x:Bind ViewModel.BotBehaviorTitle, Mode=OneWay}" Command="{x:Bind ViewModel.BotBehaviorCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="40" Padding="16,0"
+                                FontSize="15" Margin="0,0,0,8" />
+                        <Button Content="{x:Bind ViewModel.ConsoleTitle, Mode=OneWay}" Command="{x:Bind ViewModel.ConsoleCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="40" Padding="16,0"
+                                FontSize="15" Margin="0,0,0,8" />
+                        <Button Content="{x:Bind ViewModel.SettingsTitle, Mode=OneWay}" Command="{x:Bind ViewModel.SettingsCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="40" Padding="16,0"
+                                FontSize="15" Margin="0,0,0,8" />
+                    </StackPanel>
+                </Border>
+            </Grid>
         </Grid>
     </ScrollViewer>
 </UserControl>

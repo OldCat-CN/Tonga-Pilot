@@ -8,9 +8,12 @@
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="MinHeight" Value="64" />
             <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Background" Value="{StaticResource TongaPanelSurfaceBrush}" />
+            <Setter Property="BorderBrush" Value="#3A00CEE8" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
     </UserControl.Resources>
-    <Grid x:Name="LanBrowsePageRoot" Padding="32,24,32,20" RowSpacing="10">
+    <Grid x:Name="LanBrowsePageRoot" Padding="18,12,18,14" RowSpacing="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -20,7 +23,11 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
         <StackPanel>
-            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                </StackPanel>
             <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
         </StackPanel>
         <Grid Grid.Row="1" ColumnSpacing="8">

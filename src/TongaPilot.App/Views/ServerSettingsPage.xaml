@@ -3,9 +3,13 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="ServerSettingsPageRoot" MaxWidth="1000" HorizontalAlignment="Stretch" Padding="32,24,32,32">
+        <Grid x:Name="ServerSettingsPageRoot" HorizontalAlignment="Stretch" Padding="18,12,18,16">
             <StackPanel>
-                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                </StackPanel>
                 <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" Margin="0,4,0,18" />
                 <Border Style="{StaticResource TongaCard}">
                     <ContentControl x:Name="RulesHost" />

@@ -36,7 +36,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 使用文件范围命名空间、4 空格缩进，启用 nullable 和 implicit usings；代码标识符使用英文。
 - 文件路径统一通过 `AppPaths` 和现有 Core 方法解析，不要在 UI 中硬编码 `%APPDATA%`、`%LOCALAPPDATA%` 或本机绝对路径。
 - 新增或修改的 UI 中文文案以简体中文为源文案，并同步补充英文；动态文本必须使用本地化 API，不要把中文硬编码在插值字符串中。界面语言切换必须即时生效，不能丢失运行时连接或未保存输入。
-- 使用原生 WinUI 3 控件与系统 ThemeResource；共享样式集中在 `App.xaml`，共享控件在 `Controls/`。不新增第三方皮肤库、WebView 主界面或第二套 WPF UI；具体界面与控件规范见 `docs/UI设计与实现.md`。
+- 正式外壳保持原 Tonga-Pilot 深色 HUD / Sci-Fi FUI 风格与页面布局：透明顶部指令轨和窗口控制、底部状态行、BFV 背景图与 HUD 叠加层、半透明青色描边卡片、Bahnschrift/YaHei/Consolas 字体层级、2×2 主菜单命令甲板与启动页两栏。WinUI 3 只是渲染/输入框架替换，不改变主题、导航结构或页面布局；共享 HUD 颜色、文本、按钮与卡片样式集中在 `App.xaml`，共享控件在 `Controls/`。不新增第三方皮肤库、WebView 主界面或第二套 WPF UI；具体界面与控件规范见 `docs/UI设计与实现.md`。
 - 版本号只从程序集元数据读取，不要在界面、User-Agent 或日志中硬编码。
 - 日志和错误中不得出现密码、令牌、完整认证帧、完整 RCON 负载或用户目录内容；`rcon_pass` 等秘密不得写入日志、异常、提交或文档。
 - 不提交 `dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
@@ -68,7 +68,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
-- `--ui-smoke-test` 在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助页面、语言/主题切换、页面状态保持、全部功能页视图的 XAML 构造（不导航、不解锁）与正常关闭；不得在正式程序中加入解锁或假装连接的测试参数。
+- `--ui-smoke-test` 在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、HUD 外壳与背景资源、启动/设置/帮助页面、语言切换、页面状态保持、全部功能页视图的 XAML 构造（不导航、不解锁）与正常关闭；不得在正式程序中加入解锁或假装连接的测试参数。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
 

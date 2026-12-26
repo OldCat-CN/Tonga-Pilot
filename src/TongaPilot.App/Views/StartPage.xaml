@@ -6,104 +6,119 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d">
     <ScrollViewer x:Name="StartPageRoot" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid MaxWidth="1320" HorizontalAlignment="Stretch" Padding="32,24,32,32" RowSpacing="20">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-            </Grid.RowDefinitions>
-            <StackPanel>
-                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                <TextBlock Text="{x:Bind ViewModel.StartPageHeroSubtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
-            </StackPanel>
+        <Grid MaxWidth="1600" HorizontalAlignment="Stretch" Padding="18,12,18,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="62*" />
+                <ColumnDefinition Width="38*" />
+            </Grid.ColumnDefinitions>
 
-            <Grid Grid.Row="1" ColumnSpacing="24">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" MinWidth="360" />
-                    <ColumnDefinition Width="380" />
-                </Grid.ColumnDefinitions>
+            <!-- Left HUD launch terminal (the original 62/38 two-column deck). -->
+            <Border Grid.Column="0" Style="{StaticResource TongaCard}" Background="#B2020910"
+                    Padding="30,26,30,24" Margin="0,0,6,0">
+                <StackPanel>
+                    <TextBlock Text="// TONGA-PILOT  //  LAUNCH TERMINAL" Style="{StaticResource TongaTechLabel}"
+                               Margin="0,0,0,6" />
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock Text="TONGA-PILOT" FontFamily="Bahnschrift" FontSize="42" FontWeight="Bold"
+                                   Foreground="{StaticResource TongaTextPrimaryBrush}" />
+                        <TextBlock Text="{x:Bind ViewModel.VersionText, Mode=OneWay}" FontFamily="Bahnschrift"
+                                   FontSize="16" FontWeight="SemiBold" Foreground="{StaticResource TongaAccentBrush}"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,7" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.StartPageHeroSubtitle, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                               FontSize="16" Margin="0,2,0,8" />
+                    <Border Height="1" Background="#5200CEE8" Margin="0,2,0,12" />
+                    <TextBlock Text="{x:Bind ViewModel.StartPageHeroHint, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                               FontSize="15" Margin="0,0,0,14" />
 
-                <StackPanel Grid.Column="0" Spacing="0">
-                    <Border Style="{StaticResource TongaCard}" Padding="24">
-                        <StackPanel Spacing="14">
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Image Width="52" Height="52" VerticalAlignment="Center">
-                                    <Image.Source>
-                                        <SvgImageSource UriSource="ms-appx:///Assets/launcher-icon.svg" />
-                                    </Image.Source>
-                                </Image>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                    <TextBlock Text="Tonga-Pilot" FontSize="32" FontWeight="SemiBold" />
-                                    <TextBlock Text="{x:Bind ViewModel.VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                </StackPanel>
-                            </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.StartPageHeroHint, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                            <StackPanel Orientation="Horizontal" Spacing="10">
-                                <SplitButton x:Name="LaunchSplitButton" Click="OnLaunchClick">
-                                    <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" />
-                                    <SplitButton.Flyout>
-                                        <MenuFlyout>
-                                            <MenuFlyoutItem Text="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}" IsEnabled="False" />
-                                            <RadioMenuFlyoutItem Text="{x:Bind ViewModel.SteamMenuLabel, Mode=OneWay}"
-                                                                 GroupName="LaunchMethod"
-                                                                 IsChecked="{x:Bind ViewModel.IsSteamSelected, Mode=OneWay}"
-                                                                 IsEnabled="{x:Bind ViewModel.IsSteamSelectable, Mode=OneWay}"
-                                                                 Click="OnSteamMenuClick" />
-                                            <RadioMenuFlyoutItem Text="{x:Bind ViewModel.EaMenuLabel, Mode=OneWay}"
-                                                                 GroupName="LaunchMethod"
-                                                                 IsChecked="{x:Bind ViewModel.IsEaSelected, Mode=OneWay}"
-                                                                 IsEnabled="{x:Bind ViewModel.IsEaSelectable, Mode=OneWay}"
-                                                                 Click="OnEaMenuClick" />
-                                            <RadioMenuFlyoutItem Text="{x:Bind ViewModel.CustomMenuLabel, Mode=OneWay}"
-                                                                 GroupName="LaunchMethod"
-                                                                 IsChecked="{x:Bind ViewModel.IsCustomSelected, Mode=OneWay}"
-                                                                 Click="OnCustomMenuClick" />
-                                        </MenuFlyout>
-                                    </SplitButton.Flyout>
-                                </SplitButton>
-                                <Button Content="{x:Bind ViewModel.SettingsButtonLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.OpenSettingsCommand}" />
-                                <Button Content="{x:Bind ViewModel.CancelWaitLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.CancelWaitCommand}"
-                                        Visibility="{x:Bind ViewModel.IsWaitingForLaunch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            </StackPanel>
-                            <StackPanel Spacing="8"
-                                        Visibility="{x:Bind ViewModel.IsCustomMethod, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{x:Bind ViewModel.CustomUriLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <SplitButton x:Name="LaunchSplitButton" Click="OnLaunchClick" MinWidth="250" MinHeight="54"
+                                     Background="{StaticResource TongaPrimaryBrush}"
+                                     BorderBrush="{StaticResource TongaAccentBorderBrush}"
+                                     BorderThickness="1" CornerRadius="0" Padding="18,0,12,0" Foreground="{StaticResource TongaTextPrimaryBrush}">
+                            <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" FontFamily="Bahnschrift"
+                                       FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                            <SplitButton.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}" IsEnabled="False" />
+                                    <RadioMenuFlyoutItem Text="{x:Bind ViewModel.SteamMenuLabel, Mode=OneWay}"
+                                                         GroupName="LaunchMethod"
+                                                         IsChecked="{x:Bind ViewModel.IsSteamSelected, Mode=OneWay}"
+                                                         IsEnabled="{x:Bind ViewModel.IsSteamSelectable, Mode=OneWay}"
+                                                         Click="OnSteamMenuClick" />
+                                    <RadioMenuFlyoutItem Text="{x:Bind ViewModel.EaMenuLabel, Mode=OneWay}"
+                                                         GroupName="LaunchMethod"
+                                                         IsChecked="{x:Bind ViewModel.IsEaSelected, Mode=OneWay}"
+                                                         IsEnabled="{x:Bind ViewModel.IsEaSelectable, Mode=OneWay}"
+                                                         Click="OnEaMenuClick" />
+                                    <RadioMenuFlyoutItem Text="{x:Bind ViewModel.CustomMenuLabel, Mode=OneWay}"
+                                                         GroupName="LaunchMethod"
+                                                         IsChecked="{x:Bind ViewModel.IsCustomSelected, Mode=OneWay}"
+                                                         Click="OnCustomMenuClick" />
+                                </MenuFlyout>
+                            </SplitButton.Flyout>
+                        </SplitButton>
+                        <Button Content="{x:Bind ViewModel.SettingsButtonLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.OpenSettingsCommand}" VerticalAlignment="Center" />
+                        <Button Content="{x:Bind ViewModel.InstallBotsButtonLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.InstallBotsCommand}" VerticalAlignment="Center" />
+                        <Button Content="{x:Bind ViewModel.CancelWaitLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.CancelWaitCommand}" VerticalAlignment="Center"
+                                Visibility="{x:Bind ViewModel.IsWaitingForLaunch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="6" Margin="0,10,0,0"
+                                Visibility="{x:Bind ViewModel.IsCustomMethod, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{x:Bind ViewModel.CustomUriLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.CustomLaunchUri, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     PlaceholderText="steam://run/..." />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.SaveCustomUriLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.SaveCustomUriCommand}" />
+                        </Grid>
+                    </StackPanel>
+
+                    <Border Background="{StaticResource TongaPanelSurfaceBrush}" BorderBrush="{StaticResource TongaCardBorderBrush}"
+                            BorderThickness="1" Padding="12,10" Margin="0,14,0,14">
+                        <Grid ColumnSpacing="12" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="STATUS" Style="{StaticResource TongaTechLabel}" VerticalAlignment="Top" Margin="0,2,0,0" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.StartStatusText, Mode=OneWay}"
+                                       Foreground="{x:Bind ViewModel.StartStatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                       Style="{StaticResource TongaBody}" />
+                            <ProgressBar Grid.Row="2" Grid.ColumnSpan="2" IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
+                                         Visibility="{x:Bind ViewModel.IsWaitingForLaunch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <StackPanel Grid.Row="1" Grid.ColumnSpan="2" Spacing="6" Margin="0,6,0,0"
+                                        Visibility="{x:Bind ViewModel.ShowStartupCleanup, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                <Border Height="1" Background="{StaticResource TongaAccentBrush}" Opacity="0.35" />
                                 <Grid ColumnSpacing="8">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="*" />
                                         <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <TextBox Text="{x:Bind ViewModel.CustomLaunchUri, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                             PlaceholderText="steam://run/..." />
-                                    <Button Grid.Column="1" Content="{x:Bind ViewModel.SaveCustomUriLabel, Mode=OneWay}"
-                                            Command="{x:Bind ViewModel.SaveCustomUriCommand}" />
+                                    <TextBlock Text="{x:Bind ViewModel.CleanupSuggestionLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                                    <Button Grid.Column="1" Content="{x:Bind ViewModel.CleanupButtonLabel, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.CleanupCommand}" Style="{StaticResource TongaDangerButton}" />
                                 </Grid>
                             </StackPanel>
-                        </StackPanel>
+                        </Grid>
                     </Border>
 
-                    <Border Style="{StaticResource TongaCard}">
-                        <StackPanel Spacing="10">
-                            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                            <TextBlock Text="{x:Bind ViewModel.StartStatusText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
-                            <ProgressBar IsIndeterminate="True"
-                                         Visibility="{x:Bind ViewModel.IsWaitingForLaunch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <StackPanel Spacing="8"
-                                        Visibility="{x:Bind ViewModel.ShowStartupCleanup, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                <TextBlock Text="{x:Bind ViewModel.CleanupSuggestionLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                <Button Content="{x:Bind ViewModel.CleanupButtonLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.CleanupCommand}" />
-                            </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Style="{StaticResource TongaCard}">
-                        <StackPanel Spacing="12">
+                    <Border Background="{StaticResource TongaCardSoftBrush}" BorderBrush="{StaticResource TongaCardBorderBrush}"
+                            BorderThickness="1" Padding="12,10">
+                        <StackPanel Spacing="8">
                             <Grid ColumnSpacing="8">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -115,18 +130,18 @@
                                     <TextBlock Text="{x:Bind ViewModel.Bot.PrimaryActionLabel, Mode=OneWay}" />
                                 </Button>
                                 <Button Grid.Column="2" Content="{x:Bind ViewModel.UninstallLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.BotUninstallCommand}" />
+                                        Command="{x:Bind ViewModel.BotUninstallCommand}" Style="{StaticResource TongaDangerButton}" />
                             </Grid>
                             <Grid ColumnSpacing="24">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel>
+                                <StackPanel Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="{x:Bind ViewModel.Bot.LocalCaption, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                                     <TextBlock Text="{x:Bind ViewModel.Bot.LocalValueText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
                                 </StackPanel>
-                                <StackPanel Grid.Column="1">
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                                     <TextBlock Text="{x:Bind ViewModel.Bot.LatestCaption, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                                     <TextBlock Text="{x:Bind ViewModel.Bot.LatestValueText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
                                 </StackPanel>
@@ -135,75 +150,98 @@
                             <TextBlock Text="{x:Bind ViewModel.Bot.DetailText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                        Visibility="{x:Bind ViewModel.Bot.HasDetail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                             <ProgressBar Maximum="100" Value="{x:Bind ViewModel.Bot.ProgressPercent, Mode=OneWay}"
+                                         Foreground="{StaticResource TongaAccentBrush}"
                                          IsIndeterminate="{x:Bind ViewModel.Bot.IsProgressIndeterminate, Mode=OneWay}"
                                          Visibility="{x:Bind ViewModel.Bot.IsProgressActive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <Button Content="{x:Bind ViewModel.InstallBotsButtonLabel, Mode=OneWay}"
-                                    Command="{x:Bind ViewModel.InstallBotsCommand}" />
+                            <TextBlock Text="BOT PLUGIN" Style="{StaticResource TongaTechLabel}" FontSize="11" Margin="0,2,0,0" />
                         </StackPanel>
                     </Border>
+                    <TextBlock Text="RCON // TCP   LAN // UDP 42618   RUNTIME // TONGA.DLL" Style="{StaticResource TongaCaption}"
+                               Margin="0,10,0,0" />
                 </StackPanel>
+            </Border>
 
-                <StackPanel Grid.Column="1" Spacing="0">
-                    <Border Style="{StaticResource TongaCard}">
-                        <StackPanel Spacing="12">
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind ViewModel.UpdateSectionLabel, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Content="{x:Bind ViewModel.CheckUpdatesLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
-                            </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.Update.SourceLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                            <Button Content="{x:Bind ViewModel.OpenReleaseLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenReleaseCommand}"
-                                    Visibility="{x:Bind ViewModel.Update.CanOpenRelease, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <Grid ColumnSpacing="16">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel>
-                                    <TextBlock Text="{x:Bind ViewModel.CurrentVersionLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                    <TextBlock Text="{x:Bind ViewModel.Update.CurrentVersionText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
-                                </StackPanel>
-                                <TextBlock Grid.Column="1" Text="→" VerticalAlignment="Bottom" />
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="{x:Bind ViewModel.LatestVersionLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                    <TextBlock Text="{x:Bind ViewModel.Update.LatestVersionText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
-                                </StackPanel>
-                            </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.Update.StateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
-                            <TextBlock Text="{x:Bind ViewModel.Update.StatusText, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                            <TextBlock Text="{x:Bind ViewModel.Update.DetailText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                       Visibility="{x:Bind ViewModel.Update.HasDetail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <ProgressBar Maximum="100" Value="{x:Bind ViewModel.Update.ProgressPercent, Mode=OneWay}"
-                                         IsIndeterminate="{x:Bind ViewModel.Update.IsProgressIndeterminate, Mode=OneWay}"
-                                         Visibility="{x:Bind ViewModel.Update.IsProgressActive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="{x:Bind ViewModel.UpdateNowLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.StartUpdateCommand}"
-                                        Style="{StaticResource AccentButtonStyle}"
-                                        Visibility="{x:Bind ViewModel.Update.CanUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                <Button Content="{x:Bind ViewModel.CancelDownloadLabel, Mode=OneWay}"
-                                        Command="{x:Bind ViewModel.CancelUpdateCommand}"
-                                        Visibility="{x:Bind ViewModel.Update.CanCancel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            </StackPanel>
-                            <TextBlock Text="{x:Bind ViewModel.Update.NotesHeading, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" Margin="0,4,0,0" />
-                            <TextBlock Text="{x:Bind ViewModel.Update.NotesUpdatedText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Text="{x:Bind ViewModel.Update.FallbackNotice, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                       Visibility="{x:Bind ViewModel.Update.HasFallbackNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <Border Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="4" Padding="10">
-                                <ScrollViewer Height="170" VerticalScrollBarVisibility="Auto">
-                                    <TextBlock Text="{x:Bind ViewModel.Update.NotesText, Mode=OneWay}" TextWrapping="Wrap"
-                                               IsTextSelectionEnabled="True" />
-                                </ScrollViewer>
-                            </Border>
+            <!-- Right update feed card. -->
+            <Border Grid.Column="1" Style="{StaticResource TongaCard}" Background="#B2020910" Padding="18,16,18,14" Margin="6,0,0,0">
+                <StackPanel Spacing="10">
+                    <TextBlock Text="// UPDATE FEED" Style="{StaticResource TongaTechLabel}" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.UpdateSectionLabel, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" FontSize="22" VerticalAlignment="Center" />
+                        <Button Grid.Column="1" Content="{x:Bind ViewModel.CheckUpdatesLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.CheckUpdatesCommand}" />
+                    </Grid>
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.CurrentVersionLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Text="{x:Bind ViewModel.Update.CurrentVersionText, Mode=OneWay}" Style="{StaticResource TongaBody}" FontFamily="Bahnschrift" FontSize="16" />
                         </StackPanel>
+                        <TextBlock Grid.Column="1" Text="→" VerticalAlignment="Bottom" Foreground="{StaticResource TongaAccentBrush}" />
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="{x:Bind ViewModel.LatestVersionLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Text="{x:Bind ViewModel.Update.LatestVersionText, Mode=OneWay}" Style="{StaticResource TongaBody}" FontFamily="Bahnschrift" FontSize="16" />
+                        </StackPanel>
+                    </Grid>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.Update.SourceLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                   TextTrimming="CharacterEllipsis" />
+                        <Button Grid.Column="1" Content="{x:Bind ViewModel.OpenReleaseLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.OpenReleaseCommand}"
+                                Visibility="{x:Bind ViewModel.Update.CanOpenRelease, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </Grid>
+                    <Border Height="1" Background="#3A00CEE8" />
+                    <TextBlock Text="{x:Bind ViewModel.Update.StateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                               Foreground="{StaticResource TongaAccentBrush}" FontWeight="SemiBold" />
+                    <TextBlock Text="{x:Bind ViewModel.Update.StatusText, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                    <TextBlock Text="{x:Bind ViewModel.Update.DetailText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                               Visibility="{x:Bind ViewModel.Update.HasDetail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <ProgressBar Maximum="100" Value="{x:Bind ViewModel.Update.ProgressPercent, Mode=OneWay}"
+                                 Foreground="{StaticResource TongaAccentBrush}"
+                                 IsIndeterminate="{x:Bind ViewModel.Update.IsProgressIndeterminate, Mode=OneWay}"
+                                 Visibility="{x:Bind ViewModel.Update.IsProgressActive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Content="{x:Bind ViewModel.UpdateNowLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.StartUpdateCommand}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                Visibility="{x:Bind ViewModel.Update.CanUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <Button Content="{x:Bind ViewModel.CancelDownloadLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.CancelUpdateCommand}"
+                                Visibility="{x:Bind ViewModel.Update.CanCancel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
+                    <Border Height="1" Background="#3A00CEE8" />
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.Update.NotesHeading, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.Update.NotesUpdatedText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                   VerticalAlignment="Center" />
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.Update.FallbackNotice, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                               Visibility="{x:Bind ViewModel.Update.HasFallbackNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <Border Background="{StaticResource TongaInputSurfaceBrush}" BorderBrush="{StaticResource TongaInputBorderBrush}"
+                            BorderThickness="1" Padding="8">
+                        <ScrollViewer Height="190" VerticalScrollBarVisibility="Auto">
+                            <TextBlock Text="{x:Bind ViewModel.Update.NotesText, Mode=OneWay}" TextWrapping="Wrap"
+                                       FontFamily="Consolas" FontSize="12" Foreground="{StaticResource TongaTextSecondaryBrush}"
+                                       IsTextSelectionEnabled="True" />
+                        </ScrollViewer>
                     </Border>
                 </StackPanel>
-            </Grid>
+            </Border>
         </Grid>
     </ScrollViewer>
 </UserControl>

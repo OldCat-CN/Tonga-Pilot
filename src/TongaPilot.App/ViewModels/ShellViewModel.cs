@@ -3,6 +3,8 @@ using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
+using Microsoft.UI.Xaml.Media;
+using Windows.UI;
 
 namespace TongaPilot.ViewModels;
 
@@ -142,8 +144,19 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public RuntimeStatusSeverity GameStatusSeverity => _context.Runtime.GameStatusSeverity;
     public string RconStatusText => _context.Runtime.RconStatusText;
     public RuntimeStatusSeverity RconStatusSeverity => _context.Runtime.RconStatusSeverity;
+    public Brush GameStatusBrush => StatusBrush(_context.Runtime.GameStatusSeverity);
+    public Brush RconStatusBrush => StatusBrush(_context.Runtime.RconStatusSeverity);
     public string VersionText => F("启动器版本: {0}", _context.Version.Display);
     public string GitHubUrl => "https://github.com/OldCat-CN/Tonga-Pilot";
+
+    private static Brush StatusBrush(RuntimeStatusSeverity severity) => new SolidColorBrush(severity switch
+    {
+        RuntimeStatusSeverity.Success => Color.FromArgb(255, 92, 242, 195),
+        RuntimeStatusSeverity.Error => Color.FromArgb(255, 255, 99, 119),
+        RuntimeStatusSeverity.Warning => Color.FromArgb(255, 255, 203, 125),
+        RuntimeStatusSeverity.Info => Color.FromArgb(255, 0, 224, 244),
+        _ => Color.FromArgb(255, 176, 220, 233)
+    });
 
     public IReadOnlyList<LauncherLanguageOption> LanguageOptions { get; private set; }
     public IReadOnlyList<ThemeChoice> ThemeOptions { get; private set; }
@@ -495,8 +508,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     {
         OnPropertyChanged(nameof(GameStatusText));
         OnPropertyChanged(nameof(GameStatusSeverity));
+        OnPropertyChanged(nameof(GameStatusBrush));
         OnPropertyChanged(nameof(RconStatusText));
         OnPropertyChanged(nameof(RconStatusSeverity));
+        OnPropertyChanged(nameof(RconStatusBrush));
         RaiseNavigationState();
     }
 

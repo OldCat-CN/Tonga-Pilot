@@ -4,6 +4,15 @@ namespace TongaPilot.Application.Presentation;
 
 public static class MapCatalog
 {
+    // Faction-swap and Grand Operations variants keep their own level ids for
+    // selection and team metadata, but reuse the base map's artwork.
+    private static readonly Dictionary<string, string> ThumbnailAliases = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["MP_Escaut_US"] = "MP_Escaut",
+        ["MP_Hannut_US"] = "MP_Hannut",
+        ["MP_GOps_Chapter2_Arras"] = "MP_Arras"
+    };
+
     public static string DisplayName(string? levelPath)
     {
         if (string.IsNullOrWhiteSpace(levelPath))
@@ -31,6 +40,8 @@ public static class MapCatalog
             return string.Empty;
         var definition = BattlefieldMapCatalog.FindForDisplay(levelPath);
         var id = definition?.InternalId ?? LastSegment(levelPath);
+        if (ThumbnailAliases.TryGetValue(id, out var thumbnailId))
+            id = thumbnailId;
         return id + ".jpg";
     }
 }

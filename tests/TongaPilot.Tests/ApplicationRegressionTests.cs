@@ -259,6 +259,26 @@ internal static partial class Program
             "Firestorm internal mode ids must remain selectable");
         Check(MapChoices.MapsForMode("DakarSolo0").Any(choice => choice.Value == "Dakar/Levels/DK_Norway/DK_Norway"),
             "Firestorm wrapper must preserve the DK_Norway level path");
+        var thumbnailAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["MP_Escaut_US"] = "MP_Escaut",
+            ["MP_Hannut_US"] = "MP_Hannut",
+            ["MP_GOps_Chapter2_Arras"] = "MP_Arras"
+        };
+        var thumbnailIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var map in BattlefieldMapCatalog.SelectableMaps)
+        {
+            var expectedId = thumbnailAliases.GetValueOrDefault(map.InternalId, map.InternalId);
+            Check(MapCatalog.ThumbnailAssetName(map.LevelPath) == expectedId + ".jpg",
+                "thumbnail alias mapping is incorrect for " + map.InternalId);
+            Check(MapCatalog.ThumbnailAssetName($@"C:\unused\{map.InternalId.ToLowerInvariant()}\") == expectedId + ".jpg",
+                "thumbnail alias mapping from a directory path is incorrect for " + map.InternalId);
+            thumbnailIds.Add(expectedId + ".jpg");
+        }
+        Check(thumbnailIds.Count == 21,
+            "map thumbnail aliases must reduce the 24 selectable maps to the 21 embedded assets");
+        Check(MapCatalog.ThumbnailAssetName("Levels/MP/MP_Unknown/MP_Unknown") == "MP_Unknown.jpg",
+            "an unknown map must keep its own thumbnail key without guessing by display name");
         await Task.CompletedTask;
     }
 

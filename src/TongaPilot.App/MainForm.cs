@@ -828,6 +828,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             VerifyRoomControlActions();
             VerifyLanRoomDetailPage();
             VerifyServerListColumnLayout();
+            VerifyOnlineServersToolbar();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)

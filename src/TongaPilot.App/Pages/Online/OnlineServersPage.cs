@@ -49,7 +49,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private HudRichListView _serverList = null!;
     private Label _countLabel = null!;
     private Label _directoryStatusLabel = null!;
-    private Button _openLinkButton = null!;
     private HudLoadingView _loadingView = null!;
     private RoomListPager _pager = null!;
     private int _refreshInFlight;
@@ -377,8 +376,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
         _refreshButton = UiFactory.MakeSmallButton("刷新目录");
         _refreshButton.Click += async (_, _) => await RefreshAsync(userInitiated: true);
-        _openLinkButton = UiFactory.MakeSmallButton("打开 TONGA 链接...");
-        _openLinkButton.Click += async (_, _) => await OpenLinkPromptAsync();
 
         _autoRefreshCheck = new UiCheckBox
         {
@@ -408,7 +405,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         };
 
         toolbar.Controls.Add(_refreshButton);
-        toolbar.Controls.Add(_openLinkButton);
         toolbar.Controls.Add(_autoRefreshCheck);
         toolbar.Controls.Add(_countLabel);
         toolbar.Controls.Add(_directoryStatusLabel);
@@ -1371,36 +1367,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
         SetDirectoryStatus("目录: 已解析房间 #{0}", server.Id);
         await JoinServerAsync(server, link.Spectator, password);
-    }
-
-    public async Task OpenLinkPromptAsync()
-    {
-        var initial = string.Empty;
-        try
-        {
-            if (Clipboard.ContainsText())
-            {
-                var clip = Clipboard.GetText().Trim();
-                if (clip.StartsWith("tonga://", StringComparison.OrdinalIgnoreCase))
-                    initial = clip;
-            }
-        }
-        catch
-        {
-        }
-
-        var text = UiPrompt.Text(View, Loc.T("打开 TONGA 链接"),
-            Loc.T("请输入 TONGA 房间链接："), initial);
-        if (text is null)
-            return;
-        if (!TongaUri.TryParse(text, out var link))
-        {
-            UiMessageBox.Show(View, Loc.T("链接格式无效。"), Loc.T("打开 TONGA 链接"),
-                MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        await HandleLinkAsync(link);
     }
 
 }

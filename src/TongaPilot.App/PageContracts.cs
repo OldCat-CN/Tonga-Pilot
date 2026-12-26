@@ -10,7 +10,6 @@ namespace TongaPilot;
 internal interface ITongaLinkHandler
 {
     Task HandleLinkAsync(TongaLink link);
-    Task OpenLinkPromptAsync();
 }
 
 /// <summary>

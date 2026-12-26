@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.4.0，最新 release 版本为 1.3.18，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.4.0，最新 release 版本为 1.4.0，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
 - 仅支持 Windows 10 1809 及以上 / 11 x64。Core、Application、测试目标框架为 `net8.0-windows`；App 为 `net8.0-windows10.0.19041.0` + `win-x64`，最低系统版本 `10.0.17763.0`。
 - Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。lite 为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64），根目录只放不依赖 .NET 的原生引导器 `TongaPilotLauncher.exe`、受保护的 `bots\` 与 `runtime\`；随附运行时位于 `runtime\Tonga.dll`，WinUI 托管主体位于 `runtime\app\`。full 为 .NET 与 Windows App SDK 自包含单文件。Release ZIP 分别以 `-win-x64-lite.zip` / `-win-x64-full.zip` 结尾，清单 flavor 仍为 `framework-dependent` / `self-contained`。

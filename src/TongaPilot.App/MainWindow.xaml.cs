@@ -103,6 +103,7 @@ public sealed partial class MainWindow : Window
         if (++_renderedFrames < 2)
             return;
         CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _launch.MainWindowFirstFramePresented = true;
         _firstFramePresented.TrySetResult(true);
     }
 
@@ -443,11 +444,12 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            await Task.Delay(250);
             if (!InitialViewPreparedBeforeActivation)
                 throw new InvalidOperationException("The initial HUD view was not prepared before the main window was activated.");
-            if (!_launch.MainWindowFirstFramePresented)
+            var firstFramePresented = await WaitForFirstPresentedFrameAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+            if (!firstFramePresented || !_launch.MainWindowFirstFramePresented)
                 throw new InvalidOperationException("The main window first-frame presentation signal did not complete.");
+            await Task.Delay(250);
             if (Root.XamlRoot is null || Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
                 throw new InvalidOperationException("The WinUI root did not complete layout.");
             if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||

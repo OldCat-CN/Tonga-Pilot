@@ -48,11 +48,7 @@ public partial class App : Microsoft.UI.Xaml.Application
             // otherwise the native black client area and its caption buttons
             // can flash before the first HUD frame is presented.
             var presented = await _window.WaitForFirstPresentedFrameAsync(MainWindowFirstFrameTimeout);
-            if (presented)
-            {
-                _launch.MainWindowFirstFramePresented = true;
-            }
-            else
+            if (!presented)
             {
                 try
                 {

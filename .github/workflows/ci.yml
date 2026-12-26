@@ -30,11 +30,12 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      # 这一步同时执行 Debug/Release 构建、两套离线测试、UI 冒烟、
-      # 两种发布和 Tonga.dll 固定哈希校验；脚本遇错立即以非零退出码结束。
+      # PR 门禁只验证实际交付的 Release 配置，避免重复执行整套 Debug 验证；
+      # 同时覆盖离线测试、UI 冒烟、两种发布和 Tonga.dll 固定哈希校验。
+      # 完整 Debug + Release 验证仍可用 scripts/verify.ps1 默认参数手动执行。
       - name: Verify build, tests, UI smoke and publish artifacts
         shell: pwsh
-        run: ./scripts/verify.ps1
+        run: ./scripts/verify.ps1 -Configuration Release
 
       - name: Upload verified publish artifacts
         if: success()
@@ -45,12 +46,33 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # UI 冒烟的隔离数据目录与日志位于 runner 临时目录；先复制到工作区，
+      # 才能在上面的验证步骤失败时随 artifact 一起保留具体断言异常。
+      - name: Collect UI smoke failure logs
+        if: failure()
+        shell: pwsh
+        run: |
+          $outputDirectory = Join-Path $env:GITHUB_WORKSPACE 'ci-failure-logs'
+          New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+          $pointer = Join-Path ([System.IO.Path]::GetTempPath()) 'TongaPilot.UiSmoke.last.txt'
+          if (Test-Path -LiteralPath $pointer -PathType Leaf) {
+              Copy-Item -LiteralPath $pointer -Destination (Join-Path $outputDirectory 'TongaPilot.UiSmoke.last.txt')
+              $smokeRoot = (Get-Content -LiteralPath $pointer -Raw).Trim()
+              if (-not [string]::IsNullOrWhiteSpace($smokeRoot)) {
+                  $smokeLog = Join-Path $smokeRoot 'Data\logs\launcher.log'
+                  if (Test-Path -LiteralPath $smokeLog -PathType Leaf) {
+                      Copy-Item -LiteralPath $smokeLog -Destination (Join-Path $outputDirectory 'launcher.log')
+                  }
+              }
+          }
+
       - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-failure-${{ github.run_id }}-${{ github.job }}
           path: |
+            ci-failure-logs/
             src/TongaPilot.App/bin/**/launcher.log
             dist/**/launcher.log
             tests/TongaPilot.Tests/bin/**/launcher.log

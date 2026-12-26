@@ -10,6 +10,7 @@ TestResults/
 launcher.log
 settings.json
 *.log
+ci-failure-logs/
 
 # Published artifacts (regenerate locally; distribute releases separately)
 dist/

@@ -52,7 +52,8 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         Log = { Warn = no, Limited = no, Notice = no, Info = no, ResetLimits = no },
         Stats = { Add = no, Reset = no },
         PlaneRecorder = { Reset = no }, AntiTank = { Reset = no },
-        BotSpawner = {}, Mcoms = { Teams = function() return 1 end },
+        BotSpawner = { FirestormDeploymentReady = function() return false end, Spawn = function() return false end },
+        Mcoms = { Teams = function() return 1 end },
         Bot = { new = function(player)
             return { player = player, name = player.name, Soldier = function() return {} end,
                 Update = no, IsCalm = no, ForgetLevel = no,

@@ -104,6 +104,8 @@ internal static partial class Program
 
     private static Task BotPluginAdapterTests()
     {
+        if (!HasBotTestFixtures())
+            return Task.CompletedTask;
         var root = FindBotRepoRoot();
         var baseline = ReadBotTestFiles(Path.Combine(root, "bots", "Tonga-Bots-base"));
         var expected = ReadBotTestFiles(Path.Combine(root, "bots", "Tonga-Bots"));
@@ -118,6 +120,22 @@ internal static partial class Program
             Check(generated[path].SequenceEqual(baseline[path]), "untouched upstream bytes survive " + path);
         var second = BotPluginAdapter.Adapt(baseline);
         Check(generated.All(x => second[x.Key].SequenceEqual(x.Value)), "adapter is deterministic");
+        var behaviorOnly = BotPluginAdapter.Adapt(baseline, new BotPluginFeatureOptions(true, false));
+        Check(behaviorOnly.ContainsKey("Server/Behavior.lua") && behaviorOnly.ContainsKey("Server/LauncherBridge.lua") &&
+              !Encoding.UTF8.GetString(behaviorOnly["Server/BotManager.lua"]).Contains("DakarSquad0", StringComparison.Ordinal) &&
+               !Encoding.UTF8.GetString(behaviorOnly["Server/BotSpawner.lua"]).Contains("firestormLoadout", StringComparison.Ordinal) &&
+               !Encoding.UTF8.GetString(behaviorOnly["Server/BotSpawner.lua"]).Contains("name = entry.name", StringComparison.Ordinal) &&
+               !Encoding.UTF8.GetString(behaviorOnly["Server/Bot.lua"]).Contains("enforceFirestormMelee", StringComparison.Ordinal),
+            "behavior-only generation excludes Firestorm changes");
+        var firestormOnly = BotPluginAdapter.Adapt(baseline, new BotPluginFeatureOptions(false, true));
+        Check(!firestormOnly.ContainsKey("Server/Behavior.lua") && !firestormOnly.ContainsKey("Server/LauncherBridge.lua") &&
+              Encoding.UTF8.GetString(firestormOnly["Server/BotManager.lua"]).Contains("DakarSquad0", StringComparison.Ordinal) &&
+              Encoding.UTF8.GetString(firestormOnly["Server/BotSpawner.lua"]).Contains("firestormLoadout", StringComparison.Ordinal) &&
+              Encoding.UTF8.GetString(firestormOnly["Server/BotSpawner.lua"]).Contains("name = entry.name", StringComparison.Ordinal) &&
+              Encoding.UTF8.GetString(firestormOnly["Server/Bot.lua"]).Contains("enforceFirestormMelee", StringComparison.Ordinal) &&
+              Encoding.UTF8.GetString(firestormOnly["Server/Combat/Firing.lua"]).Contains("TryFirestormAttack", StringComparison.Ordinal) &&
+              Encoding.UTF8.GetString(firestormOnly["Server/Combat/Melee.lua"]).Contains("function Melee.TryFirestormAttack", StringComparison.Ordinal),
+            "Firestorm-only generation excludes behavior bridge and keeps dedicated equipment");
         var crlf = baseline.ToDictionary(x => x.Key, x =>
             Encoding.UTF8.GetBytes(Encoding.UTF8.GetString(x.Value).Replace("\r\n", "\n").Replace("\n", "\r\n")));
         var converted = BotPluginAdapter.Adapt(crlf);
@@ -130,11 +148,27 @@ internal static partial class Program
         var rejected = false;
         try { BotPluginAdapter.Adapt(extended); } catch (BotPluginAdaptationException) { rejected = true; }
         Check(rejected, "upstream module collision stops generation");
+        var forced = BotPluginAdapter.Adapt(extended, BotPluginFeatureOptions.All, force: true);
+        Check(forced["Server/Behavior.lua"].SequenceEqual(expected["Server/Behavior.lua"]),
+            "force mode replaces a colliding integration module after explicit confirmation");
+
+        var missingContext = baseline.ToDictionary(x => x.Key, x => x.Value.ToArray());
+        var managerText = Encoding.UTF8.GetString(missingContext["Server/BotManager.lua"])
+            .Replace("local function modePlayerCount()", "local function modePlayerCountChanged()",
+                StringComparison.Ordinal);
+        missingContext["Server/BotManager.lua"] = Encoding.UTF8.GetBytes(managerText);
+        rejected = false;
+        try { BotPluginAdapter.Adapt(missingContext); } catch (BotPluginAdaptationException ex) { rejected = ex.CanForce; }
+        Check(rejected, "missing adaptation context offers a force path");
+        Check(BotPluginAdapter.Adapt(missingContext, BotPluginFeatureOptions.All, force: true).Count ==
+              missingContext.Count + 2, "force mode keeps generation transactional when a context is absent");
         return Task.CompletedTask;
     }
 
     private static async Task RunBotPluginUpdateScenario(string scenario)
     {
+        if (!HasBotTestFixtures())
+            return;
         var root = Directory.CreateTempSubdirectory("TongaPilotBotUpdate-").FullName;
         var botsRoot = Path.Combine(root, "bots");
         var bundle = Path.Combine(botsRoot, "Tonga-Bots");
@@ -251,6 +285,8 @@ internal static partial class Program
 
     private static async Task BotPluginBaselineTests()
     {
+        if (!HasBotTestFixtures())
+            return;
         var root = Directory.CreateTempSubdirectory("TongaPilotBaseline-").FullName;
         var bundle = Path.Combine(root, "Tonga-Bots");
         var files = ReadBotTestFiles(Path.Combine(FindBotRepoRoot(), "bots", "Tonga-Bots-base"));
@@ -284,6 +320,8 @@ internal static partial class Program
 
     private static async Task BotPluginSessionCheckReuseTests()
     {
+        if (!HasBotTestFixtures())
+            return;
         var root = Directory.CreateTempSubdirectory("TongaPilotBotSessionCheck-").FullName;
         var botsRoot = Path.Combine(root, "bots");
         var bundle = Path.Combine(botsRoot, "Tonga-Bots");
@@ -350,9 +388,23 @@ internal static partial class Program
 
     private static string FindBotRepoRoot()
     {
+        var configured = Environment.GetEnvironmentVariable("TONGA_BOTS_TEST_ROOT");
+        if (!string.IsNullOrWhiteSpace(configured) && Directory.Exists(Path.Combine(configured, "Tonga-Bots-base")))
+            return Directory.GetParent(configured)?.FullName ?? configured;
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
             if (File.Exists(Path.Combine(directory.FullName, "TongaPilot.sln"))) return directory.FullName;
         throw new DirectoryNotFoundException("Bot test sources are missing.");
+    }
+
+    private static bool HasBotTestFixtures()
+    {
+        var configured = Environment.GetEnvironmentVariable("TONGA_BOTS_TEST_ROOT");
+        if (!string.IsNullOrWhiteSpace(configured))
+            return Directory.Exists(Path.Combine(configured, "Tonga-Bots-base"));
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+            if (Directory.Exists(Path.Combine(directory.FullName, "bots", "Tonga-Bots-base")))
+                return true;
+        return false;
     }
 
     private static Dictionary<string, byte[]> ReadBotTestFiles(string directory) =>

@@ -110,21 +110,19 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ```text
 lite（框架依赖）/
 ├── TongaPilotLauncher.exe   # 原生引导器（检查 .NET 后启动托管主体）
-├── bots\                    # 随附 Bot 插件与基线；更新启动器时原样保留
 └── runtime\
     ├── Tonga.dll            # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复）
     └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷与 XAML 资源
 
 full（自包含）/
 ├── TongaPilotLauncher.exe   # 自包含单文件主程序
-├── Tonga.dll                # 随附 TONGA 运行时
-└── bots\                    # 随附 Bot 插件与基线
+└── Tonga.dll                # 随附 TONGA 运行时
 
 ```
 
 - **数据位置与迁移**：启动器默认使用 `%LOCALAPPDATA%\TongaPilot`。首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，旧文件保留；旧版设置中的地图/模式/代理选项会迁移到房间默认值。TONGA 运行时数据不会复制到启动器目录，`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
 - **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
-- **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，原样保留 `bots\`，再整体切换并替换引导器与 `runtime\`。因此旧版本独有的 DLL、资源或目录会随旧载荷一起清理；用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。full 同样整体替换启动器载荷并保留 `bots\`。
+- **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，再整体切换并替换引导器与 `runtime\`。Bot 插件源码由用户在启动器中下载到 `%LOCALAPPDATA%\TongaPilot\bot-plugin`，不会随启动器发布包或自动更新被覆盖。用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。
 
 ---
 
@@ -195,7 +193,7 @@ TongaPilot.sln
 ---
 
 ## 致谢
-  - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — 随附人机插件与上游行为逻辑
+  - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — 人机插件与上游行为逻辑来源，插件由用户在启动器中下载
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
 

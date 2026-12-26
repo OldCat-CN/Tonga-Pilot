@@ -15,6 +15,9 @@
                 <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" Margin="0,4,0,16" />
                 <controls:HudFrame Style="{StaticResource TongaCard}">
                     <StackPanel Spacing="10">
+                        <TextBlock Text="{x:Bind ViewModel.FeatureUnavailableText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                   Foreground="{StaticResource TongaWarningBrush}"
+                                   Visibility="{x:Bind ViewModel.BehaviorSlidersAvailable, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.InstanceLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>
@@ -57,24 +60,21 @@
                         <DataTemplate x:DataType="models:BotParameterViewModel">
                             <controls:HudFrame Style="{StaticResource TongaCard}" Padding="16,12">
                                 <StackPanel Spacing="6">
-                                    <Grid ColumnSpacing="8">
+                                    <TextBlock Text="{x:Bind ChangedText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                               HorizontalAlignment="Right" />
+                                    <Grid ColumnSpacing="16">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="{x:Bind ChangedText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
-                                    </Grid>
-                                    <TextBlock Text="{x:Bind Description, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="86" />
+                                            <ColumnDefinition Width="2*" />
+                                            <ColumnDefinition Width="320" />
                                         </Grid.ColumnDefinitions>
                                         <Slider Minimum="0" Maximum="100" StepFrequency="{x:Bind Definition.Step}"
                                                 Value="{x:Bind SliderValue, Mode=TwoWay}" VerticalAlignment="Center" />
-                                        <TextBlock Grid.Column="1" Text="{x:Bind ValueText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                                   VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                            <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
+                                            <TextBlock Text="{x:Bind Description, Mode=OneWay}" Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+                                            <TextBlock Text="{x:Bind ParameterText, Mode=OneWay}" Style="{StaticResource TongaTechLabel}" />
+                                            <TextBlock Text="{x:Bind ValueText, Mode=OneWay}" Style="{StaticResource TongaBody}" />
+                                        </StackPanel>
                                     </Grid>
                                     <Grid ColumnSpacing="8"
                                           Visibility="{x:Bind IsSeconds, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">

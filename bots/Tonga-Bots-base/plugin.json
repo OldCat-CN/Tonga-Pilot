@@ -1,6 +1,0 @@
-{
-    "Name": "Tonga-Bots",
-    "Version": "0.1.0",
-    "ServerFiles": ["Server/init.lua"],
-    "ClientFiles": []
-}

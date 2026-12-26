@@ -1,4 +1,4 @@
-"""Verify bundled bot assets and record reproducible delivery hashes."""
+"""Verify release directories and record reproducible delivery hashes."""
 from pathlib import Path
 import hashlib
 import json
@@ -26,30 +26,11 @@ for name in names:
     assert runtime_dll.is_file(), "Tonga.dll is missing from the release directory"
     assert sha(runtime_dll) == expected_runtime
     assert runtime_dll.stat().st_size == expected_runtime_size
-    count = 0
-    for folder in ("Server", "Shared", "Client"):
-        source = root / "bots" / "Tonga-Bots" / folder
-        for path in source.rglob("*"):
-            if path.is_file():
-                target = output / "bots" / "Tonga-Bots" / path.relative_to(source.parent)
-                assert target.is_file() and target.read_bytes() == path.read_bytes(), str(target)
-                count += 1
-    assert (output / "bots" / "SOURCE.md").is_file()
-    assert (output / "bots" / "upstream-base.json").is_file()
-    assert not (output / "bots" / "Tonga-Bots" / "tests").exists()
-    baseline_count = 0
-    for folder in ("Server", "Shared", "Client"):
-        source = root / "bots" / "Tonga-Bots-base" / folder
-        for path in source.rglob("*"):
-            if path.is_file():
-                target = output / "bots" / "Tonga-Bots-base" / path.relative_to(source.parent)
-                assert target.is_file() and target.read_bytes() == path.read_bytes(), str(target)
-                baseline_count += 1
-    assert baseline_count > 0
-    report[name] = {"version": version, "pluginFiles": count, "launcherBytes": (output / "TongaPilotLauncher.exe").stat().st_size,
-                    "baselineFiles": baseline_count, "launcherSha256": sha(output / "TongaPilotLauncher.exe"),
+    assert not (output / "bots").exists(), "release must not contain bundled Bot source packages"
+    report[name] = {"version": version, "pluginFiles": 0, "launcherBytes": (output / "TongaPilotLauncher.exe").stat().st_size,
+                    "baselineFiles": 0, "launcherSha256": sha(output / "TongaPilotLauncher.exe"),
                     "runtimeSha256": sha(runtime_dll)}
 manifest = root / "dist" / "delivery-verification.json"
 manifest.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(report, ensure_ascii=False, indent=2))
-print("PASS delivery packages contain matching integrated and upstream baseline sources and the approved runtime")
+print("PASS delivery packages contain the approved launcher and runtime without bundled Bot source packages")

@@ -1,11 +1,12 @@
 """Exercise the complete Combat.Update and Bot.Update movement priority with the real path/cover modules."""
 from pathlib import Path
+import os
 import runpy
 import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
+root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", str(Path(__file__).resolve().parents[2] / "bots/Tonga-Bots")))
 modules = (*runpy.run_path(str(Path(__file__).parent / 'run_behavior.py'))['MODULES'],
            'Server/Combat/Combat', 'Server/Combat/Cover', 'Server/Bot', 'Server/BotSpawner')
 with tempfile.TemporaryDirectory() as temporary:

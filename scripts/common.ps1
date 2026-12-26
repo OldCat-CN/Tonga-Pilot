@@ -605,11 +605,11 @@ function Assert-TongaPilotArtifact {
 
     $managedAppDirectory = Join-Path $OutputDirectory 'runtime\app'
     if ($isLite) {
-        $expectedRootEntries = @('bots', 'runtime', 'TongaPilotLauncher.exe') | Sort-Object
+        $expectedRootEntries = @('runtime', 'TongaPilotLauncher.exe') | Sort-Object
         $actualRootEntries = @(Get-ChildItem -LiteralPath $OutputDirectory -Force |
             ForEach-Object { $_.Name } | Sort-Object)
         if (($actualRootEntries -join '|') -ne ($expectedRootEntries -join '|')) {
-            throw "Framework-dependent publish root must contain only TongaPilotLauncher.exe, bots and runtime; found: $($actualRootEntries -join ', ')"
+            throw "Framework-dependent publish root must contain only TongaPilotLauncher.exe and runtime; found: $($actualRootEntries -join ', ')"
         }
 
         $expectedRuntimeEntries = @('app', 'Tonga.dll') | Sort-Object
@@ -844,13 +844,10 @@ function Invoke-TongaPilotPublish {
             Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $publishArguments `
                 -WorkingDirectory $Root -Description "Publish $($target.Name)"
             if (-not $target.SelfContained) {
-                # Move the static runtime and bundled Bot seed out of runtime\app
-                # so the framework-dependent release has a deliberately small
-                # root: launcher, bots and runtime.
+                # Move the static runtime out of runtime\app. Bot sources are
+                # downloaded into per-user data and are never part of a release.
                 Move-Item -LiteralPath (Join-Path $publishOutputDirectory 'Tonga.dll') `
                     -Destination (Join-Path $stageDirectory 'runtime\Tonga.dll')
-                Move-Item -LiteralPath (Join-Path $publishOutputDirectory 'bots') `
-                    -Destination (Join-Path $stageDirectory 'bots')
 
                 $nativeStartup = Build-TongaPilotNativeStartup -Root $Root -Version $version
                 Copy-Item -LiteralPath $nativeStartup -Destination (Join-Path $stageDirectory 'TongaPilotLauncher.exe') -Force

@@ -140,8 +140,8 @@
 
 | 模式 | 输出目录 | 说明 |
 | --- | --- | --- |
-| lite（框架依赖） | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含；根目录为原生引导器 `TongaPilotLauncher.exe`、`bots\` 和 `runtime\`，真正的 WinUI 主体位于 `runtime\app\TongaPilotLauncher.exe`，随附运行时位于 `runtime\Tonga.dll` |
-| full（自包含） | `dist\Tonga-Pilot-selfcontained` | .NET 与 Windows App SDK 均自包含的单文件 exe，仍需同目录 `Tonga.dll` 与 `bots` |
+| lite（框架依赖） | `dist\Tonga-Pilot` | .NET 框架依赖的多文件目录（需本机 x64 .NET Runtime 8+），Windows App SDK 1.8 app-local 自包含；根目录为原生引导器 `TongaPilotLauncher.exe` 和 `runtime\`，真正的 WinUI 主体位于 `runtime\app\TongaPilotLauncher.exe`，随附运行时位于 `runtime\Tonga.dll` |
+| full（自包含） | `dist\Tonga-Pilot-selfcontained` | .NET 与 Windows App SDK 均自包含的单文件 exe，同目录保留 `Tonga.dll`，不包含 Bot 源码包 |
 
 `Tonga.dll` 始终是外部伴随文件，不会被嵌入单文件 exe；lite 中位于 `runtime\Tonga.dll`，full 中位于根目录 `Tonga.dll`。App 直接引用 Windows App SDK 1.8 的 WinUI/DWrite 组件包而不使用元包；发布按 `TongaPilot.App.csproj` 的显式名单同步裁剪 lite 与 full 中未使用的 WinUI/Windows App SDK 可选 DLL、`.winmd`、PRI、Phone MUI、WebView2 原生载荷、`RestartAgent.exe`、地图与噪声资源，不携带 AI/ML/Widgets 运行时；WinUI 的 `.mui` 只保留 `en-us`、`zh-CN` 的 `Microsoft.ui.xaml.dll.mui`，PDB、SVG 设计源不进入发布包。lite 先把 App 发布到暂存 `runtime\app\`，再把 `Tonga.dll` 移到 `runtime\`、把 `bots\` 放到根目录，并由 `Build-TongaPilotNativeStartup` 用 MSVC 把 `src\TongaPilot.Startup\TongaPilot.Startup.cpp` 编译为根 `TongaPilotLauncher.exe`，最后整体切换到 `dist\Tonga-Pilot`。产物校验要求 lite 根目录恰为引导器、`bots` 与 `runtime`，`runtime\app\` 中 `TongaPilotLauncher.exe/.dll/.deps.json/.runtimeconfig.json/.pri`、Core/Application DLL、关键 WinUI 原生 DLL、`DWriteCore.dll` 与图标齐全，拒绝旧 `TongaPilotLauncher.Managed.*` 和已裁剪载荷。full 校验外置 app DLL/PRI 不存在且单文件 exe 达到大小阈值。两种版本都检查版本与项目 `<Version>` 一致、随附 `Tonga.dll` 大小/SHA-256、文件数 ≤4096、展开大小 ≤512 MiB，并拒绝 PDB、SVG、已排除的 AI/ML/Widgets 载荷及保留语言之外的 `.mui`。
 
@@ -246,4 +246,4 @@
 
 ## Bot 源码生成与离线核对
 
-纯上游基线位于 `bots/Tonga-Bots-base`。构建离线测试运行器后，运行 `TongaPilot.Tests.exe --generate-bot-bundle "<仓库>/bots/Tonga-Bots"`，调用 Core 内嵌的三类功能适配定义重新生成集成目录，不访问网络。Lua 核对和模拟测试位于 `tests/TongaBots`，运行 `python scripts/check-bots.py "<Luau 工具目录>"`。生成会替换集成目录，测试与个人文件应保存在该目录之外。
+Bot 纯上游基线和生成目录保存在 `%LOCALAPPDATA%\TongaPilot\bot-plugin`。启动器首次在线安装时下载基线，随后可选择“安装随附版”从本机缓存重新生成。Core 只嵌入适配定义，不再把 `Tonga-Bots` 或 `Tonga-Bots-base` 提交到仓库或复制到发布目录。Lua 核对和模拟测试仍位于 `tests/TongaBots`，需要用户显式提供测试插件目录后运行。

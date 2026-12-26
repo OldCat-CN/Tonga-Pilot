@@ -17,7 +17,12 @@ public sealed record BotPluginInstallIdentity(
     string? UpstreamSnapshotSha256,
     string? Source,
     string? LauncherVersion,
-    DateTimeOffset? InstalledAtUtc);
+    DateTimeOffset? InstalledAtUtc,
+    IReadOnlyList<string>? Features = null)
+{
+    public bool HasFeature(string feature) =>
+        Features?.Any(x => string.Equals(x, feature, StringComparison.OrdinalIgnoreCase)) == true;
+}
 
 public sealed record BotPluginTargetInspection(
     string InstanceDirectory,
@@ -204,7 +209,7 @@ public static class BotPluginInstaller
     {
         var source = Path.GetFullPath(bundledPlugin);
         var instance = Path.GetFullPath(instanceDirectory);
-        if (!Directory.Exists(instance) || !File.Exists(Path.Combine(source, "Server", "LauncherBridge.lua")) ||
+        if (!Directory.Exists(instance) || !File.Exists(Path.Combine(source, "Server", "init.lua")) ||
             !File.Exists(Path.Combine(source, "plugin.json")))
             throw new DirectoryNotFoundException("Bot plugin source or server instance directory is missing.");
         _ = InspectTarget(instance);
@@ -282,7 +287,8 @@ public static class BotPluginInstaller
             newPluginInstalled = true;
             BotBehaviorBridge.AtomicWrite(modlist, text);
             var verification = InspectTarget(instance);
-            if (!verification.BotEnabled || !verification.PluginStructureValid || !verification.SupportsCountRemoval)
+            if (!verification.BotEnabled || !verification.PluginStructureValid ||
+                (identity?.HasFeature("behaviorSliders") == true && !verification.SupportsCountRemoval))
                 throw new InvalidDataException("The installed Tonga-Bots plugin did not pass its post-install integrity check.");
             return new(target, Directory.Exists(backup) ? backup : null);
         }
@@ -488,6 +494,8 @@ public static class BotPluginInstaller
             metadata["source"] = identity.Source;
         if (!string.IsNullOrWhiteSpace(identity.LauncherVersion))
             metadata["launcherVersion"] = identity.LauncherVersion;
+        if (identity.Features is { Count: > 0 })
+            metadata["features"] = identity.Features.ToArray();
 
         File.WriteAllText(Path.Combine(pluginDirectory, InstallationMetadataFileName),
             JsonSerializer.Serialize(metadata, JsonHelpers.PrettyOptions) + "\n", new UTF8Encoding(false));
@@ -515,9 +523,18 @@ public static class BotPluginInstaller
             if (snapshot is not null && (snapshot.Length != 64 || snapshot.Any(c => !Uri.IsHexDigit(c))))
                 snapshot = null;
             DateTimeOffset.TryParse(ReadString(root, "installedAtUtc"), out var installedAt);
+            var features = root.TryGetProperty("features", out var featureElement) &&
+                           featureElement.ValueKind == JsonValueKind.Array
+                ? featureElement.EnumerateArray()
+                    .Where(x => x.ValueKind == JsonValueKind.String)
+                    .Select(x => x.GetString())
+                    .Where(x => !string.IsNullOrWhiteSpace(x))
+                    .Cast<string>()
+                    .ToArray()
+                : null;
             return new(commit?.ToLowerInvariant(), snapshot?.ToLowerInvariant(),
                 ReadString(root, "source"), ReadString(root, "launcherVersion"),
-                installedAt == default ? null : installedAt);
+                installedAt == default ? null : installedAt, features);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             DecoderFallbackException or JsonException or InvalidDataException)

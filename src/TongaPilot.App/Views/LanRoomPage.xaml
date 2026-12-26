@@ -45,7 +45,8 @@
                                 <Button Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}" />
                                 <Button Content="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenServerSettingsCommand}" />
                                 <Button Content="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenConsoleCommand}" />
-                                <Button Content="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenBotBehaviorCommand}" />
+                                <Button Content="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenBotBehaviorCommand}"
+                                        IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}" />
                             </controls:WrapPanel>
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />

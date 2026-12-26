@@ -43,6 +43,8 @@ public sealed class BotParameterViewModel : ObservableObject
     public string Description => T(Definition.Description);
     public string Value => _value;
     public string ValueText => Definition.Display(_value);
+    /// <summary>Read-only raw control key/value shown beside the slider.</summary>
+    public string ParameterText => $"{Definition.Key} = {_value}";
     public bool IsSeconds => Definition.IsSeconds;
     public bool IsChanged { get => _isChanged; private set => SetProperty(ref _isChanged, value); }
     public bool HasSecondsError => !_secondsValid;
@@ -70,6 +72,7 @@ public sealed class BotParameterViewModel : ObservableObject
             OnPropertyChanged(nameof(SecondsText));
             OnPropertyChanged(nameof(Value));
             OnPropertyChanged(nameof(ValueText));
+            OnPropertyChanged(nameof(ParameterText));
             OnPropertyChanged(nameof(ChangedText));
             OnPropertyChanged(nameof(HasSecondsError));
             _edited(this);
@@ -96,6 +99,7 @@ public sealed class BotParameterViewModel : ObservableObject
                 IsChanged = true;
                 OnPropertyChanged(nameof(Value));
                 OnPropertyChanged(nameof(ValueText));
+                OnPropertyChanged(nameof(ParameterText));
                 OnPropertyChanged(nameof(ChangedText));
                 OnPropertyChanged(nameof(HasSecondsError));
                 OnPropertyChanged(nameof(SliderValue));
@@ -122,6 +126,7 @@ public sealed class BotParameterViewModel : ObservableObject
         _secondsValid = true;
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(ValueText));
+        OnPropertyChanged(nameof(ParameterText));
         OnPropertyChanged(nameof(SliderValue));
         OnPropertyChanged(nameof(SecondsText));
         OnPropertyChanged(nameof(IsChanged));
@@ -134,6 +139,7 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(Title));
         OnPropertyChanged(nameof(Description));
         OnPropertyChanged(nameof(ValueText));
+        OnPropertyChanged(nameof(ParameterText));
         OnPropertyChanged(nameof(DefaultText));
         OnPropertyChanged(nameof(ChangedText));
         OnPropertyChanged(nameof(SecondsLabel));
@@ -203,7 +209,15 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string InstanceDirectory
     {
         get => _instanceDirectory;
-        set => SetProperty(ref _instanceDirectory, value ?? string.Empty);
+        set
+        {
+            if (!SetProperty(ref _instanceDirectory, value ?? string.Empty))
+                return;
+            OnPropertyChanged(nameof(BehaviorSlidersAvailable));
+            OnPropertyChanged(nameof(CanApplyNow));
+            OnPropertyChanged(nameof(CanReadNow));
+            RaiseCommandStates();
+        }
     }
     public int SelectedScopeIndex
     {
@@ -241,6 +255,10 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public bool CanApplyNow => CanApply();
     public bool CanReadNow => CanRead();
     public bool HasSnapshot => _editor.Snapshot is not null;
+    public bool BehaviorSlidersAvailable =>
+        TryInspectInstalledPlugin()?.InstallIdentity?.HasFeature("behaviorSliders") == true;
+    public string FeatureUnavailableText =>
+        T("当前人机插件未安装 Bot 行为滑块适配。请在启动页更新人机插件时选择安装该功能。");
     public string SnapshotText => _editor.Snapshot is null ? T("尚未读取局内值") : T("已读取局内值");
     public string TeamsDifferentNote => T("“双方”显示全局值；标记的项表示至少一队另有覆盖，只提交修改过的项。");
 
@@ -363,11 +381,20 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             BotBehaviorCatalog.Get(pair.Key).IsValid(pair.Value)));
 
     private bool CanApply() =>
-        Hosting && !_busy && PendingCount > 0 && AllDraftsValid() &&
+        BehaviorSlidersAvailable && Hosting && !_busy && PendingCount > 0 && AllDraftsValid() &&
         !string.IsNullOrWhiteSpace(InstanceDirectory) && _parameters.All(item => item.IsValid);
 
     private bool CanRead() =>
-        Hosting && !_busy && !string.IsNullOrWhiteSpace(InstanceDirectory);
+        BehaviorSlidersAvailable && Hosting && !_busy && !string.IsNullOrWhiteSpace(InstanceDirectory);
+
+    private BotPluginTargetInspection? TryInspectInstalledPlugin()
+    {
+        var instance = InstanceDirectory.Trim();
+        if (string.IsNullOrWhiteSpace(instance) || !Directory.Exists(instance))
+            return null;
+        try { return BotPluginInstaller.InspectTarget(instance); }
+        catch { return null; }
+    }
 
     private async Task ApplyAsync()
     {

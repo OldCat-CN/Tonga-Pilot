@@ -5,6 +5,7 @@ namespace TongaPilot.ViewModels;
 
 public sealed class MainMenuViewModel : LocalizedViewModelBase
 {
+    private Func<bool>? _botBehaviorAvailability;
     public MainMenuViewModel(LauncherContext context)
         : base(context, PageIds.MainMenu, "主菜单")
     {
@@ -12,7 +13,7 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
         JoinOnlineCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.OnlineList));
         CreateLanCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.LanSetup));
         BrowseLanCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.LanList));
-        BotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior));
+        BotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior), () => CanOpenBotBehavior);
         ConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
         SettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Settings));
     }
@@ -25,6 +26,20 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
     public AsyncRelayCommand BotBehaviorCommand { get; }
     public AsyncRelayCommand ConsoleCommand { get; }
     public AsyncRelayCommand SettingsCommand { get; }
+
+    public bool CanOpenBotBehavior => _botBehaviorAvailability?.Invoke() == true;
+
+    public void SetBotBehaviorAvailability(Func<bool> availability)
+    {
+        _botBehaviorAvailability = availability ?? throw new ArgumentNullException(nameof(availability));
+        RefreshBotBehaviorAvailability();
+    }
+
+    public void RefreshBotBehaviorAvailability()
+    {
+        OnPropertyChanged(nameof(CanOpenBotBehavior));
+        BotBehaviorCommand.RaiseCanExecuteChanged();
+    }
 
     public string Subtitle => T("选择对战方式。在线模式使用 TONGA 服务，局域网模式通过本地网络发现房间。");
     public string OnlineTheaterTitle => T("在线对战");
@@ -46,6 +61,8 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
 
     private async Task NavigateAsync(string pageId)
     {
+        if (pageId == PageIds.BotBehavior && !CanOpenBotBehavior)
+            return;
         if (NavigateRequested is not null)
             await NavigateRequested(pageId);
     }

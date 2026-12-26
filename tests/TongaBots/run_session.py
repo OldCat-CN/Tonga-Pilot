@@ -1,10 +1,11 @@
 """Exercise launcher restart reset against actual integrated modules, without a game."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
+root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", str(Path(__file__).resolve().parents[2] / "bots/Tonga-Bots")))
 with tempfile.TemporaryDirectory() as temporary:
     suite = Path(temporary) / "session.luau"
     source = "local sources = {}\n"

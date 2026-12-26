@@ -112,6 +112,17 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public bool CanSwitchTeam => CanUseSelectedPlayer();
     public bool CanKick => CanUseSelectedPlayer();
     public bool CanManageBots => !_busy && _context.IsRconAuthenticated && _context.IsHosting && !string.IsNullOrWhiteSpace(BotInstanceDirectory());
+    public bool CanOpenBotBehavior
+    {
+        get
+        {
+            var instance = BotInstanceDirectory();
+            if (string.IsNullOrWhiteSpace(instance) || !Directory.Exists(instance))
+                return false;
+            try { return BotPluginInstaller.InspectTarget(instance).InstallIdentity?.HasFeature("behaviorSliders") == true; }
+            catch { return false; }
+        }
+    }
     public string StatusText => _statusSource.Length == 0 ? string.Empty : Format(_statusSource, _statusArgs);
     public bool HasStatus => _statusSource.Length > 0;
     public string? SelectedPlayerName => _selectedPlayer?.Name;
@@ -176,6 +187,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     {
         if (_disposed)
             return;
+        OnPropertyChanged(nameof(CanOpenBotBehavior));
         var snapshot = _context.RoomRoster.Snapshot();
         var hasData = _context.RoomRoster.LastUpdateUtc is not null;
         if (hasData != _hasData)
@@ -410,7 +422,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             _context.Log.Warn(ex.Message);
             SetStatus("{0:HH:mm:ss} 人机插件需要更新，未发送移除请求", DateTime.Now);
             await _context.Dialogs.ShowMessageAsync(T("移除 Bot"),
-                T("当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“更新人机插件”，选择“使用随附版”或“联网更新”，再重新开局。"),
+                T("当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“更新人机插件”，选择“安装随附版”或“联网更新”，再重新开局。"),
                 UserMessageKind.Warning).ConfigureAwait(true);
         }
         catch (OperationCanceledException)

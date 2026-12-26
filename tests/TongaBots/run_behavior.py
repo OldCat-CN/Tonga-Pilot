@@ -1,10 +1,11 @@
 """Run the TONGA modules under the standalone Luau CLI with a fake game host."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
 
-ROOT = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
+ROOT = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", str(Path(__file__).resolve().parents[2] / "bots/Tonga-Bots")))
 MODULES = (
     "Shared/Config", "Server/Behavior", "Server/Commands", "Server/Combat/Perception",
     "Server/Combat/Aiming", "Server/Combat/Weapon", "Server/Combat/Targeting",

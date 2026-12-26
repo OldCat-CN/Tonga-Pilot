@@ -6,7 +6,13 @@ using System.Text.Json;
 
 namespace TongaPilot.Core;
 
-public sealed record BotPluginUpdateResult(string Commit, string Snapshot, int UpdatedFiles, bool Changed, string Source);
+public sealed record BotPluginUpdateResult(
+    string Commit,
+    string Snapshot,
+    int UpdatedFiles,
+    bool Changed,
+    string Source,
+    bool Forced = false);
 
 public sealed record BotPluginBaselineState(
     bool Exists, string? Commit, string? Snapshot, string? Repository, bool Verified);
@@ -130,11 +136,15 @@ public sealed class BotPluginUpdater
     public Task<BotPluginUpdateResult> PrepareBundledAsync(
         string bundledPluginDirectory,
         IProgress<BotPluginUpdateProgress>? progress = null,
-        CancellationToken cancellationToken = default) =>
-        Task.Run(() => Prepare(bundledPluginDirectory, progress, cancellationToken), cancellationToken);
+        CancellationToken cancellationToken = default,
+        BotPluginFeatureOptions? features = null,
+        bool force = false) =>
+        Task.Run(() => Prepare(bundledPluginDirectory, progress, cancellationToken,
+            features ?? BotPluginFeatureOptions.All, force), cancellationToken);
 
     private static BotPluginUpdateResult Prepare(string bundledPluginDirectory,
-        IProgress<BotPluginUpdateProgress>? progress, CancellationToken token)
+        IProgress<BotPluginUpdateProgress>? progress, CancellationToken token,
+        BotPluginFeatureOptions features, bool force)
     {
         var bundled = Path.GetFullPath(bundledPluginDirectory);
         var botsRoot = Directory.GetParent(bundled)?.FullName
@@ -147,7 +157,7 @@ public sealed class BotPluginUpdater
             throw new InvalidDataException("The local Tonga-Bots-base is missing or its source metadata does not match. Use online update to repair it.");
         var work = Path.Combine(botsRoot, ".Tonga-Bots-update-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(work);
-        try { return Generate(bundled, state, "bundle", work, progress, token); }
+        try { return Generate(bundled, state, "bundle", work, progress, token, features, force); }
         finally { Directory.Delete(work, recursive: true); }
     }
 
@@ -159,7 +169,9 @@ public sealed class BotPluginUpdater
         string bundledPluginDirectory,
         IProgress<BotPluginUpdateProgress>? progress = null,
         CancellationToken cancellationToken = default,
-        BotPluginUpdateCheck? previousCheck = null)
+        BotPluginUpdateCheck? previousCheck = null,
+        BotPluginFeatureOptions? features = null,
+        bool force = false)
     {
         var bundled = Path.GetFullPath(bundledPluginDirectory);
         var botsRoot = Directory.GetParent(bundled)?.FullName
@@ -190,7 +202,8 @@ public sealed class BotPluginUpdater
             }
             // Baseline refresh remains available if a future upstream change prevents adaptation.
             cancellationToken.ThrowIfCancellationRequested();
-            return Generate(bundled, state!, source, work, progress, cancellationToken);
+            return Generate(bundled, state!, source, work, progress, cancellationToken,
+                features ?? BotPluginFeatureOptions.All, force);
         }
         finally { Directory.Delete(work, recursive: true); }
     }
@@ -221,7 +234,8 @@ public sealed class BotPluginUpdater
     }
 
     private static BotPluginUpdateResult Generate(string bundled, BotPluginBaselineState state,
-        string source, string work, IProgress<BotPluginUpdateProgress>? progress, CancellationToken token)
+        string source, string work, IProgress<BotPluginUpdateProgress>? progress, CancellationToken token,
+        BotPluginFeatureOptions features, bool force)
     {
         progress?.Report(new(BotPluginUpdateStage.Adapting, source, 0, null));
         RejectReparsePoints(bundled);
@@ -229,7 +243,7 @@ public sealed class BotPluginUpdater
         var files = ReadPluginFiles(Path.Combine(botsRoot, "Tonga-Bots-base"));
         if (!string.Equals(ComputeSnapshot(files), state.Snapshot, StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("The upstream baseline changed during integration generation.");
-        var generated = BotPluginAdapter.Adapt(files);
+        var generated = BotPluginAdapter.Adapt(files, features, force);
         var staging = Path.Combine(work, "generated");
         Directory.CreateDirectory(staging);
         foreach (var file in generated)
@@ -237,7 +251,7 @@ public sealed class BotPluginUpdater
             token.ThrowIfCancellationRequested();
             WriteFile(staging, file.Key, file.Value);
         }
-        ValidateIntegratedPlugin(staging);
+        ValidateIntegratedPlugin(staging, features);
         var generatedSnapshot = ComputeSnapshot(generated);
         var previous = Directory.Exists(bundled) ? ReadPluginFiles(bundled) : new(StringComparer.OrdinalIgnoreCase);
         var updated = generated.Count(x => !previous.TryGetValue(x.Key, out var bytes) ||
@@ -246,14 +260,15 @@ public sealed class BotPluginUpdater
         {
             ["commit"] = state.Commit, ["snapshotSha256"] = state.Snapshot,
             ["repository"] = state.Repository, ["generatedSnapshotSha256"] = generatedSnapshot,
-            ["adapterVersion"] = BotPluginAdapter.Version
+            ["adapterVersion"] = BotPluginAdapter.Version,
+            ["features"] = features.ToMetadata()
         };
         File.WriteAllText(Path.Combine(staging, "TongaPilot-source.json"),
             JsonSerializer.Serialize(identity, new JsonSerializerOptions { WriteIndented = true }) + "\n",
             new UTF8Encoding(false));
         token.ThrowIfCancellationRequested();
         ReplaceDirectory(bundled, staging, Path.Combine(work, "previous-plugin"));
-        return new(state.Commit!, state.Snapshot!, updated, updated > 0, source);
+        return new(state.Commit!, state.Snapshot!, updated, updated > 0, source, force);
     }
 
     private static void ReplaceDirectory(string target, string staging, string backup)
@@ -530,9 +545,29 @@ public sealed class BotPluginUpdater
         return files;
     }
 
-    internal static void ValidateIntegratedPlugin(string directory)
+    internal static void ValidateIntegratedPlugin(string directory, BotPluginFeatureOptions? features = null)
     {
-        ValidatePluginShape(directory, requireIntegration: true);
+        ValidatePluginShape(directory, requireIntegration: false);
+        if (features?.BehaviorSliders == false)
+        {
+            // The base plugin plus optional Firestorm changes is a valid install
+            // when the behavior-slider feature was deliberately skipped. The
+            // feature-specific files are absent by design in that configuration.
+            var bridge = Path.Combine(directory, "Server", "LauncherBridge.lua");
+            var behavior = Path.Combine(directory, "Server", "Behavior.lua");
+            if (File.Exists(bridge) || File.Exists(behavior))
+                throw new InvalidDataException("The generated plugin contains behavior-slider files although that feature was disabled.");
+            return;
+        }
+
+        var behaviorPath = Path.Combine(directory, "Server", "Behavior.lua");
+        var init = File.ReadAllText(Path.Combine(directory, "Server", "init.lua"), Encoding.UTF8);
+        var commands = File.ReadAllText(Path.Combine(directory, "Server", "Commands.lua"), Encoding.UTF8);
+        if (!BotPluginInstaller.SupportsCountRemoval(directory) ||
+            !File.Exists(behaviorPath) ||
+            !init.Contains("require('LauncherBridge').Install(BotManager)", StringComparison.Ordinal) ||
+            !commands.Contains("function Commands.SaveBehavior()", StringComparison.Ordinal))
+            throw new InvalidDataException("The generated plugin is missing launcher behavior integration.");
     }
 
     private static void ValidatePluginShape(string directory, bool requireIntegration)

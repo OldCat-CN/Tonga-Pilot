@@ -1,10 +1,11 @@
 """Exercise the actual launcher bridge module with a fake TONGA host."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
+root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", str(Path(__file__).resolve().parents[2] / "bots/Tonga-Bots")))
 with tempfile.TemporaryDirectory() as temporary:
     suite = Path(temporary) / "bridge.luau"
     source = ""

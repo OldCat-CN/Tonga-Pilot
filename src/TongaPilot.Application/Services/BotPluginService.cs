@@ -43,6 +43,12 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     public string LocalCaption => T("本地");
     public string LatestCaption => T("最新");
     public bool IsInstalled => _inspection?.IsInstalled == true;
+    /// <summary>
+    /// The Bot behavior page is available only when the installed plugin was
+    /// generated with its optional behavior-slider integration.
+    /// </summary>
+    public bool BehaviorSlidersInstalled =>
+        _inspection?.InstallIdentity?.HasFeature("behaviorSliders") == true;
     public string InstallActionLabel => T(IsInstalled ? "更新人机插件" : "安装人机插件");
     public bool IsChecking => _checkState == BotPluginCheckState.Checking;
     public bool IsBusy => _operationRunning || IsChecking;
@@ -269,14 +275,27 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         }
 
         var useBundled = false;
+        var features = BotPluginFeatureOptions.All;
+        if (!allowChoice && inspection.InstallIdentity?.Features is { Count: > 0 } installedFeatures)
+            features = BotPluginFeatureOptions.FromMetadata(installedFeatures);
         if (allowChoice)
         {
             var choice = await _context.Dialogs.ChooseAsync(T("安装人机插件"),
-                T("选择人机插件的来源。在线更新会从配置的仓库下载并适配当前游戏版本；随附版本不需要网络。"),
-                new[] { T("在线安装或更新"), T("使用随启动器附带版本"), T("取消") }).ConfigureAwait(true);
+                T("选择人机插件的来源。在线安装会从配置的仓库下载并适配当前游戏版本；安装随附版使用本机已经下载的插件基线。"),
+                new[] { T("在线安装或更新"), T("安装随附版"), T("取消") }).ConfigureAwait(true);
             if (choice is < 0 or > 1)
                 return;
             useBundled = choice == 1;
+
+            var behavior = await _context.Dialogs.ConfirmAsync(
+                T("Bot 插件功能"),
+                T("安装 Bot 行为滑块适配？关闭后 Bot 行为页面和对应控制按钮会保持禁用。"),
+                T("安装"), T("跳过")).ConfigureAwait(true);
+            var firestorm = await _context.Dialogs.ConfirmAsync(
+                T("Bot 插件功能"),
+                T("安装火线风暴适配？"),
+                T("安装"), T("跳过")).ConfigureAwait(true);
+            features = new BotPluginFeatureOptions(behavior, firestorm);
         }
         var wasInstalled = inspection.IsInstalled;
         var previousCheck = useBundled ? null : _latestCheck;
@@ -293,38 +312,42 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(_context.Lifetime);
         var upstreamReady = false;
         var installing = false;
-        try
+        var forceAttempted = false;
+        var bundled = _context.Paths.BotPluginBundleDirectory;
+
+        async Task<BotPluginInstallIdentity> PrepareAndInstallAsync(bool force)
         {
-            var bundled = Path.Combine(_context.Paths.BaseDirectory, "bots", "Tonga-Bots");
-            BotPluginInstallIdentity identity;
+            if (useBundled && !BotPluginUpdater.ReadBaselineState(bundled).Verified)
+                throw new InvalidDataException("The local Bot plugin baseline is not installed. Install it online first.");
+
             _acceptProgress = true;
             var progress = new Progress<BotPluginUpdateProgress>(value => OnProgress(operation, value));
+            BotPluginInstallIdentity identity;
             if (!useBundled)
             {
                 var updater = new BotPluginUpdater(productVersion: _context.Version.Number, repositoryUrl: repository.Url);
-                var result = await updater.UpdateBundledAsync(bundled, progress, cancellation.Token, previousCheck).ConfigureAwait(true);
+                var result = await updater.UpdateBundledAsync(bundled, progress, cancellation.Token,
+                    previousCheck, features, force).ConfigureAwait(true);
                 upstreamReady = true;
                 identity = new BotPluginInstallIdentity(result.Commit, result.Snapshot, result.Source,
-                    _context.Version.Number, DateTimeOffset.UtcNow);
+                    _context.Version.Number, DateTimeOffset.UtcNow, features.ToMetadata());
                 _latestCheck = new BotPluginUpdateCheck(result.Commit, result.Source, repository.Url);
                 _checkState = BotPluginCheckState.Succeeded;
-                _context.Log.Info($"Bundled Tonga-Bots updated from {result.Source} archive ({repository.Url}, {result.Commit}), snapshot {result.Snapshot}. Files changed: {result.UpdatedFiles}.");
+                _context.Log.Info($"Bot plugin cache updated from {result.Source} archive ({repository.Url}, {result.Commit}), snapshot {result.Snapshot}. Files changed: {result.UpdatedFiles}.");
             }
             else
             {
-                var result = await new BotPluginUpdater().PrepareBundledAsync(bundled, progress, cancellation.Token).ConfigureAwait(true);
+                var result = await new BotPluginUpdater(productVersion: _context.Version.Number)
+                    .PrepareBundledAsync(bundled, progress, cancellation.Token, features, force).ConfigureAwait(true);
                 upstreamReady = true;
                 identity = new BotPluginInstallIdentity(result.Commit, result.Snapshot, result.Source,
-                    _context.Version.Number, DateTimeOffset.UtcNow);
+                    _context.Version.Number, DateTimeOffset.UtcNow, features.ToMetadata());
             }
+
             _acceptProgress = false;
             if (BfvLocator.FindAllRunning().Count > 0)
-            {
-                SetOverride("请先完全退出 Battlefield V", Array.Empty<object?>(), RuntimeStatusSeverity.Warning);
-                ClearProgress();
-                NotifyAll();
-                return;
-            }
+                throw new InvalidOperationException("Battlefield V must be closed before installing the Bot plugin.");
+
             SetProgress(100, indeterminate: false);
             SetOverride("正在安装人机插件…", Array.Empty<object?>(), RuntimeStatusSeverity.Neutral);
             NotifyAll();
@@ -335,6 +358,37 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             _context.Settings.BotServerInstancePath = instance;
             _context.SaveSettings();
             _context.Log.Info($"Tonga-Bots installed to {installed.PluginDirectory}. Identity: {identity.UpstreamCommit ?? "unknown"} from {identity.Source ?? "unknown"}. Backup created: {installed.BackupDirectory ?? "none"}. Existing Config.lua and plugin data were preserved.");
+            return identity;
+        }
+
+        try
+        {
+            BotPluginInstallIdentity identity;
+            while (true)
+            {
+                try
+                {
+                    identity = await PrepareAndInstallAsync(forceAttempted).ConfigureAwait(true);
+                    break;
+                }
+                catch (BotPluginAdaptationException ex) when (!forceAttempted && ex.CanForce)
+                {
+                    _acceptProgress = false;
+                    ClearProgress();
+                    var detail = $"{ex.RelativePath}: {ex.Reason}";
+                    var force = await _context.Dialogs.ConfirmAsync(
+                        T("上游适配冲突"),
+                        F("检测到上游文件与适配定义不一致。\n\n{0}\n\n是否强制生成并继续安装？", detail),
+                        T("强制继续"), T("取消")).ConfigureAwait(true);
+                    if (!force)
+                    {
+                        SetOverride("上游适配不兼容，当前插件未替换", Array.Empty<object?>(), RuntimeStatusSeverity.Warning);
+                        return;
+                    }
+                    forceAttempted = true;
+                }
+            }
+
             try
             {
                 _inspection = await Task.Run(() => InspectBotPluginTarget(instance)).ConfigureAwait(true);
@@ -365,6 +419,12 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         {
             _context.Log.Error("Bot upstream adaptation failed: " + ex.RelativePath);
             SetOverride("上游适配不兼容，当前插件未替换", Array.Empty<object?>(), RuntimeStatusSeverity.Warning);
+            ClearProgress();
+        }
+        catch (InvalidDataException ex) when (useBundled && !upstreamReady)
+        {
+            _context.Log.Warn("Bundled Bot plugin cache is unavailable or invalid: " + ex.Message);
+            SetOverride("本地随附版不存在，请先在线安装一次", Array.Empty<object?>(), RuntimeStatusSeverity.Warning);
             ClearProgress();
         }
         catch (Exception ex) when (installing)

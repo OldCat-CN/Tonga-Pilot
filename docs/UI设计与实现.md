@@ -1,6 +1,6 @@
 # Tonga-Pilot 界面设计与实现
 
-当前版本：`1.4.0`（最新 release）。正式前端已从 WinForms 更换为 **WinUI 3 / XAML**，界面继续沿用原 Tonga-Pilot 的深色 HUD / Sci-Fi FUI 风格、导航结构和页面布局；不是 Fluent 设置页式的重新设计。
+当前版本：`1.4.1`（最新 release 为 `1.4.0`）。正式前端已从 WinForms 更换为 **WinUI 3 / XAML**，界面继续沿用原 Tonga-Pilot 的深色 HUD / Sci-Fi FUI 风格、导航结构和页面布局；不是 Fluent 设置页式的重新设计。
 
 ## 1. 技术基线与边界
 

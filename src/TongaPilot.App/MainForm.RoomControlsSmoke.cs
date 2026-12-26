@@ -33,8 +33,8 @@ public sealed partial class MainForm
                         throw new InvalidOperationException("Room controls must not expose the restart-round button.");
                     if (controls.OfType<CheckBox>().Count(check => check.Text == Loc.T("禁用准备阶段")) != 1)
                         throw new InvalidOperationException("The pre-round mode flag must remain available.");
-                    if (buttons.Count(button => button.Text == Loc.T("重新同步队伍")) != 1)
-                        throw new InvalidOperationException("Room controls must expose one team resynchronization button.");
+                    if (buttons.Any(button => button.Text is "重新同步队伍" or "Resync Teams"))
+                        throw new InvalidOperationException("Room controls must not expose the team resynchronization button.");
                 }
 
                 foreach (var compact in new[] { false, true })

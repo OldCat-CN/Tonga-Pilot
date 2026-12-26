@@ -208,8 +208,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         DpiChanged += (_, e) =>
         {
             var dispatchWatch = Stopwatch.StartNew();
-            if (_shellInitialized && _tabs is not null)
-                _tabs.DeferInactivePageScaling(e.DeviceDpiOld);
             UiFonts.SetActiveDpi(DeviceDpi);
             if (!_shellInitialized)
             {
@@ -512,6 +510,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     /// </summary>
     private void CompleteFeaturePage(AppPage page)
     {
+        UiFonts.SetActiveDpi(DeviceDpi);
         UiTheme.ApplyToPage(page.View);
         UiTheme.WrapContentInCard(page.View);
         UiLocalization.Apply(page.View);
@@ -545,7 +544,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             return;
         }
 
-        var page = _pages.AddNextDeferred();
+        var page = AddNextDeferredFeaturePage();
         if (page is not null)
             CompleteFeaturePage(page);
         if (!_pages.HasDeferredPages)
@@ -560,9 +559,20 @@ public sealed partial class MainForm : Form, ILauncherHost
     private void EnsureFeaturePagesBuilt()
     {
         StopFeaturePageBuild();
-        while (_pages.AddNextDeferred() is { } page)
+        while (AddNextDeferredFeaturePage() is { } page)
             CompleteFeaturePage(page);
         _mainMenuTab ??= _pages.Find(PageIds.MainMenu)?.View;
+    }
+
+    /// <summary>
+    /// A dialog opened on another DPI monitor can temporarily change the
+    /// thread's active font set. Page construction must always use the main
+    /// window's current DPI so its initial bounds and fonts agree.
+    /// </summary>
+    private AppPage? AddNextDeferredFeaturePage()
+    {
+        UiFonts.SetActiveDpi(DeviceDpi);
+        return _pages.AddNextDeferred();
     }
 
     private void StopFeaturePageBuild()
@@ -671,8 +681,44 @@ public sealed partial class MainForm : Form, ILauncherHost
             PerformLayout();
 
             if (selected)
+            {
                 _pages.NotifySelectedView(page);
+            }
         }
+
+        if (selected)
+            QueuePageFontRefreshAfterDisplay(page);
+    }
+
+    /// <summary>
+    /// A hidden page can lack child handles during WM_DPICHANGED. WinForms has
+    /// already scaled its managed bounds then, but the first handle creation can
+    /// deliver the child DPI notification a second time and rescale its pixel
+    /// fonts again. Re-apply the canonical active font set once after the page
+    /// has been displayed and the queued DPI messages have drained.
+    /// </summary>
+    private void QueuePageFontRefreshAfterDisplay(LauncherTabPage page)
+    {
+        if (_closing || IsDisposed)
+            return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (_closing || IsDisposed || page.IsDisposed ||
+                    !ReferenceEquals(_tabs.SelectedTab, page) ||
+                    page.DeviceDpi != UiFonts.ActiveDpi)
+                {
+                    return;
+                }
+
+                UiFonts.ApplyToTree(page);
+                page.PerformLayout();
+                page.Invalidate(true);
+            }));
+        }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
     }
 
     /// <summary>
@@ -685,7 +731,6 @@ public sealed partial class MainForm : Form, ILauncherHost
         if (page is null || page.IsDisposed)
             return;
 
-        page.EnsureDpiChildrenScaled(UiFonts.ActiveDpi);
         UiFonts.ApplyToTree(page);
         _pages.RefreshDpiIfNeeded(page, UiFonts.ActiveDpi);
     }

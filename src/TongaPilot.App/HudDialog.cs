@@ -23,6 +23,8 @@ internal sealed class HudDialog : Form
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
 
     private readonly Color _accent;
+    private readonly Control? _ownerControl;
+    private bool _initialDpiScaleApplied;
 
     public Panel Content { get; }
 
@@ -32,6 +34,12 @@ internal sealed class HudDialog : Form
 
     public HudDialog(IWin32Window? owner, string title, Size clientSize, Color? accent = null)
     {
+        // Dialogs are authored at 96 DPI and their callers add controls after
+        // this constructor returns. Keep that construction phase at the 96-DPI
+        // design scale, then explicitly scale the completed dialog once in
+        // OnLoad for the monitor that will actually show it.
+        UiFonts.SetActiveDpi(96);
+        _ownerControl = owner as Control;
         _accent = accent ?? UiTheme.Accent;
         AppIcon.Apply(this);
         Text = title;
@@ -43,7 +51,7 @@ internal sealed class HudDialog : Form
         ControlBox = false;
         KeyPreview = true;
         AutoScaleDimensions = new SizeF(96F, 96F);
-        AutoScaleMode = AutoScaleMode.Dpi;
+        AutoScaleMode = AutoScaleMode.None;
         BackColor = UiTheme.WindowFallback;
         ForeColor = UiTheme.TextPrimary;
         Font = UiTheme.BodyFont;
@@ -155,6 +163,39 @@ internal sealed class HudDialog : Form
             if (DialogResult == DialogResult.None)
                 DialogResult = DefaultCloseResult;
         };
+    }
+
+    protected override void OnLoad(EventArgs e)
+    {
+        if (!_initialDpiScaleApplied)
+        {
+            _initialDpiScaleApplied = true;
+            var targetDpi = _ownerControl is { IsDisposed: false } owner &&
+                            owner.IsHandleCreated
+                ? owner.DeviceDpi
+                : DeviceDpi;
+            var factor = targetDpi / 96f;
+            if (Math.Abs(factor - 1f) > 0.001f)
+            {
+                SuspendLayout();
+                try
+                {
+                    Scale(new SizeF(factor, factor));
+                }
+                finally
+                {
+                    ResumeLayout(false);
+                }
+            }
+
+            UiFonts.SetActiveDpi(targetDpi);
+            UiFonts.ApplyToTree(this);
+            AutoScaleDimensions = new SizeF(targetDpi, targetDpi);
+            AutoScaleMode = AutoScaleMode.Dpi;
+            PerformLayout();
+        }
+
+        base.OnLoad(e);
     }
 
     private void RefreshUiFontsForCurrentDpi()

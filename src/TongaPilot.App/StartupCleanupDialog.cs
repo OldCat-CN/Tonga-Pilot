@@ -18,9 +18,9 @@ internal static class StartupCleanupDialog
                                       TextFormatFlags.NoPrefix |
                                       TextFormatFlags.TextBoxControl;
         var bodyHeight = TextRenderer.MeasureText(
-            body, UiTheme.BodyFont, new Size(textWidth, 0), flags).Height;
+            body, UiFonts.ForDpi(96)[UiFontKind.Body], new Size(textWidth, 0), flags).Height;
         var warningHeight = TextRenderer.MeasureText(
-            warning, UiTheme.BodyFont, new Size(textWidth, 0), flags).Height;
+            warning, UiFonts.ForDpi(96)[UiFontKind.Body], new Size(textWidth, 0), flags).Height;
         var height = Math.Clamp(bodyHeight + warningHeight + 150, 260, 760);
 
         using var dialog = new HudDialog(owner, title, new Size(width, height), UiTheme.Warning);

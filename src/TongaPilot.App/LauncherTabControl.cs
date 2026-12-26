@@ -19,57 +19,6 @@ internal sealed class LauncherTabPage : Panel
         DoubleBuffered = true;
     }
 
-    private bool _deferDpiChildScaling;
-    private int _deferredScaleDpi;
-
-    /// <summary>
-    /// A hidden page is not painted and is refreshed lazily when it becomes
-    /// visible. Skipping WinForms' recursive child scaling for that page keeps
-    /// a DPI move from walking every control in every feature page; the saved
-    /// baseline is used to scale its children once just before first display.
-    /// </summary>
-    protected override bool ScaleChildren => !_deferDpiChildScaling && base.ScaleChildren;
-
-    internal void DeferDpiChildScaling(int dpi)
-    {
-        if (_deferDpiChildScaling)
-            return;
-        _deferDpiChildScaling = true;
-        _deferredScaleDpi = dpi;
-        // Keep the page's layout suspended through WinForms' synchronous DPI
-        // pass. The form's matching ResumeLayout only balances its own
-        // SuspendLayout; this extra count is released when the page is first
-        // selected, together with the deferred child scaling below.
-        SuspendLayout();
-    }
-
-    internal void EnsureDpiChildrenScaled(int dpi)
-    {
-        if (!_deferDpiChildScaling)
-            return;
-
-        _deferDpiChildScaling = false;
-        var sourceDpi = _deferredScaleDpi;
-        _deferredScaleDpi = dpi;
-        if (IsDisposed)
-            return;
-
-        try
-        {
-            if (sourceDpi > 0 && dpi > 0 && sourceDpi != dpi)
-            {
-                var factor = dpi / (float)sourceDpi;
-                foreach (Control child in Controls)
-                    child.Scale(new SizeF(factor, factor));
-            }
-        }
-        finally
-        {
-            if (!IsDisposed)
-                ResumeLayout(true);
-        }
-    }
-
     protected override void OnPaintBackground(PaintEventArgs e)
     {
         var clip = Rectangle.Intersect(e.ClipRectangle, ClientRectangle);
@@ -216,16 +165,6 @@ internal sealed class LauncherTabControl : Panel
     }
 
     internal bool ContainsPage(LauncherTabPage page) => _pages.Contains(page);
-
-    internal void DeferInactivePageScaling(int oldDpi)
-    {
-        var selected = SelectedTab;
-        foreach (var page in _pages)
-        {
-            if (!ReferenceEquals(page, selected) && !page.IsDisposed)
-                page.DeferDpiChildScaling(oldDpi);
-        }
-    }
 
     internal LauncherTabPage? PageAt(int index) =>
         index >= 0 && index < _pages.Count ? _pages[index] : null;

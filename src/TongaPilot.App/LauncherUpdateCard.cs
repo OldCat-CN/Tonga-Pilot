@@ -370,9 +370,8 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
     public void SetRepository(LauncherUpdateRepository repository)
     {
         _repository = repository ?? LauncherUpdateRepository.Default;
-        _sourceLabel.Text = _repository.Name + " · " + _repository.OwnerRepository;
-        RefreshSourceLabel();
-        NotifyCanvasStateChanged();
+        if (RefreshSourceLabel())
+            NotifyCanvasStateChanged();
     }
 
     public void ResetForRepository(LauncherUpdateRepository repository)
@@ -396,14 +395,23 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         ApplyState();
     }
 
-    public void BeginCheck()
+    /// <summary>
+    /// Shows the checking state before the network request begins so the
+    /// initial visible frame already has the checking layout. The actual
+    /// request remains driven by MainForm.Update.
+    /// </summary>
+    public void PrepareCheckDisplay()
     {
+        if (_state == CardState.Checking)
+            return;
         _state = CardState.Checking;
         _progressActive = false;
         _progressPercent = null;
         SetMessage("正在连接更新源…", UiTheme.TextMuted);
         ApplyState();
     }
+
+    public void BeginCheck() => PrepareCheckDisplay();
 
     /// <summary>
     /// Shows the last validated manifest before a network check has completed.
@@ -561,38 +569,50 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         if (_manifest is null)
         {
             _notesHeading.Tag = "更新日志";
-            _notesHeading.Text = Loc.T("更新日志");
-            _notes.Text = Loc.T("检查更新后在此显示版本更新日志。");
-            _notesNotice.Text = string.Empty;
-            _notesNotice.Visible = false;
+            SetTextIfChanged(_notesHeading, Loc.T("更新日志"));
+            SetTextIfChanged(_notes, Loc.T("检查更新后在此显示版本更新日志。"));
+            SetTextIfChanged(_notesNotice, string.Empty);
+            SetOwnVisible(_notesNotice, false);
             return;
         }
 
         _notesHeading.Tag = null;
-        _notesHeading.Text = Loc.F("v{0} 更新日志", _manifest.Version.ToString());
+        SetTextIfChanged(_notesHeading, Loc.F("v{0} 更新日志", _manifest.Version.ToString()));
         var notes = _manifest.ResolveNotes(LauncherLocalization.CurrentLanguage);
-        _notes.Text = FormatReleaseNotes(notes.Text);
+        SetTextIfChanged(_notes, FormatReleaseNotes(notes.Text));
         var showNotice = notes.IsFallback && notes.HasText;
-        _notesNotice.Text = showNotice
-            ? Loc.T("此版本暂无当前语言的更新说明，以下显示可用的原文。")
-            : string.Empty;
-        _notesNotice.Visible = showNotice;
+        SetTextIfChanged(
+            _notesNotice,
+            showNotice ? Loc.T("此版本暂无当前语言的更新说明，以下显示可用的原文。") : string.Empty);
+        SetOwnVisible(_notesNotice, showNotice);
     }
 
     private void RefreshUpdatedLabel()
     {
         if (_manifestUpdatedAtUtc is not { } updatedAtUtc)
         {
-            _updatedLabel.Text = string.Empty;
-            _updatedLabel.Visible = false;
+            SetTextIfChanged(_updatedLabel, string.Empty);
+            SetOwnVisible(_updatedLabel, false);
             return;
         }
 
         var local = updatedAtUtc.ToLocalTime();
-        _updatedLabel.Text = Loc.F(
-            "更新于 {0}",
-            local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture));
-        _updatedLabel.Visible = true;
+        SetTextIfChanged(
+            _updatedLabel,
+            Loc.F("更新于 {0}", local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)));
+        SetOwnVisible(_updatedLabel, true);
+    }
+
+    private static void SetTextIfChanged(Control control, string text)
+    {
+        if (!string.Equals(control.Text, text, StringComparison.Ordinal))
+            control.Text = text;
+    }
+
+    private static void SetOwnVisible(Control control, bool visible)
+    {
+        if (ControlPrewarm.IsOwnVisible(control) != visible)
+            control.Visible = visible;
     }
 
     public void SetIdleLabels()
@@ -711,6 +731,12 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
                 detailText,
                 UiTheme.BodyFont,
                 detailWidth);
+        // Reserve a stable message slot. Otherwise the first "connecting"
+        // status line appears after the start page is visible, shrinks the
+        // notes region and resizes the native EDIT, which looks like a flash
+        // even when the cached notes themselves did not change.
+        var detailLineHeight = TextRenderer.MeasureText("Ag", UiTheme.BodyFont).Height;
+        var detailSlotHeight = Math.Max(detailSize.Height, detailLineHeight * 2);
 
         var updateSize = ControlPrewarm.IsOwnVisible(_updateButton)
             ? StartPagePainting.MeasureStandardButton(_updateButton.Text, scale)
@@ -773,9 +799,10 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
             _canvasCancelButton = RectangleF.Empty;
         }
 
-        cursorBottom -= detailSize.Height;
+        var detailBottom = cursorBottom;
+        cursorBottom -= detailSlotHeight;
         _canvasDetail = detailSize.Height > 0
-            ? new RectangleF(content.Left, cursorBottom, detailWidth, detailSize.Height)
+            ? new RectangleF(content.Left, detailBottom - detailSize.Height, detailWidth, detailSize.Height)
             : RectangleF.Empty;
         cursorBottom -= 4f * scale;
         cursorBottom -= 9f * scale;
@@ -1009,10 +1036,13 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
         _messageColor = color;
     }
 
-    private void RefreshSourceLabel()
+    private bool RefreshSourceLabel()
     {
-        _sourceLabel.Text = _repository.Name + " · " + _repository.OwnerRepository;
-        NotifyCanvasStateChanged();
+        var source = _repository.Name + " · " + _repository.OwnerRepository;
+        if (string.Equals(_sourceLabel.Text, source, StringComparison.Ordinal))
+            return false;
+        _sourceLabel.Text = source;
+        return true;
     }
 
     private void ApplyState()
@@ -1067,8 +1097,8 @@ internal sealed class LauncherUpdateCard : LauncherCardPanel
 
         _currentValue.Text = LauncherVersion.Display;
         _progress.SetProgress(_progressPercent, _progressActive);
-        if (_state == CardState.Checking)
-            _notes.Text = string.IsNullOrEmpty(_notes.Text) ? Loc.T("检查更新后在此显示版本更新日志。") : _notes.Text;
+        if (_state == CardState.Checking && string.IsNullOrEmpty(_notes.Text))
+            _notes.Text = Loc.T("检查更新后在此显示版本更新日志。");
 
         if (_state == CardState.Downloading && _downloadTotal is > 0)
         {

@@ -44,6 +44,12 @@ public sealed partial class MainForm
         _launcherUpdateCard.ResetForRepository(_launcherUpdateRepository);
         _launcherUpdateCard.SetRepository(_launcherUpdateRepository);
         RestoreLauncherUpdateCache(_launcherUpdateRepository);
+        if (_settings.AutoCheckLauncherUpdates && !_uiSmokeTest)
+        {
+            // Prepare only the display here; the network check still starts
+            // after the shell is visible in MainForm_Shown.
+            _launcherUpdateCard.PrepareCheckDisplay();
+        }
     }
 
     private void RestoreLauncherUpdateCache(LauncherUpdateRepository repository)

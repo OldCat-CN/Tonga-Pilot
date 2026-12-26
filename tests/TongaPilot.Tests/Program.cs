@@ -772,9 +772,10 @@ internal static partial class Program
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
-            Check(LauncherLocalization.F("最后确认 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
-                  "Last confirmed 09:08:07",
-                "LAN room confirmation text was not translated");
+            Check(LauncherLocalization.F("首次发现 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
+                  "First seen 09:08:07" &&
+                  LauncherLocalization.T("首次延迟") == "First Ping",
+                "LAN room first-seen text was not translated");
             Check(LauncherLocalization.T("迷你地图标记") == "Minimap Spotting" &&
                   LauncherLocalization.T("医疗兵") == "Medic" &&
                   LauncherLocalization.T("配备") == "Gadgets" &&
@@ -1017,6 +1018,43 @@ internal static partial class Program
                 Check(found.LatencyMs is >= 0,
                     "the discovered room did not carry the measured LL1 query/offer latency");
 
+                var revision = browser.Revision;
+                var firstSeenUtc = found.FirstSeenUtc;
+                var firstLatencyMs = found.LatencyMs;
+                Check(revision > 0, "confirming a visible room did not advance the directory revision");
+                _ = browser.GetRooms();
+                Check(browser.Revision == revision,
+                    "reading the visible rooms without new packets must not advance the revision");
+
+                // Wait past the 4-second query interval so an identical room is
+                // confirmed again. Lease renewal must not look like new room data.
+                await Task.Delay(5000);
+                var renewed = browser.GetRooms().SingleOrDefault(item =>
+                    item.Room.Id == found.Room.Id && item.Room.Host.Equals(IPAddress.Loopback));
+                Check(renewed is not null, "the room disappeared during an identical renewal");
+                Check(browser.Revision == revision,
+                    "an identical periodic confirmation must not advance the directory revision");
+                Check(renewed is null || renewed.FirstSeenUtc == firstSeenUtc,
+                    "an identical periodic confirmation changed the first-seen time");
+                Check(renewed is null || renewed.LatencyMs == firstLatencyMs,
+                    "an identical periodic confirmation replaced the first latency sample");
+
+                presence = presence with { CurrentPlayers = 6 };
+                var presenceDeadline = DateTime.UtcNow.AddSeconds(6);
+                while (DateTime.UtcNow < presenceDeadline && browser.Revision == revision)
+                    await Task.Delay(100);
+                var updated = browser.GetRooms().SingleOrDefault(item =>
+                    item.Room.Id == found.Room.Id && item.Room.Host.Equals(IPAddress.Loopback));
+                Check(browser.Revision > revision,
+                    "changed room metadata did not advance the directory revision");
+                Check(updated is not null && updated.Room.Presence.CurrentPlayers == 6,
+                    "the renewal did not publish the updated room metadata");
+                Check(updated is null || updated.FirstSeenUtc == firstSeenUtc,
+                    "changed room metadata replaced the original first-seen time");
+                Check(updated is null || updated.LatencyMs == firstLatencyMs,
+                    "changed room metadata replaced the original first latency sample");
+                revision = browser.Revision;
+
                 using (var detailBrowser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, found.Room.Id, port))
                 {
                     detailBrowser.Start();
@@ -1035,12 +1073,6 @@ internal static partial class Program
                     Check(detailFound is null || detailFound.Room.Presence == presence,
                         "the pinned LAN detail browser did not retain the room metadata");
                 }
-
-                var revision = browser.Revision;
-                Check(revision > 0, "confirming a visible room did not advance the directory revision");
-                _ = browser.GetRooms();
-                Check(browser.Revision == revision,
-                    "reading the visible rooms without new packets must not advance the revision");
 
                 host.Dispose();
                 var withdrawDeadline = DateTime.UtcNow.AddSeconds(3);

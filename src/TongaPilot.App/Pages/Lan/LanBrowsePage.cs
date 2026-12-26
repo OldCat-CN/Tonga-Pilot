@@ -17,7 +17,7 @@ internal sealed class LanBrowsePage : AppPage
 {
     private static readonly string[] LanColumnHeaderSources =
     {
-        "房间", "地图 / 模式", "状态", "玩家", "延迟"
+        "房间", "地图 / 模式", "状态", "玩家", "首次延迟"
     };
     private const int LanSubItemCount = 5;
     private const string AdapterLoadingCaptionSource = "正在读取局域网网卡...";
@@ -405,14 +405,14 @@ internal sealed class LanBrowsePage : AppPage
         public LanRowItem(LanDiscoveredRoom discovered, ServerRowPresentation presentation, string signature)
         {
             Room = discovered.Room;
-            LastSeenUtc = discovered.LastSeenUtc;
+            FirstSeenUtc = discovered.FirstSeenUtc;
             LatencyMs = discovered.LatencyMs;
             Presentation = presentation;
             Signature = signature;
         }
 
         public LanRoom Room { get; set; }
-        public DateTimeOffset LastSeenUtc { get; set; }
+        public DateTimeOffset FirstSeenUtc { get; set; }
         public int? LatencyMs { get; set; }
         public ServerRowPresentation Presentation { get; set; }
         public string Signature { get; set; }
@@ -727,8 +727,8 @@ internal sealed class LanBrowsePage : AppPage
     private ListViewItem CreateLanItem(LanDiscoveredRoom discovered)
     {
         var room = discovered.Room;
-        var signature = BuildLanRowSignature(room, discovered.LastSeenUtc, discovered.LatencyMs);
-        var presentation = BuildLanPresentation(room, discovered.LastSeenUtc, discovered.LatencyMs);
+        var signature = BuildLanRowSignature(room, discovered.FirstSeenUtc, discovered.LatencyMs);
+        var presentation = BuildLanPresentation(room, discovered.FirstSeenUtc, discovered.LatencyMs);
         var row = new LanRowItem(discovered, presentation, signature);
         var item = new ListViewItem(presentation.Title)
         {
@@ -752,18 +752,18 @@ internal sealed class LanBrowsePage : AppPage
             if (!_rowsByKey.TryGetValue(key, out var listItem))
                 continue;
 
-            var signature = BuildLanRowSignature(item.Room, item.LastSeenUtc, item.LatencyMs);
+            var signature = BuildLanRowSignature(item.Room, item.FirstSeenUtc, item.LatencyMs);
             if (listItem.Tag is LanRowItem existing &&
                 string.Equals(existing.Signature, signature, StringComparison.Ordinal))
             {
                 continue;
             }
 
-            var presentation = BuildLanPresentation(item.Room, item.LastSeenUtc, item.LatencyMs);
+            var presentation = BuildLanPresentation(item.Room, item.FirstSeenUtc, item.LatencyMs);
             if (listItem.Tag is LanRowItem row)
             {
                 row.Room = item.Room;
-                row.LastSeenUtc = item.LastSeenUtc;
+                row.FirstSeenUtc = item.FirstSeenUtc;
                 row.LatencyMs = item.LatencyMs;
                 row.Presentation = presentation;
                 row.Signature = signature;
@@ -779,19 +779,19 @@ internal sealed class LanBrowsePage : AppPage
 
     private static string BuildLanRowSignature(
         LanRoom room,
-        DateTimeOffset lastSeenUtc,
+        DateTimeOffset firstSeenUtc,
         int? latencyMs)
     {
         var presence = room.Presence;
         return $"{room.Host}\n{room.Id}\n{room.Label}\n{room.GamePort}\n" +
                $"{presence.Level}\n{presence.Mode}\n{presence.CurrentPlayers}\n{presence.MaxPlayers}\n" +
                $"{presence.TickRate}\n{presence.PasswordRequired}\n{presence.PlayersKnown}\n" +
-               $"{presence.SpectatorAllowed}\n{lastSeenUtc.UtcTicks}\n{latencyMs}";
+               $"{presence.SpectatorAllowed}\n{firstSeenUtc.UtcTicks}\n{latencyMs}";
     }
 
     private static ServerRowPresentation BuildLanPresentation(
         LanRoom room,
-        DateTimeOffset lastSeenUtc,
+        DateTimeOffset firstSeenUtc,
         int? latencyMs)
     {
         var presence = room.Presence;
@@ -848,7 +848,7 @@ internal sealed class LanBrowsePage : AppPage
             MapPath = presence.Level,
             Title = room.Label,
             Subtitle = $"{room.Host}:{room.GamePort} · " +
-                       Loc.F("最后确认 {0:HH:mm:ss}", lastSeenUtc.LocalDateTime),
+                       Loc.F("首次发现 {0:HH:mm:ss}", firstSeenUtc.LocalDateTime),
             MapName = MapCatalog.DisplayName(presence.Level),
             ModeLine = modeLine,
             Badges = badges,
@@ -919,7 +919,7 @@ internal sealed class LanBrowsePage : AppPage
                 return null;
             }
 
-            return new LanDiscoveredRoom(row.Room, row.LastSeenUtc) { LatencyMs = row.LatencyMs };
+            return new LanDiscoveredRoom(row.Room, row.FirstSeenUtc) { LatencyMs = row.LatencyMs };
         }
     }
 

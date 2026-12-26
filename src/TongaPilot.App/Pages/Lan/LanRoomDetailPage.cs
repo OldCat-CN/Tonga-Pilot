@@ -451,8 +451,8 @@ internal sealed class LanRoomDetailPage : AppPage
         AddFieldRow(layout, ref row, "主机地址");
         AddFieldRow(layout, ref row, "查房码");
         AddFieldRow(layout, ref row, "局域网网卡");
-        AddFieldRow(layout, ref row, "最后确认");
-        AddFieldRow(layout, ref row, "延迟");
+        AddFieldRow(layout, ref row, "首次发现");
+        AddFieldRow(layout, ref row, "首次延迟");
 
         var divider = new HudDivider { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
         layout.Controls.Add(divider, 0, row);
@@ -644,8 +644,8 @@ internal sealed class LanRoomDetailPage : AppPage
         SetField("主机地址", $"{room.Host}:{room.GamePort}");
         SetField("查房码", room.ShareCode);
         SetField("局域网网卡", snapshot.Adapter.DisplayName);
-        SetField("最后确认", Loc.F("最后确认 {0:HH:mm:ss}", discovered.LastSeenUtc.LocalDateTime));
-        SetField("延迟", latency.Text);
+        SetField("首次发现", Loc.F("首次发现 {0:HH:mm:ss}", discovered.FirstSeenUtc.LocalDateTime));
+        SetField("首次延迟", latency.Text);
     }
 
     private void SetField(string key, string value)
@@ -782,7 +782,7 @@ internal sealed class LanRoomDetailPage : AppPage
                 if (updated is not null &&
                     (previous is null ||
                      !ReferenceEquals(previous.Discovered.Room, updated.Discovered.Room) ||
-                     previous.Discovered.LastSeenUtc != updated.Discovered.LastSeenUtc ||
+                     previous.Discovered.FirstSeenUtc != updated.Discovered.FirstSeenUtc ||
                      previous.Discovered.LatencyMs != updated.Discovered.LatencyMs ||
                      _unavailable ||
                      !_refreshResolved))

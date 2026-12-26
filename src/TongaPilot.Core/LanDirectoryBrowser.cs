@@ -25,7 +25,7 @@ public sealed class LanDirectoryBrowser : IDisposable
             Query = query;
             Challenge = challenge;
             Time = now;
-            LastSeenUtc = DateTimeOffset.UtcNow;
+            FirstSeenUtc = DateTimeOffset.UtcNow;
         }
 
         public IPEndPoint Peer { get; }
@@ -33,8 +33,8 @@ public sealed class LanDirectoryBrowser : IDisposable
         public string Query { get; }
         public string Challenge { get; }
         public long Time { get; set; }
-        public DateTimeOffset LastSeenUtc { get; set; }
-        public int? OfferLatencyMs { get; set; }
+        public DateTimeOffset FirstSeenUtc { get; set; }
+        public int? InitialLatencyMs { get; set; }
 
         public bool Matches(LanPacket packet) =>
             packet.Query == Query && packet.Challenge == Challenge && packet.RoomId == Room.Id;
@@ -66,8 +66,9 @@ public sealed class LanDirectoryBrowser : IDisposable
     public IPAddress? ManualTarget => _manualTarget;
 
     /// <summary>
-    /// Monotonic version of the visible room set. UI readers use it to avoid
-    /// diffing and repainting the list while no confirmed/withdrawn room changed.
+    /// Monotonic version of the visible room data. It advances only when a room
+    /// first appears, its displayed payload changes, or it is withdrawn/expires.
+    /// Identical lease renewals do not advance it.
     /// </summary>
     public long Revision
     {
@@ -153,9 +154,9 @@ public sealed class LanDirectoryBrowser : IDisposable
         lock (_sync)
         {
             return _active.Values
-                .Select(contact => new LanDiscoveredRoom(contact.Room, contact.LastSeenUtc)
+                .Select(contact => new LanDiscoveredRoom(contact.Room, contact.FirstSeenUtc)
                 {
-                    LatencyMs = contact.OfferLatencyMs
+                    LatencyMs = contact.InitialLatencyMs
                 })
                 .OrderBy(item => item.Room.Label, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(item => item.Room.Host.ToString(), StringComparer.Ordinal)
@@ -326,7 +327,7 @@ public sealed class LanDirectoryBrowser : IDisposable
 
                     var contact = new Contact(peer, room, packet.Query, packet.Challenge, now)
                     {
-                        OfferLatencyMs = QueryOfferLatencyMs()
+                        InitialLatencyMs = QueryOfferLatencyMs()
                     };
                     _pending[peer] = contact;
                     reply = LanWire.Message(LanPacketType.Ack, packet.Query, packet.Challenge, room.Id);
@@ -339,9 +340,19 @@ public sealed class LanDirectoryBrowser : IDisposable
                         return;
                     _pending.Remove(peer);
                     pending.Time = now;
-                    pending.LastSeenUtc = DateTimeOffset.UtcNow;
+
+                    _active.TryGetValue(peer, out var previous);
+                    if (previous is not null && IsSameRoom(previous.Room, pending.Room))
+                    {
+                        pending.FirstSeenUtc = previous.FirstSeenUtc;
+                        pending.InitialLatencyMs = previous.InitialLatencyMs;
+                    }
+
+                    var visibleChanged = previous is null ||
+                                         !HasSameVisibleData(previous.Room, pending.Room);
                     _active[peer] = pending;
-                    _revision++;
+                    if (visibleChanged)
+                        _revision++;
                     _lastError = string.Empty;
                     break;
                 }
@@ -373,6 +384,16 @@ public sealed class LanDirectoryBrowser : IDisposable
             return null;
         return milliseconds >= int.MaxValue ? int.MaxValue : (int)Math.Round(milliseconds);
     }
+
+    private static bool IsSameRoom(LanRoom left, LanRoom right) =>
+        left.Host.Equals(right.Host) &&
+        string.Equals(left.Id, right.Id, StringComparison.OrdinalIgnoreCase);
+
+    private static bool HasSameVisibleData(LanRoom left, LanRoom right) =>
+        IsSameRoom(left, right) &&
+        string.Equals(left.Label, right.Label, StringComparison.Ordinal) &&
+        left.GamePort == right.GamePort &&
+        Equals(left.Presence, right.Presence);
 
     private void Send(IPEndPoint peer, string message)
     {

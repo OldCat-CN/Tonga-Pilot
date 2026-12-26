@@ -25,7 +25,6 @@ internal interface ILauncherHost
     bool IsRconAuthenticated { get; }
     bool RuntimeSupportsLanMode { get; }
     Control UiRoot { get; }
-    MapModeOptions MapOptions { get; }
     DirectoryStatus DirectoryStatus { get; }
     HostRoomSession RoomSession { get; }
     JoinedRoomSession JoinedRoom { get; }

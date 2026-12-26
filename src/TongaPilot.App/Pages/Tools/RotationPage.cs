@@ -10,8 +10,7 @@ namespace TongaPilot;
 
 internal sealed class RotationPage : AppPage
 {
-    private ComboBox _mapBox = null!;
-    private ComboBox _modeBox = null!;
+    private readonly ModeMapSelector _selection = new();
     private UiNumericUpDown _roundsBox = null!;
     private UiTextBox _textBox = null!;
     private Button _sendButton = null!;
@@ -35,8 +34,6 @@ internal sealed class RotationPage : AppPage
             _previewTimer.Stop();
             RefreshPreview();
         };
-        Host.MapOptions.MapSuggested += OnMapSuggested;
-        Host.MapOptions.ModeSuggested += OnModeSuggested;
         RefreshPreview();
     }
 
@@ -47,12 +44,8 @@ internal sealed class RotationPage : AppPage
             // Only the hidden-language case needs the fixed-list combos to be
             // re-selected; normal page switches keep their selected items.
             _languageDirty = false;
-            UiFactory.ClearComboBoxSelection(_mapBox);
-            UiFactory.ClearComboBoxSelection(_modeBox);
-            UiFactory.DeferClearSelection(_mapBox);
-            UiFactory.DeferClearSelection(_modeBox);
-            MapCatalog.SelectMapValue(_mapBox, MapCatalog.ReadMapValue(_mapBox));
-            MapCatalog.SelectModeValue(_modeBox, MapCatalog.ReadModeValue(_modeBox));
+            _selection.Select(_selection.Mode, _selection.Map);
+            _selection.ClearSelection();
         }
 
         RefreshPreview();
@@ -64,15 +57,14 @@ internal sealed class RotationPage : AppPage
     }
 
     public override object? CaptureLanguageState() =>
-        new MapModeSelection(MapCatalog.ReadMapValue(_mapBox), MapCatalog.ReadModeValue(_modeBox));
+        new MapModeSelection(_selection.Map, _selection.Mode);
 
     public override void RestoreLanguageState(object? state)
     {
         if (state is not MapModeSelection selection)
             return;
         _languageDirty = false;
-        MapCatalog.SelectMapValue(_mapBox, selection.Map);
-        MapCatalog.SelectModeValue(_modeBox, selection.Mode);
+        _selection.Select(selection.Mode, selection.Map);
     }
 
     public override void RefreshLanguage()
@@ -85,28 +77,8 @@ internal sealed class RotationPage : AppPage
 
     public override void Dispose()
     {
-        Host.MapOptions.MapSuggested -= OnMapSuggested;
-        Host.MapOptions.ModeSuggested -= OnModeSuggested;
         _previewTimer.Stop();
         _previewTimer.Dispose();
-    }
-
-    private void OnMapSuggested(string map) => RunOnUi(() => AddMapChoice(map));
-
-    private void OnModeSuggested(string mode) => RunOnUi(() => AddModeChoice(mode));
-
-    private void AddMapChoice(string map)
-    {
-        if (!BattlefieldMapCatalog.IsSelectablePath(map))
-            return;
-        MapCatalog.GetOrAddMapItem(_mapBox, map);
-    }
-
-    private void AddModeChoice(string mode)
-    {
-        if (string.IsNullOrWhiteSpace(mode))
-            return;
-        MapCatalog.GetOrAddModeItem(_modeBox, mode);
     }
 
     private void BuildUi()
@@ -197,35 +169,16 @@ internal sealed class RotationPage : AppPage
         layout.SetColumnSpan(explanation, 2);
         row++;
 
-        _mapBox = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        foreach (var map in MapCatalog.KnownMaps)
-            _mapBox.Items.Add(new MapChoiceItem(map));
-        var initialMap = Host.RoomSession.Current?.HostSettings.Level
-                         ?? Host.LanSession.Current?.Settings.Level
-                         ?? Host.RoomProfile.Level;
-        if (string.IsNullOrWhiteSpace(initialMap))
-            initialMap = MapCatalog.KnownMaps[0];
-        MapCatalog.SelectMapValue(_mapBox, initialMap);
-        UiFactory.AddHostRow(layout, row++, "地图", _mapBox);
+        UiFactory.AddHostRow(layout, row++, "游戏模式", _selection.ModeControl);
+        UiFactory.AddHostRow(layout, row++, "地图", _selection.MapControl);
 
-        _modeBox = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        foreach (var mode in MapCatalog.KnownModes)
-            _modeBox.Items.Add(new ModeChoiceItem(mode));
         var initialMode = Host.RoomSession.Current?.HostSettings.Mode
                           ?? Host.LanSession.Current?.Settings.Mode
                           ?? Host.RoomProfile.Mode;
-        if (string.IsNullOrWhiteSpace(initialMode))
-            initialMode = MapCatalog.KnownModes[0];
-        MapCatalog.SelectModeValue(_modeBox, initialMode);
-        UiFactory.AddHostRow(layout, row++, "游戏模式", _modeBox);
+        var initialMap = Host.RoomSession.Current?.HostSettings.Level
+                         ?? Host.LanSession.Current?.Settings.Level
+                         ?? Host.RoomProfile.Level;
+        _selection.Select(initialMode, initialMap);
 
         _roundsBox = UiFactory.MakeNumeric(1, 50);
         UiFactory.AddHostRow(layout, row++, "回合数", _roundsBox);
@@ -359,13 +312,13 @@ internal sealed class RotationPage : AppPage
 
         if (!RotationText.TryNormalize(_textBox.Text, out var normalized, out var error))
         {
-            var invalidKey = error is { Kind: RotationTextErrorKind.InvalidLine } invalid
+            var invalidKey = error is { LineNumber: > 0 } invalid
                 ? "invalid:" + invalid.LineNumber
                 : "empty";
             if (string.Equals(_previewKey, invalidKey, StringComparison.Ordinal))
                 return;
             _previewKey = invalidKey;
-            if (error is { Kind: RotationTextErrorKind.InvalidLine } invalidLine)
+            if (error is { LineNumber: > 0 } invalidLine)
                 _preview.ShowInvalid(invalidLine.LineNumber);
             else
                 _preview.ShowEmpty();
@@ -398,9 +351,9 @@ internal sealed class RotationPage : AppPage
 
     private void AddRotationLine()
     {
-        var map = MapCatalog.ReadMapValue(_mapBox);
-        var mode = MapCatalog.ReadModeValue(_modeBox);
-        if (map.Length == 0 || mode.Length == 0)
+        var map = _selection.Map;
+        var mode = _selection.Mode;
+        if (map.Length == 0 || mode.Length == 0 || !BattlefieldModeCatalog.IsCompatible(map, mode))
         {
             UiMessageBox.Show(View, Loc.T("请先选择地图和游戏模式。"), Loc.T("地图轮换"),
                 MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -420,9 +373,14 @@ internal sealed class RotationPage : AppPage
     {
         if (!RotationText.TryNormalize(_textBox.Text, out var normalized, out var error))
         {
-            var message = error is { Kind: RotationTextErrorKind.InvalidLine } invalid
-                ? Loc.F("第 {0} 行格式无效。每行需要：地图路径;模式;正整数回合数。", invalid.LineNumber)
-                : Loc.T("请至少添加一行地图轮换。");
+            var message = error switch
+            {
+                { Kind: RotationTextErrorKind.IncompatiblePair } invalid =>
+                    Loc.F("第 {0} 行的地图与游戏模式不匹配。", invalid.LineNumber),
+                { Kind: RotationTextErrorKind.InvalidLine } invalid =>
+                    Loc.F("第 {0} 行格式无效。每行需要：地图路径;模式;正整数回合数。", invalid.LineNumber),
+                _ => Loc.T("请至少添加一行地图轮换。")
+            };
             UiMessageBox.Show(View, message, Loc.T("地图轮换"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }

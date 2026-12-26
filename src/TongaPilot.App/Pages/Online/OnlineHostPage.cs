@@ -24,8 +24,6 @@ internal sealed class OnlineHostPage : AppPage
     {
         View.AutoScroll = false;
         BuildUi();
-        Host.MapOptions.MapSuggested += OnMapSuggested;
-        Host.MapOptions.ModeSuggested += OnModeSuggested;
     }
 
     public override void OnActivated()
@@ -76,8 +74,7 @@ internal sealed class OnlineHostPage : AppPage
         if (state is not MapModeSelection selection)
             return;
         _languageDirty = false;
-        _editor.SelectMapValue(selection.Map);
-        _editor.SelectModeValue(selection.Mode);
+        _editor.SelectModeAndMap(selection.Mode, selection.Map);
     }
 
     public override void RefreshLanguage()
@@ -91,14 +88,8 @@ internal sealed class OnlineHostPage : AppPage
 
     public override void Dispose()
     {
-        Host.MapOptions.MapSuggested -= OnMapSuggested;
-        Host.MapOptions.ModeSuggested -= OnModeSuggested;
         _serverSettings.Dispose();
     }
-
-    private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
-
-    private void OnModeSuggested(string mode) => RunOnUi(() => _editor?.AddModeChoice(mode));
 
     private void BuildUi()
     {

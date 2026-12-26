@@ -39,6 +39,11 @@ public static class RconCommands
     private static string Flag(bool value) => value ? "1" : "0";
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
+    private static bool IsFirestormMode(string mode) =>
+        string.Equals(mode.Trim(), "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode.Trim(), "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode.Trim(), "DakarSolo0", StringComparison.OrdinalIgnoreCase);
+
     public static JsonObject Client(string ipAddress, int port, bool spectator, string? password)
     {
         if (string.IsNullOrWhiteSpace(ipAddress))
@@ -64,14 +69,18 @@ public static class RconCommands
             throw new ArgumentException("A level is required.");
         if (string.IsNullOrWhiteSpace(settings.Mode))
             throw new ArgumentException("A game mode is required.");
+        if (!BattlefieldModeCatalog.IsCompatible(settings.Level, settings.Mode))
+            throw new ArgumentException("The level and game mode are incompatible.", nameof(settings));
+
+        var isFirestorm = IsFirestormMode(settings.Mode);
 
         return new JsonObject
         {
             ["command"] = "server",
             ["m_ServerName"] = settings.ServerName,
-            ["m_Level"] = settings.Level,
-            ["m_Mode"] = settings.Mode,
-            ["m_MaxClientCount"] = Number(settings.MaxPlayers),
+            ["m_Level"] = BattlefieldMapCatalog.ResolveSelection(settings.Level),
+            ["m_Mode"] = BattlefieldModeCatalog.Find(settings.Mode)!.ModeId,
+            ["m_MaxClientCount"] = Number(isFirestorm ? 60 : settings.MaxPlayers),
             ["m_TicketCountScale"] = Number(settings.TicketCountScale),
             ["m_RoundTimeLimit"] = Number(settings.RoundTimeLimit),
             ["m_IsSpectator"] = Flag(settings.IsSpectator),
@@ -87,11 +96,12 @@ public static class RconCommands
         if (string.IsNullOrWhiteSpace(settings.ServerName))
             throw new ArgumentException("A server name is required.");
 
+        var maxPlayers = IsFirestormMode(settings.Mode) ? 60 : settings.MaxPlayers;
         return new JsonObject
         {
             ["command"] = "updateserver",
             ["m_ServerName"] = settings.ServerName,
-            ["m_MaxClientCount"] = Number(settings.MaxPlayers),
+            ["m_MaxClientCount"] = Number(maxPlayers),
             ["m_TicketCountScale"] = Number(settings.TicketCountScale),
             ["m_RoundTimeLimit"] = Number(settings.RoundTimeLimit),
             ["m_DisablePreRound"] = Flag(settings.DisablePreRound),
@@ -162,10 +172,13 @@ public static class RconCommands
 
     public static JsonObject MapRotation(string value)
     {
+        if (!RotationText.TryNormalize(value, out var normalized, out _))
+            throw new ArgumentException("Invalid map rotation.", nameof(value));
+
         return new JsonObject
         {
             ["command"] = "maprotation",
-            ["m_Value"] = value ?? string.Empty
+            ["m_Value"] = normalized
         };
     }
 

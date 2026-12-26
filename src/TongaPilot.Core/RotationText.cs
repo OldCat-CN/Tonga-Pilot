@@ -7,7 +7,8 @@ namespace TongaPilot.Core;
 public enum RotationTextErrorKind
 {
     Empty,
-    InvalidLine
+    InvalidLine,
+    IncompatiblePair
 }
 
 public readonly record struct RotationTextError(RotationTextErrorKind Kind, int LineNumber);
@@ -46,7 +47,16 @@ public static class RotationText
                 return false;
             }
 
-            lines.Add(parts[0].Trim() + ";" + parts[1].Trim() + ";" +
+            var mode = BattlefieldModeCatalog.Find(parts[1]);
+            var path = parts[0].Trim();
+            if (mode is null || !BattlefieldModeCatalog.IsCompatible(path, mode.ModeId))
+            {
+                normalized = string.Empty;
+                error = new RotationTextError(RotationTextErrorKind.IncompatiblePair, i + 1);
+                return false;
+            }
+
+            lines.Add(BattlefieldMapCatalog.ResolveSelection(path) + ";" + mode.ModeId + ";" +
                       rounds.ToString(CultureInfo.InvariantCulture));
         }
 

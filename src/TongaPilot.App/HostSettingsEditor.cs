@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -16,8 +15,7 @@ internal sealed class HostSettingsEditor
     private readonly TableLayoutPanel _layout;
     private readonly UiTextBox _serverNameBox;
     private readonly UiTextBox _passwordBox;
-    private readonly ComboBox _mapCombo;
-    private readonly ComboBox _modeCombo;
+    private readonly ModeMapSelector _selection = new();
     private readonly UiNumericUpDown _maxPlayers;
     private readonly UiSnapSlider _ticketCount;
     private readonly UiSnapSlider _roundTime;
@@ -27,8 +25,8 @@ internal sealed class HostSettingsEditor
     private readonly CheckBox _useProxy;
     private readonly Label _mapHint;
     private readonly Label _modeHint;
-    private readonly HashSet<string> _mapChoices = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _modeChoices = new(StringComparer.OrdinalIgnoreCase);
+    private decimal _maxPlayersBeforeFirestorm;
+    private bool _firestormSettingsApplied;
     private int _row;
 
     public HostSettingsEditor(TableLayoutPanel layout, int startRow)
@@ -42,35 +40,7 @@ internal sealed class HostSettingsEditor
         _passwordBox = new UiTextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
         AddRow("加入密码（可留空）", _passwordBox);
 
-        _mapCombo = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        foreach (var map in MapCatalog.KnownMaps)
-            AddMapChoice(map);
-        _mapCombo.TextChanged += (_, _) => UpdateMapHint();
-        AddRow("地图", _mapCombo);
-
-        _mapHint = new Label
-        {
-            AutoSize = true,
-            ForeColor = UiTheme.TextMuted,
-            Margin = new Padding(0, 0, 0, 6)
-        };
-        _layout.Controls.Add(_mapHint, 0, _row);
-        _layout.SetColumnSpan(_mapHint, 2);
-        _row++;
-
-        _modeCombo = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        foreach (var mode in MapCatalog.KnownModes)
-            AddModeChoice(mode);
-        _modeCombo.TextChanged += (_, _) => UpdateModeHint();
-        AddRow("游戏模式", _modeCombo);
+        AddRow("游戏模式", _selection.ModeControl);
 
         _modeHint = new Label
         {
@@ -80,6 +50,19 @@ internal sealed class HostSettingsEditor
         };
         _layout.Controls.Add(_modeHint, 0, _row);
         _layout.SetColumnSpan(_modeHint, 2);
+        _row++;
+
+        _selection.MapControl.SelectedIndexChanged += (_, _) => UpdateMapHint();
+        AddRow("地图", _selection.MapControl);
+
+        _mapHint = new Label
+        {
+            AutoSize = true,
+            ForeColor = UiTheme.TextMuted,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        _layout.Controls.Add(_mapHint, 0, _row);
+        _layout.SetColumnSpan(_mapHint, 2);
         _row++;
 
         _maxPlayers = MakeNumeric(1, 256);
@@ -116,63 +99,21 @@ internal sealed class HostSettingsEditor
         flags.Controls.Add(_useProxy);
         AddRow("模式标志", flags);
 
-        UpdateMapHint();
-        UpdateModeHint();
+        _selection.ModeChanged += UpdateModeHint;
+        _selection.ModeChanged += ApplyFirestormSettings;
+        _selection.Select("Conquest0", null);
     }
 
     public int NextRow => _row;
 
-    public string MapText
-    {
-        get => MapCatalog.ReadMapValue(_mapCombo);
-        set => SelectMapValue(value);
-    }
+    public string MapText => _selection.Map;
+    public string ModeText => _selection.Mode;
 
-    public string ModeText
-    {
-        get => MapCatalog.ReadModeValue(_modeCombo);
-        set => SelectModeValue(value);
-    }
-
-    public void SelectMapValue(string value)
-    {
-        MapCatalog.SelectMapValue(_mapCombo, value);
-        UpdateMapHint();
-    }
-
-    public void SelectModeValue(string value)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            _modeCombo.SelectedIndex = -1;
-            _modeCombo.Text = string.Empty;
-            UpdateModeHint();
-            return;
-        }
-
-        if (_modeChoices.Add(value))
-            _modeCombo.Items.Add(new ModeChoiceItem(value));
-        var item = MapCatalog.FindModeItem(_modeCombo, value);
-        var index = item is null ? -1 : _modeCombo.Items.IndexOf(item);
-        if (index >= 0)
-        {
-            if (_modeCombo.SelectedIndex == index)
-                _modeCombo.SelectedIndex = -1;
-            _modeCombo.SelectedIndex = index;
-            UiFactory.ClearComboBoxSelection(_modeCombo);
-        }
-        UpdateModeHint();
-    }
+    public void SelectModeAndMap(string mode, string map) => _selection.Select(mode, map);
 
     public bool UseProxyChecked => _useProxy.Checked;
 
-    public void ClearSelection()
-    {
-        UiFactory.ClearComboBoxSelection(_mapCombo);
-        UiFactory.ClearComboBoxSelection(_modeCombo);
-        UiFactory.DeferClearSelection(_mapCombo);
-        UiFactory.DeferClearSelection(_modeCombo);
-    }
+    public void ClearSelection() => _selection.ClearSelection();
 
     /// <summary>
     /// Re-applies the selected internal values so a fixed-list ComboBox
@@ -184,8 +125,7 @@ internal sealed class HostSettingsEditor
         var map = MapText;
         var mode = ModeText;
         var tickRate = SelectedTickRate;
-        SelectMapValue(map);
-        SelectModeValue(mode);
+        SelectModeAndMap(mode, map);
         SelectTickRateValue(tickRate);
     }
 
@@ -216,6 +156,8 @@ internal sealed class HostSettingsEditor
 
     public void Bind(HostSettings host, bool useProxy, string preferredLevel, string preferredMode)
     {
+        _firestormSettingsApplied = false;
+        _maxPlayers.Enabled = true;
         _serverNameBox.Text = host.ServerName;
         _passwordBox.Text = host.ServerPassword;
         _maxPlayers.Value = ClampNumeric(_maxPlayers, host.MaxPlayers);
@@ -226,11 +168,7 @@ internal sealed class HostSettingsEditor
         _spectator.Checked = host.IsSpectator;
         _useProxy.Checked = useProxy;
 
-        var level = !string.IsNullOrWhiteSpace(preferredLevel)
-            ? preferredLevel
-            : MapCatalog.KnownMaps[0];
-        SelectMapValue(level);
-        SelectModeValue(!string.IsNullOrWhiteSpace(host.Mode) ? host.Mode : preferredMode);
+        SelectModeAndMap(!string.IsNullOrWhiteSpace(host.Mode) ? host.Mode : preferredMode, preferredLevel);
         ClearSelection();
     }
 
@@ -243,7 +181,7 @@ internal sealed class HostSettingsEditor
             ServerPassword = _passwordBox.Text,
             Level = MapText,
             Mode = ModeText,
-            MaxPlayers = (int)_maxPlayers.Value,
+            MaxPlayers = IsFirestormMode(ModeText) ? 60 : (int)_maxPlayers.Value,
             TicketCountScale = _ticketCount.Value,
             RoundTimeLimit = _roundTime.Value,
             TickRate = SelectedTickRate,
@@ -258,25 +196,44 @@ internal sealed class HostSettingsEditor
             validationError = Loc.T("请选择地图。");
         else if (string.IsNullOrWhiteSpace(settings.Mode))
             validationError = Loc.T("请选择游戏模式。");
+        else if (!BattlefieldModeCatalog.IsCompatible(settings.Level, settings.Mode))
+            validationError = Loc.T("所选地图不支持当前游戏模式。");
 
         return settings;
     }
 
-    public void AddMapChoice(string map)
+    private void ApplyFirestormSettings()
     {
-        if (BattlefieldMapCatalog.IsSelectablePath(map) && _mapChoices.Add(map))
-            _mapCombo.Items.Add(new MapChoiceItem(map));
+        if (IsFirestormMode(ModeText))
+        {
+            if (!_firestormSettingsApplied)
+            {
+                _maxPlayersBeforeFirestorm = _maxPlayers.Value;
+                _firestormSettingsApplied = true;
+            }
+
+            _maxPlayers.Value = 60;
+            _maxPlayers.Enabled = false;
+            return;
+        }
+
+        if (_firestormSettingsApplied)
+        {
+            _maxPlayers.Value = ClampNumeric(_maxPlayers, _maxPlayersBeforeFirestorm);
+            _firestormSettingsApplied = false;
+        }
+
+        _maxPlayers.Enabled = true;
     }
 
-    public void AddModeChoice(string mode)
-    {
-        if (!string.IsNullOrWhiteSpace(mode) && _modeChoices.Add(mode))
-            _modeCombo.Items.Add(new ModeChoiceItem(mode));
-    }
+    private static bool IsFirestormMode(string? mode) =>
+        string.Equals(mode?.Trim(), "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode?.Trim(), "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode?.Trim(), "DakarSolo0", StringComparison.OrdinalIgnoreCase);
 
     public void UpdateMapHint()
     {
-        if (_mapHint is null || _mapCombo is null)
+        if (_mapHint is null)
             return;
 
         var value = MapText;
@@ -288,7 +245,7 @@ internal sealed class HostSettingsEditor
 
     public void UpdateModeHint()
     {
-        if (_modeHint is null || _modeCombo is null)
+        if (_modeHint is null)
             return;
 
         var value = ModeText;

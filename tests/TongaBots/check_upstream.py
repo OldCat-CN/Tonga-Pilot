@@ -1,5 +1,6 @@
 """Read-only verification that integration changes stay within parameter hooks and call adapters."""
 from pathlib import Path
+import difflib
 
 ROOT = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
 BASE = ROOT.parent / "Tonga-Bots-base"
@@ -17,7 +18,11 @@ def same(relative, changes=(), remove=()):
     for current, original in changes:
         assert current in text, (relative, current)
         text = text.replace(current, original)
-    assert text == read(BASE / relative), f"Unexpected algorithm changes in {relative}"
+    expected = read(BASE / relative)
+    if text != expected:
+        print("".join(difflib.unified_diff(expected.splitlines(True), text.splitlines(True),
+                                           fromfile=str(BASE / relative), tofile=str(ROOT / relative))))
+    assert text == expected, f"Unexpected algorithm changes in {relative}"
 
 
 for file in ("Server/Movement/Navigator.lua", "Server/Combat/Perception.lua"):
@@ -28,10 +33,68 @@ assert not (ROOT.parents[1] / "scripts/vendor-bots.py").exists()
 manager = read(ROOT / "Server/BotManager.lua")
 start = manager.index("-- Manual room controls override only this level")
 end = manager.index("-- How much leaving now", start)
+trim_start = manager.index("trimFirestormPlayers = function()")
+trim_end = manager.index("\n-- Room for humans (Config.BotsMakeRoomForHumans)", trim_start) + 1
 same("Server/BotManager.lua", (
     ("Behavior.For(bot.player.teamId).respawn", "Config.RespawnDelay"),
     ("Behavior.For(bot.player.teamId).giveup", "Config.GiveUpSeconds"),
-), ("local Behavior = require('Behavior')\n", manager[start:end]))
+    (
+        "local FIRESTORM_PLAYER_LIMIT = 60\n"
+        "local function isFirestormMode()\n"
+        "    local mode = tostring(Game:GetGameMode())\n"
+        "    return mode == 'DakarSquad0' or mode == 'DakarDuo0' or mode == 'DakarSolo0'\n"
+        "end\n\n",
+        "",
+    ),
+    (
+        "local function modePlayerCount()\n"
+        "    if isFirestormMode() then\n"
+        "        return FIRESTORM_PLAYER_LIMIT, 'Firestorm'\n"
+        "    end\n",
+        "local function modePlayerCount()\n",
+    ),
+    (
+        "local function resolveAutoBotCount()\n"
+        "    if isFirestormMode() then\n"
+        "        autoBotCount = math.min(FIRESTORM_PLAYER_LIMIT, Config.MaxBots)\n"
+        "        return \"Firestorm total player target 60\"\n"
+        "    end\n"
+        "    local wanted = tonumber(Config.AutoBotCount) -- (nil: \"auto\")\n",
+        "local function resolveAutoBotCount()\n    local wanted = tonumber(Config.AutoBotCount) -- (nil: \"auto\")\n",
+    ),
+    (
+        "    local includeHumans = Config.BotsMakeRoomForHumans or isFirestormMode()\n"
+        "    local target = math.min(autoBotCount - (includeHumans and humans[1] + humans[2] or 0), Config.MaxBots)\n",
+        "    local target = math.min(autoBotCount - (Config.BotsMakeRoomForHumans and humans[1] + humans[2] or 0), Config.MaxBots)\n",
+    ),
+    (
+        "    if (Config.BotsMakeRoomForHumans or isFirestormMode()) and autoBotsAdded and autoBotCount > 0 then\n",
+        "    if Config.BotsMakeRoomForHumans and autoBotsAdded and autoBotCount > 0 then\n",
+    ),
+    (
+        "        local firestorm = isFirestormMode()\n"
+        "        local botLimit = firestorm and math.min(Config.MaxBots, FIRESTORM_PLAYER_LIMIT) or Config.MaxBots\n"
+        "        if #bots >= botLimit or (firestorm and #PlayerManager:GetPlayers() >= FIRESTORM_PLAYER_LIMIT) then\n"
+        "            Log.Warn(string.format(\"MaxBots (%d) reached\", botLimit))\n"
+        "            break\n"
+        "        end\n",
+        "        if #bots >= Config.MaxBots then\n"
+        "            Log.Warn(string.format(\"MaxBots (%d) reached\", Config.MaxBots))\n"
+        "            break\n"
+        "        end\n",
+    ),
+    (
+        "    if isFirestormMode() and trimFirestormPlayers then\n"
+        "        trimFirestormPlayers()\n"
+        "    end\n",
+        "",
+    ),
+), (
+    "local Behavior = require('Behavior')\n",
+    "local trimFirestormPlayers\n\n",
+    manager[trim_start:trim_end],
+    manager[start:end],
+))
 
 spawner = read(ROOT / "Server/BotSpawner.lua")
 start = spawner.index("    local anti = Behavior.For(player.teamId).antitank")

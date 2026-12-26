@@ -109,8 +109,7 @@ internal sealed class OnlineRoomPage : AppPage
             return;
 
         _languageDirty = false;
-        _editor.SelectMapValue(selection.Map);
-        _editor.SelectModeValue(selection.Mode);
+        _editor.SelectModeAndMap(selection.Mode, selection.Map);
     }
 
     public override void RefreshLanguage()

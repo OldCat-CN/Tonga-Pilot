@@ -1,10 +1,11 @@
 local no = function() end
-local function makeManager(team1Humans, team2Humans, source)
+local function makeManager(team1Humans, team2Humans, source, mode)
     local config = assert(loadstring(sources.Config, "Config"))()
     config.SummaryPeriod = math.huge
     local clock = { now = 0, TickRate = function() return 30 end }
     function clock.Advance(dt) clock.now += dt end
     local players, nextId = {}, 0
+    local gameMode = mode or "Conquest0"
     local function addHuman(team)
         nextId += 1
         table.insert(players, { id = nextId, name = "Human-" .. nextId, teamId = team, squadId = 0,
@@ -43,18 +44,18 @@ local function makeManager(team1Humans, team2Humans, source)
     local stubs = {
         Behavior = { For = function() return { respawn = config.RespawnDelay, giveup = config.GiveUpSeconds } end },
         Clock = clock,
-        Perf = { Start = no, Stop = no },
-        Governor = { FarThinkEvery = function() return 1 end, Update = no },
+        Perf = { Start = no, Stop = no, Reset = no },
+        Governor = { FarThinkEvery = function() return 1 end, Update = no, Reset = no },
         Perception = { Snapshot = function() return {} end, Find = no, Downed = no },
-        Heat = { Update = no }, NavMapExport = { Update = no },
-        LocalNav = { UpdateAliveGrid = no }, ShotTracer = { Update = no },
-        Log = { Warn = no, Limited = no, Notice = no, Info = no },
+        Heat = { Update = no, Reset = no }, NavMapExport = { Update = no, Reset = no },
+        LocalNav = { UpdateAliveGrid = no }, ShotTracer = { Update = no, Reset = no },
+        Log = { Warn = no, Limited = no, Notice = no, Info = no, ResetLimits = no },
         Stats = { Add = no, Reset = no },
         PlaneRecorder = { Reset = no }, AntiTank = { Reset = no },
         BotSpawner = {}, Mcoms = { Teams = function() return 1 end },
         Bot = { new = function(player)
             return { player = player, name = player.name, Soldier = function() return {} end,
-                Update = no, IsCalm = no,
+                Update = no, IsCalm = no, ForgetLevel = no,
                 IsValid = function(self) return self.player.isValid end }
         end },
         BotNames = { Generate = function() botNames += 1; return "Bot-" .. botNames end },
@@ -64,7 +65,7 @@ local function makeManager(team1Humans, team2Humans, source)
     }
     local host = setmetatable({
         Config = config,
-        Game = { GetGameMode = function() return "Conquest0" end },
+        Game = { GetGameMode = function() return gameMode end },
         PlayerManager = playerManager,
         require = function(path)
             if path == "../Shared/Config" then return config end
@@ -73,7 +74,7 @@ local function makeManager(team1Humans, team2Humans, source)
         end,
     }, { __index = getfenv() })
     local botManager = setfenv(assert(loadstring(source or sources["BotManager"], "BotManager")), host)()
-    return botManager, playerManager, addHuman, config, stubs, clock
+    return botManager, playerManager, addHuman, config, stubs, clock, function(value) gameMode = value end
 end
 
 local function settle(manager, players, first, second)
@@ -108,6 +109,37 @@ local function runAutomatic(source)
 end
 assert(runAutomatic() == runAutomatic(sources.UpstreamManager))
 print("PASS 120 automatic refill, human-join and upstream add ticks match the original manager")
+
+for _, mode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
+    local firestorm, firestormPlayers, firestormAddHuman, firestormConfig = makeManager(2, 1, nil, mode)
+    firestormConfig.AutoBotCount, firestormConfig.AutoBotDelay, firestormConfig.BotsMakeRoomForHumans = 99, 0, false
+    firestorm.ApplyAutoBotCount()
+    settle(firestorm, firestormPlayers, 30, 30)
+    assert(#firestormPlayers:GetPlayers() == 60, mode .. " did not maintain 60 total players")
+    firestormAddHuman(1)
+    settle(firestorm, firestormPlayers, 30, 30)
+    assert(#firestormPlayers:GetPlayers() == 60, mode .. " did not make room for an arriving human")
+end
+print("PASS Firestorm automatic population targets 60 total players across all runtime variants")
+
+for _, firestormMode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
+    local firestormOverflow, overflowPlayers, overflowAddHuman, overflowConfig, _, _, setOverflowMode =
+        makeManager(2, 2, nil, "Conquest0")
+    assert(firestormOverflow.Add(30, 1) == 30 and firestormOverflow.Add(30, 2) == 30)
+    assert(#overflowPlayers:GetPlayers() == 64, "overflow fixture did not start with 64 players")
+    setOverflowMode(firestormMode)
+    overflowConfig.AutoBotCount, overflowConfig.AutoBotDelay, overflowConfig.BotsMakeRoomForHumans = 99, 0, false
+    firestormOverflow.OnLevelLoaded()
+    assert(#overflowPlayers:GetPlayers() == 60, firestormMode .. " level load did not remove excess bots")
+    settle(firestormOverflow, overflowPlayers, 30, 30)
+    assert(#firestormOverflow.GetBots() == 56, firestormMode .. " should retain 56 bots with four humans")
+    assert(firestormOverflow.Add(1, 1) == 0, firestormMode .. " allowed a bot past the total player cap")
+    overflowAddHuman(1)
+    settle(firestormOverflow, overflowPlayers, 30, 30)
+    assert(#overflowPlayers:GetPlayers() == 60, firestormMode .. " exceeded 60 after another human joined")
+end
+print("PASS Firestorm trims a 64-player start to 60 with balanced teams and maintains the cap after joins")
+
 local manager, players = makeManager(0, 0)
 assert(manager.Add(6, 1) == 6 and manager.Add(4, 2) == 4)
 local removed, first, second = manager.RemoveCount(3, 0)

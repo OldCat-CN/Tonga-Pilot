@@ -34,7 +34,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly TongaApiClient _api;
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _runtimeGate = new(1, 1);
-    private readonly MapModeOptions _mapOptions = new();
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
     private readonly JoinedRoomSession _joinedRoom = new();
@@ -995,6 +994,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             VerifyLauncherUpdateCardStableCheckLayout();
             await VerifyLanHostAdapterStatusAsync();
             VerifyRoomControlActions();
+            VerifyModeMapSelection();
             VerifyLanRoomDetailPage();
             VerifyServerListColumnLayout();
             VerifyOnlineServersToolbar();
@@ -1024,6 +1024,60 @@ public sealed partial class MainForm : Form, ILauncherHost
         {
             if (!IsDisposed)
                 Close();
+        }
+    }
+
+    private static void VerifyModeMapSelection()
+    {
+        var language = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            foreach (var code in new[] { LauncherLocalization.SimplifiedChinese, LauncherLocalization.English })
+            {
+                LauncherLocalization.SetLanguage(code);
+                VerifyModeMapLayout();
+            }
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(language);
+        }
+    }
+
+    private static void VerifyModeMapLayout()
+    {
+        var selector = new ModeMapSelector();
+        using var panel = selector.ModeControl;
+        using var maps = selector.MapControl;
+        var groups = (HudComboBox)panel.GetControlFromPosition(0, 0)!;
+        var variants = (HudComboBox)panel.GetControlFromPosition(1, 0)!;
+        panel.AutoSize = false;
+        panel.Font = UiTheme.BodyFont;
+        panel.Size = new Size(396 * panel.DeviceDpi / 96, 48 * panel.DeviceDpi / 96);
+        selector.Select("DakarSolo0", "MP_Arras");
+        if (selector.Mode != "DakarSolo0" || selector.Map != "Dakar/Levels/DK_Norway/DK_Norway")
+            throw new InvalidOperationException("Restoring Firestorm must preserve the selected team size.");
+
+        for (var i = 0; i < BattlefieldModeCatalog.Groups.Count; i++)
+        {
+            groups.SelectedIndex = i;
+            var modes = BattlefieldModeCatalog.Groups[i].Modes;
+            if (variants.Items.Count != modes.Count || variants.Visible != (modes.Count > 1))
+                throw new InvalidOperationException("Incorrect room mode variants.");
+            panel.PerformLayout();
+            if (groups.Width < groups.RequiredItemWidth() ||
+                (variants.Visible && (groups.Top != variants.Top || groups.Right >= variants.Left ||
+                    variants.Width < variants.RequiredItemWidth() || variants.Right > panel.Width)) ||
+                (!variants.Visible && groups.Right + groups.Margin.Right != panel.Width))
+                throw new InvalidOperationException($"Incorrect mode layout for {modes[0].ModeId}.");
+            for (var j = 0; j < modes.Count; j++)
+            {
+                variants.SelectedIndex = j;
+                var expected = BattlefieldModeCatalog.MapsForMode(modes[j].ModeId);
+                if (selector.Mode != modes[j].ModeId || !BattlefieldModeCatalog.IsCompatible(selector.Map, selector.Mode) ||
+                    !maps.Items.Cast<MapChoiceItem>().Select(item => item.Value).SequenceEqual(expected.Select(m => m.LevelPath)))
+                    throw new InvalidOperationException($"Incorrect map choices for {modes[j].ModeId}.");
+            }
         }
     }
 
@@ -1833,7 +1887,6 @@ public sealed partial class MainForm : Form, ILauncherHost
     bool ILauncherHost.IsRconAuthenticated => _rcon?.IsAuthenticated == true;
     bool ILauncherHost.RuntimeSupportsLanMode => LanRuntimeMode.RuntimeSupportsLan(_runtimeDllPath);
     Control ILauncherHost.UiRoot => this;
-    MapModeOptions ILauncherHost.MapOptions => _mapOptions;
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
     JoinedRoomSession ILauncherHost.JoinedRoom => _joinedRoom;

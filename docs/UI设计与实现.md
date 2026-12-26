@@ -30,7 +30,7 @@
 ## 4. 页面标题与导航
 
 - 每个页面保留旧头部：左侧页面标题（`TongaPageTitle`），其右侧（或下方）显示青蓝等宽技术标记 `TechMarker`（来自 `LocalizedViewModelBase`）；旧实现中有技术标记的页面继续显示：主菜单 `// COMMAND DECK`、在线房间设置 `// ONLINE ROOM SETUP`、在线房间详情 `// ONLINE ROOM DETAIL`、房间控制台 `// ROOM CONSOLE`、局域网房间设置 `// LAN ROOM SETUP`、局域网房间详情 `// LAN ROOM DETAIL`、局域网房间控制 `// LAN ROOM CONTROL`、地图轮换 `// MAP ROTATION`、帮助 `// PLAYER GUIDE`。启动页的技术标记在 Hero 内（见下）。其他页面保持只有标题+副标题。
-- 解锁后没有侧边栏：进入主菜单，通过 2×2 命令甲板和右侧「更多工具」卡进入功能页；在线/局域网流程、房间控制页的工具入口和顶部上下文命令进入相应页面。所有导航仍经 `ShellViewModel.NavigateAsync` 与 `LauncherAccessPolicy`。
+- 解锁后没有侧边栏：进入主菜单，通过「在线对战 / 局域网对战」双战区和右侧「更多工具」卡进入功能页；在线/局域网流程、房间控制页的工具入口和顶部上下文命令进入相应页面。所有导航仍经 `ShellViewModel.NavigateAsync` 与 `LauncherAccessPolicy`。
 - 页面内容根边距统一使用 `TongaPagePadding`（28,18,28,22）；控制台/列表/帮助/启动页使用 `TongaPagePaddingFooter`（28,18,28,20）。这保留了旧外壳的 6px 外圈留白并进一步避开 WinUI HUD 背景外框，左右均不少于 28 逻辑像素；内容使用全宽而不是居中窄版设置页。共享 `Controls/WrapPanel` 供启动页操作行及在线/局域网房间控制的按钮行在最小窗口宽度下自动换行，不挤压或裁掉按钮。
 
 ## 5. 启动页（左自适应 / 右固定 460 HUD 双栏）
@@ -57,7 +57,11 @@
 ## 6. 主菜单（原 COMMAND DECK）
 
 - 标题行「主菜单」+ `// COMMAND DECK` 技术标记；下方为原说明「选择对战方式。在线模式使用 TONGA 服务，局域网模式通过本地网络发现房间。」。
-- 下方 `70*` / `30*` 两列：左侧 2×2 命令甲板，每个单元格是软 HUD 卡（外边距 5、内边距 12,11,12,9），内含一个高度 72 的大号主按钮（Bahnschrift 22、左对齐、`AccentButtonStyle`、拉伸到单元格宽度）和下方弱化色说明。顺序严格为：上行「创建在线对战」「创建局域网对战」，下行「加入在线对战」「浏览局域网对战」。
+- 下方 `70*` / `30*` 两列：左侧是「双战区 / Dual Theaters」甲板。它按联机方式分为在线（青色）与局域网（薄荷绿）两栏，宽度 `1.19*` / `1*`、列距 14、最小高度 620，撑满右侧工具栏的整列高度；右侧栏保持原结构。两栏均使用 `TongaTheaterFrame`（切角 18、1px 主题描边、共享 HUD 角标/侧边强调线）、纵向三段式布局与带低透明巨大 `ONLINE` / `LOCAL` 水印的背景：在线面 `TongaTheaterOnlineFaceBrush`（`#061D2A → #041620 → #020E17`），LAN 面 `TongaTheaterLanFaceBrush`（`#061B25 → #04151D → #020D15`）。
+- 每个战区顶部是 `01 // ONLINE THEATER` / `02 // LAN THEATER` 技术标记与简短网络标签，紧接 44 / 39px 的「在线对战」/「局域网对战」Bahnschrift SemiBold 标题、`TongaSecondary` 说明和左侧地球 / 节点网络轨道插画（108 / 98 的矢量 `Viewbox` 与低透明同心环）；右上角另有 `TONGA // LINK 01` / `LOCAL // LINK 02` 微标记。新增的区块标题、说明挂在 `MainMenuViewModel` 的本地化属性上（`OnlineTheaterTitle`、`OnlineTheaterDescription`、`LanTheaterTitle`、`LanTheaterDescription`）；其余 HUD 技术标记为固定英文。
+- 动作按「先创建、后加入 / 浏览」排列并用整块可点的大按钮承载，不再出现“卡片里再套按钮”。在线区是「创建在线对战」「加入在线对战」，局域网区是「创建局域网对战」「浏览局域网对战」；顺序与原动作集合一致，仅从行优先改为按战区归组。主按钮使用 `TongaTheaterOnlinePrimaryButton` / `TongaTheaterLanPrimaryButton` 的亮青 / 亮薄荷渐变、深墨字 `#021820` 和 84px 最小高度；次按钮使用 `TongaTheaterOnlineSecondaryButton` / `TongaTheaterLanSecondaryButton` 的深色玻璃面 `TongaTheaterSecondaryFaceBrush`、主题描边与 76px 最小高度。四个按钮共用 `TongaTheaterActionButtonTemplate`（`HudFrame` Cut=12；PointerOver 轻提亮、Pressed 压暗、Disabled 降透明，保留系统焦点框），内容包含线性图标、标题、说明与箭头，`AutomationProperties.Name` 绑定原动作标题。
+- 每个战区动作下方是 `NETWORK PROFILE // ONLINE ROUTE` / `LOCAL ROUTE` 三列技术参数条（在线：ENDPOINT TONGA SERVICE、DIRECTORY PUBLIC LIST、FLOW HOST / JOIN；LAN：BROADCAST LOCAL NETWORK、TRANSPORT UDP 42618、SCOPE PRIVATE SUBNET），底部固定 `TONGA // ONLINE DIRECTORY` / `LAN // UDP 42618` 行与 `COMMAND DECK // 01/02`。这些技术条在窄窗纵向堆叠时仍保持完整的三列。
+- 响应式：`MainMenuPage` 的 `SizeChanged` / `Loaded` 在可用宽度小于 1210 逻辑像素时将两个战区从左右两栏切为上下两行（在线在上、LAN 在下，页面根仍使用现有 `ScrollViewer` 纵向滚动），并把右侧工具栏改为顶部对齐的自然高度；正常宽度保持左右并排。该切换只调整布局属性，不改变导航、命令或按钮的可用性。
 - 右侧 `COMMAND // TOOLS` 工具栏卡（`#AA020A11`、内边距 14,16,14,14，拉伸为整列高度）：技术标记、分隔线、「更多工具」弱化标签、分隔线，以及 `Bot 行为`、`控制台`、`设置与诊断` 三个高 40 的左对齐 HUD 按钮（纵向排列，间距 8）。不再放房间控制台、地图轮换、服务器设置等不可直达入口。
 
 ## 7. 设置、帮助与功能页布局
@@ -91,5 +95,5 @@
 ## 10. 本地化与验证
 
 - 中文为源文案；Core `en-US*.json`（含新增 `en-US.ui.json`）提供英文。新增 HUD 标题、介绍、状态与页面标记均已纳入本地化；技术标记固定英文。
-- `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 风格/标题栏拖动区域、启动加载窗口创建与动画计时、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭；同时校验启动/设置/帮助和全部功能页根 Grid 的左右内边距至少 28 逻辑像素、底部帮助按钮使用无框 `TongaPlainButton` 模板、底栏左右内边距 28、帮助/语言同字号、语言下拉框高度不大于 28、所有标题栏按钮位于右侧 `ActionBar` 且使用白色无框 `TongaTopBarButton`、HUD CheckBox/RadioButton/Flyout/规则分类标签模板存在、`LanguageCombo` 是 `HudComboBox`。冒烟现在实际打开语言下拉并验证 `Popup.VerticalOffset >= ActualHeight - 0.5`、`Popup.IsOpen`、原 `ContentPresenter` 可见且内容等于当前选项；在弹出期间把 `SelectedIndex` 切到另一语言，关闭后等待 `Popup.IsOpen == false` 并校验索引、`ViewModel.SelectedLanguage` 与字段文本均更新；随后再次打开确认新选中值仍在原字段显示、再次关闭并切回原语言（覆盖 SplitClose 缺失导致卡住、ItemsSource 重置导致回退和字段空白三个回归）。另用 `LanHostViewModel.Host` 验证多变体模式 `HasModeVariants=true`、单变体模式显示占位符并恢复原模式/地图。验证未解锁时设置/帮助返回启动页、返回后按钮隐藏；开发过程中以真实窗口截图核对启动页、设置页、主菜单、中英文局域网房间设置与规则页、底栏、HUD 复选框、启动方式弹层、ComboBox 弹出窗口、阻塞进度弹窗和加载窗口，确认紧凑宽度、原字段值显示、模式占位符和进度轨道可见。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。
-- 离线测试 **91 项**（Core 81 + Application 10）继续覆盖门禁、会话、更新与数据兼容；新增 `ApplicationUpdateNotesFollowLanguage` 验证缓存清单切换中英文时 `NotesText` 立即跟随且不回退提示；既有 API 测试补充 `GetServerPageAsync(1)` 的页数据/分页元数据验证。应用层回归继续验证人机插件顶部按钮随安装状态和语言切换，以及导航历史 Start/MainMenu 返回、跳过失效历史等行为。HUD/目录加载改动不改协议或业务语义。
+- `--ui-smoke-test` 仍隔离临时 `AppPaths`，真实验证 WinUI 窗口、HUD 风格/标题栏拖动区域、启动加载窗口创建与动画计时、启动/设置/帮助页面与语言切换、草稿保持、全部 13 个功能页视图（不导航、不解锁）XAML 构造、固定深色 HUD 及正常关闭；同时校验启动/设置/帮助和全部功能页根 Grid 的左右内边距至少 28 逻辑像素、主菜单双战区的 `OnlineTheaterFrame`/`LanTheaterFrame` 与四个动作 `Button` 存在、底部帮助按钮使用无框 `TongaPlainButton` 模板、底栏左右内边距 28、帮助/语言同字号、语言下拉框高度不大于 28、所有标题栏按钮位于右侧 `ActionBar` 且使用白色无框 `TongaTopBarButton`、HUD CheckBox/RadioButton/Flyout/规则分类标签模板存在、`LanguageCombo` 是 `HudComboBox`。冒烟现在实际打开语言下拉并验证 `Popup.VerticalOffset >= ActualHeight - 0.5`、`Popup.IsOpen`、原 `ContentPresenter` 可见且内容等于当前选项；在弹出期间把 `SelectedIndex` 切到另一语言，关闭后等待 `Popup.IsOpen == false` 并校验索引、`ViewModel.SelectedLanguage` 与字段文本均更新；随后再次打开确认新选中值仍在原字段显示、再次关闭并切回原语言（覆盖 SplitClose 缺失导致卡住、ItemsSource 重置导致回退和字段空白三个回归）。另用 `LanHostViewModel.Host` 验证多变体模式 `HasModeVariants=true`、单变体模式显示占位符并恢复原模式/地图。验证未解锁时设置/帮助返回启动页、返回后按钮隐藏；开发过程中以真实窗口截图核对启动页、设置页、主菜单、中英文局域网房间设置与规则页、底栏、HUD 复选框、启动方式弹层、ComboBox 弹出窗口、阻塞进度弹窗和加载窗口，确认紧凑宽度、原字段值显示、模式占位符和进度轨道可见。不再验证系统/浅色主题切换（界面已固定为旧 HUD 深色）。
+- 离线测试 **91 项**（Core 81 + Application 10）继续覆盖门禁、会话、更新与数据兼容；`LanguageSupport` 补充双战区主菜单新增中英文文案断言；`ApplicationUpdateNotesFollowLanguage` 验证缓存清单切换中英文时 `NotesText` 立即跟随且不回退提示；既有 API 测试补充 `GetServerPageAsync(1)` 的页数据/分页元数据验证。应用层回归继续验证人机插件顶部按钮随安装状态和语言切换，以及导航历史 Start/MainMenu 返回、跳过失效历史等行为。HUD/目录加载改动不改协议或业务语义。

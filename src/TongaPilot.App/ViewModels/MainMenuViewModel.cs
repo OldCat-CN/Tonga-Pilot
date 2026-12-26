@@ -27,6 +27,10 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
     public AsyncRelayCommand SettingsCommand { get; }
 
     public string Subtitle => T("选择对战方式。在线模式使用 TONGA 服务，局域网模式通过本地网络发现房间。");
+    public string OnlineTheaterTitle => T("在线对战");
+    public string OnlineTheaterDescription => T("通过 TONGA 服务创建或加入在线房间。");
+    public string LanTheaterTitle => T("局域网对战");
+    public string LanTheaterDescription => T("发现、创建或加入局域网房间。");
     public string CreateOnlineTitle => T("创建在线对战");
     public string CreateOnlineDescription => T("使用 TONGA 服务创建一间在线房间。");
     public string JoinOnlineTitle => T("加入在线对战");

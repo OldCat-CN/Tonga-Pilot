@@ -776,6 +776,11 @@ internal static partial class Program
             Check(LauncherLocalization.T("主菜单") == "Main Menu", "main-menu label was not translated");
             Check(LauncherLocalization.T("语言") == "Language", "language label was not translated");
             Check(LauncherLocalization.T("更多工具") == "More Tools", "tools heading was not translated");
+            Check(LauncherLocalization.T("在线对战") == "Online Match" &&
+                  LauncherLocalization.T("局域网对战") == "LAN Match" &&
+                  LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
+                  LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms.",
+                "dual-theater main-menu copy was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(
                       "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。") ==

@@ -579,6 +579,14 @@ public sealed partial class MainWindow : Window
                 if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot ||
                     featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28)
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (page.PageId == PageIds.MainMenu &&
+                    (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
+                     featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
+                     featureRoot.FindName("OnlineCreateButton") is not Button ||
+                     featureRoot.FindName("OnlineJoinButton") is not Button ||
+                     featureRoot.FindName("LanCreateButton") is not Button ||
+                     featureRoot.FindName("LanBrowseButton") is not Button))
+                    throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }

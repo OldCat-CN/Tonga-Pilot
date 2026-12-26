@@ -52,6 +52,46 @@
             <SolidColorBrush x:Key="TongaSelectionBackBrush" Color="#0B4151" />
             <SolidColorBrush x:Key="TongaSeparatorBrush" Color="#366E82" />
             <SolidColorBrush x:Key="TongaMutedFillBrush" Color="#1800E0F4" />
+            <!-- Dual-theater main menu: online stays in the HUD cyan family; LAN uses
+                 a restrained mint accent. Primary action faces are bright, so their
+                 text flips to dark ink to keep contrast well above the HUD norm. -->
+            <SolidColorBrush x:Key="TongaTheaterInkBrush" Color="#021820" />
+            <SolidColorBrush x:Key="TongaTheaterPrimaryDetailBrush" Color="#03212B" />
+            <SolidColorBrush x:Key="TongaTheaterOnlineAccentBrush" Color="#78F5FF" />
+            <SolidColorBrush x:Key="TongaTheaterLanAccentBrush" Color="#64EDD4" />
+            <SolidColorBrush x:Key="TongaTheaterOnlineStrokeBrush" Color="#753DCBE4" />
+            <SolidColorBrush x:Key="TongaTheaterLanStrokeBrush" Color="#5C54DDCA" />
+            <SolidColorBrush x:Key="TongaTheaterOnlinePrimaryStrokeBrush" Color="#F000E0F4" />
+            <SolidColorBrush x:Key="TongaTheaterLanPrimaryStrokeBrush" Color="#F064EDD4" />
+            <SolidColorBrush x:Key="TongaTheaterOnlineSecondaryStrokeBrush" Color="#5700E0F4" />
+            <SolidColorBrush x:Key="TongaTheaterLanSecondaryStrokeBrush" Color="#5764EDD4" />
+            <SolidColorBrush x:Key="TongaTheaterOnlineBadgeFillBrush" Color="#29CFE1" />
+            <SolidColorBrush x:Key="TongaTheaterLanBadgeFillBrush" Color="#4ADDC8" />
+            <SolidColorBrush x:Key="TongaTheaterBadgeBackdropBrush" Color="#071923" />
+            <LinearGradientBrush x:Key="TongaTheaterOnlineFaceBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#061D2A" Offset="0" />
+                <GradientStop Color="#041620" Offset="0.48" />
+                <GradientStop Color="#020E17" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="TongaTheaterLanFaceBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#061B25" Offset="0" />
+                <GradientStop Color="#04151D" Offset="0.48" />
+                <GradientStop Color="#020D15" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="TongaTheaterOnlinePrimaryBrush" StartPoint="0,0.25" EndPoint="1,0.75">
+                <GradientStop Color="#40E1F1" Offset="0" />
+                <GradientStop Color="#1AC6DB" Offset="0.48" />
+                <GradientStop Color="#0B9AB2" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="TongaTheaterLanPrimaryBrush" StartPoint="0,0.25" EndPoint="1,0.75">
+                <GradientStop Color="#6CEFD9" Offset="0" />
+                <GradientStop Color="#3FDAC4" Offset="0.48" />
+                <GradientStop Color="#1AA9A1" Offset="1" />
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="TongaTheaterSecondaryFaceBrush" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Color="#071D29" Offset="0" />
+                <GradientStop Color="#03111B" Offset="1" />
+            </LinearGradientBrush>
             <FontFamily x:Key="TongaBodyFontFamily">Microsoft YaHei UI</FontFamily>
             <FontFamily x:Key="TongaDisplayFontFamily">Bahnschrift</FontFamily>
             <FontFamily x:Key="TongaMonoFontFamily">Consolas</FontFamily>
@@ -282,6 +322,42 @@
                     </controls:HudFrame>
                 </Grid>
             </ControlTemplate>
+            <ControlTemplate x:Key="TongaTheaterActionButtonTemplate" TargetType="Button">
+                <Grid x:Name="ActionRoot" Background="Transparent">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="ActionStateOverlay.Opacity" Value="0.10" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="ActionRoot.Opacity" Value="0.86" />
+                                    <Setter Target="ActionStateOverlay.Opacity" Value="0.04" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="ActionRoot.Opacity" Value="0.42" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <controls:HudFrame x:Name="ActionBorder" Fill="{TemplateBinding Background}" Stroke="{TemplateBinding BorderBrush}"
+                                       StrokeThickness="{TemplateBinding BorderThickness}" Cut="12" ShowDecorations="False"
+                                       Padding="{TemplateBinding Padding}" HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+                        <Grid>
+                            <Border x:Name="ActionStateOverlay" Background="#FFFFFF" Opacity="0" IsHitTestVisible="False" />
+                            <ContentPresenter x:Name="ActionPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                              Foreground="{TemplateBinding Foreground}" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                              HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                        </Grid>
+                    </controls:HudFrame>
+                </Grid>
+            </ControlTemplate>
             <ControlTemplate x:Key="TongaPlainButtonTemplate" TargetType="Button">
                 <Grid Background="Transparent">
                     <ContentPresenter x:Name="PlainPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
@@ -324,6 +400,47 @@
                 <Setter Property="BorderBrush" Value="{StaticResource TongaAccentBorderBrush}" />
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="Template" Value="{StaticResource TongaAccentButtonTemplate}" />
+            </Style>
+            <Style x:Key="TongaTheaterActionButton" TargetType="Button" BasedOn="{StaticResource TongaButton}">
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+                <Setter Property="MinHeight" Value="76" />
+                <Setter Property="Padding" Value="17,12,15,12" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="UseSystemFocusVisuals" Value="True" />
+                <Setter Property="Template" Value="{StaticResource TongaTheaterActionButtonTemplate}" />
+            </Style>
+            <Style x:Key="TongaTheaterOnlinePrimaryButton" TargetType="Button" BasedOn="{StaticResource TongaTheaterActionButton}">
+                <Setter Property="Background" Value="{StaticResource TongaTheaterOnlinePrimaryBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource TongaTheaterOnlinePrimaryStrokeBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TongaTheaterInkBrush}" />
+                <Setter Property="MinHeight" Value="84" />
+            </Style>
+            <Style x:Key="TongaTheaterLanPrimaryButton" TargetType="Button" BasedOn="{StaticResource TongaTheaterActionButton}">
+                <Setter Property="Background" Value="{StaticResource TongaTheaterLanPrimaryBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource TongaTheaterLanPrimaryStrokeBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TongaTheaterInkBrush}" />
+                <Setter Property="MinHeight" Value="84" />
+            </Style>
+            <Style x:Key="TongaTheaterOnlineSecondaryButton" TargetType="Button" BasedOn="{StaticResource TongaTheaterActionButton}">
+                <Setter Property="Background" Value="{StaticResource TongaTheaterSecondaryFaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource TongaTheaterOnlineSecondaryStrokeBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
+            </Style>
+            <Style x:Key="TongaTheaterLanSecondaryButton" TargetType="Button" BasedOn="{StaticResource TongaTheaterActionButton}">
+                <Setter Property="Background" Value="{StaticResource TongaTheaterSecondaryFaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource TongaTheaterLanSecondaryStrokeBrush}" />
+                <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
+            </Style>
+            <Style x:Key="TongaTheaterFrame" TargetType="controls:HudFrame">
+                <Setter Property="StrokeThickness" Value="1" />
+                <Setter Property="Cut" Value="18" />
+                <Setter Property="ShowDecorations" Value="True" />
+                <Setter Property="Margin" Value="0" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Stretch" />
             </Style>
             <Style x:Key="TongaDangerButton" TargetType="Button" BasedOn="{StaticResource TongaButton}">
                 <Setter Property="Background" Value="{StaticResource TongaDangerSurfaceBrush}" />

@@ -178,7 +178,7 @@
 - 地区代码/名称由 `ServerRegionCatalog` 映射为本地化显示（如 `OC`→`大洋洲`、`Asia`→`亚洲`、`EU`→`欧洲`），列表副标题、详情和地区筛选统一使用该显示名；未知地区保留原值。英文模式使用对应英文地区名。
 - 0.29.0 起单击房间行（或选中后按 Enter）进入“在线房间详情”；列表底部不再提供内联详情、加入、旁观和复制链接按钮。`打开 TONGA 链接...` 留在工具栏；`复制链接`移到详情页右上。密码房间在详情页参战/观战时先输入密码，再加入确认。
 - 目录分页、去重和部分失败由 `TongaApiClient` 处理；手动刷新部分失败时提示，自动刷新只更新状态和日志。
-- 新目录的地图和模式通过 `MapModeOptions` 发布，不直接访问主机页控件；地图建议仅接受 BFV 地图目录中的精确关卡路径。
+- 服务器列表只展示返回的地图与模式。刷新目录时不会修改房间设置和地图轮换的选项。
 - 目录刷新和自动刷新优先原地更新行：显示顺序和房间 ID 不变时只改写变化的单元格；集合或顺序变化时重建列表，并在非筛选场景尽量保留顶部可见房间，避免 30 秒刷新把列表跳回顶部。
 - 列表使用 `HudRichListView`（继承 `HudListView`）和 `ServerListPainter` 自绘富行：行高 64 逻辑像素并随 DPI 缩放，行首 16:9 地图牌，主/次两行文字，状态徽标、玩家计数、延迟文字和 NAT 信号格；缓存 GDI 画刷/画笔、按 DPI 缓存地图牌，只在可见行绘制。自定义绘制覆盖 `OnDrawItem`/`OnDrawSubItem`，避免与 `UiTheme` 通用 OwnerDraw 重复绘制；保留原生 ListView 的选择、键盘、单击/Enter 详情入口、滚动和表头。
 - 在线延迟仅异步探测当前可见行，1 秒超时、同一主机 30 秒内复用结果；无结果或无响应显示 `—`，不附加“可能被防火墙/代理屏蔽”的界面提示。NAT 列映射：`0/1` 绿色三格、`2` 橙色两格、`3` 红色一格，其他值显示 `—`；不发起本地 NAT 检测。
@@ -205,7 +205,8 @@
 - 0.17.0 起页面采用左右布局；0.17.1 起调整为左侧约 54%、右侧约 46%：左侧为房间参数、保存选项和主机操作，右侧直接嵌入可复用的 `ServerSettingsPanel`，在线房间设置页不需要跳转即可调整服务器规则。页面窄于最小宽度时由左侧卡片和规则面板各自滚动；右侧规则面板的分类按钮在窄宽度下使用更紧凑的按钮宽度。
 - 参数：服务器名称、加入密码、地图、模式、最大玩家数、兵力值、回合时间、刷新率、禁用准备阶段、主持者观战、UseProxy、创建前保存为房间默认设置。`Tonga.cfg` 的 `preround` 语义仅保留在兼容解析中；启动器实际主机默认值来自 `profiles/room.json`，兵力值/回合时间来自 `profiles/server-settings.json`。缺少房间名称时，启动器生成 `TongaPilot` + 四位随机数字并写回房间 profile；`禁用准备阶段` 随房间保存且默认启用；刷新率默认值为 60，使用固定下拉选项 30 / 60 / 144 Hz（单位 Hz），不支持的历史值按旧 0/1/2 索引或最接近的允许值显示并在读取后写回允许值；旧 schema 1 房间 profile 中仍为旧默认值 1 的刷新率会在加载时一次性升级为 60。
 - 兵力值范围为 0–300%，回合时限范围为 0–500%，均使用 10% 吸附滑块，兵力值 0 显示“无限制”。刷新率固定为 30、60、144 Hz。
-- 地图/模式改为纯下拉选择（`DropDownList`），并遵循先模式后地图的优先级。模式列表由 `BattlefieldModeCatalog` 按随附 `Tonga.dll` 的 BFV 资源表维护，包含常规模式、Frontlines/Rush/Final Stand 变体和 `DakarDuo0`、`DakarSolo0`、`DakarSquad0` 三个 Firestorm 模式；没有出现在资源表中的模式不会被目录建议动态加入。模式确定后，地图下拉框只重建为该模式支持的精确关卡路径，包含 22 个常规/阵营变体和 `Dakar/Levels/DK_Norway/DK_Norway` Firestorm 关卡。地图显示游戏内中文/英文名称，并提示将发送的内部值。战地一的亚眠、每周体验变体和其他未列入 BFV 资源表的关卡不会进入地图选项。读取旧配置时已知别名对应到正式路径，不兼容的地图回退到当前模式的首个关卡。不支持文本输入、自动补全或自定义文本。内部值始终来自选中项，不从已本地化的显示文本反查。语言切换后按选中项内部值重新选择并重绘显示名；同一处理用于在线房间、局域网房间、房间控制台和地图轮换页。
+- 在线和局域网的开房页、房间控制台、地图轮换共用 `ModeMapSelector`。主列表按“大规模行动、前哨、前线、抢攻、突破模式、突袭、团队死斗、小队征服、征服、火线风暴”排列。存在多种玩法时才显示第二个下拉框。前线按本体的 32 人和 64 人规格标注，火线风暴保留单人、双人和小队选择。大规模行动按单个阶段开局。
+- 每次确定具体模式后，仅列出该模式支持的地图。保留兼容地图，否则选中首个可用关卡。选项保存精确路径和模式标识。恢复旧配置和切换语言时，先恢复具体模式再恢复地图，未知模式回退到征服。专用阿拉斯路径标注“大规模行动”，美军阵营变体标注“美军”。
 - 操作保留 `创建在线对战` 和 `保存为房间默认设置`，运行中更新与重启统一在开服后的房间控制页执行。左侧兵力值与回合时限是创建阶段唯一输入，右侧规则面板隐藏这两项。
 - 创建前确认，需要时进入运行时流程，发送创建请求后进入房间控制台。
 - `updateserver` 只发送名称、最大玩家数、兵力值、回合时间、禁用准备阶段和密码；不发送地图、模式、刷新率、旁观或 UseProxy。
@@ -261,7 +262,7 @@
 - 地图/模式为固定下拉列表，不再支持文本输入。先选模式，再从该模式的兼容地图中选择关卡；只有 BFV 地图目录中的精确路径和已核对的模式可以加入选择器。初始值来自当前房主会话，其次启动器房间 profile。
 - 回合数 1–50；`添加一行` 追加 `地图;模式;回合数`；多行编辑框支持直接编辑。
 - 预览使用与服务器列表相同的 `MapThumbnailCache` 内嵌 BFV 缩略图绘制“下一张地图”卡片（大缩略图、地图名、模式、回合数和内部路径）以及“轮转队列”卡片（序号、缩略图、地图名、模式、回合数）；缺失地图使用占位牌。预览在文本变化约 180 ms 后刷新。
-- `发送轮换` 使用 `RotationText` 校验，忽略空行，要求每行恰好三个字段、地图/模式非空、回合数为正整数；格式无效时预览显示具体行号的占位提示。
+- 轮换预览与发送都用 `RotationText` 忽略空行，检查三列格式、关卡完整路径、模式兼容性和正整数回合数。错误提示保留原始行号，任一行无效时整条轮换都不会发送。
 - 失败提示具体行号；发送前确认条目数；发送 `maprotation`，成功/失败更新状态。
 - 不实现运行时轮换自动回填、单行删除/拖动排序或结构化轮换管理器。
 
@@ -372,7 +373,7 @@
 | [MainForm.Settings.cs](../src/TongaPilot.App/MainForm.Settings.cs) | 设置字段、启动器更新仓库/自动检查、语言选择、DLL 哈希缓存、诊断、路径/日志打开 |
 | [AppPage.cs](../src/TongaPilot.App/AppPage.cs)、[AppPageRegistry.cs](../src/TongaPilot.App/AppPageRegistry.cs)、[PageCatalog.cs](../src/TongaPilot.App/PageCatalog.cs) | 页面契约、生命周期/注册表、页面组装 |
 | [ILauncherHost.cs](../src/TongaPilot.App/ILauncherHost.cs)、[PageIds.cs](../src/TongaPilot.App/PageIds.cs)、[PageContracts.cs](../src/TongaPilot.App/PageContracts.cs) | 页面共享接口、页面 id、链接/目录契约 |
-| [MapModeOptions.cs](../src/TongaPilot.App/MapModeOptions.cs)、[DirectoryStatus.cs](../src/TongaPilot.App/DirectoryStatus.cs) | 在线/LAN 中立的地图模式建议和目录状态 |
+| [ModeMapSelector.cs](../src/TongaPilot.App/ModeMapSelector.cs)、[DirectoryStatus.cs](../src/TongaPilot.App/DirectoryStatus.cs) | 共享的模式与地图选择器和目录状态 |
 | [MainMenuPage.cs](../src/TongaPilot.App/Pages/MainMenuPage.cs) | 主菜单命令甲板和工具栏 |
 | [OnlineServersPage.cs](../src/TongaPilot.App/Pages/Online/OnlineServersPage.cs) | 在线列表、目录、筛选、单击进入详情、链接、自动刷新 |
 | [OnlineRoomDetailPage.cs](../src/TongaPilot.App/Pages/Online/OnlineRoomDetailPage.cs)、[OnlineRoomDetailContext.cs](../src/TongaPilot.App/OnlineRoomDetailContext.cs) | 只读在线房间详情、公共规则/玩家名单、参战/观战与退出状态 |

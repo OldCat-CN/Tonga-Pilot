@@ -42,7 +42,23 @@
 - 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
 - 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。
 - 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。回复仅保存在内存中，不记录完整负载。启动器的规则请求只发送 49 个选定的 `GameSettings.*` 键，未知导入行仅供导出。随附运行时将它们写入已有节点，并通过 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类返回 49 项。旧分组保留用于显示，不能补足严格确认。房间创建和“开始下一回合”共用 `HostStartSequence`，先捕获、校验和保存快照，再随 `server` 请求发送。运行时在服务器初始批次导出前应用快照。随后 `serversettings` 更新与核对同一份规则，等待新的完整 `mainsettings`。默认等待 10 秒，缺失、不同值、超时和断线都不能通过确认。开图后失败会保留房间控制并说明请求已经发送，不自动撤销设置。
-- 房间模式和地图使用 `BattlefieldModeCatalog` 的固定目录。目录从随附 `Tonga.dll` 的 BFV 模式字符串核对出 17 个标识，包括 `Conquest0`、`Breakthrough0`、`Rush0`、`RushLarge0`、`Frontlines0`、`FrontlinesMedium0`、`FinalStand0`、`FinalStandAlone0`、`Domination0`、`TeamDeathMatch0`、`SquadConquest0`、`SquadConquestTMNT0`、`Outpost0`、`Airborne0` 以及 `DakarDuo0`/`DakarSolo0`/`DakarSquad0`。没有 `GrandOperations0` 字符串。启动器先确定模式，再使用模式的关卡白名单筛选地图，不能把任意地图与任意模式组合发送给运行时。
+- 房间及地图轮换共用 [BattlefieldModeCatalog](../src/TongaPilot.Core/BattlefieldModeCatalog.cs)。按游戏数据版本 3635338 的 `Gameplay/MP/GameModeConfig` 和各关卡 `description` 中 `LevelDescriptionInclusionCategory` 的 `GameMode` 列表，核对启动器支持的 24 条关卡路径与 17 个模式标识，共 151 个组合。两个阵营版本分别计数。仅出现于模式总表的名称、每周活动的轮换子集和 `OverallGameMode` 分类均不能单独证明某个组合可用。
+- `GrandOperation` 是上层分类。六份行动配置里的 `OperationsBattle` 逐日指定关卡和具体模式。启动器按单局选择空降、最终之战或最终孤战，其他阶段的征服、突破模式、前线和突袭从各自分类进入。不开启自动多日流程，也不发送 `GrandOperations0`。汉努行动专用阿拉斯使用 `MP_GOps_Chapter2_Arras`，普通阿拉斯不能代替它。
+- 玩法名称取模式 `NameSID` 对应的 `Localization/fs_cn_loc` 和 `fs_us_loc` 文本，地图名取关卡的 `LevelDescription.Name`。同名的前线按配置人数区分。普罗旺斯关卡额外声明的 `Conquest1` 没有对应的随附运行时模式条目，选择器使用 `Conquest0`。
+
+| 分类 | 具体模式与支持的关卡路径数 |
+| --- | --- |
+| 大规模行动 | 空降 `Airborne0` 7，最终之战 `FinalStand0` 6，最终孤战 `FinalStandAlone0` 4 |
+| 前哨 | `Outpost0` 7 |
+| 前线 | 32 人 `FrontlinesMedium0` 11，64 人 `Frontlines0` 3 |
+| 抢攻 | `Domination0` 16 |
+| 突破模式 | `Breakthrough0` 21 |
+| 突袭 | `Rush0` 9，突袭模式（大型）`RushLarge0` 1 |
+| 团队死斗 | `TeamDeathMatch0` 22 |
+| 小队征服 | `SquadConquest0` 17，小队征服锦标赛 `SquadConquestTMNT0` 3 |
+| 征服 | `Conquest0` 21 |
+| 火线风暴 | `DakarSolo0`、`DakarDuo0`、`DakarSquad0` 各 1，均为半岛 `DK_Norway` |
+
 - 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 - 在线加入命令没有与 `client` 一一对应的成功回复。启动器显示“已发送加入请求”或“已发送观战请求”，保持本地会话用于退出和控制台导航，不据此宣称游戏已经连接。

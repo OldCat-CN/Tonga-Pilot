@@ -779,9 +779,12 @@ internal static partial class Program
                   LauncherLocalization.T("当前 Tonga.dll 尚未提供此设置字段；控件保留但暂不可用。") ==
                   "The current Tonga.dll does not expose this setting field yet; the control is disabled for now.",
                 "BFV server setting labels were not translated");
-            Check(LauncherLocalization.T("小队征服（锦标赛）") == "Squad Conquest (Tournament)",
-                "Squad Conquest tournament name was not translated");
-            Check(LauncherLocalization.T("最后一战") == "Final Stand", "Final Stand mode name was not translated");
+            Check(LauncherLocalization.T("大规模行动") == "Grand Operations" &&
+                  LauncherLocalization.T("突破模式") == "Breakthrough" &&
+                  LauncherLocalization.T("前哨") == "Outpost" &&
+                  LauncherLocalization.T("火线风暴") == "Firestorm" &&
+                  LauncherLocalization.T("最终之战") == "Final Stand",
+                "BFV visible mode names were not translated");
             Check(LauncherLocalization.T("游戏模式示例：Conquest0") == "Game mode example: Conquest0",
                 "mode example hint was not translated");
             Check(LauncherLocalization.T("服务器设置页仅房主可以进入；请先创建并主持在线或局域网房间。") ==
@@ -1909,10 +1912,11 @@ internal static partial class Program
             "Live/Pacific/Levels/MP/MP_TropicIslands/MP_TropicIslands",
             "Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
             "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea",
-            "Dakar/Levels/DK_Norway/DK_Norway"
+            "Dakar/Levels/DK_Norway/DK_Norway",
+            "WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras"
         };
 
-        Check(maps.Count == 23, "the selector should contain the BFV regular maps, faction swaps, and Firestorm");
+        Check(maps.Count == 24, "the selector should contain the BFV regular maps, faction swaps, and Firestorm");
         Check(maps.Select(map => map.LevelPath).Order(StringComparer.OrdinalIgnoreCase)
                   .SequenceEqual(expectedPaths.Order(StringComparer.OrdinalIgnoreCase)),
             "selectable map paths do not match the reviewed BFV catalog");
@@ -1934,7 +1938,7 @@ internal static partial class Program
               !BattlefieldMapCatalog.IsSelectablePath(
                   "WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") &&
               BattlefieldMapCatalog.TryGetChineseName("Dakar/Levels/DK_Norway/DK_Norway", out var firestormName) &&
-              firestormName == "哈沃伊",
+              firestormName == "半岛",
             "a BF1 or weekly-experience level became selectable, or Firestorm metadata is missing");
         // Map titles, matched by string ID in the game's fs_cn_loc and fs_us_loc tables.
         var titles = new Dictionary<string, (string Chinese, string English)>
@@ -1961,17 +1965,11 @@ internal static partial class Program
             ["MP_TropicIslands"] = ("太平洋风暴", "Pacific Storm"),
             ["MP_WakeIsland"] = ("威克岛", "Wake Island"),
             ["MP_SandAndSea"] = ("艾尔舒丹", "Al Sundan"),
-            ["DK_Norway"] = ("哈沃伊", "Halvoy")
+            ["DK_Norway"] = ("半岛", "Halvøy"),
+            ["MP_GOps_Chapter2_Arras"] = ("阿拉斯", "Arras")
         };
         foreach (var map in maps)
         {
-            var host = RconCommands.Server(new HostSettings { ServerName = "Test", Level = map.LevelPath });
-            var line = $"{map.LevelPath};Conquest0;1";
-            Check((string?)host["m_Level"] == map.LevelPath &&
-                  RotationText.TryNormalize(line, out var queue, out _) &&
-                  (string?)RconCommands.MapRotation(queue)["m_Value"] == line + "\n",
-                $"map path changed in a host or rotation command for {map.InternalId}");
-
             var title = titles[map.InternalId];
             Check(BattlefieldMapCatalog.TryGetChineseName(map.LevelPath, out var name) &&
                   name == title.Chinese && LauncherLocalization.EnglishTranslations[name] == title.English,
@@ -2002,27 +2000,82 @@ internal static partial class Program
             "Solomon Islands must use US and Japan");
 
         var modes = BattlefieldModeCatalog.SelectableModes;
-        var expectedModes = new[]
+        Check(BattlefieldModeCatalog.Groups.Select(g => g.ChineseName).SequenceEqual(new[]
+            {
+                "大规模行动", "前哨", "前线", "抢攻", "突破模式", "突袭", "团队死斗", "小队征服", "征服", "火线风暴"
+            }) && modes.Count == 17 && modes.Select(m => m.ModeId).Distinct().Count() == modes.Count,
+            "mode groups or concrete modes differ from the reviewed catalog");
+        Check(modes.All(m => LauncherLocalization.EnglishTranslations.ContainsKey(m.ChineseName)) &&
+              BattlefieldModeCatalog.DisplayName("FinalStand0") == "最终之战" &&
+              BattlefieldModeCatalog.DisplayName("FinalStandAlone0") == "最终孤战" &&
+              BattlefieldModeCatalog.DisplayName("DakarSolo0") == "火线风暴（单人）" &&
+              BattlefieldModeCatalog.DisplayName("DakarDuo0") == "火线风暴（双人）" &&
+              BattlefieldModeCatalog.DisplayName("DakarSquad0") == "火线风暴（小队）" &&
+              BattlefieldModeCatalog.DisplayName("RushLarge0") == "突袭模式（大型）" &&
+              BattlefieldModeCatalog.DisplayName("SquadConquestTMNT0") == "小队征服锦标赛",
+            "mode titles do not match the BFV localization tables");
+
+        // Read per level, independently of the launcher's mode-first representation.
+        var included = new Dictionary<string, string>
         {
-            "Conquest0", "Breakthrough0", "Rush0", "RushLarge0", "Frontlines0",
-            "FrontlinesMedium0", "FinalStand0", "FinalStandAlone0", "Domination0",
-            "TeamDeathMatch0", "SquadConquest0", "SquadConquestTMNT0", "Outpost0",
-            "Airborne0", "DakarDuo0", "DakarSolo0", "DakarSquad0"
+            ["MP_ArcticFjell"] = "Breakthrough0 Conquest0 Domination0 FinalStand0 FinalStandAlone0 SquadConquest0 TeamDeathMatch0",
+            ["MP_ArcticFjord"] = "Airborne0 Breakthrough0 Conquest0 Domination0 FrontlinesMedium0 Rush0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Arras"] = "Breakthrough0 Conquest0 Domination0 FinalStand0 FinalStandAlone0 Frontlines0 FrontlinesMedium0 Outpost0 SquadConquest0 SquadConquestTMNT0 TeamDeathMatch0",
+            ["MP_Devastation"] = "Breakthrough0 Conquest0 Domination0 FinalStand0 FinalStandAlone0 Frontlines0 FrontlinesMedium0 Rush0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Rotterdam"] = "Airborne0 Breakthrough0 Conquest0 Domination0 FrontlinesMedium0 Rush0 SquadConquest0 SquadConquestTMNT0 TeamDeathMatch0",
+            ["MP_Escaut"] = "Airborne0 Breakthrough0 Conquest0 Domination0 FrontlinesMedium0 Outpost0 Rush0 TeamDeathMatch0",
+            ["MP_Escaut_US"] = "Airborne0 Breakthrough0 Conquest0 Domination0 FrontlinesMedium0 Outpost0 Rush0 TeamDeathMatch0",
+            ["MP_Foxhunt"] = "Breakthrough0 Conquest0 Domination0 FinalStand0 FinalStandAlone0 FrontlinesMedium0 Outpost0 TeamDeathMatch0",
+            ["MP_Halfaya"] = "Airborne0 Breakthrough0 Conquest0 Domination0 FrontlinesMedium0 SquadConquest0 SquadConquestTMNT0 TeamDeathMatch0",
+            ["MP_Bunker"] = "Breakthrough0 Conquest0 Rush0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Libya"] = "Breakthrough0 Conquest0 Domination0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Norway"] = "Domination0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Provence"] = "Breakthrough0 Conquest0 Domination0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Hannut_US"] = "Airborne0 Breakthrough0 Conquest0 Domination0 TeamDeathMatch0",
+            ["MP_Hannut"] = "Airborne0 Breakthrough0 Conquest0 Domination0 TeamDeathMatch0",
+            ["MP_Crete"] = "Breakthrough0 Conquest0 Domination0 FinalStand0 FrontlinesMedium0 Outpost0 Rush0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Kalamas"] = "Breakthrough0 Conquest0 Domination0 Frontlines0 FrontlinesMedium0 SquadConquest0 TeamDeathMatch0",
+            ["MP_IwoJima"] = "Breakthrough0 Conquest0 Outpost0 SquadConquest0 TeamDeathMatch0",
+            ["MP_Jungle"] = "Breakthrough0 Conquest0 SquadConquest0 TeamDeathMatch0",
+            ["MP_TropicIslands"] = "Breakthrough0 Conquest0 Outpost0 SquadConquest0 TeamDeathMatch0",
+            ["MP_WakeIsland"] = "Breakthrough0 Conquest0 Rush0 SquadConquest0 TeamDeathMatch0",
+            ["MP_SandAndSea"] = "Breakthrough0 Conquest0 FrontlinesMedium0 SquadConquest0 TeamDeathMatch0",
+            ["DK_Norway"] = "DakarDuo0 DakarSolo0 DakarSquad0",
+            ["MP_GOps_Chapter2_Arras"] = "FinalStand0 Rush0 RushLarge0",
         };
-        Check(modes.Select(mode => mode.ModeId).SequenceEqual(expectedModes),
-            "BFV mode catalog does not match the runtime mode table");
-        Check(modes.All(mode => !string.IsNullOrWhiteSpace(mode.ChineseName) &&
-                               LauncherLocalization.EnglishTranslations.ContainsKey(mode.ChineseName)),
-            "a BFV mode is missing its Simplified Chinese or English display name");
-        Check(BattlefieldModeCatalog.IsCompatible(
-                  "Levels/MP/MP_Rotterdam/MP_Rotterdam", "Conquest0") &&
-              !BattlefieldModeCatalog.IsCompatible(
-                  "Levels/MP/MP_Rotterdam/MP_Rotterdam", "FinalStandAlone0") &&
-              BattlefieldModeCatalog.IsCompatible(
-                  "Dakar/Levels/DK_Norway/DK_Norway", "DakarSquad0") &&
-              !BattlefieldModeCatalog.IsCompatible(
-                  "Dakar/Levels/DK_Norway/DK_Norway", "Conquest0"),
-            "BFV mode and map compatibility rules are incorrect");
+
+        foreach (var map in maps)
+        {
+            var expected = included[map.InternalId].Split(' ');
+            Check(expected.All(BattlefieldModeCatalog.IsSelectableMode), $"missing mode for {map.InternalId}");
+            foreach (var mode in modes)
+            {
+                var supported = expected.Contains(mode.ModeId);
+                var line = $"{map.LevelPath};{mode.ModeId};1";
+                var accepted = RotationText.TryNormalize(line, out var queue, out _);
+                Check(BattlefieldModeCatalog.IsCompatible(map.LevelPath, mode.ModeId) == supported &&
+                      BattlefieldModeCatalog.MapsForMode(mode.ModeId).Contains(map) == supported &&
+                      accepted == supported,
+                    $"incorrect level inclusion for {map.InternalId} and {mode.ModeId}");
+                if (!supported)
+                    continue;
+
+                var host = RconCommands.Server(new HostSettings
+                {
+                    ServerName = "Test", Level = map.LevelPath, Mode = mode.ModeId
+                });
+                Check((string?)host["m_Level"] == map.LevelPath && (string?)host["m_Mode"] == mode.ModeId &&
+                      (string?)RconCommands.MapRotation(queue)["m_Value"] == line + "\n",
+                    $"host or rotation changed the selected pair for {map.InternalId} and {mode.ModeId}");
+            }
+        }
+
+        Check(BattlefieldModeCatalog.ResolveMap("DakarSolo0", "MP_Arras") == "Dakar/Levels/DK_Norway/DK_Norway" &&
+              BattlefieldModeCatalog.ResolveMap("Rush0", "MP_Narvik") == "Levels/MP/MP_ArcticFjord/MP_ArcticFjord" &&
+              BattlefieldModeCatalog.ResolveMap("RushLarge0", "MP_Arras")?.EndsWith("/MP_GOps_Chapter2_Arras") == true &&
+              BattlefieldModeCatalog.ResolveMap("GrandOperations0", "MP_Arras") is null &&
+              !BattlefieldModeCatalog.IsCompatible("custom/MP_Arras", "Conquest0"),
+            "mode-first fallback, alias migration or rejection of unsupported paths failed");
         return Task.CompletedTask;
     }
 
@@ -2037,9 +2090,14 @@ internal static partial class Program
                            "Levels/MP/MP_Rotterdam/MP_Rotterdam;Breakthrough0;2\n",
             "valid map rotation text was not normalized");
 
-        Check(!RotationText.TryNormalize("valid;Conquest0;1\nbad", out _, out var invalid) &&
+        Check(!RotationText.TryNormalize("Levels/MP/MP_Arras/MP_Arras;Conquest0;1\nbad", out _, out var invalid) &&
               invalid is { Kind: RotationTextErrorKind.InvalidLine, LineNumber: 2 },
             "invalid map rotation line was not reported with its line number");
+        Check(!RotationText.TryNormalize(
+                  "Levels/MP/MP_Arras/MP_Arras;Conquest0;1\n\nDakar/Levels/DK_Norway/DK_Norway;Rush0;1",
+                  out var rejected, out var mismatch) && rejected.Length == 0 &&
+              mismatch is { Kind: RotationTextErrorKind.IncompatiblePair, LineNumber: 3 },
+            "an incompatible rotation must be rejected in full with the original line number");
         Check(!RotationText.TryNormalize(" \r\n ", out _, out var empty) &&
               empty is { Kind: RotationTextErrorKind.Empty },
             "empty map rotation text was not rejected");

@@ -1,11 +1,7 @@
+using System.Collections.Frozen;
+
 namespace TongaPilot.Core;
 
-/// <summary>
-/// Battlefield V game modes and the levels that ship with each mode.
-/// The identifiers are the values accepted by the TONGA host command. The
-/// catalog is intentionally kept in Core so room setup and map rotation use
-/// the same mode-first validation rules.
-/// </summary>
 public sealed record BattlefieldModeDefinition(
     string ModeId,
     string ChineseName,
@@ -15,9 +11,13 @@ public sealed record BattlefieldModeDefinition(
         MapIds.Contains(map.InternalId);
 }
 
+public sealed record BattlefieldModeGroup(string ChineseName, IReadOnlyList<BattlefieldModeDefinition> Modes);
+
 public static class BattlefieldModeCatalog
 {
-    private static readonly string[] AllRegularMaps =
+    // LevelDescriptionAsset -> InclusionCategories[GameMode], restricted to
+    // room levels and mode identifiers also present in the bundled runtime.
+    private static readonly string[] RegularMaps =
     {
         "MP_ArcticFjell", "MP_ArcticFjord", "MP_Arras", "MP_Devastation",
         "MP_Rotterdam", "MP_Escaut", "MP_Escaut_US", "MP_Foxhunt", "MP_Halfaya",
@@ -26,120 +26,80 @@ public static class BattlefieldModeCatalog
         "MP_TropicIslands", "MP_WakeIsland", "MP_SandAndSea"
     };
 
-    private static readonly string[] RushMaps =
+    private static readonly string[] LargeMaps = RegularMaps.Where(id => id != "MP_Norway").ToArray();
+    private const string OperationArras = "MP_GOps_Chapter2_Arras";
+
+    // GrandOperation is an OverallGameMode. A single round needs a concrete
+    // GameMode, so a group name is never used as the host or rotation ID.
+    public static IReadOnlyList<BattlefieldModeGroup> Groups { get; } = Array.AsReadOnly(new[]
     {
-        "MP_ArcticFjord", "MP_Devastation", "MP_Escaut", "MP_Escaut_US",
-        "MP_Rotterdam", "MP_Bunker", "MP_Crete", "MP_WakeIsland"
-    };
+        Group("大规模行动",
+            Mode("Airborne0", "空降", "MP_ArcticFjord", "MP_Rotterdam", "MP_Escaut", "MP_Escaut_US",
+                "MP_Halfaya", "MP_Hannut", "MP_Hannut_US"),
+            Mode("FinalStand0", "最终之战", "MP_ArcticFjell", "MP_Arras", "MP_Devastation",
+                "MP_Foxhunt", "MP_Crete", OperationArras),
+            Mode("FinalStandAlone0", "最终孤战", "MP_ArcticFjell", "MP_Arras", "MP_Devastation", "MP_Foxhunt")),
+        Group("前哨", Mode("Outpost0", "前哨", "MP_Arras", "MP_Escaut", "MP_Escaut_US",
+            "MP_Foxhunt", "MP_Crete", "MP_IwoJima", "MP_TropicIslands")),
+        Group("前线",
+            Mode("FrontlinesMedium0", "前线", "MP_ArcticFjord", "MP_Arras", "MP_Devastation",
+                "MP_Rotterdam", "MP_Escaut", "MP_Escaut_US", "MP_Foxhunt", "MP_Halfaya",
+                "MP_Crete", "MP_Kalamas", "MP_SandAndSea"),
+            Mode("Frontlines0", "前线", "MP_Arras", "MP_Devastation", "MP_Kalamas")),
+        Group("抢攻", Mode("Domination0", "抢攻", "MP_ArcticFjell", "MP_ArcticFjord", "MP_Arras",
+            "MP_Devastation", "MP_Rotterdam", "MP_Escaut", "MP_Escaut_US", "MP_Foxhunt", "MP_Halfaya",
+            "MP_Libya", "MP_Norway", "MP_Provence", "MP_Hannut", "MP_Hannut_US", "MP_Crete", "MP_Kalamas")),
+        Group("突破模式", Mode("Breakthrough0", "突破模式", LargeMaps)),
+        Group("突袭",
+            Mode("Rush0", "突袭", "MP_ArcticFjord", "MP_Devastation", "MP_Escaut", "MP_Escaut_US",
+                "MP_Rotterdam", "MP_Bunker", "MP_Crete", "MP_WakeIsland", OperationArras),
+            Mode("RushLarge0", "突袭模式（大型）", OperationArras)),
+        Group("团队死斗", Mode("TeamDeathMatch0", "团队死斗", RegularMaps)),
+        Group("小队征服",
+            Mode("SquadConquest0", "小队征服", "MP_ArcticFjell", "MP_ArcticFjord", "MP_Arras",
+                "MP_Devastation", "MP_Rotterdam", "MP_Halfaya", "MP_Bunker", "MP_Libya", "MP_Norway",
+                "MP_Provence", "MP_Crete", "MP_Kalamas", "MP_IwoJima", "MP_Jungle", "MP_TropicIslands",
+                "MP_WakeIsland", "MP_SandAndSea"),
+            Mode("SquadConquestTMNT0", "小队征服锦标赛", "MP_Arras", "MP_Halfaya", "MP_Rotterdam")),
+        Group("征服", Mode("Conquest0", "征服", LargeMaps)),
+        Group("火线风暴",
+            Mode("DakarSquad0", "火线风暴（小队）", "DK_Norway"),
+            Mode("DakarSolo0", "火线风暴（单人）", "DK_Norway"),
+            Mode("DakarDuo0", "火线风暴（双人）", "DK_Norway"))
+    });
 
-    private static readonly string[] FrontlinesMediumMaps = AllRegularMaps
-        .Where(id => !id.Equals("MP_ArcticFjell", StringComparison.OrdinalIgnoreCase) &&
-                     !id.Equals("MP_Hannut", StringComparison.OrdinalIgnoreCase) &&
-                     !id.Equals("MP_Hannut_US", StringComparison.OrdinalIgnoreCase))
-        .ToArray();
+    public static IReadOnlyList<BattlefieldModeDefinition> SelectableModes { get; } =
+        Array.AsReadOnly(Groups.SelectMany(group => group.Modes).ToArray());
 
-    private static readonly string[] FrontlinesMaps =
+    private static readonly FrozenDictionary<string, BattlefieldModeDefinition> ById =
+        SelectableModes.ToFrozenDictionary(mode => mode.ModeId, StringComparer.OrdinalIgnoreCase);
+
+    public static BattlefieldModeDefinition? Find(string? mode) =>
+        mode is null ? null : ById.GetValueOrDefault(mode.Trim());
+
+    public static bool IsSelectableMode(string? mode) => Find(mode) is not null;
+
+    public static string DisplayName(string? mode) => Find(mode)?.ChineseName ?? string.Empty;
+
+    public static IReadOnlyList<BattlefieldMapDefinition> MapsForMode(string? mode) =>
+        Find(mode) is { } definition
+            ? BattlefieldMapCatalog.SelectableMaps.Where(definition.SupportsMap).ToArray()
+            : Array.Empty<BattlefieldMapDefinition>();
+
+    public static bool IsCompatible(string? mapPath, string? mode) =>
+        BattlefieldMapCatalog.IsSelectablePath(mapPath) &&
+        BattlefieldMapCatalog.FindForDisplay(mapPath) is { } map &&
+        Find(mode)?.SupportsMap(map) == true;
+
+    public static string? ResolveMap(string? mode, string? preferredMap)
     {
-        "MP_Arras", "MP_Devastation", "MP_Kalamas"
-    };
-
-    private static readonly string[] FinalStandMaps =
-    {
-        "MP_ArcticFjell", "MP_Arras", "MP_Devastation", "MP_Foxhunt"
-    };
-
-    private static readonly string[] SquadConquestMaps =
-    {
-        "MP_ArcticFjell", "MP_ArcticFjord", "MP_Arras", "MP_Devastation",
-        "MP_Rotterdam", "MP_Escaut", "MP_Escaut_US", "MP_Foxhunt", "MP_Halfaya",
-        "MP_Bunker", "MP_Libya", "MP_Norway", "MP_Provence", "MP_Crete",
-        "MP_Kalamas", "MP_IwoJima", "MP_Jungle", "MP_TropicIslands",
-        "MP_WakeIsland", "MP_SandAndSea"
-    };
-
-    private static readonly string[] OutpostMaps =
-    {
-        "MP_ArcticFjord", "MP_Arras", "MP_Devastation", "MP_Escaut", "MP_Escaut_US",
-        "MP_Halfaya", "MP_Libya", "MP_Provence", "MP_Hannut", "MP_Hannut_US",
-        "MP_Kalamas", "MP_IwoJima", "MP_Jungle", "MP_TropicIslands", "MP_WakeIsland",
-        "MP_SandAndSea"
-    };
-
-    private static readonly string[] AirborneMaps =
-    {
-        "MP_ArcticFjord", "MP_Rotterdam", "MP_Halfaya", "MP_Hannut", "MP_Hannut_US",
-        "MP_Arras", "MP_Devastation", "MP_Crete", "MP_Kalamas", "MP_IwoJima",
-        "MP_TropicIslands", "MP_WakeIsland"
-    };
-
-    private static readonly IReadOnlyList<BattlefieldModeDefinition> Modes =
-        Array.AsReadOnly(new[]
-        {
-            Create("Conquest0", "征服", AllRegularMaps),
-            Create("Breakthrough0", "突破", AllRegularMaps),
-            Create("Rush0", "突袭", RushMaps),
-            Create("RushLarge0", "突袭（大型）", RushMaps),
-            Create("Frontlines0", "前线", FrontlinesMaps),
-            Create("FrontlinesMedium0", "前线（中型）", FrontlinesMediumMaps),
-            Create("FinalStand0", "最后一战", FinalStandMaps),
-            Create("FinalStandAlone0", "最后一战（独立）", FinalStandMaps),
-            Create("Domination0", "抢攻", AllRegularMaps),
-            Create("TeamDeathMatch0", "团队死斗", AllRegularMaps),
-            Create("SquadConquest0", "小队征服", SquadConquestMaps),
-            Create("SquadConquestTMNT0", "小队征服（锦标赛）", SquadConquestMaps),
-            Create("Outpost0", "哨站", OutpostMaps),
-            Create("Airborne0", "空降", AirborneMaps),
-            Create("DakarDuo0", "火风暴（双人）", new[] { "DK_Norway" }),
-            Create("DakarSolo0", "火风暴（单人）", new[] { "DK_Norway" }),
-            Create("DakarSquad0", "火风暴（小队）", new[] { "DK_Norway" })
-        });
-
-    private static readonly Dictionary<string, BattlefieldModeDefinition> ById =
-        Modes.ToDictionary(mode => mode.ModeId, StringComparer.OrdinalIgnoreCase);
-
-    public static IReadOnlyList<BattlefieldModeDefinition> SelectableModes => Modes;
-
-    public static bool IsSelectableMode(string? mode) =>
-        !string.IsNullOrWhiteSpace(mode) && ById.ContainsKey(mode.Trim());
-
-    public static BattlefieldModeDefinition? Find(string? mode)
-    {
-        if (string.IsNullOrWhiteSpace(mode))
-            return null;
-        return ById.GetValueOrDefault(mode.Trim());
+        var path = BattlefieldMapCatalog.ResolveSelection(preferredMap);
+        return IsCompatible(path, mode) ? path : MapsForMode(mode).FirstOrDefault()?.LevelPath;
     }
 
-    public static string DisplayName(string? mode)
-    {
-        return Find(mode)?.ChineseName ?? string.Empty;
-    }
+    private static BattlefieldModeGroup Group(string name, params BattlefieldModeDefinition[] modes) =>
+        new(name, Array.AsReadOnly(modes));
 
-    public static IReadOnlyList<BattlefieldMapDefinition> MapsForMode(string? mode)
-    {
-        var definition = Find(mode);
-        if (definition is null)
-            return Array.Empty<BattlefieldMapDefinition>();
-
-        return BattlefieldMapCatalog.SelectableMaps
-            .Where(definition.SupportsMap)
-            .ToArray();
-    }
-
-    public static bool IsCompatible(string? mapPath, string? mode)
-    {
-        var map = BattlefieldMapCatalog.FindForDisplay(mapPath);
-        var definition = Find(mode);
-        return map is not null && definition is not null && definition.SupportsMap(map);
-    }
-
-    private static BattlefieldModeDefinition Create(
-        string modeId,
-        string chineseName,
-        IEnumerable<string> mapIds)
-    {
-        return new BattlefieldModeDefinition(
-            modeId,
-            chineseName,
-            new HashSet<string>(mapIds, StringComparer.OrdinalIgnoreCase));
-    }
+    private static BattlefieldModeDefinition Mode(string id, string name, params string[] mapIds) =>
+        new(id, name, mapIds.ToFrozenSet(StringComparer.OrdinalIgnoreCase));
 }

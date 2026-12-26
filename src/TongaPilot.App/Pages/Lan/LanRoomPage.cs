@@ -36,8 +36,6 @@ internal sealed class LanRoomPage : AppPage
         : base(PageIds.LanRoom, "局域网房间控制", host)
     {
         BuildUi();
-        Host.MapOptions.MapSuggested += OnMapSuggested;
-        Host.MapOptions.ModeSuggested += OnModeSuggested;
     }
 
     public override bool CanEnter(out string? blockedReason)
@@ -105,8 +103,7 @@ internal sealed class LanRoomPage : AppPage
             return;
 
         _languageDirty = false;
-        _editor.SelectMapValue(selection.Map);
-        _editor.SelectModeValue(selection.Mode);
+        _editor.SelectModeAndMap(selection.Mode, selection.Map);
     }
 
     public override void OnFeatureAccessChanged(bool granted)
@@ -128,14 +125,8 @@ internal sealed class LanRoomPage : AppPage
 
     public override void Dispose()
     {
-        Host.MapOptions.MapSuggested -= OnMapSuggested;
-        Host.MapOptions.ModeSuggested -= OnModeSuggested;
         _playerControl.Dispose();
     }
-
-    private void OnMapSuggested(string map) => RunOnUi(() => _editor?.AddMapChoice(map));
-
-    private void OnModeSuggested(string mode) => RunOnUi(() => _editor?.AddModeChoice(mode));
 
     private void BuildUi()
     {

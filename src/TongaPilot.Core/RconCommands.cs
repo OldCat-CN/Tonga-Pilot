@@ -64,13 +64,15 @@ public static class RconCommands
             throw new ArgumentException("A level is required.");
         if (string.IsNullOrWhiteSpace(settings.Mode))
             throw new ArgumentException("A game mode is required.");
+        if (!BattlefieldModeCatalog.IsCompatible(settings.Level, settings.Mode))
+            throw new ArgumentException("The level and game mode are incompatible.", nameof(settings));
 
         return new JsonObject
         {
             ["command"] = "server",
             ["m_ServerName"] = settings.ServerName,
-            ["m_Level"] = settings.Level,
-            ["m_Mode"] = settings.Mode,
+            ["m_Level"] = BattlefieldMapCatalog.ResolveSelection(settings.Level),
+            ["m_Mode"] = BattlefieldModeCatalog.Find(settings.Mode)!.ModeId,
             ["m_MaxClientCount"] = Number(settings.MaxPlayers),
             ["m_TicketCountScale"] = Number(settings.TicketCountScale),
             ["m_RoundTimeLimit"] = Number(settings.RoundTimeLimit),
@@ -162,10 +164,13 @@ public static class RconCommands
 
     public static JsonObject MapRotation(string value)
     {
+        if (!RotationText.TryNormalize(value, out var normalized, out _))
+            throw new ArgumentException("Invalid map rotation.", nameof(value));
+
         return new JsonObject
         {
             ["command"] = "maprotation",
-            ["m_Value"] = value ?? string.Empty
+            ["m_Value"] = normalized
         };
     }
 

@@ -250,7 +250,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
 
             _servers.Clear();
             _servers.AddRange(result.Servers);
-            PublishServerOptions(result.Servers);
             RebuildFilterOptions();
             ApplyServerFilter(revealSelection: false);
             _directoryLoaded = true;
@@ -325,20 +324,6 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
     private void NotifyBusyChanged()
     {
         BusyChanged?.Invoke(this, EventArgs.Empty);
-    }
-
-    private void PublishServerOptions(IEnumerable<ServerInfo> servers)
-    {
-        foreach (var server in servers)
-        {
-            if (!string.IsNullOrWhiteSpace(server.MapName))
-                Host.MapOptions.SuggestMap(server.MapName);
-            if (!string.IsNullOrWhiteSpace(server.GameMode) &&
-                !string.Equals(server.GameMode, "0", StringComparison.Ordinal))
-            {
-                Host.MapOptions.SuggestMode(server.GameMode);
-            }
-        }
     }
 
     private void SetDirectoryStatus(string source, params object?[] args)

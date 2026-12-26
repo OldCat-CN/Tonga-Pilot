@@ -43,9 +43,9 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports loading the TONGA public server directory.
-- **Room and server settings**: Supports creating online and LAN rooms and configuring 49 native room settings for Battlefield V community games. Choose the game mode first, then select only maps supported by that mode. Mode identifiers, names, and Firestorm variants follow the bundled BFV runtime resources.
+- **Room and server settings** support online and LAN hosting with 49 Community Games settings. Choose a mode and, where available, a variant to see compatible maps. Grand Operations offers individual stages. Firestorm supports solo, duo and squad play.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
-- **Map rotation**: Supports configuring map rotation.
+- **Map rotation** lets you add entries from the lists or paste a rotation. Each map and mode pair is checked before sending.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, as well as custom code repositories.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.

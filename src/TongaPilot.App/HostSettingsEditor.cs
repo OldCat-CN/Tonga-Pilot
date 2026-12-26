@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -16,8 +15,7 @@ internal sealed class HostSettingsEditor
     private readonly TableLayoutPanel _layout;
     private readonly UiTextBox _serverNameBox;
     private readonly UiTextBox _passwordBox;
-    private readonly ComboBox _mapCombo;
-    private readonly ComboBox _modeCombo;
+    private readonly ModeMapSelector _selection = new();
     private readonly UiNumericUpDown _maxPlayers;
     private readonly UiSnapSlider _ticketCount;
     private readonly UiSnapSlider _roundTime;
@@ -27,9 +25,6 @@ internal sealed class HostSettingsEditor
     private readonly CheckBox _useProxy;
     private readonly Label _mapHint;
     private readonly Label _modeHint;
-    private readonly HashSet<string> _mapChoices = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> _modeChoices = new(StringComparer.OrdinalIgnoreCase);
-    private bool _updatingMapChoices;
     private int _row;
 
     public HostSettingsEditor(TableLayoutPanel layout, int startRow)
@@ -43,16 +38,7 @@ internal sealed class HostSettingsEditor
         _passwordBox = new UiTextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
         AddRow("加入密码（可留空）", _passwordBox);
 
-        _modeCombo = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        foreach (var mode in MapCatalog.KnownModes)
-            AddModeChoice(mode);
-        _modeCombo.SelectedIndexChanged += (_, _) => ApplyModeMapFilter();
-        _modeCombo.TextChanged += (_, _) => UpdateModeHint();
-        AddRow("游戏模式", _modeCombo);
+        AddRow("游戏模式", _selection.ModeControl);
 
         _modeHint = new Label
         {
@@ -64,13 +50,8 @@ internal sealed class HostSettingsEditor
         _layout.SetColumnSpan(_modeHint, 2);
         _row++;
 
-        _mapCombo = new HudComboBox
-        {
-            Dock = DockStyle.Fill,
-            DropDownStyle = ComboBoxStyle.DropDownList
-        };
-        _mapCombo.TextChanged += (_, _) => UpdateMapHint();
-        AddRow("地图", _mapCombo);
+        _selection.MapControl.SelectedIndexChanged += (_, _) => UpdateMapHint();
+        AddRow("地图", _selection.MapControl);
 
         _mapHint = new Label
         {
@@ -116,70 +97,20 @@ internal sealed class HostSettingsEditor
         flags.Controls.Add(_useProxy);
         AddRow("模式标志", flags);
 
-        SelectModeValue(MapCatalog.KnownModes[0]);
-        UpdateMapHint();
-        UpdateModeHint();
+        _selection.ModeChanged += UpdateModeHint;
+        _selection.Select("Conquest0", null);
     }
 
     public int NextRow => _row;
 
-    public string MapText
-    {
-        get => MapCatalog.ReadMapValue(_mapCombo);
-        set => SelectMapValue(value);
-    }
+    public string MapText => _selection.Map;
+    public string ModeText => _selection.Mode;
 
-    public string ModeText
-    {
-        get => MapCatalog.ReadModeValue(_modeCombo);
-        set => SelectModeValue(value);
-    }
-
-    public void SelectMapValue(string value)
-    {
-        var mode = MapCatalog.ReadModeValue(_modeCombo);
-        if (!BattlefieldModeCatalog.IsSelectableMode(mode))
-        {
-            SelectModeValue(MapCatalog.KnownModes[0]);
-            mode = MapCatalog.ReadModeValue(_modeCombo);
-        }
-
-        var selected = BattlefieldMapCatalog.ResolveSelection(value);
-        if (selected is null || !BattlefieldModeCatalog.IsCompatible(selected, mode))
-            selected = BattlefieldModeCatalog.MapsForMode(mode).FirstOrDefault()?.LevelPath;
-
-        if (selected is not null)
-            MapCatalog.SelectMapValue(_mapCombo, selected);
-        else
-            MapCatalog.SelectMapValue(_mapCombo, string.Empty);
-        UpdateMapHint();
-    }
-
-    public void SelectModeValue(string value)
-    {
-        var mode = BattlefieldModeCatalog.Find(value)?.ModeId ?? MapCatalog.KnownModes[0];
-        var item = MapCatalog.FindModeItem(_modeCombo, mode);
-        var index = item is null ? -1 : _modeCombo.Items.IndexOf(item);
-        if (index >= 0)
-        {
-            if (_modeCombo.SelectedIndex == index)
-                _modeCombo.SelectedIndex = -1;
-            _modeCombo.SelectedIndex = index;
-            UiFactory.ClearComboBoxSelection(_modeCombo);
-        }
-        ApplyModeMapFilter(MapCatalog.ReadMapValue(_mapCombo));
-        UpdateModeHint();
-    }
+    public void SelectModeAndMap(string mode, string map) => _selection.Select(mode, map);
 
     public bool UseProxyChecked => _useProxy.Checked;
 
-    public void ClearSelection()
-    {
-        UiFactory.ClearComboBoxSelection(_mapCombo);
-        UiFactory.ClearComboBoxSelection(_modeCombo);
-        UiFactory.DeferClearSelection(_mapCombo);
-        UiFactory.DeferClearSelection(_modeCombo);
-    }
+    public void ClearSelection() => _selection.ClearSelection();
 
     /// <summary>
     /// Re-applies the selected internal values so a fixed-list ComboBox
@@ -191,8 +122,7 @@ internal sealed class HostSettingsEditor
         var map = MapText;
         var mode = ModeText;
         var tickRate = SelectedTickRate;
-        SelectModeValue(mode);
-        SelectMapValue(map);
+        SelectModeAndMap(mode, map);
         SelectTickRateValue(tickRate);
     }
 
@@ -233,8 +163,7 @@ internal sealed class HostSettingsEditor
         _spectator.Checked = host.IsSpectator;
         _useProxy.Checked = useProxy;
 
-        SelectModeValue(!string.IsNullOrWhiteSpace(host.Mode) ? host.Mode : preferredMode);
-        SelectMapValue(preferredLevel);
+        SelectModeAndMap(!string.IsNullOrWhiteSpace(host.Mode) ? host.Mode : preferredMode, preferredLevel);
         ClearSelection();
     }
 
@@ -268,25 +197,9 @@ internal sealed class HostSettingsEditor
         return settings;
     }
 
-    public void AddMapChoice(string map)
-    {
-        var mode = MapCatalog.ReadModeValue(_modeCombo);
-        if (BattlefieldMapCatalog.IsSelectablePath(map) &&
-            BattlefieldModeCatalog.IsCompatible(map, mode) &&
-            _mapChoices.Add(map))
-            _mapCombo.Items.Add(new MapChoiceItem(map));
-    }
-
-    public void AddModeChoice(string mode)
-    {
-        var selectable = BattlefieldModeCatalog.Find(mode)?.ModeId;
-        if (selectable is not null && _modeChoices.Add(selectable))
-            _modeCombo.Items.Add(new ModeChoiceItem(selectable));
-    }
-
     public void UpdateMapHint()
     {
-        if (_mapHint is null || _mapCombo is null)
+        if (_mapHint is null)
             return;
 
         var value = MapText;
@@ -298,7 +211,7 @@ internal sealed class HostSettingsEditor
 
     public void UpdateModeHint()
     {
-        if (_modeHint is null || _modeCombo is null)
+        if (_modeHint is null)
             return;
 
         var value = ModeText;
@@ -306,42 +219,6 @@ internal sealed class HostSettingsEditor
         _modeHint.Text = string.IsNullOrEmpty(value)
             ? Loc.T("游戏模式示例：Conquest0")
             : Loc.F("显示名: {0}  |  将发送: {1}", MapCatalog.ModeDisplayName(value), value);
-    }
-
-    private void ApplyModeMapFilter(string? preferredMap = null)
-    {
-        if (_updatingMapChoices || _mapCombo is null || _modeCombo is null)
-            return;
-
-        var mode = MapCatalog.ReadModeValue(_modeCombo);
-        if (!BattlefieldModeCatalog.IsSelectableMode(mode))
-            return;
-
-        var previousMap = preferredMap ?? MapCatalog.ReadMapValue(_mapCombo);
-        var maps = BattlefieldModeCatalog.MapsForMode(mode);
-        _updatingMapChoices = true;
-        try
-        {
-            _mapChoices.Clear();
-            _mapCombo.BeginUpdate();
-            _mapCombo.Items.Clear();
-            foreach (var map in maps)
-            {
-                _mapChoices.Add(map.LevelPath);
-                _mapCombo.Items.Add(new MapChoiceItem(map.LevelPath));
-            }
-            _mapCombo.EndUpdate();
-        }
-        finally
-        {
-            _updatingMapChoices = false;
-        }
-
-        var selected = maps.FirstOrDefault(map =>
-            string.Equals(map.LevelPath, previousMap, StringComparison.OrdinalIgnoreCase));
-        selected ??= maps.FirstOrDefault();
-        MapCatalog.SelectMapValue(_mapCombo, selected?.LevelPath ?? string.Empty);
-        UpdateMapHint();
     }
 
     private void AddRow(string labelText, Control control)

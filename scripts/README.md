@@ -36,8 +36,11 @@
 # 4. 发布 lite 和 full 的内部构建目录到 dist\ 下
 .\scripts\publish.ps1
 
-# 5. 提交前/发布前的完整验证（构建 -> 测试 -> UI 冒烟 -> 发布 -> 产物校验）
+# 5. 提交前/发布前的完整验证（默认 Debug + Release）
 .\scripts\verify.ps1
+
+# PR CI 使用的快速验证（只验证交付的 Release 配置）
+.\scripts\verify.ps1 -Configuration Release
 ```
 
 脚本会把 `dotnet build` / `dotnet publish` 的完整参数和结果输出到控制台；任一命令失败时立即停止，并以非零退出码结束。
@@ -51,7 +54,7 @@
 | [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行一次 UI 冒烟（依次检查启动页、设置页、帮助页） |
 | [publish.ps1](publish.ps1) | 发布发行版本 | 清理并发布 lite 多文件版和 full 单文件版；lite 同时编译并放入原生启动壳 |
 | [package-release.ps1](package-release.ps1) | 生成 GitHub Release 资产 | 使用 `dist\` 中已发布的两种版本和 `docs\releases\v<version>.md` 生成 ZIP、更新清单与校验和 |
-| [verify.ps1](verify.ps1) | 完整验证流程 | 构建、测试、UI 冒烟、发布并校验发布产物 |
+| [verify.ps1](verify.ps1) | 完整验证流程 | 默认构建、测试、UI 冒烟 Debug 和 Release，并发布、校验两种发行版 |
 | [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
 | [check-environment.ps1](check-environment.ps1) | 检查构建环境 | 只读检查平台、PowerShell、SDK、运行时、版本和 `Tonga.dll` |
 | [common.ps1](common.ps1) | 脚本公共函数 | 由其他脚本点源引用，不直接运行 |
@@ -177,12 +180,12 @@
 
 ### verify.ps1
 
-完整验证流程，依次执行：
+完整验证流程（默认 Debug 和 Release；可用 `-Configuration Release` 只验证实际交付配置），依次执行：
 
 1. 校验 `runtime/Tonga.dll` 与固定大小、SHA-256 一致；
-2. 构建 Debug 和 Release；
-3. 在 Debug 和 Release 下运行离线自动化测试；
-4. 在 Debug 和 Release 下各运行一次 UI 冒烟（隔离数据目录，检查 HUD 外壳、启动页/设置页/帮助页、语言、全部功能页 XAML 构造与关闭）；
+2. 构建所选配置（默认 Debug 和 Release）；
+3. 在所选配置下运行离线自动化测试；
+4. 在所选配置下各运行一次 UI 冒烟（隔离数据目录，检查 HUD 外壳、启动页/设置页/帮助页、语言、全部功能页 XAML 构造与关闭）；
 5. 清理并发布 lite 与 full；lite 同时编译原生启动壳；
 6. 校验两个发布目录的启动器版本、lite 原生与托管入口、关键 WinUI 文件/布局和 `Tonga.dll` 大小、固定哈希、文件数与展开大小；
 7. 对两个发布版各运行一次同样的 UI 冒烟；
@@ -190,17 +193,19 @@
 
 | 参数 | 说明 |
 | --- | --- |
+| `-Configuration` | `Debug`、`Release` 或两者，默认两者；GitHub Actions 的 `verify` job 使用 `Release` |
 | `-SkipTests` | 跳过离线自动化测试 |
-| `-SkipUiSmoke` | 跳过 Debug、Release 和发布版的 UI 冒烟测试 |
+| `-SkipUiSmoke` | 跳过所选配置和发布版的 UI 冒烟测试 |
 | `-SkipPublish` | 跳过发布及发布产物校验 |
 | `-DotNetPath` | dotnet 可执行文件或命令名 |
 
 ```powershell
 .\scripts\verify.ps1
+.\scripts\verify.ps1 -Configuration Release
 .\scripts\verify.ps1 -SkipPublish
 ```
 
-该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。GitHub Actions 的 `CI` 工作流直接调用该脚本作为 `verify` 必需检查；分支保护和工作流说明见 [CI 与合并验证](../docs/CI与合并验证.md)。
+该脚本用于本地和 CI 的离线验证，不执行真实 BFV、EAAC、RCON 或双机局域网验证。GitHub Actions 的 `CI` 工作流使用 `verify.ps1 -Configuration Release` 作为 `verify` 必需检查，避免在每次 PR 中重复整套 Debug 构建、测试和 UI 冒烟；手动执行默认参数仍会完整验证 Debug 与 Release。分支保护和工作流说明见 [CI 与合并验证](../docs/CI与合并验证.md)。
 
 ### clean.ps1
 

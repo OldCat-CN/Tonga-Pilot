@@ -15,6 +15,7 @@ internal sealed class AppLaunchState
     public LauncherContext? Context { get; set; }
     public WinUiDialogService? Dialogs { get; set; }
     public MainWindow? Window { get; set; }
+    public bool MainWindowFirstFramePresented { get; set; }
 }
 
 internal sealed class SmokeOptions

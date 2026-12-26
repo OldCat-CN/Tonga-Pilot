@@ -30,8 +30,12 @@ public sealed partial class MainWindow : Window
     private readonly ThemeService _themeService;
     private readonly Dictionary<string, FrameworkElement> _views = new(StringComparer.Ordinal);
     private readonly SubclassProc _subclassProc;
+    private readonly TaskCompletionSource<bool> _firstFramePresented =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool _subclassed;
     private bool _loaded;
+    private bool _trackingFirstFrame;
+    private int _renderedFrames;
     private bool _closeApproved;
     private bool _closeInProgress;
     private bool _smokeCompleted;
@@ -63,9 +67,44 @@ public sealed partial class MainWindow : Window
         Root.SizeChanged += OnRootSizeChanged;
         _appWindow.Closing += OnAppWindowClosing;
         Closed += OnWindowClosed;
+
+        // Build the initial HUD view before Activate so the first composition
+        // already contains the real start page. Keep the loading window on top
+        // until the first rendered frames are observed (see App.OnLaunched).
+        _themeService.Apply();
+        ShowCurrentPage();
+        InitialViewPreparedBeforeActivation = PageHost.Children.Count > 0;
     }
 
     public ShellViewModel ViewModel { get; }
+    internal bool InitialViewPreparedBeforeActivation { get; }
+
+    internal async Task<bool> WaitForFirstPresentedFrameAsync(TimeSpan timeout)
+    {
+        if (_firstFramePresented.Task.IsCompleted)
+            return await _firstFramePresented.Task.ConfigureAwait(true);
+        var completed = await Task.WhenAny(_firstFramePresented.Task, Task.Delay(timeout)).ConfigureAwait(true);
+        return completed == _firstFramePresented.Task &&
+            await _firstFramePresented.Task.ConfigureAwait(true);
+    }
+
+    private void TrackFirstPresentedFrame()
+    {
+        if (_trackingFirstFrame)
+            return;
+        _trackingFirstFrame = true;
+        CompositionTarget.Rendering += OnCompositionTargetRendering;
+    }
+
+    private void OnCompositionTargetRendering(object? sender, object e)
+    {
+        // Rendering fires while a frame is being prepared. Waiting for two
+        // callbacks gives the compositor a complete frame after Root.Loaded.
+        if (++_renderedFrames < 2)
+            return;
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _firstFramePresented.TrySetResult(true);
+    }
 
     private static string T(string source) => LauncherLocalization.T(source);
 
@@ -125,7 +164,7 @@ public sealed partial class MainWindow : Window
         if (_loaded)
             return;
         _loaded = true;
-        _themeService.Apply();
+        TrackFirstPresentedFrame();
         UpdateTitleBarInset();
         ViewModel.NotifyExternalNavigationStateChanged();
         ShowCurrentPage();
@@ -384,6 +423,8 @@ public sealed partial class MainWindow : Window
             _launch.SingleInstance.ArgumentsReceived -= OnForwardedArguments;
         _context.Localization.LanguageChanged -= OnLanguageChanged;
         _context.RequestAppClose = null;
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _firstFramePresented.TrySetResult(false);
         try { _themeService.Dispose(); } catch { }
         try { ViewModel.Dispose(); } catch { }
         _views.Clear();
@@ -403,6 +444,10 @@ public sealed partial class MainWindow : Window
         try
         {
             await Task.Delay(250);
+            if (!InitialViewPreparedBeforeActivation)
+                throw new InvalidOperationException("The initial HUD view was not prepared before the main window was activated.");
+            if (!_launch.MainWindowFirstFramePresented)
+                throw new InvalidOperationException("The main window first-frame presentation signal did not complete.");
             if (Root.XamlRoot is null || Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
                 throw new InvalidOperationException("The WinUI root did not complete layout.");
             if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||

@@ -7,6 +7,7 @@ namespace TongaPilot;
 
 public partial class App : Microsoft.UI.Xaml.Application
 {
+    private static readonly TimeSpan MainWindowFirstFrameTimeout = TimeSpan.FromSeconds(5);
     private readonly AppLaunchState _launch;
     private MainWindow? _window;
     private LoadingWindow? _loadingWindow;
@@ -42,6 +43,24 @@ public partial class App : Microsoft.UI.Xaml.Application
             _launch.Window = _window;
             _launch.Dialogs?.Attach(_window);
             _window.Activate();
+            // Activate only shows the native window. Keep the topmost loading
+            // window until the main XAML tree has actually reached the screen;
+            // otherwise the native black client area and its caption buttons
+            // can flash before the first HUD frame is presented.
+            var presented = await _window.WaitForFirstPresentedFrameAsync(MainWindowFirstFrameTimeout);
+            if (presented)
+            {
+                _launch.MainWindowFirstFramePresented = true;
+            }
+            else
+            {
+                try
+                {
+                    context.Log.Warn(
+                        "Main window did not present its first frame before the startup handoff timed out.");
+                }
+                catch { }
+            }
         }
         finally
         {

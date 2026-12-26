@@ -1,0 +1,519 @@
+using System.Collections.ObjectModel;
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Presentation;
+using TongaPilot.Application.Services;
+using TongaPilot.Core;
+
+namespace TongaPilot.ViewModels;
+
+public sealed class LanRowViewModel : ObservableObject
+{
+    public LanRowViewModel(LanDiscoveredRoom discovered)
+    {
+        Discovered = discovered;
+        var room = discovered.Room;
+        var presence = room.Presence;
+        Title = room.Label;
+        Subtitle = F("{0}:{1} · 首次发现 {2:HH:mm:ss}", room.Host, room.GamePort, discovered.FirstSeenUtc.ToLocalTime());
+        MapName = MapCatalog.DisplayName(presence.Level);
+        var mode = MapCatalog.ModeDisplayName(presence.Mode);
+        var hz = ServerRefreshRate.GetDisplayHertz(presence.TickRate);
+        ModeLine = hz is int value && mode.Length > 0 ? $"{mode} · {value} Hz" : mode.Length > 0 ? mode : presence.Mode;
+        var badges = new List<string>();
+        if (!room.IsDirectJoinable)
+            badges.Add(T("不可直连"));
+        else if (presence.IsFull)
+            badges.Add(T("已满"));
+        else if (presence.PlayersKnown)
+            badges.Add(T("可加入"));
+        else
+            badges.Add(T("可直连"));
+        if (presence.PasswordRequired)
+            badges.Add(T("密码"));
+        if (presence.SpectatorAllowed)
+            badges.Add(T("可旁观"));
+        BadgesText = string.Join(" · ", badges);
+        PlayersPrimary = presence.PlayersKnown
+            ? (presence.MaxPlayers > 0 ? $"{presence.CurrentPlayers}/{presence.MaxPlayers}" : presence.CurrentPlayers.ToString())
+            : (presence.MaxPlayers > 0 ? $"—/{presence.MaxPlayers}" : "—");
+        PlayersSecondary = presence.PlayersKnown ? string.Empty : T("人数未知");
+        LatencyText = ServerLatencyPresentation.Format(discovered.LatencyMs).Text;
+    }
+
+    public LanDiscoveredRoom Discovered { get; }
+    public LanRoom Room => Discovered.Room;
+    public string Title { get; }
+    public string Subtitle { get; }
+    public string MapName { get; }
+    public string ModeLine { get; }
+    public string BadgesText { get; }
+    public string PlayersPrimary { get; }
+    public string PlayersSecondary { get; }
+    public string LatencyText { get; }
+    public bool HasPlayersSecondary => PlayersSecondary.Length > 0;
+    private static string T(string source) => LauncherLocalization.T(source);
+    private static string F(string source, params object?[] args) => LauncherLocalization.F(source, args);
+}
+
+public sealed class LanBrowseViewModel : LocalizedViewModelBase
+{
+    private IReadOnlyList<LanAdapterChoice> _adapters = Array.Empty<LanAdapterChoice>();
+    private int _selectedAdapterIndex = -1;
+    private bool _adapterLoading;
+    private bool _adaptersLoaded;
+    private LanDirectoryBrowser? _browser;
+    private long _lastRevision = -1;
+    private IReadOnlyList<LanDiscoveredRoom> _rooms = Array.Empty<LanDiscoveredRoom>();
+    private readonly ObservableCollection<LanRowViewModel> _pageItems = new();
+    private LanRowViewModel? _selectedRow;
+    private string _manualQuery = string.Empty;
+    private string _statusSource = "选择网卡开始发现。";
+    private object?[] _statusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
+    private bool _active;
+    private bool _running;
+    private int _pageIndex;
+    private int _pageSize = LauncherSettings.DefaultRoomListPageSize;
+    private int _pageCount = 1;
+    private int _totalCount;
+    private CancellationTokenSource? _pollCts;
+
+    public LanBrowseViewModel(LauncherContext context)
+        : base(context, PageIds.LanList, "局域网房间列表")
+    {
+        _pageSize = LauncherSettings.NormalizeRoomListPageSize(context.Settings.RoomListPageSize);
+        RefreshAdaptersCommand = new AsyncRelayCommand(() => RefreshAdaptersAsync(restartDiscovery: true), () => !_adapterLoading && !_running, HandleError);
+        ToggleDiscoveryCommand = new AsyncRelayCommand(ToggleDiscoveryAsync, () => !_adapterLoading && SelectedAdapter is not null, HandleError);
+        ManualQueryCommand = new AsyncRelayCommand(ManualQueryAsync, () => !_adapterLoading && SelectedAdapter is not null, HandleError);
+        OpenDetailCommand = new AsyncRelayCommand(OpenDetailAsync, () => SelectedRow is not null, HandleError);
+        CopyShareCodeCommand = new AsyncRelayCommand(CopyShareCodeAsync, () => SelectedRow is not null, HandleError);
+        FirstPageCommand = new RelayCommand(() => GoToPage(0), () => _pageIndex > 0);
+        PreviousPageCommand = new RelayCommand(() => GoToPage(_pageIndex - 1), () => _pageIndex > 0);
+        NextPageCommand = new RelayCommand(() => GoToPage(_pageIndex + 1), () => _pageIndex + 1 < _pageCount);
+        LastPageCommand = new RelayCommand(() => GoToPage(_pageCount - 1), () => _pageIndex + 1 < _pageCount);
+    }
+
+    public AsyncRelayCommand RefreshAdaptersCommand { get; }
+    public AsyncRelayCommand ToggleDiscoveryCommand { get; }
+    public AsyncRelayCommand ManualQueryCommand { get; }
+    public AsyncRelayCommand OpenDetailCommand { get; }
+    public AsyncRelayCommand CopyShareCodeCommand { get; }
+    public RelayCommand FirstPageCommand { get; }
+    public RelayCommand PreviousPageCommand { get; }
+    public RelayCommand NextPageCommand { get; }
+    public RelayCommand LastPageCommand { get; }
+    public Func<string, Task>? NavigateRequested { get; set; }
+    public IReadOnlyList<LanAdapterChoice> Adapters { get => _adapters; private set => SetProperty(ref _adapters, value); }
+    public int SelectedAdapterIndex
+    {
+        get => _selectedAdapterIndex;
+        set
+        {
+            if (SetProperty(ref _selectedAdapterIndex, value))
+            {
+                OnPropertyChanged(nameof(SelectedAdapter));
+                ToggleDiscoveryCommand.RaiseCanExecuteChanged();
+                ManualQueryCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public LanAdapterChoice? SelectedAdapter =>
+        _selectedAdapterIndex >= 0 && _selectedAdapterIndex < Adapters.Count ? Adapters[_selectedAdapterIndex] : null;
+    public ObservableCollection<LanRowViewModel> PageItems => _pageItems;
+    public LanRowViewModel? SelectedRow
+    {
+        get => _selectedRow;
+        set
+        {
+            if (SetProperty(ref _selectedRow, value))
+            {
+                OpenDetailCommand.RaiseCanExecuteChanged();
+                CopyShareCodeCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public string ManualQuery { get => _manualQuery; set => SetProperty(ref _manualQuery, value ?? string.Empty); }
+    public bool IsRunning => _running;
+    public bool IsAdapterLoading => _adapterLoading;
+    public bool IsLoading => _adapterLoading || (_running && _rooms.Count == 0);
+    public string Subtitle => T("仅支持同一私有 IPv4 子网。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
+    public string AdapterLabel => T("局域网网卡");
+    public string RefreshAdaptersLabel => T("刷新网卡");
+    public string StartDiscoveryLabel => T("开始发现");
+    public string StopDiscoveryLabel => T("停止发现");
+    public string DiscoverButtonLabel => _running ? StopDiscoveryLabel : StartDiscoveryLabel;
+    public string ManualQueryLabel => T("手动查询");
+    public string QueryHint => T("IP 或 LL1/IP/登记ID");
+    public string QueryLabel => T("查询");
+    public string OpenDetailLabel => T("查看详情");
+    public string CopyShareCodeLabel => T("复制查房码");
+    public string StatusText => _statusSource.Length == 0 ? string.Empty :
+        _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
+    public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
+    public string RoomColumnLabel => T("房间");
+    public string MapModeColumnLabel => T("地图 / 模式");
+    public string StateColumnLabel => T("状态");
+    public string PlayersColumnLabel => T("玩家");
+    public string FirstLatencyColumnLabel => T("首次延迟");
+    public string PageText => F("第 {0} / {1} 页 · 共 {2} 个房间", _pageIndex + 1, Math.Max(1, _pageCount), _totalCount);
+    public IReadOnlyList<int> PageSizes => LauncherSettings.RoomListPageSizes.ToList();
+    public int PageSizeIndex
+    {
+        get
+        {
+            var sizes = LauncherSettings.RoomListPageSizes;
+            for (var i = 0; i < sizes.Count; i++)
+                if (sizes[i] == _pageSize) return i;
+            return 1;
+        }
+        set
+        {
+            var sizes = LauncherSettings.RoomListPageSizes;
+            if (value < 0 || value >= sizes.Count)
+                return;
+            var next = sizes[value];
+            if (!SetProperty(ref _pageSize, next))
+                return;
+            Context.Settings.RoomListPageSize = next;
+            try { Context.SaveSettings(); } catch { }
+            _pageIndex = 0;
+            ApplyPage();
+            OnPropertyChanged(nameof(PageSizeIndex));
+        }
+    }
+    public string PageSizeLabel => T("每页");
+    public string FirstPageLabel => T("首页");
+    public string PreviousPageLabel => T("上一页");
+    public string NextPageLabel => T("下一页");
+    public string LastPageLabel => T("末页");
+
+    public override async void OnActivated()
+    {
+        base.OnActivated();
+        _active = true;
+        _pageSize = LauncherSettings.NormalizeRoomListPageSize(Context.Settings.RoomListPageSize);
+        OnPropertyChanged(nameof(PageSizeIndex));
+        if (!_adaptersLoaded)
+            await RefreshAdaptersAsync(restartDiscovery: false).ConfigureAwait(true);
+        if (SelectedAdapter is not null && _browser is null)
+            StartDiscovery();
+    }
+
+    public override void OnDeactivated()
+    {
+        _active = false;
+        StopDiscovery("局域网发现已停止。");
+        base.OnDeactivated();
+    }
+
+    public override void OnFeatureAccessChanged(bool granted)
+    {
+        if (!granted)
+        {
+            _active = false;
+            StopDiscovery(null);
+        }
+    }
+
+    private async Task RefreshAdaptersAsync(bool restartDiscovery)
+    {
+        if (_adapterLoading)
+            return;
+        var wasRunning = _running;
+        if (restartDiscovery)
+            StopDiscovery(null);
+        _adapterLoading = true;
+        OnPropertyChanged(nameof(IsAdapterLoading));
+        OnPropertyChanged(nameof(IsLoading));
+        SetStatus("正在读取局域网网卡...", RuntimeStatusSeverity.Neutral);
+        RefreshAdaptersCommand.RaiseCanExecuteChanged();
+        try
+        {
+            var previous = SelectedAdapter?.Adapter;
+            var discovered = await Task.Run(() => LanNetworkAdapter.Discover()).ConfigureAwait(true);
+            var rebuilt = discovered.Select(adapter => new LanAdapterChoice(adapter, FormatAdapter(adapter))).ToList();
+            Adapters = rebuilt;
+            var index = -1;
+            if (previous is not null)
+                index = rebuilt.FindIndex(choice => choice.Adapter.InterfaceIndex == previous.InterfaceIndex &&
+                                                     choice.Adapter.Address.Equals(previous.Address));
+            SelectedAdapterIndex = index >= 0 ? index : rebuilt.Count > 0 ? 0 : -1;
+            _adaptersLoaded = true;
+            if (rebuilt.Count == 0)
+                SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+            else
+                SetStatus("选择网卡开始发现。", RuntimeStatusSeverity.Neutral);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("LAN adapter discovery failed: " + ex.Message);
+            Adapters = Array.Empty<LanAdapterChoice>();
+            SelectedAdapterIndex = -1;
+            SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+        }
+        finally
+        {
+            _adapterLoading = false;
+            OnPropertyChanged(nameof(IsAdapterLoading));
+            OnPropertyChanged(nameof(IsLoading));
+            OnPropertyChanged(nameof(SelectedAdapter));
+            ToggleDiscoveryCommand.RaiseCanExecuteChanged();
+            ManualQueryCommand.RaiseCanExecuteChanged();
+            RefreshAdaptersCommand.RaiseCanExecuteChanged();
+        }
+        if ((restartDiscovery || wasRunning) && SelectedAdapter is not null && _active)
+            StartDiscovery();
+    }
+
+    private async Task ToggleDiscoveryAsync()
+    {
+        if (_running)
+        {
+            StopDiscovery("局域网发现已停止。");
+            return;
+        }
+        if (_adaptersLoaded && SelectedAdapter is null)
+        {
+            await RefreshAdaptersAsync(restartDiscovery: false).ConfigureAwait(true);
+            if (SelectedAdapter is null)
+                return;
+        }
+        StartDiscovery();
+    }
+
+    private async Task ManualQueryAsync()
+    {
+        var adapter = SelectedAdapter?.Adapter;
+        if (adapter is null)
+            return;
+        if (!LanWire.TryParseLookup(adapter, ManualQuery, out var lookup) || lookup is null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("局域网房间列表"),
+                T("请输入与所选网卡同子网的主机 IP，或完整的查房码。"), UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        StopDiscovery(null);
+        _browser = new LanDirectoryBrowser(adapter, lookup.Host, lookup.RoomId);
+        _lastRevision = -1;
+        _running = true;
+        NotifyRunningState();
+        SetStatus(lookup.Pinned ? "正在定向查询 {0}..." : "正在定向查询 {0}...", RuntimeStatusSeverity.Neutral,
+            lookup.Pinned ? LanWire.FormatShareCode(lookup.Host, lookup.RoomId ?? string.Empty) : lookup.Host.ToString());
+        StartBrowser(_browser);
+    }
+
+    private void StartDiscovery()
+    {
+        var adapter = SelectedAdapter?.Adapter;
+        if (adapter is null)
+            return;
+        StopDiscovery(null);
+        _browser = new LanDirectoryBrowser(adapter);
+        _lastRevision = -1;
+        _running = true;
+        NotifyRunningState();
+        SetStatus("正在发现局域网房间...", RuntimeStatusSeverity.Neutral);
+        StartBrowser(_browser);
+    }
+
+    private void StartBrowser(LanDirectoryBrowser browser)
+    {
+        try
+        {
+            browser.Start();
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not start LAN discovery: " + ex.Message);
+            StopDiscovery(null);
+            SetStatus("局域网发现失败：{0}", RuntimeStatusSeverity.Error, ex.Message);
+            return;
+        }
+        StopPolling();
+        _pollCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        var token = _pollCts.Token;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+                {
+                    if (!ReferenceEquals(_browser, browser))
+                        break;
+                    var revision = browser.Revision;
+                    if (revision == _lastRevision)
+                        continue;
+                    _lastRevision = revision;
+                    var rooms = browser.GetRooms();
+                    var error = browser.LastError;
+                    Context.Dispatcher.Post(() =>
+                    {
+                        if (ReferenceEquals(_browser, browser))
+                            ApplyRooms(rooms, error);
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
+    }
+
+    private void StopDiscovery(string? statusSource)
+    {
+        StopPolling();
+        var browser = _browser;
+        _browser = null;
+        try { browser?.Dispose(); } catch { }
+        var wasRunning = _running;
+        _running = false;
+        _rooms = Array.Empty<LanDiscoveredRoom>();
+        _lastRevision = -1;
+        _pageIndex = 0;
+        _pageItems.Clear();
+        _totalCount = 0;
+        _pageCount = 1;
+        SelectedRow = null;
+        if (statusSource is not null)
+            SetStatus(statusSource, RuntimeStatusSeverity.Neutral);
+        else if (wasRunning)
+            OnPropertyChanged(nameof(StatusText));
+        NotifyRunningState();
+        ApplyPage();
+    }
+
+    private void ApplyRooms(IReadOnlyList<LanDiscoveredRoom> rooms, string? error)
+    {
+        var selectedId = SelectedRow?.Room.Id;
+        var selectedHost = SelectedRow?.Room.Host;
+        _rooms = rooms;
+        _totalCount = rooms.Count;
+        _pageCount = Math.Max(1, (_totalCount + _pageSize - 1) / _pageSize);
+        _pageIndex = Math.Clamp(_pageIndex, 0, _pageCount - 1);
+        ApplyPage();
+        if (!string.IsNullOrWhiteSpace(error))
+            SetStatus("局域网发现失败：{0}", RuntimeStatusSeverity.Error, error);
+        if (selectedId is not null && selectedHost is not null)
+        {
+            SelectedRow = _pageItems.FirstOrDefault(row =>
+                string.Equals(row.Room.Id, selectedId, StringComparison.OrdinalIgnoreCase) &&
+                row.Room.Host.Equals(selectedHost));
+        }
+    }
+
+    private void ApplyPage()
+    {
+        _pageCount = Math.Max(1, (_totalCount + _pageSize - 1) / _pageSize);
+        _pageIndex = Math.Clamp(_pageIndex, 0, _pageCount - 1);
+        _pageItems.Clear();
+        foreach (var room in _rooms.Skip(_pageIndex * _pageSize).Take(_pageSize))
+            _pageItems.Add(new LanRowViewModel(room));
+        if (SelectedRow is not null && !_pageItems.Contains(SelectedRow))
+            SelectedRow = null;
+        OnPropertyChanged(nameof(PageText));
+        FirstPageCommand.RaiseCanExecuteChanged();
+        PreviousPageCommand.RaiseCanExecuteChanged();
+        NextPageCommand.RaiseCanExecuteChanged();
+        LastPageCommand.RaiseCanExecuteChanged();
+    }
+
+    private void GoToPage(int pageIndex)
+    {
+        var next = Math.Clamp(pageIndex, 0, _pageCount - 1);
+        if (next == _pageIndex)
+            return;
+        _pageIndex = next;
+        SelectedRow = null;
+        ApplyPage();
+    }
+
+    private async Task OpenDetailAsync()
+    {
+        var row = SelectedRow;
+        var adapter = SelectedAdapter?.Adapter;
+        if (row is null || adapter is null)
+            return;
+        Context.LanDetail.Select(adapter, row.Discovered);
+        if (NavigateRequested is not null)
+            await NavigateRequested(PageIds.LanRoomDetail).ConfigureAwait(true);
+    }
+
+    private async Task CopyShareCodeAsync()
+    {
+        var code = SelectedRow?.Room.ShareCode;
+        if (string.IsNullOrEmpty(code))
+            return;
+        try
+        {
+            await Context.Dialogs.CopyTextAsync(code).ConfigureAwait(true);
+            SetStatus("已复制查房码: {0}", RuntimeStatusSeverity.Success, code);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not copy LAN share code: " + ex.Message);
+            SetStatus("复制查房码失败，请稍后重试。", RuntimeStatusSeverity.Error);
+        }
+    }
+
+    private void StopPolling()
+    {
+        try { _pollCts?.Cancel(); } catch { }
+        _pollCts?.Dispose();
+        _pollCts = null;
+    }
+
+    private void NotifyRunningState()
+    {
+        OnPropertyChanged(nameof(IsRunning));
+        OnPropertyChanged(nameof(IsLoading));
+        OnPropertyChanged(nameof(DiscoverButtonLabel));
+        ToggleDiscoveryCommand.RaiseCanExecuteChanged();
+        RefreshAdaptersCommand.RaiseCanExecuteChanged();
+    }
+
+    private void SetStatus(string source, RuntimeStatusSeverity severity, params object?[] args)
+    {
+        _statusSource = source;
+        _statusArgs = args;
+        _statusSeverity = severity;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusSeverity));
+    }
+
+    private string FormatAdapter(LanNetworkAdapter adapter) =>
+        adapter.IsVirtual ? adapter.DisplayName + " · " + T("虚拟") : adapter.DisplayName;
+
+    protected override void RefreshLocalization()
+    {
+        var selected = SelectedAdapter?.Adapter;
+        var rebuilt = Adapters.Select(choice => new LanAdapterChoice(choice.Adapter, FormatAdapter(choice.Adapter))).ToList();
+        Adapters = rebuilt;
+        if (selected is not null)
+            SelectedAdapterIndex = rebuilt.FindIndex(choice =>
+                choice.Adapter.InterfaceIndex == selected.InterfaceIndex &&
+                choice.Adapter.Address.Equals(selected.Address));
+        OnPropertyChanged(nameof(SelectedAdapterIndex));
+        if (_rooms.Count > 0)
+        {
+            var currentRooms = _rooms;
+            _rooms = currentRooms;
+            ApplyPage();
+        }
+    }
+
+    private void HandleError(Exception ex)
+    {
+        Context.Log.Error("LAN browse command failed: " + ex.Message);
+        _ = Context.Dialogs.ShowMessageAsync("Tonga-Pilot", T("操作失败，请稍后重试。"), UserMessageKind.Error);
+    }
+
+    public override void Dispose()
+    {
+        StopPolling();
+        try { _browser?.Dispose(); } catch { }
+        _browser = null;
+        base.Dispose();
+    }
+}

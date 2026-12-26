@@ -1,69 +1,132 @@
-using System;
-using System.Linq;
-using System.Windows.Forms;
+using System.Diagnostics;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using TongaPilot.Application.Launcher;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot;
 
 internal static class Program
 {
-    // Measured from the process entry point so startup logs can show how long
-    // the launcher takes to reach the message loop and the real shell.
-    internal static readonly System.Diagnostics.Stopwatch StartupWatch =
-        System.Diagnostics.Stopwatch.StartNew();
+    internal static readonly Stopwatch StartupWatch = Stopwatch.StartNew();
 
     [STAThread]
-    private static void Main(string[] args)
+    private static int Main(string[] args)
     {
         StartupWatch.Restart();
+
+        // Headless update helper must run before any WinUI/WinRT initialization.
         if (LauncherUpdateApplyHost.TryGetPlanPath(args, out var updatePlanPath))
         {
             LauncherUpdateApplyHost.Run(updatePlanPath);
-            return;
+            return 0;
         }
 
-        ApplicationConfiguration.Initialize();
+        var smoke = SmokeOptions.Parse(args);
+        var smokeRoot = smoke.IsSmokeTest
+            ? Path.Combine(Path.GetTempPath(), "TongaPilot.UiSmoke." + Environment.ProcessId)
+            : null;
+        AppPaths paths;
+        if (smokeRoot is not null)
+        {
+            // Isolate every launcher path before config, profiles or migration are
+            // touched. Smoke tests never read the real user's data or game paths.
+            Directory.CreateDirectory(smokeRoot);
+            paths = new AppPaths(
+                roamingBase: Path.Combine(smokeRoot, "Roaming"),
+                localBase: Path.Combine(smokeRoot, "Local"),
+                launcherDataDirectory: Path.Combine(smokeRoot, "Data"));
+        }
+        else
+        {
+            paths = AppPaths.Default;
+            LauncherDataMigration.ImportLegacyIfNeeded(paths);
+        }
 
-        var paths = AppPaths.Default;
-        LauncherDataMigration.ImportLegacyIfNeeded(paths);
         var settings = LauncherSettings.Load(paths.LauncherSettingsPath);
+        settings.Language = LauncherLocalization.NormalizeLanguage(settings.Language);
+        settings.Theme = LauncherSettings.NormalizeTheme(settings.Theme);
         LauncherLocalization.SetLanguage(settings.Language);
 
-        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
-        Application.ThreadException += (_, e) =>
+        SingleInstanceGuard? guard = null;
+        if (!smoke.IsSmokeTest)
         {
-            UiMessageBox.Show(Loc.T("启动器遇到错误，请重启后重试。"), Loc.T("Tonga-Pilot - 错误"),
-                MessageBoxButtons.OK, MessageBoxIcon.Error);
+            try
+            {
+                guard = SingleInstanceGuard.TryCreatePrimary(args);
+            }
+            catch
+            {
+                NativeMessageBox.ShowWarning("Tonga-Pilot",
+                    LauncherLocalization.T("另一个启动器实例正在运行，但未能接受此请求。"));
+                return 1;
+            }
+            if (guard is null)
+                return 0;
+        }
+
+        var state = new AppLaunchState
+        {
+            Arguments = args,
+            IsSmokeTest = smoke.IsSmokeTest,
+            SmokePageIds = smoke.PageIds,
+            SmokeDpiTransition = smoke.DpiTransition,
+            SmokeDataRoot = smokeRoot,
+            SingleInstance = guard
         };
 
-        SingleInstanceGuard? guard;
         try
         {
-            guard = SingleInstanceGuard.TryCreatePrimary(args);
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Microsoft.UI.Xaml.Application.Start(_ =>
+            {
+                var queue = DispatcherQueue.GetForCurrentThread();
+                SynchronizationContext.SetSynchronizationContext(new DispatcherQueueSynchronizationContext(queue));
+                var dispatcher = new WinUiDispatcher(queue);
+                var dialogs = new WinUiDialogService(queue);
+                state.Dialogs = dialogs;
+                state.Context = new LauncherContext(
+                    paths, settings, LauncherVersion.Current, dispatcher, dialogs,
+                    startRuntimeMonitoring: !smoke.IsSmokeTest);
+                new App(state);
+            });
         }
-        catch
+        catch (Exception ex)
         {
-            UiMessageBox.Show(
-                Loc.T("另一个启动器实例正在运行，但未能接受此请求。"),
-                "Tonga-Pilot", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        if (guard is null)
-            return;
-
-        try
-        {
-            var smokeTest = args.Any(a => string.Equals(a, "--ui-smoke-test", StringComparison.OrdinalIgnoreCase));
-            using var form = new MainForm(guard, args);
-            if (smokeTest)
-                form.EnableUiSmokeTest(args);
-
-            Application.Run(form);
+            try { state.Context?.Log.Error("Fatal startup failure: " + ex.Message); } catch { }
+            NativeMessageBox.ShowError(LauncherLocalization.T("Tonga-Pilot - 错误"),
+                LauncherLocalization.T("启动器遇到错误，请重启后重试。"));
+            Environment.ExitCode = 1;
         }
         finally
         {
-            try { guard.DisposeAsync().AsTask().Wait(2000); } catch { }
+            if (state.Context is not null)
+            {
+                try { state.Context.DisposeAsync().AsTask().Wait(4000); } catch { }
+            }
+            if (guard is not null)
+            {
+                try { guard.DisposeAsync().AsTask().Wait(2000); } catch { }
+            }
+            if (smokeRoot is not null)
+            {
+                if (Environment.ExitCode == 0)
+                {
+                    try { Directory.Delete(smokeRoot, recursive: true); } catch { }
+                }
+                else
+                {
+                    try
+                    {
+                        File.WriteAllText(
+                            Path.Combine(Path.GetTempPath(), "TongaPilot.UiSmoke.last.txt"), smokeRoot);
+                    }
+                    catch { }
+                }
+            }
         }
+
+        return Environment.ExitCode;
     }
 }

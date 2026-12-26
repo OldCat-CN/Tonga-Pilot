@@ -22,13 +22,23 @@ public sealed class AppPaths
         string? roamingBase = null,
         string? localBase = null,
         string? baseDirectory = null,
-        string? launcherDataDirectory = null)
+        string? launcherDataDirectory = null,
+        bool useRuntimeDirectoryLayout = false)
     {
         var roaming = roamingBase ?? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         var local = localBase ?? Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
-        BaseDirectory = Path.GetFullPath(baseDirectory ?? ResolveBaseDirectory());
-        LauncherRuntimeDllPath = Path.Combine(BaseDirectory, "Tonga.dll");
+        if (baseDirectory is null)
+        {
+            BaseDirectory = Path.GetFullPath(ResolveBaseDirectory(out useRuntimeDirectoryLayout));
+        }
+        else
+        {
+            BaseDirectory = Path.GetFullPath(baseDirectory);
+        }
+        LauncherRuntimeDllPath = useRuntimeDirectoryLayout
+            ? Path.Combine(BaseDirectory, "runtime", "Tonga.dll")
+            : Path.Combine(BaseDirectory, "Tonga.dll");
 
         RoamingDirectory = Path.Combine(roaming, TongaFolderName);
         ConfigPath = Path.Combine(RoamingDirectory, "Tonga.cfg");
@@ -91,8 +101,10 @@ public sealed class AppPaths
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(right)),
             StringComparison.OrdinalIgnoreCase);
 
-    private static string ResolveBaseDirectory()
+    private static string ResolveBaseDirectory(out bool useRuntimeDirectoryLayout)
     {
+        useRuntimeDirectoryLayout = false;
+
         // Single-file publishes run from the executable itself; prefer its
         // directory over any extraction directory.
         var processPath = Environment.ProcessPath;
@@ -104,7 +116,22 @@ public sealed class AppPaths
             {
                 var directory = Path.GetDirectoryName(processPath);
                 if (!string.IsNullOrEmpty(directory))
+                {
+                    // The framework-dependent release places its managed WinUI
+                    // payload under <install-root>\runtime\app. Keep the install
+                    // root separate from that payload directory.
+                    var payloadDirectory = new DirectoryInfo(directory);
+                    if (string.Equals(payloadDirectory.Name, "app", StringComparison.OrdinalIgnoreCase) &&
+                        payloadDirectory.Parent is { } runtimeDirectory &&
+                        string.Equals(runtimeDirectory.Name, "runtime", StringComparison.OrdinalIgnoreCase) &&
+                        runtimeDirectory.Parent is not null)
+                    {
+                        useRuntimeDirectoryLayout = true;
+                        return runtimeDirectory.Parent.FullName;
+                    }
+
                     return directory;
+                }
             }
         }
 

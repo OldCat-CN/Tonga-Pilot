@@ -1,96 +1,57 @@
 # CI 与合并验证
 
-本文说明 Tonga-Pilot 的自动验证、合并门禁和发布构建流程。当前 CI 只做可在 Windows 上重复执行的离线验证。
+当前版本：`1.4.0`。
 
 ## 1. 工作流
 
-### 1.1 CI 合并校验
+- `.github/workflows/ci.yml`：`pull_request` 指向 `main` 或 `workflow_dispatch` 手动触发；一个 `verify` job 在 `windows-latest` 上安装/使用 .NET `8.0.x`，运行 `./scripts/verify.ps1`。成功后上传 `dist/` 作为工件 7 天；失败时尝试上传构建/发布目录中的 `launcher.log` 便于排错。
+- `.github/workflows/release.yml`：仅在 `v*.*.*` tag 推送时运行。先校验 tag 符合 `vX.Y.Z`、与 App csproj `<Version>` 一致，且 HEAD 是 `origin/main` 的祖先；随后运行 `./scripts/verify.ps1`，写 `dist/SHA256SUMS.txt` 并上传 `dist/` 90 天。它不调用 `package-release.ps1`、不自动创建 GitHub Release；Release 资产仍由项目负责人手动发布。
+- 工作流不调用真实 BFV/RCON/LAN/更新源；WinUI 依赖从 NuGet 固定版本恢复。
 
-[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 在以下情况运行：
+## 2. `verify.ps1` 完整覆盖
 
-- 针对 `main` 的 `pull_request`；
-- 手动 `workflow_dispatch`。
+在仓库根目录依次执行，任一步失败即非零退出：
 
-推送到 `main` 不再再次触发 CI；合入 `main` 的变更由合并前的 PR `verify` 检查验证，需要时可通过 `workflow_dispatch` 手动复核。它只有一个名为 `verify` 的 Windows 作业：使用 `windows-latest`、.NET SDK 8.0.x，执行 [`scripts/verify.ps1`](../scripts/verify.ps1)。该脚本是本地完整验证和 CI 的唯一入口，依次完成：
+1. 校验随附 `runtime\Tonga.dll` 的大小与 SHA-256（9,444,352 字节 / `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`）。
+2. `Invoke-TongaPilotBuild`：`dotnet build TongaPilot.sln -c Debug` 与 `-c Release`（自动附加 SHA-256 Git 仓库的两个 SCM 属性）；预期 0 警告 0 错误。
+3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 各跑一次；Debug/Release 各 92 项通过（81 项既有 Core + 11 项 Application 回归，包含无清单时发布页入口仍可用）。
+4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；Debug/Release 各一次，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉，切换另一语言，检查弹出层在输入框下方、原字段仍显示当前值、`Popup.IsOpen` 在关闭后为 false、可再次打开并恢复原语言；另检查单/多变体游戏模式占位切换、所有标题栏按钮位于右侧并采用白字无框样式。
+5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（lite：根原生引导器、受保护的 `bots\`、`runtime\app\` 托管主体与 `runtime\Tonga.dll`）与 `dist\Tonga-Pilot-selfcontained`（full：.NET 与 Windows App SDK 自包含单文件，根 `Tonga.dll` 与 `bots`）。lite 的原生引导器需要 MSVC x64 生成工具，`windows-latest` 已提供；CI 不安装运行时或启动 BFV。
+6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.0、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
+7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
 
-1. 对照固定大小和 SHA-256 校验 `runtime/Tonga.dll`；
-2. 构建 Debug、Release，要求成功退出；
-3. 在 Debug、Release 下运行全部离线自动化测试；
-4. 在 Debug、Release 下各运行一次 UI 冒烟（等待外壳就绪后依次检查启动页、设置页、帮助页）；
-5. 清理并发布框架依赖版、自包含版；
-6. 校验两个发布目录的启动器版本、随附 `Tonga.dll` 大小与固定哈希；
-7. 对两个发布版各运行一次同样的 UI 冒烟；启动器 0.15.0 起的数据默认写入 `%LOCALAPPDATA%\TongaPilot`，同时清理发布目录中可能由旧版遗留的 `settings.json`、`launcher.log`。
+当前完整入口在本机已通过；`verify.ps1` 成功时以退出码 0 结束。
 
-成功后上传本次 `dist/`（保留 7 天，供审查和排错）；失败时上传运行日志。发布目录不包含启动器用户数据；上传的日志不包含 `settings.json` 或 RCON 密码。workflow 只有 `contents: read` 权限，不注入密钥，也不使用 `pull_request_target` 执行 PR 代码。
-
-Actions 固定到完整 commit SHA（旁边注明版本），避免上游标签移动直接改变门禁行为；升级 Actions 时应作为显式改动审查。
-
-### 1.2 发布构建
-
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) 只在推送 `v*.*.*` tag 时运行，不创建 tag，也不创建或发布 GitHub Release。它执行：
-
-1. 检查 tag 必须为 `vX.Y.Z`，且与 `TongaPilot.App.csproj` 的 `<Version>` 一致；
-2. 检查 tag 指向的提交已合入 `origin/main`；
-3. 运行完整的 `scripts/verify.ps1`；
-4. 生成 `dist/SHA256SUMS.txt`；
-5. 上传 `dist/` 供项目负责人下载（保留 90 天）。
-
-release tag 仍由项目负责人手动创建；对外发布仍由负责人完成。构建产物会被 GitHub Actions 保留期限清理，不能作为长期唯一分发地址。发布工作流同样只有只读权限。
-
-## 2. CI 覆盖范围
-
-CI 验证覆盖编译、离线测试、WinForms 基本启动/渲染/退出、两种发布和发布产物完整性。
-
-`--live-env`、`--rcon-probe`、`--inject-selftest` 不属于 CI 验证，也不会在 workflow 中调用。UI 冒烟验证窗口创建、外壳就绪、启动页/设置页/帮助页的切换渲染和自动退出。
-
-GitHub 托管的 Windows runner 是 Windows Server 环境，不等同于项目支持范围中的 Windows 10/11。
-
-## 3. 仓库外必须启用的保护
-
-仅有 workflow 文件不能阻止不满足条件的 PR 合并。以下设置属于 GitHub 仓库管理，无法由提交 workflow 文件代替，需要项目负责人在仓库设置中确认：
-
-- `main` 开启分支保护或规则集：合并前必须经过 PR；
-- 将 `verify` 设为必需状态检查，并启用 **Require branches to be up to date before merging**；
-- 开启线性历史和已验证签名要求；
-- 禁止强推和删除受保护分支；
-- 要求解决所有 review conversation；有多个协作者时要求至少一名审核人；
-- 合并方式使用 **Squash and merge**。若改用 GitHub 服务端的 **Rebase and merge**，需先确认生成提交的签名仍显示 Verified；当前不启用 merge queue，若以后启用也必须重新验证签名和线性历史行为；
-- 保护 `v*` 发布 tag，避免非负责人移动或重建 release tag。
-
-新 workflow 合并到默认分支并至少成功运行一次后，GitHub 才能在下拉列表中提供该状态检查。贡献者可以通过修改 workflow 或测试来改变门禁内容，因此评审仍需关注 `.github/`、`scripts/` 和测试代码本身；多人协作时可用 CODEOWNERS 保护这些路径。
-
-## 4. 静态运行时的固定哈希
-
-[`scripts/common.ps1`](../scripts/common.ps1) 固定记录随附 `runtime/Tonga.dll` 的大小和 SHA-256：
-
-- 固定大小为 9,444,352 字节
-- SHA-256 为 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`
-
-构建、测试入口、发布和 CI 都会对照该记录校验；发布产物还会再次核对随附副本。当前文件是 Tonga-Admin-V9 加 LAN 补丁及专长重置修复的构建，普通改动不得手工替换。确需更新 `Tonga.dll` 时，必须从验证过的基线通过 [TongaLanPatch](../tools/TongaLanPatch/README.md) 可复现地生成，并在同一个明确说明来源和验证结果的改动中同步更新 `scripts/common.ps1`、[runtime/README.md](../runtime/README.md) 以及所有记录哈希的文档。
-
-## 5. 本地复现
-
-在 Windows 仓库根目录运行：
-
-```powershell
-pwsh -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
-```
-
-或使用 Windows PowerShell：
+## 3. 本地等价命令
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1
 ```
 
-本地验证和 CI 使用同一个脚本。不要用跳过测试、跳过 UI 冒烟或跳过发布的参数来冒充完整验证；如确需缩短本地迭代，明确记录跳过的步骤和原因，交付前仍需执行完整流程。
+或分步：
 
-## 6. 后续可增强项
+```powershell
+.\scripts\build.ps1
+.\scripts\test.ps1 -NoBuild
+.\scripts\ui-smoke-test.ps1 -NoBuild
+.\scripts\publish.ps1 -Mode Both
+# 发布目录冒烟可用 scripts\common.ps1 的 Invoke-TongaPilotUiSmokeFile，或直接：
+.\dist\Tonga-Pilot\TongaPilotLauncher.exe --ui-smoke-test
+.\dist\Tonga-Pilot-selfcontained\TongaPilotLauncher.exe --ui-smoke-test
+```
 
-以下项目当前未自动化，不应误认为已由 CI 保证：
+- 仅修改文档/REDME/注释文本时不需要重新构建或运行验证；修改代码、测试、脚本、项目配置后必须完整验证并重新生成两个 dist 目录。
+- `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish` 只用于局部排错；CI/发布前不跳过。
 
-- 版本号必须递增及设计文档版本同步的自动检查（README 仅在新增功能、现有表述需要修正或发布 release 时更新）；
-- 页面级 UI 测试、高 DPI 截图回归和异常/弹窗自动化；
-- 在线页与局域网页依赖方向、动态本地化覆盖等静态架构检查；
-- 发布产物的 Authenticode 代码签名和长期分发存储。
+## 4. 合并与发布守则
 
-增加这些检查时，应先保证它们在干净环境可重复、不会连接真实游戏或泄露本机数据，再纳入 `scripts/verify.ps1` 或单独的必需检查。
+- 每个提交必须带已验证签名（SSH 签名，本地 `.git\ssh-allowed-signers` 验证）；未签名不得绕过，签名不可用时停止并报告需要的用户步骤。
+- 推送到当前分支上游（本任务为 `origin/dev/ui-refectory`）；未经明确要求不推送到 `main` 或其它分支，不强推、不重写远端历史。PR 只在明确要求时创建。
+- 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.4.0`。`docs\releases\` 仅记录已发布 tag 的正式说明，开发过程/验证记录写入 `docs\development\开发版本更新说明.md`。
+- CI `verify` 为合入 `main` 的必需检查；tag release 仍只在负责人确认 dist 与源码一致后手动创建。
+
+## 5. 自动检查边界
+
+- 自动验证覆盖离线 Core/Application 单元行为、构建、lite/full 发布布局、lite 原生启动壳的普通启动与退出码透传、产物完整性与 WinUI 窗口/页面 XAML 冒烟；测试替身成功不替代真实游戏端到端验证。
+- 真实 BFV 启动/注入/EAAC 临时改名恢复、真实 RCON、BOT 插件游戏内确认、在线目录/更新源网络访问、双机 LAN、跨显示器真实 DPI 移动与高对比度视觉检查默认不在自动/离线验证内，需要用户明确授权后在真实环境进行。
+- 本机完整验证实际结果见 `docs/development/开发版本更新说明.md` 最新 1.4.0 WinUI 重构记录；正式发布记录在 `docs/releases/`，本次不修改。

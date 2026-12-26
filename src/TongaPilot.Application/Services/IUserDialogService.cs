@@ -1,0 +1,40 @@
+namespace TongaPilot.Application.Services;
+
+public enum UserMessageKind
+{
+    Information,
+    Warning,
+    Error
+}
+
+/// <summary>
+/// Platform-neutral interaction boundary. The WinUI adapter implements these
+/// with serialized ContentDialogs, file/folder pickers and the clipboard; the
+/// application layer only sees plain strings and results.
+/// </summary>
+public interface IUserDialogService
+{
+    Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information);
+    Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
+        bool dangerous = false);
+    Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options);
+    Task<string?> PromptAsync(string title, string message, string? placeholder = null,
+        bool password = false, string initialValue = "");
+    Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null);
+    Task<string?> PickFolderAsync(string title, string? initialPath = null);
+    Task<bool> CopyTextAsync(string text);
+    Task OpenUrlAsync(string url);
+    Task OpenPathAsync(string path);
+
+    /// <summary>
+    /// Runs work behind a non-dismissible progress dialog. The window stays
+    /// open until the work finishes; the dialog is hidden even when it throws.
+    /// </summary>
+    Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work);
+}
+
+public interface ILocalizationEvents
+{
+    event EventHandler? LanguageChanged;
+    void RaiseLanguageChanged();
+}

@@ -1,19 +1,23 @@
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
-using System.Linq;
+using System.Threading;
 
 namespace TongaPilot.Core;
 
 /// <summary>
 /// Applies an already verified staged update after the old launcher process
-/// has exited. Files are verified again before replacement; a failure rolls
-/// back every completed replacement.
+/// has exited. The launcher-owned installation tree is replaced as a whole so
+/// files removed by a new release cannot survive an update. The user-managed
+/// bundled Bot tree is copied into the candidate before the directory switch
+/// and is never overwritten by launcher updater files.
 /// </summary>
 public static class LauncherUpdateApplier
 {
     private const int ParentWaitMilliseconds = 60_000;
+    private const string BotsDirectoryName = "bots";
+    private static readonly TimeSpan MoveRetryDelay = TimeSpan.FromMilliseconds(150);
+    private const int MoveAttempts = 20;
 
     public static LauncherUpdateApplyOutcome Apply(
         LauncherUpdatePlan plan,
@@ -30,7 +34,7 @@ public static class LauncherUpdateApplier
                 return new(false, false, true, "Battlefield V is running; the update was not applied.");
 
             VerifyStagedFiles(plan);
-            ApplyFiles(plan, log);
+            ReplaceInstallDirectory(plan, log);
             return new(true, false, true, $"Updated to {plan.TargetVersion}.");
         }
         catch (Exception ex)
@@ -73,108 +77,143 @@ public static class LauncherUpdateApplier
         }
     }
 
-    private static void ApplyFiles(LauncherUpdatePlan plan, Action<string>? log)
+    private static void ReplaceInstallDirectory(LauncherUpdatePlan plan, Action<string>? log)
     {
-        var installRoot = Path.GetFullPath(plan.InstallDirectory)
-            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var installRoot = Path.GetFullPath(plan.InstallDirectory);
+        var pathRoot = Path.GetPathRoot(installRoot);
+        if (string.IsNullOrEmpty(pathRoot) ||
+            string.Equals(
+                Path.TrimEndingDirectorySeparator(installRoot),
+                Path.TrimEndingDirectorySeparator(pathRoot),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException("The launcher installation directory cannot be a drive root.");
+        }
+        if (!Directory.Exists(installRoot))
+            throw new DirectoryNotFoundException("The launcher installation directory was not found.");
+
+        installRoot = Path.TrimEndingDirectorySeparator(installRoot);
+        var parent = Path.GetDirectoryName(installRoot);
+        var installName = Path.GetFileName(installRoot);
+        if (string.IsNullOrEmpty(parent) || string.IsNullOrEmpty(installName))
+            throw new InvalidDataException("The launcher installation directory is invalid.");
+
         var token = Guid.NewGuid().ToString("N");
-        var backupRoot = Path.Combine(installRoot, ".TongaPilot-update-backup-" + token);
-        var applied = new List<AppliedFile>();
+        var candidate = Path.Combine(parent, "." + installName + ".TongaPilot-next-" + token);
+        var backup = Path.Combine(parent, "." + installName + ".TongaPilot-previous-" + token);
+        var newMoved = false;
         try
         {
-            var ordered = plan.Files
-                .OrderBy(file => string.Equals(file.Path, plan.ExecutableName, StringComparison.OrdinalIgnoreCase) ? 1 : 0)
-                .ThenBy(file => file.Path, StringComparer.OrdinalIgnoreCase)
-                .ToList();
+            CopyPayloadToCandidate(plan, candidate);
+            CopyBotsToCandidate(installRoot, candidate, log);
 
-            foreach (var file in ordered)
-            {
-                var source = LauncherUpdatePackage.SafeTargetPath(plan.StagingDirectory, file.Path);
-                var target = LauncherUpdatePackage.SafeTargetPath(installRoot, file.Path);
-                var parent = Path.GetDirectoryName(target);
-                if (!string.IsNullOrEmpty(parent))
-                    Directory.CreateDirectory(parent);
-
-                var temp = target + ".update-" + token;
-                File.Copy(source, temp, overwrite: true);
-                var backup = Path.Combine(backupRoot, file.Path.Replace('/', Path.DirectorySeparatorChar));
-                var existed = File.Exists(target);
-                try
-                {
-                    if (existed)
-                    {
-                        var backupDirectory = Path.GetDirectoryName(backup);
-                        if (!string.IsNullOrEmpty(backupDirectory))
-                            Directory.CreateDirectory(backupDirectory);
-                        File.Replace(temp, target, backup, ignoreMetadataErrors: true);
-                    }
-                    else
-                    {
-                        File.Move(temp, target);
-                    }
-                }
-                finally
-                {
-                    if (File.Exists(temp))
-                    {
-                        try { File.Delete(temp); } catch { }
-                    }
-                }
-
-                applied.Add(new AppliedFile(target, existed ? backup : null));
-                log?.Invoke($"Replaced {file.Path}");
-            }
-
+            MoveDirectory(installRoot, backup);
             try
             {
-                if (Directory.Exists(backupRoot))
-                    Directory.Delete(backupRoot, recursive: true);
+                MoveDirectory(candidate, installRoot);
+                newMoved = true;
             }
-            catch (Exception ex)
+            catch (Exception installException)
             {
-                log?.Invoke("Could not remove the update backup directory: " + ex.Message);
+                try
+                {
+                    MoveDirectory(backup, installRoot);
+                }
+                catch (Exception restoreException)
+                {
+                    throw new IOException(
+                        "The new installation could not be put in place and the previous installation could not be restored.",
+                        new AggregateException(installException, restoreException));
+                }
+                throw;
             }
+
+            log?.Invoke("Replaced the launcher installation directory; preserved the bundled Bot tree.");
+            TryDelete(backup, log, "update backup");
         }
-        catch (Exception ex)
+        finally
         {
-            log?.Invoke("Update file replacement failed; rolling back: " + ex.Message);
-            var rollbackFailed = false;
-            for (var i = applied.Count - 1; i >= 0; i--)
-            {
-                var item = applied[i];
-                try
-                {
-                    if (item.BackupPath is not null)
-                    {
-                        File.Copy(item.BackupPath, item.TargetPath, overwrite: true);
-                    }
-                    else if (File.Exists(item.TargetPath))
-                    {
-                        File.Delete(item.TargetPath);
-                    }
-                }
-                catch (Exception rollbackException)
-                {
-                    rollbackFailed = true;
-                    log?.Invoke("Rollback failed for " + item.TargetPath + ": " + rollbackException.Message);
-                }
-            }
-
-            try
-            {
-                if (Directory.Exists(backupRoot))
-                    Directory.Delete(backupRoot, recursive: true);
-            }
-            catch
-            {
-                // The backup directory is left for manual recovery.
-            }
-
-            if (rollbackFailed)
-                throw new IOException("Update replacement failed and rollback was incomplete.", ex);
-            throw;
+            if (!newMoved)
+                TryDelete(candidate, log, "candidate installation");
         }
     }
 
-    private sealed record AppliedFile(string TargetPath, string? BackupPath);
+    private static void CopyPayloadToCandidate(LauncherUpdatePlan plan, string candidate)
+    {
+        Directory.CreateDirectory(candidate);
+        foreach (var file in plan.Files)
+        {
+            var source = LauncherUpdatePackage.SafeTargetPath(plan.StagingDirectory, file.Path);
+            var target = LauncherUpdatePackage.SafeTargetPath(candidate, file.Path);
+            var parent = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(parent))
+                Directory.CreateDirectory(parent);
+            File.Copy(source, target, overwrite: false);
+        }
+    }
+
+    private static void CopyBotsToCandidate(string installRoot, string candidate, Action<string>? log)
+    {
+        var botsSource = Path.Combine(installRoot, BotsDirectoryName);
+        if (!Directory.Exists(botsSource))
+        {
+            if (File.Exists(botsSource))
+                throw new InvalidDataException("The existing bots path is not a directory.");
+            log?.Invoke("The existing installation has no bundled Bot directory; continuing without Bot data.");
+            return;
+        }
+
+        CopyDirectoryTree(botsSource, Path.Combine(candidate, BotsDirectoryName));
+        log?.Invoke("Copied the existing Bot tree into the update candidate.");
+    }
+
+    private static void CopyDirectoryTree(string source, string destination)
+    {
+        var sourceAttributes = File.GetAttributes(source);
+        if ((sourceAttributes & FileAttributes.ReparsePoint) != 0)
+            throw new InvalidDataException("The bundled Bot directory contains a reparse point.");
+
+        Directory.CreateDirectory(destination);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
+        {
+            var attributes = File.GetAttributes(entry);
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidDataException("The bundled Bot tree contains a reparse point.");
+            var target = Path.Combine(destination, Path.GetFileName(entry));
+            if ((attributes & FileAttributes.Directory) != 0)
+                CopyDirectoryTree(entry, target);
+            else
+                File.Copy(entry, target, overwrite: false);
+        }
+    }
+
+    private static void MoveDirectory(string source, string destination)
+    {
+        for (var attempt = 0; attempt < MoveAttempts; attempt++)
+        {
+            try
+            {
+                Directory.Move(source, destination);
+                return;
+            }
+            catch (Exception ex) when (
+                (ex is IOException or UnauthorizedAccessException) && attempt + 1 < MoveAttempts)
+            {
+                Thread.Sleep(MoveRetryDelay);
+            }
+        }
+    }
+
+    private static void TryDelete(string path, Action<string>? log, string description)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            log?.Invoke($"Could not remove the {description} directory: {ex.Message}");
+        }
+    }
 }

@@ -136,8 +136,7 @@ public sealed class LauncherUpdatePlan
                 throw new InvalidDataException("The update plan contains an invalid file entry.");
             }
         }
-        if (!Files.Any(file => string.Equals(file.Path, ExecutableName, StringComparison.OrdinalIgnoreCase)))
-            throw new InvalidDataException("The update plan does not contain the launcher executable.");
+        LauncherUpdatePackage.ValidatePayloadFiles(Flavor, Files.Select(file => file.Path));
     }
 }
 

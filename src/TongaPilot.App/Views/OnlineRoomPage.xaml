@@ -1,0 +1,46 @@
+<UserControl
+    xmlns:controls="using:TongaPilot.Controls"
+    x:Class="TongaPilot.Views.OnlineRoomPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="OnlineRoomPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                </StackPanel>
+                <TextBlock Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}"
+                           Visibility="{x:Bind ViewModel.ShowEmptyState, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                <Grid ColumnSpacing="20" Margin="0,16,0,0"
+                      Visibility="{x:Bind ViewModel.HasSession, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="54*" MinWidth="420" />
+                        <ColumnDefinition Width="46*" MinWidth="380" />
+                    </Grid.ColumnDefinitions>
+                    <controls:HudFrame Style="{StaticResource TongaCard}">
+                        <StackPanel Spacing="10">
+                            <ContentControl x:Name="HostEditorHost" />
+                            <TextBlock Text="{x:Bind ViewModel.Note, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <Button Content="{x:Bind ViewModel.StartNextRoundLabel, Mode=OneWay}" Command="{x:Bind ViewModel.StartNextRoundCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" />
+                            <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" HorizontalAlignment="Left">
+                                <Button Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveDefaultsCommand}" />
+                                <Button Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}" />
+                                <Button Content="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenServerSettingsCommand}" />
+                                <Button Content="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenConsoleCommand}" />
+                                <Button Content="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenBotBehaviorCommand}" />
+                            </controls:WrapPanel>
+                            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                        </StackPanel>
+                    </controls:HudFrame>
+                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
+                        <ContentControl x:Name="RosterHost" />
+                    </controls:HudFrame>
+                </Grid>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TongaPilot.Core\TongaPilot.Core.csproj" />
+    <ProjectReference Include="..\..\src\TongaPilot.Application\TongaPilot.Application.csproj" />
   </ItemGroup>
 
 </Project>

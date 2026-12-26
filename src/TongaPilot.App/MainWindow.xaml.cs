@@ -1,0 +1,790 @@
+using System.ComponentModel;
+using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.UI;
+using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Services;
+using TongaPilot.Core;
+using TongaPilot.Platform;
+using TongaPilot.ViewModels;
+using TongaPilot.Views;
+using Windows.Graphics;
+using WinRT.Interop;
+
+namespace TongaPilot;
+
+public sealed partial class MainWindow : Window
+{
+    private const uint WmGetMinMaxInfo = 0x0024;
+    private const double MinimumLogicalWidth = 1040;
+    private const double MinimumLogicalHeight = 680;
+    private readonly LauncherContext _context;
+    private readonly AppLaunchState _launch;
+    private readonly AppWindow _appWindow;
+    private readonly OverlappedPresenter? _presenter;
+    private readonly ThemeService _themeService;
+    private readonly Dictionary<string, FrameworkElement> _views = new(StringComparer.Ordinal);
+    private readonly SubclassProc _subclassProc;
+    private readonly TaskCompletionSource<bool> _firstFramePresented =
+        new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool _subclassed;
+    private bool _loaded;
+    private bool _trackingFirstFrame;
+    private int _renderedFrames;
+    private bool _closeApproved;
+    private bool _closeInProgress;
+    private bool _smokeCompleted;
+    private int _subclassId;
+
+    internal MainWindow(LauncherContext context, AppLaunchState launch)
+    {
+        _context = context;
+        _launch = launch;
+        ViewModel = new ShellViewModel(context, launch);
+        InitializeComponent();
+
+        _appWindow = AppWindow;
+        _presenter = _appWindow.Presenter as OverlappedPresenter;
+        _themeService = new ThemeService(this, _context, Root, SolidFallbackBackground);
+        _subclassProc = WindowSubclassProc;
+
+        ConfigureWindow();
+        ApplyLanguageToChrome();
+
+        ViewModel.PageChanged += OnPageChanged;
+        ViewModel.NavigationStateChanged += OnNavigationStateChanged;
+        ViewModel.ThemeChangeRequested += OnThemeChangeRequested;
+        _context.Localization.LanguageChanged += OnLanguageChanged;
+        _context.RequestAppClose = OnRequestAppClose;
+        if (_launch.SingleInstance is not null)
+            _launch.SingleInstance.ArgumentsReceived += OnForwardedArguments;
+        Root.Loaded += OnRootLoaded;
+        Root.SizeChanged += OnRootSizeChanged;
+        _appWindow.Closing += OnAppWindowClosing;
+        Closed += OnWindowClosed;
+
+        // Build the initial HUD view before Activate so the first composition
+        // already contains the real start page. Keep the loading window on top
+        // until the first rendered frames are observed (see App.OnLaunched).
+        _themeService.Apply();
+        ShowCurrentPage();
+        InitialViewPreparedBeforeActivation = PageHost.Children.Count > 0;
+    }
+
+    public ShellViewModel ViewModel { get; }
+    internal bool InitialViewPreparedBeforeActivation { get; }
+
+    internal async Task<bool> WaitForFirstPresentedFrameAsync(TimeSpan timeout)
+    {
+        if (_firstFramePresented.Task.IsCompleted)
+            return await _firstFramePresented.Task.ConfigureAwait(true);
+        var completed = await Task.WhenAny(_firstFramePresented.Task, Task.Delay(timeout)).ConfigureAwait(true);
+        return completed == _firstFramePresented.Task &&
+            await _firstFramePresented.Task.ConfigureAwait(true);
+    }
+
+    private void TrackFirstPresentedFrame()
+    {
+        if (_trackingFirstFrame)
+            return;
+        _trackingFirstFrame = true;
+        CompositionTarget.Rendering += OnCompositionTargetRendering;
+    }
+
+    private void OnCompositionTargetRendering(object? sender, object e)
+    {
+        // Rendering fires while a frame is being prepared. Waiting for two
+        // callbacks gives the compositor a complete frame after Root.Loaded.
+        if (++_renderedFrames < 2)
+            return;
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _firstFramePresented.TrySetResult(true);
+    }
+
+    private static string T(string source) => LauncherLocalization.T(source);
+
+    private void ConfigureWindow()
+    {
+        Title = ViewModel.WindowTitle;
+        try
+        {
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "launcher-icon.ico");
+            if (File.Exists(iconPath))
+                _appWindow.SetIcon(iconPath);
+        }
+        catch
+        {
+            // The window icon is cosmetic; continue without it.
+        }
+
+        try
+        {
+            ExtendsContentIntoTitleBar = true;
+            SetTitleBar(DragRegion);
+        }
+        catch
+        {
+            // Fall back to a standard platform title bar when custom title bar
+            // APIs are unavailable on the current system build.
+            ExtendsContentIntoTitleBar = false;
+        }
+
+        var hwnd = WindowNative.GetWindowHandle(this);
+        if (hwnd != 0)
+        {
+            _subclassId = 101;
+            _subclassed = SetWindowSubclass(hwnd, _subclassProc, (nuint)_subclassId, 0);
+        }
+
+        try
+        {
+            var dpi = hwnd != 0 ? GetDpiForWindow(hwnd) : 96;
+            var scale = Math.Max(1.0, dpi / 96.0);
+            var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
+            var work = display.WorkArea;
+            var width = Math.Min((int)Math.Round(1280 * scale), Math.Max(860, work.Width - 64));
+            var height = Math.Min((int)Math.Round(820 * scale), Math.Max(600, work.Height - 64));
+            var x = work.X + Math.Max(0, (work.Width - width) / 2);
+            var y = work.Y + Math.Max(0, (work.Height - height) / 2);
+            _appWindow.MoveAndResize(new RectInt32(x, y, width, height));
+        }
+        catch
+        {
+            _appWindow.Resize(new SizeInt32(1280, 820));
+        }
+    }
+
+    private async void OnRootLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_loaded)
+            return;
+        _loaded = true;
+        TrackFirstPresentedFrame();
+        UpdateTitleBarInset();
+        ViewModel.NotifyExternalNavigationStateChanged();
+        ShowCurrentPage();
+        try
+        {
+            await ViewModel.InitializeAsync().ConfigureAwait(true);
+            if (_launch.IsSmokeTest)
+                await RunSmokeTestAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            _context.Log.Error("Window initialization failed: " + ex.Message);
+            if (_launch.IsSmokeTest)
+            {
+                Environment.ExitCode = 1;
+                CloseFromSmoke();
+            }
+            else
+            {
+                await _context.Dialogs.ShowMessageAsync("Tonga-Pilot", T("启动器遇到错误，请重启后重试。"),
+                    UserMessageKind.Error);
+            }
+        }
+    }
+
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e) => UpdateTitleBarInset();
+
+    private void UpdateTitleBarInset()
+    {
+        try
+        {
+            var scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
+            var inset = _appWindow.TitleBar.RightInset;
+            AppTitleBar.Padding = new Thickness(14, 0, Math.Max(14, inset / scale + 8), 0);
+        }
+        catch
+        {
+            // Keep the design-time padding when the title bar is unavailable.
+        }
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        Title = ViewModel.WindowTitle;
+        ApplyLanguageToChrome();
+    }
+
+    private void ApplyLanguageToChrome()
+    {
+        CmdBack.Content = T("返回");
+        CmdReturnMain.Content = T("返回主菜单");
+        CmdCloseRoom.Content = T("关闭房间");
+        CmdReturnRoomConsole.Content = T("返回房间控制台");
+        CmdOpenConsole.Content = T("控制台");
+        CmdReturnStart.Content = T("返回启动页");
+        HelpStatusButton.Content = T("帮助");
+        LanguageStatusLabel.Text = T("语言");
+    }
+
+    private void OnPageChanged(object? sender, EventArgs e) => ShowCurrentPage();
+
+    private void OnNavigationStateChanged(object? sender, EventArgs e) => SyncNavigationState();
+
+    private void ShowCurrentPage()
+    {
+        var page = ViewModel.CurrentPage;
+        if (page is null)
+            return;
+        if (!_views.TryGetValue(page.PageId, out var view))
+        {
+            view = CreateView(page);
+            _views[page.PageId] = view;
+            PageHost.Children.Add(view);
+        }
+        foreach (var child in PageHost.Children.OfType<FrameworkElement>())
+            child.Visibility = ReferenceEquals(child, view) ? Visibility.Visible : Visibility.Collapsed;
+        SyncNavigationState();
+    }
+
+    private static FrameworkElement CreateView(IPageViewModel page) => page switch
+    {
+        StartPageViewModel start => new StartPage(start),
+        SettingsViewModel settings => new SettingsPage(settings),
+        HelpViewModel help => new HelpPage(help),
+        MainMenuViewModel menu => new MainMenuPage(menu),
+        OnlineHostViewModel onlineHost => new OnlineHostPage(onlineHost),
+        OnlineRoomViewModel onlineRoom => new OnlineRoomPage(onlineRoom),
+        OnlineServersViewModel onlineServers => new OnlineServersPage(onlineServers),
+        OnlineRoomDetailViewModel onlineDetail => new OnlineRoomDetailPage(onlineDetail),
+        LanHostViewModel lanHost => new LanHostPage(lanHost),
+        LanRoomViewModel lanRoom => new LanRoomPage(lanRoom),
+        LanBrowseViewModel lanBrowse => new LanBrowsePage(lanBrowse),
+        LanRoomDetailViewModel lanDetail => new LanRoomDetailPage(lanDetail),
+        RotationViewModel rotation => new RotationPage(rotation),
+        ServerSettingsViewModel serverSettings => new ServerSettingsPage(serverSettings),
+        BotBehaviorViewModel botBehavior => new BotBehaviorPage(botBehavior),
+        ConsoleViewModel console => new ConsolePage(console),
+        _ => throw new InvalidOperationException("No view is registered for page '" + page.PageId + "'.")
+    };
+
+    private void SyncNavigationState()
+    {
+        if (!_loaded)
+            return;
+        CmdBack.Visibility = ViewModel.ShowBack ? Visibility.Visible : Visibility.Collapsed;
+        CmdReturnMain.Visibility = ViewModel.ShowReturnToMain ? Visibility.Visible : Visibility.Collapsed;
+        CmdCloseRoom.Visibility = ViewModel.ShowCloseRoom ? Visibility.Visible : Visibility.Collapsed;
+        CmdReturnRoomConsole.Visibility = ViewModel.ShowReturnRoomConsole ? Visibility.Visible : Visibility.Collapsed;
+        CmdOpenConsole.Visibility = ViewModel.ShowOpenConsole ? Visibility.Visible : Visibility.Collapsed;
+        CmdReturnStart.Visibility = ViewModel.ShowReturnToStart ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void OnBackClick(object sender, RoutedEventArgs e) => await ViewModel.GoBackAsync();
+    private async void OnReturnMainClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToMainMenuAsync();
+    private async void OnCloseRoomClick(object sender, RoutedEventArgs e) => await ViewModel.CloseHostedRoomAsync();
+    private async void OnReturnRoomConsoleClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToRoomConsoleAsync();
+    private async void OnOpenConsoleClick(object sender, RoutedEventArgs e) => await ViewModel.OpenConsoleAsync();
+    private async void OnReturnStartClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToStartAsync();
+    private async void OnHelpStatusClick(object sender, RoutedEventArgs e) => await ViewModel.NavigateAsync(PageIds.Help);
+
+    private void OnThemeChangeRequested(object? sender, EventArgs e) => _themeService.Apply();
+
+    private void OnForwardedArguments(string[] arguments)
+    {
+        _context.Dispatcher.Post(async () =>
+        {
+            try
+            {
+                if (_presenter?.State == OverlappedPresenterState.Minimized)
+                    _presenter.Restore();
+                Activate();
+                await ViewModel.HandleForwardedArgumentsAsync(arguments);
+            }
+            catch (Exception ex)
+            {
+                _context.Log.Warn("Forwarded argument handling failed: " + ex.Message);
+            }
+        });
+    }
+
+    private void OnRequestAppClose() => _ = CloseForApplicationRequestAsync();
+
+    private async Task CloseForApplicationRequestAsync()
+    {
+        if (_closeInProgress)
+            return;
+        _closeInProgress = true;
+        try
+        {
+            await FinalizeAndCloseAsync();
+        }
+        catch (Exception ex)
+        {
+            _context.Log.Error("Closing for an application request failed: " + ex.Message);
+            _closeInProgress = false;
+        }
+    }
+
+    private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_closeApproved)
+            return;
+        args.Cancel = true;
+        if (_closeInProgress)
+            return;
+        _closeInProgress = true;
+        try
+        {
+            if (_launch.IsSmokeTest)
+            {
+                _closeApproved = true;
+                Close();
+                return;
+            }
+            if (!_context.IsUpdateApplying)
+            {
+                if (!await ConfirmCloseAsync())
+                {
+                    _closeInProgress = false;
+                    return;
+                }
+            }
+            await FinalizeAndCloseAsync();
+        }
+        catch (Exception ex)
+        {
+            _context.Log.Error("Window close failed: " + ex.Message);
+            _closeInProgress = false;
+        }
+    }
+
+    private async Task<bool> ConfirmCloseAsync()
+    {
+        var featurePages = ViewModel.Pages.Where(page => page.IsFeaturePage).ToList();
+        var trackedRunning = _context.Runtime.HasTrackedGame && _context.Runtime.IsTrackedGameRunning;
+        if (trackedRunning)
+        {
+            var confirmed = await _context.Dialogs.ConfirmAsync(
+                T("关闭游戏并退出？"),
+                T("关闭启动器将同时关闭正在运行的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
+                  "如果游戏没有及时响应关闭，将被强制结束。不会结束 Steam 或 EAAC 服务。\n\n" +
+                  "是否关闭游戏并退出启动器？"),
+                T("确认关闭"), T("取消"), dangerous: true);
+            if (!confirmed)
+                return false;
+            foreach (var page in featurePages)
+            {
+                if (!await page.ConfirmCloseAsync())
+                    return false;
+            }
+            var result = await _context.Dialogs.RunBlockingProgressAsync(
+                T("正在关闭游戏…"), T("正在等待 Battlefield V 退出，请稍候。"),
+                () => _context.Runtime.ShutdownTrackedGameAsync());
+            if (!result.Succeeded)
+            {
+                await _context.Dialogs.ShowMessageAsync(T("无法关闭游戏"),
+                    T("无法关闭 Battlefield V。启动器将保持打开，请手动退出游戏后重试。"), UserMessageKind.Warning);
+                return false;
+            }
+            return true;
+        }
+
+        foreach (var page in featurePages)
+        {
+            if (!await page.ConfirmCloseAsync())
+                return false;
+        }
+        return true;
+    }
+
+    private async Task FinalizeAndCloseAsync()
+    {
+        try { _context.Log.Info("Launcher is closing."); } catch { }
+        try { _context.SaveSettings(); } catch (Exception ex) { _context.Log.Warn("Could not save settings on exit: " + ex.Message); }
+        try { _context.ClearSessions(); } catch (Exception ex) { _context.Log.Warn("Could not clear sessions on exit: " + ex.Message); }
+        try { _context.Runtime.RestoreEaac("Launcher exit", showError: false); } catch (Exception ex) { _context.Log.Warn("EAAC restore on exit failed: " + ex.Message); }
+        try { await _context.Runtime.DisposeAsync(); } catch (Exception ex) { _context.Log.Warn("Runtime cleanup failed on exit: " + ex.Message); }
+        try { _context.LifetimeSource.Cancel(); } catch { }
+        _closeApproved = true;
+        Close();
+    }
+
+    private void OnWindowClosed(object sender, WindowEventArgs args)
+    {
+        try
+        {
+            if (_subclassed)
+            {
+                var hwnd = WindowNative.GetWindowHandle(this);
+                RemoveWindowSubclass(hwnd, _subclassProc, (nuint)_subclassId);
+                _subclassed = false;
+            }
+        }
+        catch { }
+        if (_launch.SingleInstance is not null)
+            _launch.SingleInstance.ArgumentsReceived -= OnForwardedArguments;
+        _context.Localization.LanguageChanged -= OnLanguageChanged;
+        _context.RequestAppClose = null;
+        CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _firstFramePresented.TrySetResult(false);
+        try { _themeService.Dispose(); } catch { }
+        try { ViewModel.Dispose(); } catch { }
+        _views.Clear();
+    }
+
+    private void CloseFromSmoke()
+    {
+        if (_smokeCompleted)
+            return;
+        _smokeCompleted = true;
+        _closeApproved = true;
+        Close();
+    }
+
+    private async Task RunSmokeTestAsync()
+    {
+        try
+        {
+            await Task.Delay(250);
+            if (!InitialViewPreparedBeforeActivation)
+                throw new InvalidOperationException("The initial HUD view was not prepared before the main window was activated.");
+            if (!_launch.MainWindowFirstFramePresented)
+                throw new InvalidOperationException("The main window first-frame presentation signal did not complete.");
+            if (Root.XamlRoot is null || Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
+                throw new InvalidOperationException("The WinUI root did not complete layout.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageTitle", out var titleStyle) || titleStyle is not Style)
+                throw new InvalidOperationException("The shared WinUI styles are missing.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPagePadding", out var pagePadding) ||
+                pagePadding is not Thickness inset || inset.Left < 28 || inset.Right < 28)
+                throw new InvalidOperationException("The shared page inset does not clear the HUD background frame.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPlainButton", out var plainButtonStyle) ||
+                !ReferenceEquals(HelpStatusButton.Style, plainButtonStyle))
+                throw new InvalidOperationException("The status-bar Help action must stay borderless.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCheckBoxTemplate", out var checkTemplate) ||
+                checkTemplate is not ControlTemplate)
+                throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
+            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButton", out var topBarStyle) ||
+                topBarStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
+                radioTemplate is not ControlTemplate ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
+                flyoutStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRuleCategoryTab", out var ruleTabStyle) ||
+                ruleTabStyle is not Style ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTextPrimaryBrush", out var navigationBrush) ||
+                navigationBrush is not Brush)
+                throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
+            if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
+                StatusFooter.Margin.Bottom < 6 ||
+                HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
+                LanguageCombo is not TongaPilot.Controls.HudComboBox ||
+                LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
+                ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
+                !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
+                StatusActionStack.Margin.Bottom < 3 ||
+                !ReferenceEquals(CmdBack.Style, topBarStyle) ||
+                ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
+                throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+            if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
+                throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
+
+            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help };
+            var requested = _launch.SmokePageIds.Count == 0
+                ? allowed
+                : _launch.SmokePageIds.Select(id => id.ToLowerInvariant()).ToArray();
+            foreach (var id in requested)
+            {
+                if (!allowed.Contains(id))
+                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings or help.");
+            }
+
+            // Settings and Help are available before RCON unlock. Their Back
+            // action must return to the previous shell page in that state too.
+            foreach (var id in new[] { PageIds.Settings, PageIds.Help })
+            {
+                if (!await ViewModel.NavigateAsync(id))
+                    throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
+                if (!ViewModel.ShowBack || CmdBack.Visibility != Visibility.Visible)
+                    throw new InvalidOperationException($"UI smoke test back action is missing on '{id}'.");
+                if (!await ViewModel.GoBackAsync() || ViewModel.CurrentPageId != PageIds.Start)
+                    throw new InvalidOperationException($"UI smoke test back action did not return from '{id}' to Start.");
+                if (CmdBack.Visibility != Visibility.Collapsed)
+                    throw new InvalidOperationException("The back action must hide at the Start page.");
+            }
+
+            foreach (var id in requested)
+            {
+                if (!await ViewModel.NavigateAsync(id))
+                    throw new InvalidOperationException($"UI smoke test could not select page '{id}'.");
+                await Task.Delay(120);
+                if (ViewModel.CurrentPageId != id)
+                    throw new InvalidOperationException($"UI smoke test current page mismatch for '{id}'.");
+                var view = PageHost.Children.OfType<FrameworkElement>()
+                    .FirstOrDefault(element => element.Visibility == Visibility.Visible);
+                if (view is null || view.ActualWidth <= 0 || view.ActualHeight <= 0)
+                    throw new InvalidOperationException($"UI smoke test page '{id}' is not visible.");
+                var rootName = id switch
+                {
+                    PageIds.Start => "StartPageRoot",
+                    PageIds.Settings => "SettingsPageRoot",
+                    _ => "HelpPageRoot"
+                };
+                if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
+                    throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
+            }
+            LanguageCombo.IsDropDownOpen = true;
+            await Task.Delay(160);
+            var languagePopup = FindVisualDescendant<Microsoft.UI.Xaml.Controls.Primitives.Popup>(LanguageCombo);
+            var languageField = FindVisualDescendantByName<ContentPresenter>(LanguageCombo, "ContentPresenter");
+            if (languagePopup is null || !languagePopup.IsOpen ||
+                languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
+                languageField is null || languageField.Visibility != Visibility.Visible ||
+                languageField.Opacity < 0.99 || languageField.ActualWidth <= 0 ||
+                languageField.Content?.ToString() != LanguageCombo.SelectedItem?.ToString())
+                throw new InvalidOperationException(
+                    "The HUD ComboBox popup must open below the field and keep the selected value visible. " +
+                    $"open={languagePopup?.IsOpen} offset={languagePopup?.VerticalOffset} " +
+                    $"visibility={languageField?.Visibility} opacity={languageField?.Opacity} width={languageField?.ActualWidth} " +
+                    $"content='{languageField?.Content}' selected='{LanguageCombo.SelectedItem}'.");
+            var originalLanguageIndex = LanguageCombo.SelectedIndex;
+            var alternateLanguageIndex = (originalLanguageIndex + 1) % ViewModel.LanguageOptions.Count;
+            var originalOption = ViewModel.LanguageOptions[originalLanguageIndex];
+            var alternateOption = ViewModel.LanguageOptions[alternateLanguageIndex];
+            LanguageCombo.SelectedIndex = alternateLanguageIndex;
+            await Task.Delay(80);
+            LanguageCombo.IsDropDownOpen = false;
+            await Task.Delay(450);
+            if (LanguageCombo.IsDropDownOpen || languagePopup.IsOpen)
+                throw new InvalidOperationException("The HUD ComboBox popup did not close after selecting another item.");
+            if (LanguageCombo.SelectedIndex != alternateLanguageIndex ||
+                ViewModel.SelectedLanguage?.Code != alternateOption.Code ||
+                languageField?.Content?.ToString() != alternateOption.ToString())
+                throw new InvalidOperationException(
+                    "The HUD ComboBox did not apply and display the selected item after closing. " +
+                    $"index={LanguageCombo.SelectedIndex}/{alternateLanguageIndex} " +
+                    $"language={ViewModel.SelectedLanguage?.Code}/{alternateOption.Code} " +
+                    $"content='{languageField?.Content}' expected='{alternateOption}'.");
+            LanguageCombo.IsDropDownOpen = true;
+            await Task.Delay(160);
+            if (!LanguageCombo.IsDropDownOpen || !languagePopup.IsOpen ||
+                languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
+                languageField?.Content?.ToString() != alternateOption.ToString())
+                throw new InvalidOperationException("The HUD ComboBox must reopen and keep its new selected value after a selection.");
+            LanguageCombo.IsDropDownOpen = false;
+            await Task.Delay(450);
+            if (LanguageCombo.IsDropDownOpen || languagePopup.IsOpen)
+                throw new InvalidOperationException("The HUD ComboBox popup did not close on the second attempt.");
+            LanguageCombo.SelectedIndex = originalLanguageIndex;
+            await Task.Delay(160);
+            if (LanguageCombo.SelectedIndex != originalLanguageIndex ||
+                ViewModel.SelectedLanguage?.Code != originalOption.Code ||
+                languageField?.Content?.ToString() != originalOption.ToString())
+                throw new InvalidOperationException("The HUD ComboBox did not switch back to its original selection.");
+            // Language switch must be immediate and must not reconstruct pages
+            // or discard an in-progress draft held by a page view model.
+            var originalLanguage = LauncherLocalization.CurrentLanguage;
+            var currentPage = ViewModel.CurrentPageId;
+            var settingsVm = ViewModel.Settings;
+            var savedDraft = settingsVm.BfvPath;
+            var probeDraft = savedDraft + ".smoke-draft";
+            settingsVm.BfvPath = probeDraft;
+            var english = ViewModel.LanguageOptions.First(option => option.Code == LauncherLocalization.English);
+            ViewModel.SelectedLanguage = english;
+            await Task.Delay(120);
+            if (LauncherLocalization.CurrentLanguage != LauncherLocalization.English ||
+                LauncherLocalization.T("设置与诊断") == "设置与诊断")
+                throw new InvalidOperationException("English localization did not load in the UI smoke test.");
+            if (ViewModel.CurrentPageId != currentPage || settingsVm.BfvPath != probeDraft)
+                throw new InvalidOperationException("Language switch changed the page or discarded a draft.");
+            settingsVm.BfvPath = savedDraft;
+            var chinese = ViewModel.LanguageOptions.First(option => option.Code == LauncherLocalization.SimplifiedChinese);
+            ViewModel.SelectedLanguage = chinese;
+            await Task.Delay(120);
+            if (LauncherLocalization.CurrentLanguage != originalLanguage && originalLanguage == LauncherLocalization.SimplifiedChinese)
+                throw new InvalidOperationException("The language did not switch back.");
+            if (ViewModel.CurrentPageId != currentPage || settingsVm.BfvPath != savedDraft)
+                throw new InvalidOperationException("Language switch back changed the page or draft.");
+
+            if (Root.RequestedTheme != ElementTheme.Dark)
+                throw new InvalidOperationException("The dark HUD theme was not applied to the root.");
+            _context.Log.Info($"UI smoke HUD backdrop: {_themeService.BackdropMode}.");
+
+            // Construct every feature page view without navigating to it or
+            // unlocking any feature. This catches XAML/resource failures in
+            // the test host without adding any production gate bypass.
+            var featurePageCount = 0;
+            foreach (var page in ViewModel.Pages.Where(page => page.IsFeaturePage).ToList())
+            {
+                var featureView = CreateView(page);
+                featureView.Opacity = 0;
+                featureView.IsHitTestVisible = false;
+                PageHost.Children.Add(featureView);
+                await Task.Delay(55);
+                if (featureView.ActualWidth <= 0 || featureView.ActualHeight <= 0)
+                    throw new InvalidOperationException($"Feature page view '{page.PageId}' did not lay out in the smoke host.");
+                if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot ||
+                    featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28)
+                    throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (page.PageId == PageIds.MainMenu &&
+                    (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
+                     featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
+                     featureRoot.FindName("OnlineCreateButton") is not Button ||
+                     featureRoot.FindName("OnlineJoinButton") is not Button ||
+                     featureRoot.FindName("LanCreateButton") is not Button ||
+                     featureRoot.FindName("LanBrowseButton") is not Button))
+                    throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
+                PageHost.Children.Remove(featureView);
+                featurePageCount++;
+            }
+            _context.Log.Info($"UI smoke test constructed {featurePageCount} feature page views without unlocking or navigating to them.");
+
+            if (ViewModel.Pages.OfType<LanHostViewModel>().FirstOrDefault() is { } hostSmoke)
+            {
+                var host = hostSmoke.Host;
+                var originalMode = host.Mode;
+                var originalMap = host.Level;
+                var originalGroup = host.SelectedGroupIndex;
+                var singleGroup = -1;
+                var multiGroup = -1;
+                for (var index = 0; index < BattlefieldModeCatalog.Groups.Count; index++)
+                {
+                    if (BattlefieldModeCatalog.Groups[index].Modes.Count == 1)
+                        singleGroup = singleGroup < 0 ? index : singleGroup;
+                    else
+                        multiGroup = multiGroup < 0 ? index : multiGroup;
+                }
+                if (singleGroup < 0 || multiGroup < 0)
+                    throw new InvalidOperationException("The game-mode placeholder smoke check needs both single- and multi-variant groups.");
+                host.SelectedGroupIndex = multiGroup;
+                if (!host.HasModeVariants || host.ModeChoices.Count <= 1)
+                    throw new InvalidOperationException("A multi-variant game mode must keep its secondary selector visible.");
+                host.SelectedGroupIndex = singleGroup;
+                if (host.HasModeVariants || host.ModeChoices.Count != 1)
+                    throw new InvalidOperationException("A single-variant game mode must show the dash placeholder instead of a duplicate selector.");
+                host.SelectModeAndMap(originalMode, originalMap);
+                if (host.SelectedGroupIndex != originalGroup || host.Mode != originalMode || host.Level != originalMap)
+                    throw new InvalidOperationException("The game-mode placeholder smoke check did not restore the original selection.");
+            }
+
+            if (_launch.SmokeDpiTransition)
+            {
+                var size = _appWindow.Size;
+                _appWindow.Resize(new SizeInt32(Math.Max(900, size.Width - 180), Math.Max(640, size.Height - 100)));
+                await Task.Delay(150);
+                if (Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
+                    throw new InvalidOperationException("The window resize smoke check failed.");
+                _appWindow.Resize(size);
+                await Task.Delay(100);
+                _context.Log.Info("UI smoke DPI/resize transition checked through a window resize; no secondary-DPI display move was performed.");
+            }
+
+            _context.Log.Info($"UI smoke test passed: WinUI 3 window, {requested.Length} shell page(s), localization, theme and close flow checked.");
+            Environment.ExitCode = 0;
+        }
+        catch (Exception ex)
+        {
+            Environment.ExitCode = 1;
+            _context.Log.Error("UI smoke test failed: " + ex);
+        }
+        finally
+        {
+            CloseFromSmoke();
+        }
+    }
+
+    private static string GetSmokeRootName(string pageId) => pageId switch
+    {
+        PageIds.MainMenu => "MainMenuPageRoot",
+        PageIds.OnlineSetup => "OnlineHostPageRoot",
+        PageIds.RoomConsole => "OnlineRoomPageRoot",
+        PageIds.OnlineList => "OnlineServersPageRoot",
+        PageIds.OnlineRoomDetail => "OnlineRoomDetailPageRoot",
+        PageIds.LanSetup => "LanHostPageRoot",
+        PageIds.LanRoom => "LanRoomPageRoot",
+        PageIds.LanList => "LanBrowsePageRoot",
+        PageIds.LanRoomDetail => "LanRoomDetailPageRoot",
+        PageIds.Rotation => "RotationPageRoot",
+        PageIds.ServerSettings => "ServerSettingsPageRoot",
+        PageIds.BotBehavior => "BotBehaviorPageRoot",
+        PageIds.Console => "ConsolePageRoot",
+        _ => string.Empty
+    };
+
+    private static T? FindVisualDescendant<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+                return match;
+            if (FindVisualDescendant<T>(child) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
+    private static T? FindVisualDescendantByName<T>(DependencyObject parent, string name) where T : FrameworkElement
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match && match.Name == name)
+                return match;
+            if (FindVisualDescendantByName<T>(child, name) is { } nested)
+                return nested;
+        }
+        return null;
+    }
+
+    private nint WindowSubclassProc(nint hWnd, uint message, nint wParam, nint lParam, nuint uIdSubclass, nint dwRefData)
+    {
+        if (message == WmGetMinMaxInfo && lParam != 0)
+        {
+            try
+            {
+                var info = Marshal.PtrToStructure<MinMaxInfo>(lParam);
+                var dpi = GetDpiForWindow(hWnd);
+                var scale = Math.Max(1.0, dpi / 96.0);
+                info.MinTrackSize.X = (int)Math.Round(MinimumLogicalWidth * scale);
+                info.MinTrackSize.Y = (int)Math.Round(MinimumLogicalHeight * scale);
+                Marshal.StructureToPtr(info, lParam, false);
+            }
+            catch
+            {
+                // Leave the default constraints if the structure cannot be read.
+            }
+        }
+        return DefSubclassProc(hWnd, message, wParam, lParam);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrackSize;
+        public NativePoint MaxTrackSize;
+    }
+
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    private delegate nint SubclassProc(nint hWnd, uint uMsg, nint wParam, nint lParam, nuint uIdSubclass, nint dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool SetWindowSubclass(nint hWnd, SubclassProc pfnSubclass, nuint uIdSubclass, nint dwRefData);
+
+    [DllImport("comctl32.dll", SetLastError = true)]
+    private static extern bool RemoveWindowSubclass(nint hWnd, SubclassProc pfnSubclass, nuint uIdSubclass);
+
+    [DllImport("comctl32.dll")]
+    private static extern nint DefSubclassProc(nint hWnd, uint uMsg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetDpiForWindow(nint hWnd);
+}

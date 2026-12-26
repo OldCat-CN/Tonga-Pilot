@@ -43,7 +43,7 @@ Lua 只读核对及模拟测试放在 `tests/TongaBots`，与会被重新生成�
 
 ## 局内调节 Bot 行为
 
-从主菜单“更多工具”或在线、局域网房间控制页进入“Bot 行为”。中英文界面沿用 HUD 风格，可切换“双方”“同盟国”“轴心国”分别编辑。滑块中点代表默认值，进入房主对局后显示插件回报的实际值。
+从主菜单“更多工具”或在线、局域网房间控制页进入“Bot 行为”。WinUI 3 界面保持原 HUD 卡片、深色输入与青蓝描边风格，可切换“双方”“同盟国”“轴心国”分别编辑。滑块中点代表默认值，进入房主对局后显示插件回报的实际值。
 
 1. 进入房主对局后自动读取一次全部 60 个有效值。没有收到确认时界面明确显示尚未读取或失败原因。自动读取只更新未编辑字段，各范围在本次启动器会话中独立保留草稿，切换分类、队伍、页面或语言均保留编辑。更换实例目录或房主会话后重新读取。同一次启动器运行期间不会因换页、重连或换图重复恢复默认。
 2. 点击“读取局内当前值”可手动刷新。读取会替换当前范围的草稿，如该范围有未应用修改，会先询问是否替换。其他队伍尚未应用的草稿继续保留。
@@ -119,8 +119,8 @@ Lua 只读核对及模拟测试放在 `tests/TongaBots`，与会被重新生成�
 ## 协议与实现边界
 
 - Core 中的 `BotBehaviorCatalog` 定义参数、默认值、校验和界面映射；`BotBehaviorBridge` 负责行为和局内 Bot 管理的本机文件交换与回读；`BotPluginInstaller` 负责显式安装、备份、保留数据和安装身份清单；`BotPluginRepository` 解析并校验 GitHub/CNB 仓库地址与归档路径；`BotPluginUpdater` 负责提交号发现、固定提交归档、下载进度、基线完整性比较、ZIP 路径检查、基线更新与集成目录替换。`BotPluginAdapter` 根据嵌入式固定定义生成三类功能适配。设置保存在 `settings.json` 的 `botPluginRepositoryUrl`，无效或缺失时回退官方仓库。
-- 启动页由 `BotPluginStatusCard` 显示提交、检查状态和下载进度，`HudProgressBar` 提供 HUD 进度条；`MainForm.Start` 负责自动检查、手动检查、确认和安装生命周期，不在状态卡内解释协议细节。
-- `BotBehaviorPage` 作为独立 `AppPage` 注册，复用 `UiTheme`、`UiSnapSlider`、`HudComboBox`、`UiTextBox` 和 HUD 按钮，负责分队草稿、读取和应用；插件更新和安装统一在启动页进行。`RoomPlayerControl` 由在线和局域网房间共用。
+- 启动页由 `StartPage`/`StartPageViewModel` + `BotPluginService` 显示提交、检查状态与进度（原生 `ProgressBar`）；状态/自动检查/安装生命周期在 Application 服务与 ViewModel，界面不解释协议细节。
+- `BotBehaviorPage`/`BotBehaviorViewModel` 作为独立 WinUI 3 页面注册，使用原生 `Slider`、`NumberBox`、`ComboBox`、`TextBox`（外观包在 HUD 面板/深色主题中）与深色 HUD 弹窗，负责分队草稿、读取和应用；插件更新和安装统一在启动页进行。`PlayerRosterPanel` 由在线和局域网房间共用。
 - 对局中的应用必须同时满足已认证本地控制连接和在线或局域网房主会话。加入他人服务器时不能操作本机文件来更改远程 Bot；安装器只在无房主会话时可用。`Tonga.dll`、EAAC、注入和原有 RCON 命令保持不变。
 - 随附插件源码来源与授权边界见 `bots/SOURCE.md`；源项目当前没有独立 LICENSE，重新分发前需确认源项目授权。
 - 请求和回复位于当前插件自己的 `data` 目录，文件分别为 `tpv-request.txt` 和 `tpv-response.txt`，只通过 TONGA 已使用的 `File.Read`、`File.Write`、`File.Delete` API 访问。
@@ -141,4 +141,4 @@ Lua 只读核对及模拟测试放在 `tests/TongaBots`，与会被重新生成�
 
 `scripts/check-bots.py` 接受包含 `luau.exe`、`luau-compile.exe` 的目录，编译全部 74 个 Lua 源文件，运行参数、原交战、上游 Director 对照、原补员规则及数量适配、模式倒地规则和桥接场景，同时核对 20 个跨语言键与英文翻译。它不启动 BFV，不连接真实 RCON。
 
-历史界面离线检查涵盖中英文、最小窗口、较大窗口、控件缩放、初始居中、分队草稿、恢复默认、精确秒数及断开控制后的门禁，0.22.0 还通过隔离的 WinForms 预览核对启动页插件卡的中英文下载进度状态。各版已完成的构建、发布和新增回归测试结果记录在 [开发版本更新说明](development/开发版本更新说明.md)。
+WinUI 3 版本通过 92 项离线测试及 Debug/Release、两个发布目录的 UI 冒烟检查；Bot 行为目录、草稿分区与桥接确认/超时逻辑由既有 Core 离线测试覆盖，`BotBehaviorPage` 及其依赖控件的 XAML 构造由 UI 冒烟验证。各版已完成的构建、发布和新增回归测试结果记录在 [开发版本更新说明](development/开发版本更新说明.md)。

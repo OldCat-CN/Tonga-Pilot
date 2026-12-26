@@ -103,6 +103,17 @@ internal static partial class Program
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
         await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
+        await RunAsync("application navigation cancel preserves history", ApplicationNavigationCancel);
+        await RunAsync("application access gate rejects unauthenticated and host-only actions", ApplicationAccessGate);
+        await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
+        await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
+        await RunAsync("application language theme and profile compatibility", ApplicationPreferenceCompatibility);
+        await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
+        await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
+        await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
+        await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
+        await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
+        await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -518,6 +529,8 @@ internal static partial class Program
                 Language = LauncherLocalization.English
             };
             settings.Save(path);
+            Check(!File.ReadAllText(path).Contains("\"maxPages\"", StringComparison.OrdinalIgnoreCase),
+                "the removed max-page cap must no longer be persisted");
             var loaded = LauncherSettings.Load(path);
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
@@ -540,6 +553,9 @@ internal static partial class Program
             File.WriteAllText(path, "{\"roomListPageSize\":10}");
             Check(LauncherSettings.Load(path).RoomListPageSize == 10,
                 "a supported room-list page size must be preserved");
+            File.WriteAllText(path, "{\"maxPages\":1,\"roomListPageSize\":50}");
+            Check(LauncherSettings.Load(path).RoomListPageSize == 50,
+                "an obsolete maxPages value in an existing settings file must be ignored");
             File.WriteAllText(path, "{\"launchMethod\":\"EA\"}");
             Check(LauncherSettings.Load(path).LaunchMethod == "ea",
                 "a case-insensitive EA launch method must normalize to the saved value");
@@ -726,6 +742,20 @@ internal static partial class Program
             File.Delete(paths.LauncherRuntimeDllPath);
             Check(string.Equals(paths.FindRuntimeDll(), paths.InstalledRuntimeDllPath, StringComparison.OrdinalIgnoreCase),
                 "missing launcher Tonga.dll should fall back to %APPDATA%");
+
+            var nestedLauncher = Path.Combine(root, "nested-launcher");
+            Directory.CreateDirectory(Path.Combine(nestedLauncher, "runtime"));
+            var nestedPaths = new AppPaths(
+                roaming, local, nestedLauncher, nestedLauncher, useRuntimeDirectoryLayout: true);
+            Check(string.Equals(
+                      nestedPaths.LauncherRuntimeDllPath,
+                      Path.Combine(nestedLauncher, "runtime", "Tonga.dll"),
+                      StringComparison.OrdinalIgnoreCase) &&
+                  string.Equals(nestedPaths.BaseDirectory, nestedLauncher, StringComparison.OrdinalIgnoreCase),
+                "the framework-dependent runtime directory layout should keep its install root and use runtime\\Tonga.dll");
+            File.WriteAllText(nestedPaths.LauncherRuntimeDllPath, "nested-runtime", new UTF8Encoding(false));
+            Check(string.Equals(nestedPaths.FindRuntimeDll(), nestedPaths.LauncherRuntimeDllPath, StringComparison.OrdinalIgnoreCase),
+                "nested layout Tonga.dll should be preferred over %APPDATA%");
         }
         finally
         {
@@ -761,6 +791,11 @@ internal static partial class Program
             Check(LauncherLocalization.T("主菜单") == "Main Menu", "main-menu label was not translated");
             Check(LauncherLocalization.T("语言") == "Language", "language label was not translated");
             Check(LauncherLocalization.T("更多工具") == "More Tools", "tools heading was not translated");
+            Check(LauncherLocalization.T("在线对战") == "Online Match" &&
+                  LauncherLocalization.T("局域网对战") == "LAN Match" &&
+                  LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
+                  LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms.",
+                "dual-theater main-menu copy was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(
                       "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。") ==
@@ -1404,13 +1439,39 @@ internal static partial class Program
 
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
         var api = new TongaApiClient(http, new Uri("https://api.test/"));
-        var result = await api.GetServersAsync(maxPages: 5);
+        var result = await api.GetServersAsync();
         Check(result.Servers.Count == 3, "duplicate id was not de-duplicated");
         Check(result.Servers.Select(s => s.Id).SequenceEqual(new[] { 1, 2, 3 }), "server order changed");
         Check(result.PagesLoaded == 2 && result.Total == 3 && !result.Partial, "pagination metadata is wrong");
-        Check(requests.Count == 2 && requests[0].Contains("page=1&pageSize=100") && requests[1].Contains("page=2&pageSize=100"),
+        Check(requests.Count == 2 && requests[0].Contains("page=1&pageSize=50") && requests[1].Contains("page=2&pageSize=50"),
             "request query strings are wrong");
         Check(result.Servers[0].DisplayMap == "MP_A", "display map extraction failed");
+
+        var firstPage = await api.GetServerPageAsync(page: 1);
+        Check(firstPage.Page == 1 && firstPage.Total == 3 && firstPage.TotalPages == 2 && firstPage.HasNext &&
+              firstPage.Servers.Select(server => server.Id).SequenceEqual(new[] { 1, 2 }),
+            "single-page loading must expose the first page and its continuation metadata");
+
+        var uncappedQueries = new List<string>();
+        var uncappedHandler = new StubHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            uncappedQueries.Add(query);
+            var page = int.Parse(query.TrimStart('?').Split('&')
+                .First(part => part.StartsWith("page=", StringComparison.Ordinal))["page=".Length..]);
+            var json = JsonSerializer.Serialize(new
+            {
+                data = new[] { new { id = page, name = "Room " + page } },
+                pagination = new { page, pageSize = 50, total = 30, totalPages = 30, hasNext = page < 30 }
+            });
+            return JsonResponse(json);
+        });
+        using var uncappedHttp = new HttpClient(uncappedHandler) { BaseAddress = new Uri("https://api.test/") };
+        var uncappedApi = new TongaApiClient(uncappedHttp, new Uri("https://api.test/"));
+        var uncapped = await uncappedApi.GetServersAsync();
+        Check(uncapped.PagesLoaded == 30 && uncapped.Servers.Count == 30 && !uncapped.Partial &&
+              uncappedQueries.Count == 30 && uncappedQueries.All(query => query.Contains("pageSize=50")),
+            "directory paging must continue beyond the old 25-page limit and request 50 rooms per page");
     }
 
     private static async Task ApiPartial()
@@ -1427,7 +1488,7 @@ internal static partial class Program
 
         using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
         var api = new TongaApiClient(http, new Uri("https://api.test/"));
-        var result = await api.GetServersAsync(maxPages: 5);
+        var result = await api.GetServersAsync();
         Check(result.Servers.Count == 1 && result.Partial && !string.IsNullOrWhiteSpace(result.Error),
             "partial page result was not reported");
     }

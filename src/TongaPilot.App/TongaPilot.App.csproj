@@ -2,27 +2,46 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.17763.0</TargetPlatformMinVersion>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <RollForward>LatestMajor</RollForward>
-    <UseWindowsForms>true</UseWindowsForms>
+    <UseWinUI>true</UseWinUI>
+    <EnableMsixTooling Condition="'$(PublishSingleFile)' == 'true'">true</EnableMsixTooling>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>TongaPilotLauncher</AssemblyName>
     <RootNamespace>TongaPilot</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <Version>1.4.0</Version>
     <Authors>Tonga-Pilot</Authors>
     <Product>Tonga-Pilot</Product>
     <AssemblyTitle>Tonga-Pilot</AssemblyTitle>
-    <Description>Tonga-Pilot independent launcher shell for the TONGA Battlefield V runtime.</Description>
+    <Description>Tonga-Pilot independent WinUI 3 launcher shell for the TONGA Battlefield V runtime.</Description>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <LauncherUpdateFlavor Condition="'$(LauncherUpdateFlavor)' == '' and '$(SelfContained)' == 'true'">self-contained</LauncherUpdateFlavor>
     <LauncherUpdateFlavor Condition="'$(LauncherUpdateFlavor)' == ''">framework-dependent</LauncherUpdateFlavor>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Use the WinUI component packages directly: the 1.8 metapackage also pulls
+         in the unused AI, ML and Widgets runtime payloads. Do not reference
+         Microsoft.WindowsAppSDK.Runtime here; its full runtime MSIX would copy
+         those payloads back even when the Windows App SDK is app-local. -->
+    <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" Version="1.8.260803003" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.6584" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools.MSIX" Version="1.7.20250829.1" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\TongaPilot.Core\TongaPilot.Core.csproj" />
+    <ProjectReference Include="..\TongaPilot.Application\TongaPilot.Application.csproj" />
     <AssemblyAttribute Include="System.Reflection.AssemblyMetadataAttribute">
       <_Parameter1>LauncherUpdateFlavor</_Parameter1>
       <_Parameter2>$(LauncherUpdateFlavor)</_Parameter2>
@@ -30,16 +49,24 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Keep these design/source assets in the repository, but do not ship
+         another copy beside the executable. -->
+    <Content Remove="Assets\*.svg" />
+    <None Remove="Assets\*.svg" />
     <Content Include="..\..\bots\**\*" Exclude="..\..\bots\**\tests\**">
       <Link>bots\%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
-    <EmbeddedResource Include="Assets\github-mark.png" LogicalName="TongaPilot.GitHubMark.png" />
-    <EmbeddedResource Include="Assets\launcher-background.png" LogicalName="TongaPilot.LauncherBackground.png" />
-    <EmbeddedResource Include="Assets\launcher-loading-background.png" LogicalName="TongaPilot.LauncherLoadingBackground.png" />
-    <EmbeddedResource Include="Assets\launcher-icon.ico" LogicalName="TongaPilot.LauncherIcon.ico" />
+    <Content Include="Assets\launcher-icon.ico">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <Content Include="Assets\launcher-background.png;Assets\hud-overlay.png;Assets\github-mark.png;Assets\launcher-loading-background.png;Assets\launcher-icon.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
     <EmbeddedResource Include="Assets\maps\*.jpg">
       <LogicalName>TongaPilot.MapThumbnails.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
@@ -50,5 +77,89 @@
       <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
     </Content>
   </ItemGroup>
+
+  <!-- Keep only the WinUI runtime resources for the two languages the launcher
+       exposes. The package-provided MUI files under other culture directories
+       are not application localization catalogs. -->
+  <Target Name="ExcludeUnusedWindowsAppSDKLocaleResources"
+          BeforeTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents"
+          Condition="'$(WindowsAppSDKSelfContained)' == 'true'">
+    <ItemGroup>
+      <MicrosoftWindowsAppSDKFilesExcluded Include="$(PkgMicrosoft_WindowsAppSDK_WinUI)\buildTransitive\..\runtimes-framework\win-x64\native\*\*.mui" />
+      <MicrosoftWindowsAppSDKFilesExcluded Remove="$(PkgMicrosoft_WindowsAppSDK_WinUI)\buildTransitive\..\runtimes-framework\win-x64\native\en-us\*.mui;$(PkgMicrosoft_WindowsAppSDK_WinUI)\buildTransitive\..\runtimes-framework\win-x64\native\zh-CN\*.mui" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="RemoveUnusedWindowsAppSDKLocaleResources"
+          AfterTargets="AddMicrosoftWindowsAppSDKPayloadFilesFromComponents">
+    <ItemGroup>
+      <MicrosoftWindowsAppSDKFiles Remove="@(MicrosoftWindowsAppSDKFilesExcluded)" />
+      <None Remove="@(MicrosoftWindowsAppSDKFilesExcluded)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The component packages carry WinUI/Windows App SDK APIs and resources
+       that this launcher never uses. Keep the package references intact but
+       trim these files from both the lite directory and the full single-file
+       bundle so unused optional components do not inflate the installation.
+       Keep this list in sync with Assert-TongaPilotArtifact in
+       scripts/common.ps1. -->
+  <ItemGroup>
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.UI.Designer.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.UI.Xaml.Phone.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.UI.Xaml.Phone.dll.mui" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.UI.pri" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.UI.Xaml.Controls.pri" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.WindowsAppRuntime.pri" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="PushNotificationsLongRunningTask.ProxyStub.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="RestartAgent.exe" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="DwmSceneI.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Graphics.Display.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Web.WebView2.Core.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="WebView2Loader.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.WindowsAppRuntime.Bootstrap.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.WindowsAppRuntime.Bootstrap.Net.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="map.html" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="NoiseAsset_256x256_PNG.png" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Security.Authentication.OAuth.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.ApplicationModel.Background.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.AppLifecycle.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.AppNotifications.Builder.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.AppNotifications.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.BadgeNotifications.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.Foundation.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.Management.Deployment.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.Media.Capture.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.PushNotifications.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.Security.AccessControl.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.Storage.Pickers.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.Storage.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.System.Power.Projection.dll" />
+    <TongaPilotUnusedWindowsAppSDKPayload Include="Microsoft.Windows.System.Projection.dll" />
+  </ItemGroup>
+
+  <Target Name="ExcludeUnusedWindowsAppSDKPayloadFromPublish"
+          AfterTargets="ComputeResolvedFilesToPublishList"
+          Condition="'$(WindowsAppSDKSelfContained)' == 'true'">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(ResolvedFileToPublish.Extension)' == '.winmd'" />
+      <ResolvedFileToPublish Remove="@(TongaPilotUnusedWindowsAppSDKPayload)"
+                             MatchOnMetadata="Filename;Extension" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Symbols remain available in build output for local diagnosis, but are not
+       runtime files and are excluded from both publish layouts. -->
+  <Target Name="ExcludeDebugSymbolsFromPublish"
+          AfterTargets="ComputeFilesToPublish">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                              Condition="'%(ResolvedFileToPublish.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

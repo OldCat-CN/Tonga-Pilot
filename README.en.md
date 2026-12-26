@@ -18,7 +18,7 @@
   English | <a href="README.md">简体中文</a>
 </p>
 
-Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled runtime. The interface uses a dark HUD style and supports Simplified Chinese and English.
+Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled runtime. The frontend has been rewritten in WinUI 3 while retaining the original dark HUD / Sci-Fi FUI interface, transparent command rail, chamfered cards and buttons, startup loading animation, HUD dialogs, page layout and artwork, and supports Simplified Chinese and English.
 
 > [!NOTE]
 > **Version status**: latest release version `1.3.18` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
@@ -42,13 +42,13 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ## Key Features
 
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
-- **Online server browsing**: Supports loading the TONGA public server directory.
-- **Room and server settings** support online and LAN hosting with 49 Community Games settings. Choose a mode to see compatible maps. A second list appears alongside it when variants are available. Grand Operations offers individual stages. Firestorm supports solo, duo and squad play.
+- **Online server browsing**: Supports the TONGA public server directory; each network page loads 50 rooms with no page-count cap. The first page appears immediately with a “Loading…” state, remaining pages load in the background, and pagination grows as rooms arrive. Room rows show map thumbnails, with faction-swap and operation-specific maps reusing the corresponding base map artwork.
+- **Room and server settings** support online and LAN hosting with 49 Community Games settings. Room setup uses the compact dual-column layout with labels on the left and controls on the right; server rules use plain category tabs and option rows without individual backgrounds. Choose a mode to see compatible maps. A second list appears alongside it when variants are available. Grand Operations offers individual stages. Firestorm supports solo, duo and squad play.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Map rotation** lets you add entries from the lists or paste a rotation. Each map and mode pair is checked before sending.
 - **Room team synchronization**: Player teams refresh automatically with runtime state in the next round.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
-- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, as well as custom code repositories.
+- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin and custom code repositories; the Start page action reads “Install bot plugin” or “Update bot plugin” according to the current installation state.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.
 
@@ -60,26 +60,29 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **Operating system**: Windows 10 / 11 x64
 - **Game**: *Battlefield V* installed (the launcher detects it automatically; you can also select `bfv.exe` manually in “Settings and Diagnostics”)
-- **Runtime environment**:
-  - **Framework-dependent** (`Tonga-Pilot`): requires the x64 **.NET Desktop Runtime 8 or later** (the highest installed major version is used)
-  - **Self-contained** (`Tonga-Pilot-selfcontained`): includes the .NET 8 runtime and works out of the box
+- **Runtime environment**: Both editions ship the managed and native components required by Windows App SDK 1.8 / WinUI 3, so Windows App Runtime does not need to be installed separately.
+  - **lite** (Release ZIP file name ends in `-win-x64-lite.zip`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). The native launcher in the root starts the WinUI payload under `runtime\app\`; copying only the root exe is not sufficient. If .NET is missing at startup, a system dialog offers the official .NET download page and the full release page; after installing it, select Check again.
+  - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
+- **Trimmed payload**: Both lite and full omit Windows App SDK / WinUI optional components, resources, and compile-time-only metadata that the launcher does not use, reducing the installation size without changing the runtime requirements.
 - **Permissions**: Before launch, the launcher temporarily renames `EAAntiCheat.GameServiceLauncher.exe` in the BFV folder; if the folder is not writable, run the launcher as administrator.
 
 ### Steps
 
 1. **Fully exit the game processes**: Make sure no `bfv.exe` or EAAC process is running.
-2. **Check paths (recommended for first use)**: Open `TongaPilotLauncher.exe`, click “Settings and Diagnostics”, and confirm that the `bfv.exe` and `Tonga.dll` paths are correct. The language can be changed at the far right of the bottom status bar or on the settings page. If you are unsure, click “Help” in the bottom status bar to see the buttons and functions of each module.
+2. **Check paths (recommended for first use)**: Open `TongaPilotLauncher.exe`, click “Settings and Diagnostics” on the Start page, and confirm that the `bfv.exe` and `Tonga.dll` paths are correct. Language can be switched immediately from the drop-down at the right of the bottom status bar; the current value stays visible and you can select languages repeatedly. If you are unsure, click “Help” in the bottom status bar to see the buttons and functions of each module.
 3. **Start the game**: Click “Start Game” on the Start page to launch the game. The launcher automatically performs pre-launch preparation, starts the launch chain, loads `Tonga.dll`, and connects to the control port. After a successful launch, room, console, settings, and administration features unlock; they lock again when the connection is lost. When the running game exits or the control connection is lost unexpectedly, the launcher shows a corresponding confirmation notice, updates its status, and returns to the Start page. If launch makes no progress for a long time or fails repeatedly, the status card can show “Clean Up Background Processes” as needed; confirm the cleanup and click “Start Game” again.
-4. **Use the feature pages**: After connecting, you enter the Main Menu:
-   - The 2×2 command deck on the left opens “Create Online Match”, “Join Online Match”, “Create LAN Match”, and “Browse LAN Matches”;
+4. **Use the feature pages**: After connecting you enter the Main Menu; the Online and LAN theaters on the left, together with the right-hand “More tools” card, lead to every feature page. The transparent HUD rail at the top provides Back, Return to Main Menu, Close Room and Return to Start Page in white at the upper right as appropriate:
+   - The dual-theater deck groups actions by connection mode: the Online theater opens “Create Online Match” and “Join Online Match”, while the LAN theater opens “Create LAN Match” and “Browse LAN Matches”. On narrower windows the two theaters stack vertically and the page scrolls;
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. When the host starts the map, the bundled runtime applies the supported room rules before the game builds its initial settings batch. Choose a game mode first. The map drop-down then contains only levels supported by that mode. Select both values from the drop-down lists.
-   - Click a room in the online room list to view details and join or spectate.
+   - Click a room in the online room list to view details and join or spectate. While refreshing or searching, the directory count shows “Loading…” or load progress instead of “Not loaded”; later pages fill in filters, counts and pagination automatically as they arrive in the background.
    - In the LAN room list, select a room to view its details and confirm joining; after joining you stay on the detail page and can leave the room or open Console from the top bar.
    - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page. Player teams refresh automatically with the round and runtime state.
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
    - Firestorm rooms are fixed at 60 player slots and preserve the selected pre-round setting. Automatic bot population keeps humans and bots within 60 total players.
-5. **Update the launcher**: The Start page first shows the cached release notes, then automatically checks for the latest Release according to the setting; you can also click “Check for updates”. Unchanged notes are not downloaded again. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
+5. **Update the launcher**: The Start page first shows the cached release notes in the current UI language and switches to the matching text immediately when the language changes; then it automatically checks for the latest Release according to the setting, or you can click “Check for updates”. Unchanged notes are not downloaded again. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu to disconnect and restore the anti-cheat file without closing the game. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
+
+> **Startup and dialogs**: A compact HUD loading window appears first (icon, `// TONGA-PILOT // LAUNCH TERMINAL` title, rotating arc and scanning progress line), then switches to the Start page when the main window is ready. Confirm, notice, choice and input dialogs use more compact widths, the dark HUD frame and chamfered buttons instead of a light native title bar or default Fluent dialog; waiting for the game to close uses a small progress status row with a cyan track.
 
 > [!TIP]
 > **LAN mode tip**: The host and all players must use the same version of Tonga-Pilot and the bundled `Tonga.dll` that supports LAN mode and ships with the launcher. Only the same private IPv4 subnet is supported; allow Private network access when Windows Firewall first prompts. The game still requires EA/Steam sign-in.
@@ -111,13 +114,20 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ### Release Package Structure and Data Directories
 
 ```text
-<launcher folder>/
-├── TongaPilotLauncher.exe   # Main launcher executable
-├── Tonga.dll                # Bundled TONGA runtime (Tonga-Admin-V9 + LAN patch + specialization reset fix; loaded first by default)
-└── bots\\Tonga-Bots\\       # Bundled Bot plugin; install explicitly to adjust bots in a hosted match
+lite (framework-dependent)/
+├── TongaPilotLauncher.exe   # Native bootstrap (checks .NET, then starts the managed payload)
+├── bots\                    # Bundled Bot plugin and baseline; preserved when updating the launcher
+└── runtime\
+    ├── Tonga.dll            # Bundled TONGA runtime (Tonga-Admin-V9 + LAN patch + specialization reset fix)
+    └── app\                 # Managed WinUI 3 payload, Windows App SDK local files and XAML resources
+
+full (self-contained)/
+├── TongaPilotLauncher.exe   # Self-contained single-file launcher
+├── Tonga.dll                # Bundled TONGA runtime
+└── bots\                    # Bundled Bot plugin and baseline
 
 %LOCALAPPDATA%\TongaPilot\   # Launcher-owned data
-├── settings.json            # Global preferences (launch method, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
+├── settings.json            # Global preferences (launch method, language, theme, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
 ├── updates\                 # Cached release notes plus launcher update downloads, staging, and result file (managed by the launcher)
 ├── profiles\
 │   ├── room.json            # Room defaults (room name, map, mode, player count, tick rate, etc.; no join password)
@@ -133,7 +143,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ```
 
 - **Data locations and migration**: The launcher uses `%LOCALAPPDATA%\TongaPilot` by default. On first launch, it imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`; the old files are kept. Map/mode/proxy options in old settings are migrated to room defaults. TONGA runtime data is not copied to the launcher directory; `Tonga.cfg` host defaults and `ServerSettings.txt` must be imported explicitly in the UI, and join passwords or RCON passwords are not imported.
-- **`Tonga.dll` load priority**: `user-selected path` > `Tonga.dll beside the launcher` > `%APPDATA%\TONGA\Tonga.dll`. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the bundled copy beside the launcher after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
+- **`Tonga.dll` load priority**: `user-selected path` > the bundled `Tonga.dll` shipped with the launcher > `%APPDATA%\TONGA\Tonga.dll`. The lite copy lives at `runtime\Tonga.dll`; the full copy sits beside the main executable. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the release payload in the installation directory after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
+- **Automatic updates and file cleanup**: After fully verifying a new lite package, the updater prepares a candidate installation directory, preserves `bots\` unchanged, and switches the bootstrap and `runtime\` trees as a unit. Files and directories unique to the old release therefore disappear with the old payload; user settings, logs, update caches and Bot data are not replaced with the installation directory. full also replaces its launcher payload as a whole and preserves `bots\`.
 
 ---
 
@@ -145,10 +156,12 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 TongaPilot.sln
 ├── src/
 │   ├── TongaPilot.Core/          # UI-independent core logic
-│   └── TongaPilot.App/           # WinForms shell and feature pages
-│       ├── Pages/Online/         # Online room hosting, room console, and server list
-│       ├── Pages/Lan/            # LAN room hosting and room browsing
-│       └── Pages/Tools/          # Map rotation, server settings, console, and administration
+│   ├── TongaPilot.Application/  # UI-framework-independent application services, sessions/gates, view-model base and presentation models
+│   └── TongaPilot.App/           # WinUI 3 entry point, window shell, platform adapters, view models and XAML pages
+│       ├── Platform/             # Theme/backdrop, dialogs, file pickers, clipboard and UI dispatch adapters
+│       ├── ViewModels/           # Page state, commands, validation and lifecycle
+│       ├── Views/                # XAML for Start, Settings, Help, Main Menu, online/LAN and tool pages
+│       └── Controls/             # Shared XAML host settings, server rules and player roster panels
 ├── runtime/                      # Bundled Tonga.dll and notes included with releases
 ├── scripts/                      # PowerShell scripts for build, test, publish, and more
 ├── tests/TongaPilot.Tests/       # Offline automated tests
@@ -158,7 +171,7 @@ TongaPilot.sln
 
 ### Build, Test, and Publish Commands
 
-Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Windows desktop development components). Run the following from the repository root (the folder containing `TongaPilot.sln`) in PowerShell. If `dotnet` is not on PATH, pass `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'` to the scripts. See [Build and Compilation](docs/编译与构建.md) for full environment requirements, project configuration, test and publish details, and troubleshooting; see [scripts/README.md](scripts/README.md) for script arguments.
+Requires Windows 10 1809 / 11 x64 and **.NET SDK 8.0 or later**. Windows App SDK 1.8 and Windows SDK BuildTools, required by WinUI 3, are restored from NuGet at pinned versions. Run the following from the repository root (the folder containing `TongaPilot.sln`) in PowerShell. If `dotnet` is not on PATH, pass `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'` to the scripts. See [Build and Compilation](docs/编译与构建.md) for full environment requirements, project configuration, test and publish details, and troubleshooting; see [scripts/README.md](scripts/README.md) for script arguments.
 
 ```powershell
 # 1. Check the build environment (read-only; can be run at any time)
@@ -173,7 +186,7 @@ Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Window
 # 4. Optional: run the Debug and Release UI smoke tests (one run per configuration)
 .\scripts\ui-smoke-test.ps1
 
-# 5. Publish the framework-dependent and self-contained builds under dist\
+# 5. Publish the lite and full staging builds under dist\
 .\scripts\publish.ps1
 
 # 6. Full pre-commit/pre-release verification (build, tests, UI smoke, publish, and artifact checks)
@@ -182,7 +195,7 @@ Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Window
 
 The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](docs/编译与构建.md) to run the commands manually.
 
-Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The framework-dependent build requires the .NET Desktop Runtime 8 or later installed on the PC; the self-contained build runs directly. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
+Both publish directories contain `TongaPilotLauncher.exe` (`dist\` is not tracked). The Release ZIP assets are named `Tonga-Pilot-x.y.z-win-x64-lite.zip` and `Tonga-Pilot-x.y.z-win-x64-full.zip`. The lite root contains the native bootstrap, `bots\` and `runtime\`; its bundled runtime is `runtime\Tonga.dll` and its managed payload is under `runtime\app\`, and it requires the .NET Runtime 8 or later installed on the PC. The full build is a single-file exe that still keeps `Tonga.dll` and `bots` beside it and runs directly. Both editions include the Windows App SDK 1.8 / WinUI 3 app-local runtime. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
 
 ---
 

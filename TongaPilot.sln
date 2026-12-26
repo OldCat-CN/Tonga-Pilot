@@ -13,6 +13,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TongaPilot.Tests", "tests\T
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TongaPilot.App", "src\TongaPilot.App\TongaPilot.App.csproj", "{6AD5AAB5-3050-46FB-8121-A05ECA3264CA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TongaPilot.Application", "src\TongaPilot.Application\TongaPilot.Application.csproj", "{77AF6647-150C-4F73-9908-33AD74787806}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -34,10 +36,15 @@ Global
 		{6AD5AAB5-3050-46FB-8121-A05ECA3264CA}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6AD5AAB5-3050-46FB-8121-A05ECA3264CA}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{6AD5AAB5-3050-46FB-8121-A05ECA3264CA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{77AF6647-150C-4F73-9908-33AD74787806}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{77AF6647-150C-4F73-9908-33AD74787806}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{77AF6647-150C-4F73-9908-33AD74787806}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{77AF6647-150C-4F73-9908-33AD74787806}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{B9C00619-3BA2-47F7-9349-D9FFF7408D7E} = {1B01BDFD-907E-46E8-B036-7C7FD7B26AEA}
 		{C6405660-7AD9-454C-81C9-D4B5EE6EDD2F} = {41D574ED-FD9E-49E2-9F23-44884443A054}
 		{6AD5AAB5-3050-46FB-8121-A05ECA3264CA} = {1B01BDFD-907E-46E8-B036-7C7FD7B26AEA}
+		{77AF6647-150C-4F73-9908-33AD74787806} = {1B01BDFD-907E-46E8-B036-7C7FD7B26AEA}
 	EndGlobalSection
 EndGlobal

@@ -248,6 +248,151 @@ function Invoke-TongaPilotBuild {
     }
 }
 
+function Find-TongaPilotVcVars64 {
+    [CmdletBinding()]
+    param()
+
+    $vswhereCandidates = @(
+        (Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'),
+        (Join-Path $env:ProgramFiles 'Microsoft Visual Studio\Installer\vswhere.exe')
+    )
+    foreach ($vswhere in $vswhereCandidates) {
+        if ([string]::IsNullOrWhiteSpace($vswhere) -or -not (Test-Path -LiteralPath $vswhere -PathType Leaf)) {
+            continue
+        }
+
+        $locations = @(& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath 2>$null)
+        foreach ($location in $locations) {
+            $installation = ([string]$location).Trim()
+            if ([string]::IsNullOrWhiteSpace($installation)) {
+                continue
+            }
+            $vcvars = Join-Path $installation 'VC\Auxiliary\Build\vcvars64.bat'
+            if (Test-Path -LiteralPath $vcvars -PathType Leaf) {
+                return $vcvars
+            }
+        }
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($env:VSINSTALLDIR)) {
+        $vcvars = Join-Path $env:VSINSTALLDIR.TrimEnd('\') 'VC\Auxiliary\Build\vcvars64.bat'
+        if (Test-Path -LiteralPath $vcvars -PathType Leaf) {
+            return $vcvars
+        }
+    }
+
+    throw 'The native lite startup shell requires the MSVC x64 build tools. Install Visual Studio 2022 Build Tools with the Desktop development with C++ workload.'
+}
+
+function Build-TongaPilotNativeStartup {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root,
+        [Parameter(Mandatory = $true)]
+        [string]$Version
+    )
+
+    if ($Version -notmatch '^(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)$') {
+        throw "The native startup shell needs a MAJOR.MINOR.PATCH version: $Version"
+    }
+    $versionMajor = [int]$Matches['major']
+    $versionMinor = [int]$Matches['minor']
+    $versionPatch = [int]$Matches['patch']
+
+    $vcvars = Find-TongaPilotVcVars64
+    $projectDirectory = Join-Path $Root 'src\TongaPilot.Startup'
+    $sourcePath = Join-Path $projectDirectory 'TongaPilot.Startup.cpp'
+    $manifestPath = Join-Path $projectDirectory 'app.manifest'
+    $iconPath = Join-Path $Root 'src\TongaPilot.App\Assets\launcher-icon.ico'
+    foreach ($required in @($vcvars, $sourcePath, $manifestPath, $iconPath)) {
+        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+            throw "Native startup dependency not found: $required"
+        }
+    }
+
+    $buildDirectory = Join-Path $projectDirectory 'obj\Release\win-x64'
+    $outputDirectory = Join-Path $projectDirectory 'bin\Release\win-x64'
+    if (Test-Path -LiteralPath $buildDirectory) {
+        Remove-Item -LiteralPath $buildDirectory -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $buildDirectory -Force | Out-Null
+    New-Item -ItemType Directory -Path $outputDirectory -Force | Out-Null
+
+    $resourcePath = Join-Path $buildDirectory 'TongaPilot.Startup.res'
+    $resourceSourcePath = Join-Path $buildDirectory 'TongaPilot.Startup.rc'
+    $batchPath = Join-Path $buildDirectory 'build-native.cmd'
+    $outputPath = Join-Path $outputDirectory 'TongaPilotLauncher.exe'
+    if (Test-Path -LiteralPath $outputPath) {
+        Remove-Item -LiteralPath $outputPath -Force
+    }
+
+    $escapedIcon = $iconPath.Replace('\', '\\')
+    $escapedManifest = $manifestPath.Replace('\', '\\')
+    $resourceLines = @(
+        '#include <windows.h>',
+        ('1 ICON "' + $escapedIcon + '"'),
+        ('1 24 "' + $escapedManifest + '"'),
+        '1 VERSIONINFO',
+        (" FILEVERSION $versionMajor,$versionMinor,$versionPatch,0"),
+        (" PRODUCTVERSION $versionMajor,$versionMinor,$versionPatch,0"),
+        ' FILEFLAGSMASK 0x3fL',
+        ' FILEFLAGS 0',
+        ' FILEOS VOS_NT_WINDOWS32',
+        ' FILETYPE VFT_APP',
+        ' FILESUBTYPE 0',
+        'BEGIN',
+        ' BLOCK "StringFileInfo"',
+        ' BEGIN',
+        '  BLOCK "040904b0"',
+        '  BEGIN',
+        '   VALUE "CompanyName", "Tonga-Pilot"',
+        '   VALUE "FileDescription", "Tonga-Pilot Native Startup"',
+        ('   VALUE "FileVersion", "' + $Version + '"'),
+        '   VALUE "InternalName", "TongaPilotLauncher"',
+        '   VALUE "OriginalFilename", "TongaPilotLauncher.exe"',
+        '   VALUE "ProductName", "Tonga-Pilot"',
+        ('   VALUE "ProductVersion", "' + $Version + '"'),
+        '  END',
+        ' END',
+        ' BLOCK "VarFileInfo"',
+        ' BEGIN',
+        '  VALUE "Translation", 0x0409, 1200',
+        ' END',
+        'END'
+    )
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($resourceSourcePath, $resourceLines, $utf8NoBom)
+
+    $batchLines = @(
+        '@echo off',
+        ('call "' + $vcvars + '" >nul'),
+        'if errorlevel 1 exit /b 1',
+        ('rc.exe /nologo /fo "' + $resourcePath + '" "' + $resourceSourcePath + '"'),
+        'if errorlevel 1 exit /b 1',
+        ('cl.exe /nologo /std:c++20 /O1 /MT /EHsc /W4 /WX /utf-8 /DUNICODE /D_UNICODE /Fo"' + $buildDirectory + '\\" /Fe"' + $outputPath + '" "' + $sourcePath + '" "' + $resourcePath + '" /link /SUBSYSTEM:WINDOWS /MANIFEST:NO'),
+        'exit /b %errorlevel%'
+    )
+    $ascii = New-Object System.Text.ASCIIEncoding
+    [System.IO.File]::WriteAllLines($batchPath, $batchLines, $ascii)
+
+    Write-TongaPilotStep "Build native lite startup shell ($Version)"
+    $null = Invoke-TongaPilotProcess -FilePath 'cmd.exe' -ArgumentList @('/d', '/c', $batchPath) `
+        -WorkingDirectory $Root -Description 'Build native lite startup shell'
+    if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
+        throw "The native lite startup shell was not produced: $outputPath"
+    }
+
+    $actualVersion = ([string](Get-Item -LiteralPath $outputPath).VersionInfo.ProductVersion).Trim()
+    if ($actualVersion -ne $Version) {
+        throw "Native lite startup shell version mismatch: expected $Version, actual $actualVersion ($outputPath)."
+    }
+
+    $built = Get-Item -LiteralPath $outputPath
+    Write-TongaPilotSuccess "Native lite startup ready: $($built.Length) bytes, version $Version"
+    return $built.FullName
+}
+
 function Invoke-TongaPilotOfflineTests {
     [CmdletBinding()]
     param(
@@ -294,9 +439,9 @@ function Invoke-TongaPilotUiSmokeCase {
     try {
         if (-not $process.WaitForExit($TimeoutSeconds * 1000)) {
             try {
-                if (-not $process.HasExited) {
-                    $process.Kill()
-                }
+                # The native lite entry waits for its managed child in smoke
+                # mode. Terminate only this smoke process tree on timeout.
+                & taskkill.exe /PID $process.Id /T /F 2>$null | Out-Null
             }
             catch {
                 # The process may exit on its own after the timeout; ignore cleanup errors and continue reporting the timeout.
@@ -349,7 +494,7 @@ function Invoke-TongaPilotUiSmoke {
         [int]$TimeoutSeconds = 30
     )
 
-    $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows\TongaPilotLauncher.exe"
+    $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe"
     Invoke-TongaPilotUiSmokeFile -Executable $launcherExe -Label "Build output $Configuration" -TimeoutSeconds $TimeoutSeconds
 }
 
@@ -364,7 +509,9 @@ function Get-TongaPilotPublishTargets {
     if ($Mode -eq 'Both' -or $Mode -eq 'FrameworkDependent') {
         $targets += [pscustomobject]@{
             Name                 = 'Tonga-Pilot'
+            ReleaseLabel         = 'lite'
             SelfContained        = $false
+            PublishSingleFile    = $false
             IncludeNativeLibraries = $false
             UpdateFlavor         = 'framework-dependent'
         }
@@ -372,7 +519,9 @@ function Get-TongaPilotPublishTargets {
     if ($Mode -eq 'Both' -or $Mode -eq 'SelfContained') {
         $targets += [pscustomobject]@{
             Name                 = 'Tonga-Pilot-selfcontained'
+            ReleaseLabel         = 'full'
             SelfContained        = $true
+            PublishSingleFile    = $true
             IncludeNativeLibraries = $true
             UpdateFlavor         = 'self-contained'
         }
@@ -418,12 +567,21 @@ function Assert-TongaPilotArtifact {
     )
 
     $exePath = Join-Path $OutputDirectory 'TongaPilotLauncher.exe'
-    $dllPath = Join-Path $OutputDirectory 'Tonga.dll'
     if (-not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
         throw "Published output is missing the launcher: $exePath"
     }
-    if (-not (Test-Path -LiteralPath $dllPath -PathType Leaf)) {
-        throw "Published output is missing Tonga.dll: $dllPath"
+
+    # The framework-dependent release has exactly one launcher-owned payload
+    # directory. A top-level runtime directory is the marker for that layout.
+    $isLite = Test-Path -LiteralPath (Join-Path $OutputDirectory 'runtime') -PathType Container
+    $runtimeDllPath = if ($isLite) {
+        Join-Path $OutputDirectory 'runtime\Tonga.dll'
+    }
+    else {
+        Join-Path $OutputDirectory 'Tonga.dll'
+    }
+    if (-not (Test-Path -LiteralPath $runtimeDllPath -PathType Leaf)) {
+        throw "Published output is missing Tonga.dll: $runtimeDllPath"
     }
 
     $actualVersion = [string](Get-Item -LiteralPath $exePath).VersionInfo.ProductVersion
@@ -436,17 +594,190 @@ function Assert-TongaPilotArtifact {
     }
 
     $runtimeDllInfo = Assert-TongaPilotRuntimeDll -Root $Root
-    $publishedDll = Get-Item -LiteralPath $dllPath
+    $publishedDll = Get-Item -LiteralPath $runtimeDllPath
     if ($publishedDll.Length -ne $runtimeDllInfo.Length) {
-        throw "Published Tonga.dll size mismatch: expected $($runtimeDllInfo.Length) bytes, actual $($publishedDll.Length) bytes ($dllPath)."
+        throw "Published Tonga.dll size mismatch: expected $($runtimeDllInfo.Length) bytes, actual $($publishedDll.Length) bytes ($runtimeDllPath)."
     }
-    $actualHash = (Get-FileHash -LiteralPath $dllPath -Algorithm SHA256).Hash.ToUpperInvariant()
+    $actualHash = (Get-FileHash -LiteralPath $runtimeDllPath -Algorithm SHA256).Hash.ToUpperInvariant()
     if ($actualHash -ne $runtimeDllInfo.Sha256) {
-        throw "Published Tonga.dll hash mismatch: expected $($runtimeDllInfo.Sha256), actual $actualHash ($dllPath)."
+        throw "Published Tonga.dll hash mismatch: expected $($runtimeDllInfo.Sha256), actual $actualHash ($runtimeDllPath)."
+    }
+
+    $managedAppDirectory = Join-Path $OutputDirectory 'runtime\app'
+    if ($isLite) {
+        $expectedRootEntries = @('bots', 'runtime', 'TongaPilotLauncher.exe') | Sort-Object
+        $actualRootEntries = @(Get-ChildItem -LiteralPath $OutputDirectory -Force |
+            ForEach-Object { $_.Name } | Sort-Object)
+        if (($actualRootEntries -join '|') -ne ($expectedRootEntries -join '|')) {
+            throw "Framework-dependent publish root must contain only TongaPilotLauncher.exe, bots and runtime; found: $($actualRootEntries -join ', ')"
+        }
+
+        $expectedRuntimeEntries = @('app', 'Tonga.dll') | Sort-Object
+        $actualRuntimeEntries = @(Get-ChildItem -LiteralPath (Join-Path $OutputDirectory 'runtime') -Force |
+            ForEach-Object { $_.Name } | Sort-Object)
+        if (($actualRuntimeEntries -join '|') -ne ($expectedRuntimeEntries -join '|')) {
+            throw "Framework-dependent runtime directory must contain only app and Tonga.dll; found: $($actualRuntimeEntries -join ', ')"
+        }
+        if (Test-Path -LiteralPath (Join-Path $managedAppDirectory 'bots')) {
+            throw "Framework-dependent managed payload unexpectedly contains a nested bots directory."
+        }
+        if (Test-Path -LiteralPath (Join-Path $managedAppDirectory 'Tonga.dll')) {
+            throw "Framework-dependent managed payload unexpectedly contains a duplicate Tonga.dll."
+        }
+
+        $managedExecutable = Join-Path $managedAppDirectory 'TongaPilotLauncher.exe'
+        if (-not (Test-Path -LiteralPath $managedExecutable -PathType Leaf)) {
+            throw "Framework-dependent publish is missing the managed launcher entry: $managedExecutable"
+        }
+        $managedVersion = ([string](Get-Item -LiteralPath $managedExecutable).VersionInfo.ProductVersion).Trim()
+        if (($managedVersion -split '\+', 2)[0] -ne $ExpectedVersion) {
+            throw "Managed lite launcher version mismatch: expected $ExpectedVersion, actual $managedVersion ($managedExecutable)."
+        }
+
+        $requiredFiles = @(
+            'TongaPilotLauncher.exe',
+            'TongaPilotLauncher.dll',
+            'TongaPilotLauncher.deps.json',
+            'TongaPilotLauncher.runtimeconfig.json',
+            'TongaPilotLauncher.pri',
+            'TongaPilot.Core.dll',
+            'TongaPilot.Application.dll',
+            'Microsoft.WinUI.dll',
+            'Microsoft.ui.xaml.dll',
+            'Microsoft.UI.Xaml.Controls.dll',
+            'Microsoft.WindowsAppRuntime.dll',
+            'WinRT.Runtime.dll',
+            'DWriteCore.dll',
+            'Assets\launcher-icon.ico'
+        )
+        foreach ($required in $requiredFiles) {
+            $requiredPath = Join-Path $managedAppDirectory $required
+            if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+                throw "Framework-dependent publish is missing a required WinUI file: $requiredPath"
+            }
+        }
+    }
+    else {
+        # Self-contained single-file layout: the managed and native WinUI
+        # payload is embedded in the apphost executable inside the bundle.
+        $priPath = Join-Path $OutputDirectory 'TongaPilotLauncher.pri'
+        if (Test-Path -LiteralPath $priPath -PathType Leaf) {
+            throw "Self-contained single-file publish unexpectedly left an external app PRI beside the bundled executable: $priPath"
+        }
+        $exeSize = (Get-Item -LiteralPath $exePath).Length
+        # The trimmed full payload is about 148 MiB. Keep a lower bound that
+        # still catches a missing WinUI/.NET payload after removing the unused
+        # optional components.
+        if ($exeSize -lt 140MB) {
+            throw "Self-contained single-file executable is unexpectedly small ($exeSize bytes); the Windows App SDK payload may be missing: $exePath"
+        }
+    }
+
+    $publishedFiles = @(Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File -Force)
+    $publishedBytes = ($publishedFiles | Measure-Object -Property Length -Sum).Sum
+
+    if ($isLite) {
+        # Keep this list in sync with TongaPilotUnusedWindowsAppSDKPayload in
+        # TongaPilot.App.csproj. These components are copied by the Windows App
+        # SDK/WinUI packages even though the launcher does not use them.
+        $trimmedPayloadNames = @(
+            'Microsoft.UI.Designer.dll',
+            'Microsoft.UI.Xaml.Phone.dll',
+            'Microsoft.UI.Xaml.Phone.dll.mui',
+            'Microsoft.UI.pri',
+            'Microsoft.UI.Xaml.Controls.pri',
+            'Microsoft.WindowsAppRuntime.pri',
+            'Microsoft.Windows.ApplicationModel.Background.UniversalBGTask.dll',
+            'PushNotificationsLongRunningTask.ProxyStub.dll',
+            'RestartAgent.exe',
+            'DwmSceneI.dll',
+            'Microsoft.Graphics.Display.dll',
+            'Microsoft.Web.WebView2.Core.dll',
+            'WebView2Loader.dll',
+            'Microsoft.WindowsAppRuntime.Bootstrap.dll',
+            'Microsoft.WindowsAppRuntime.Bootstrap.Net.dll',
+            'map.html',
+            'NoiseAsset_256x256_PNG.png',
+            'Microsoft.Security.Authentication.OAuth.Projection.dll',
+            'Microsoft.Windows.ApplicationModel.Background.Projection.dll',
+            'Microsoft.Windows.ApplicationModel.DynamicDependency.Projection.dll',
+            'Microsoft.Windows.ApplicationModel.WindowsAppRuntime.Projection.dll',
+            'Microsoft.Windows.AppLifecycle.Projection.dll',
+            'Microsoft.Windows.AppNotifications.Builder.Projection.dll',
+            'Microsoft.Windows.AppNotifications.Projection.dll',
+            'Microsoft.Windows.BadgeNotifications.Projection.dll',
+            'Microsoft.Windows.Foundation.Projection.dll',
+            'Microsoft.Windows.Management.Deployment.Projection.dll',
+            'Microsoft.Windows.Media.Capture.Projection.dll',
+            'Microsoft.Windows.PushNotifications.Projection.dll',
+            'Microsoft.Windows.Security.AccessControl.Projection.dll',
+            'Microsoft.Windows.Storage.Pickers.Projection.dll',
+            'Microsoft.Windows.Storage.Projection.dll',
+            'Microsoft.Windows.System.Power.Projection.dll',
+            'Microsoft.Windows.System.Projection.dll'
+        )
+        $trimmedPayloadFiles = @($publishedFiles | Where-Object {
+            $_.Extension -ieq '.winmd' -or $_.Name -in $trimmedPayloadNames
+        })
+        if ($trimmedPayloadFiles.Count -gt 0) {
+            throw "Published output unexpectedly contains trimmed Windows App SDK/WinUI payload: $($trimmedPayloadFiles[0].FullName)"
+        }
+    }
+
+    if ($publishedFiles.Count -gt 4096) {
+        throw "Published output has $($publishedFiles.Count) files, exceeding the update package limit of 4096."
+    }
+    if ($publishedBytes -gt 512MB) {
+        throw "Published output expands to $publishedBytes bytes, exceeding the update package limit of 512 MiB."
+    }
+
+    $legacyManagedFiles = @($publishedFiles | Where-Object { $_.Name -like 'TongaPilotLauncher.Managed.*' })
+    if ($legacyManagedFiles.Count -gt 0) {
+        throw "Published output contains a legacy managed launcher file: $($legacyManagedFiles[0].FullName)"
+    }
+
+    $debugSymbols = @($publishedFiles | Where-Object { $_.Extension -ieq '.pdb' })
+    if ($debugSymbols.Count -gt 0) {
+        throw "Published output unexpectedly contains debugging symbols: $($debugSymbols[0].FullName)"
+    }
+
+    $svgSources = @($publishedFiles | Where-Object { $_.Extension -ieq '.svg' })
+    if ($svgSources.Count -gt 0) {
+        throw "Published output unexpectedly contains design-only SVG sources: $($svgSources[0].FullName)"
+    }
+
+    # Tonga-Pilot only uses WinUI and DWrite. Keep AI, ML and Widgets runtime
+    # payloads from creeping back in through the Windows App SDK metapackage.
+    $excludedRuntimePattern = '^(?:onnxruntime.*\.dll|DirectML\.dll|Microsoft\.Windows\.AI(?:\..+)?|Microsoft\.Windows\.Widgets(?:\..+)?|Microsoft\.Windows\.Workloads(?:\..+)?|Microsoft\.Windows\.Vision(?:.*)?|Microsoft\.Windows\.SemanticSearch(?:.*)?|Microsoft\.Graphics\.Imaging(?:.*)?|Microsoft\.Graphics\.Internal\.Imaging(?:.*)?|Microsoft\.Windows\.PrivateCommon(?:\..+)?|Microsoft\.Windows\.Private\.Workloads(?:\..+)?|Microsoft\.ML\.OnnxRuntime\.dll|System\.Numerics\.Tensors\.dll|SessionHandleIPCProxyStub\.dll|NPUDetect\.dll|workloads(?:\..+)?\.json)$'
+    $excludedRuntimeFiles = @($publishedFiles | Where-Object { $_.Name -match $excludedRuntimePattern })
+    if ($excludedRuntimeFiles.Count -gt 0) {
+        throw "Published output unexpectedly contains unused Windows App SDK AI/ML/Widgets payload: $($excludedRuntimeFiles[0].FullName)"
+    }
+
+    $muiFiles = @($publishedFiles | Where-Object { $_.Extension -ieq '.mui' })
+    $outputPrefix = [System.IO.Path]::GetFullPath($OutputDirectory).TrimEnd('\') + '\'
+    $muiPattern = if ($isLite) { '^runtime\\app\\(?:en-us|zh-CN)\\' } else { '^(?:en-us|zh-CN)\\' }
+    foreach ($muiFile in $muiFiles) {
+        $relativeMui = $muiFile.FullName.Substring($outputPrefix.Length)
+        if ($relativeMui -notmatch $muiPattern) {
+            throw "Published output contains a WinUI locale resource outside the retained launcher languages: $relativeMui"
+        }
+    }
+    if ($isLite) {
+        $muiCultures = @($muiFiles | ForEach-Object { $_.Directory.Name } | Sort-Object -Unique)
+        if (($muiCultures -join ',') -ne 'en-us,zh-CN') {
+            throw "Framework-dependent publish must contain WinUI locale resources only for en-us and zh-CN; found: $($muiCultures -join ', ')"
+        }
+        $depsText = Get-Content -LiteralPath (Join-Path $managedAppDirectory 'TongaPilotLauncher.deps.json') -Raw
+        foreach ($excludedPackage in @('Microsoft.WindowsAppSDK.AI/', 'Microsoft.WindowsAppSDK.ML/', 'Microsoft.WindowsAppSDK.Widgets/')) {
+            if ($depsText.Contains($excludedPackage)) {
+                throw "Framework-dependent publish unexpectedly depends on $excludedPackage"
+            }
+        }
     }
 
     $publishedName = Split-Path -Leaf $OutputDirectory
-    Write-TongaPilotSuccess "Artifact validation passed: dist\$publishedName (version $ExpectedVersion, Tonga.dll SHA-256 $actualHash)"
+    Write-TongaPilotSuccess "Artifact validation passed: dist\$publishedName (version $ExpectedVersion, $($publishedFiles.Count) files, $([math]::Round($publishedBytes / 1MB, 1)) MB, Tonga.dll SHA-256 $actualHash)"
 }
 
 function Invoke-TongaPilotPublish {
@@ -478,6 +809,15 @@ function Invoke-TongaPilotPublish {
         }
 
         Write-TongaPilotStep "Publish $($target.Name) (Release / win-x64)"
+        $stageDirectory = $null
+        $publishOutputDirectory = $distDirectory
+        if (-not $target.SelfContained) {
+            $distParent = Split-Path -Parent $distDirectory
+            $stageDirectory = Join-Path $distParent ('.TongaPilot-publish-' + [System.Guid]::NewGuid().ToString('N'))
+            $publishOutputDirectory = Join-Path $stageDirectory 'runtime\app'
+            New-Item -ItemType Directory -Path $publishOutputDirectory -Force | Out-Null
+        }
+
         $publishArguments = @('publish', $projectPath, '-c', 'Release', '-r', 'win-x64', '--self-contained')
         if ($target.SelfContained) {
             $publishArguments += 'true'
@@ -485,16 +825,50 @@ function Invoke-TongaPilotPublish {
         else {
             $publishArguments += 'false'
         }
-        $publishArguments += '-p:PublishSingleFile=true'
+        $publishArguments += '-p:WindowsAppSDKSelfContained=true'
+        $publishArguments += '-p:EnableMsixTooling=true'
+        if ($target.PublishSingleFile) {
+            $publishArguments += '-p:PublishSingleFile=true'
+        }
+        else {
+            $publishArguments += '-p:PublishSingleFile=false'
+        }
         if ($target.IncludeNativeLibraries) {
             $publishArguments += '-p:IncludeNativeLibrariesForSelfExtract=true'
         }
         $publishArguments += "-p:LauncherUpdateFlavor=$($target.UpdateFlavor)"
-        $publishArguments += @('-o', $distDirectory)
+        $publishArguments += @('-o', $publishOutputDirectory)
         $publishArguments += $scmArguments
 
-        Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $publishArguments `
-            -WorkingDirectory $Root -Description "Publish $($target.Name)"
+        try {
+            Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $publishArguments `
+                -WorkingDirectory $Root -Description "Publish $($target.Name)"
+            if (-not $target.SelfContained) {
+                # Move the static runtime and bundled Bot seed out of runtime\app
+                # so the framework-dependent release has a deliberately small
+                # root: launcher, bots and runtime.
+                Move-Item -LiteralPath (Join-Path $publishOutputDirectory 'Tonga.dll') `
+                    -Destination (Join-Path $stageDirectory 'runtime\Tonga.dll')
+                Move-Item -LiteralPath (Join-Path $publishOutputDirectory 'bots') `
+                    -Destination (Join-Path $stageDirectory 'bots')
+
+                $nativeStartup = Build-TongaPilotNativeStartup -Root $Root -Version $version
+                Copy-Item -LiteralPath $nativeStartup -Destination (Join-Path $stageDirectory 'TongaPilotLauncher.exe') -Force
+            }
+
+            if ($null -ne $stageDirectory) {
+                if (Test-Path -LiteralPath $distDirectory) {
+                    Remove-TongaPilotOutputDirectory -Root $Root -OutputDirectory $distDirectory
+                }
+                Move-Item -LiteralPath $stageDirectory -Destination $distDirectory
+                $stageDirectory = $null
+            }
+        }
+        finally {
+            if ($null -ne $stageDirectory -and (Test-Path -LiteralPath $stageDirectory)) {
+                Remove-Item -LiteralPath $stageDirectory -Recurse -Force
+            }
+        }
         Assert-TongaPilotArtifact -Root $Root -OutputDirectory $distDirectory -ExpectedVersion $version
     }
 }

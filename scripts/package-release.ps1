@@ -7,8 +7,8 @@
     Reads the two release directories already produced by publish.ps1 or verify.ps1, validates the
     launcher version and bundled Tonga.dll, then writes upload-ready assets to dist\release by default:
 
-      - Tonga-Pilot-<version>-win-x64-framework-dependent.zip
-      - Tonga-Pilot-<version>-win-x64-self-contained.zip
+      - Tonga-Pilot-<version>-win-x64-lite.zip      (framework-dependent)
+      - Tonga-Pilot-<version>-win-x64-full.zip      (self-contained)
       - update-manifest.json
       - SHA256SUMS.txt
 
@@ -183,6 +183,9 @@ function New-TongaPilotReleaseZip {
         [string]$SourceDirectory,
         [Parameter(Mandatory = $true)]
         [string]$DestinationPath,
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('framework-dependent', 'self-contained')]
+        [string]$Flavor,
         [string[]]$ExcludedRootFiles = @()
     )
 
@@ -242,10 +245,51 @@ function New-TongaPilotReleaseZip {
     $check = [System.IO.Compression.ZipFile]::OpenRead($DestinationPath)
     try {
         $names = @($check.Entries | ForEach-Object { $_.FullName })
-        foreach ($required in @('TongaPilotLauncher.exe', 'Tonga.dll')) {
+        foreach ($required in @('TongaPilotLauncher.exe')) {
             if ($names -notcontains $required) {
                 throw "Generated ZIP is missing required file ${required}: $DestinationPath"
             }
+        }
+        if ($Flavor -eq 'framework-dependent') {
+            if ($names -contains 'Tonga.dll') {
+                throw "Framework-dependent ZIP must not keep Tonga.dll at the archive root: $DestinationPath"
+            }
+            if ($names -contains 'TongaPilotLauncher.dll' -or $names -contains 'Assets/launcher-icon.ico') {
+                throw "Framework-dependent ZIP contains launcher payload outside runtime/app: $DestinationPath"
+            }
+            foreach ($required in @(
+                'runtime/Tonga.dll',
+                'runtime/app/TongaPilotLauncher.exe',
+                'runtime/app/TongaPilotLauncher.dll',
+                'runtime/app/TongaPilotLauncher.pri',
+                'runtime/app/TongaPilotLauncher.deps.json',
+                'runtime/app/TongaPilotLauncher.runtimeconfig.json',
+                'runtime/app/TongaPilot.Core.dll',
+                'runtime/app/TongaPilot.Application.dll',
+                'runtime/app/Microsoft.WinUI.dll',
+                'runtime/app/Microsoft.ui.xaml.dll',
+                'runtime/app/Microsoft.WindowsAppRuntime.dll',
+                'runtime/app/WinRT.Runtime.dll',
+                'runtime/app/DWriteCore.dll',
+                'runtime/app/Assets/launcher-icon.ico')) {
+                if ($names -notcontains $required) {
+                    throw "Framework-dependent ZIP is missing required WinUI file ${required}: $DestinationPath"
+                }
+            }
+        }
+        else {
+            if ($names -notcontains 'Tonga.dll') {
+                throw "Generated ZIP is missing required file Tonga.dll: $DestinationPath"
+            }
+            if ($names | Where-Object { $_ -like 'runtime/*' }) {
+                throw "Self-contained ZIP unexpectedly contains the framework-dependent runtime tree: $DestinationPath"
+            }
+        }
+        if ($names -contains 'settings.json' -or $names -contains 'launcher.log') {
+            throw "Generated ZIP unexpectedly contains launcher user state: $DestinationPath"
+        }
+        if (-not ($names | Where-Object { $_ -like 'bots/*' })) {
+            throw "Generated ZIP is missing the bundled bots tree: $DestinationPath"
         }
     }
     finally {
@@ -369,12 +413,14 @@ New-Item -ItemType Directory -Path $releaseOutput -Force | Out-Null
 
 $assets = @()
 foreach ($target in $targets) {
-    $flavor = if ($target.SelfContained) { 'self-contained' } else { 'framework-dependent' }
-    $zipName = "Tonga-Pilot-$version-win-x64-$flavor.zip"
+    # The manifest flavor remains the update-protocol identity. lite/full is
+    # only the public package label.
+    $flavor = $target.UpdateFlavor
+    $zipName = "Tonga-Pilot-$version-win-x64-$($target.ReleaseLabel).zip"
     $zipPath = Join-Path $releaseOutput $zipName
     $sourceDirectory = Join-Path (Join-Path $root 'dist') $target.Name
 
-    New-TongaPilotReleaseZip -SourceDirectory $sourceDirectory -DestinationPath $zipPath `
+    New-TongaPilotReleaseZip -SourceDirectory $sourceDirectory -DestinationPath $zipPath -Flavor $flavor `
         -ExcludedRootFiles @('settings.json', 'launcher.log')
 
     $zipFile = Get-Item -LiteralPath $zipPath

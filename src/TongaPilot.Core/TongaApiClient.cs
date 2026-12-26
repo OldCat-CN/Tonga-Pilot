@@ -17,8 +17,7 @@ public sealed class TongaApiException : Exception
 public sealed class TongaApiClient
 {
     public const string DefaultBaseUrl = "https://api.marne.io/";
-    public const int DefaultPageSize = 100;
-    public const int DefaultMaxPages = 25;
+    public const int DefaultPageSize = 50;
 
     private readonly HttpClient _http;
     private readonly JsonSerializerOptions _jsonOptions = new()
@@ -37,11 +36,9 @@ public sealed class TongaApiClient
     public Uri BaseUri { get; }
 
     public async Task<ServerListResult> GetServersAsync(
-        int maxPages = DefaultMaxPages,
         int pageSize = DefaultPageSize,
         CancellationToken cancellationToken = default)
     {
-        if (maxPages < 1) throw new ArgumentOutOfRangeException(nameof(maxPages));
         if (pageSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(pageSize));
 
         var servers = new List<ServerInfo>();
@@ -53,7 +50,7 @@ public sealed class TongaApiClient
         var page = 1;
         var last = 1;
 
-        while (page <= last && page <= maxPages)
+        while (page <= last)
         {
             PageResponse? response;
             try
@@ -99,8 +96,6 @@ public sealed class TongaApiClient
 
             total = pagination.Total;
             last = Math.Max(last, pagination.TotalPages);
-            if (pagination.TotalPages > maxPages)
-                partial = true;
 
             foreach (var server in response.Data)
             {
@@ -116,9 +111,6 @@ public sealed class TongaApiClient
             page++;
         }
 
-        if (page > maxPages && last > maxPages)
-            partial = true;
-
         return new ServerListResult
         {
             Servers = servers,
@@ -126,6 +118,56 @@ public sealed class TongaApiClient
             PagesLoaded = pagesLoaded,
             Partial = partial,
             Error = error
+        };
+    }
+
+    /// <summary>
+    /// Reads one directory page so callers can show the first page immediately
+    /// and continue loading later pages in the background.
+    /// </summary>
+    public async Task<ServerPageResult> GetServerPageAsync(
+        int page,
+        int pageSize = DefaultPageSize,
+        CancellationToken cancellationToken = default)
+    {
+        if (page < 1) throw new ArgumentOutOfRangeException(nameof(page));
+        if (pageSize is < 1 or > 500) throw new ArgumentOutOfRangeException(nameof(pageSize));
+
+        PageResponse? response;
+        try
+        {
+            response = await ReadPageAsync(page, pageSize, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TongaApiException("TONGA server directory request timed out.", new TimeoutException());
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or IOException or OperationCanceledException)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                throw;
+            throw new TongaApiException("Could not read the TONGA server directory.", ex);
+        }
+
+        if (response is null || response.Data is null || response.Pagination is null)
+            throw new TongaApiException("The TONGA server directory returned an unexpected shape.");
+        if (response.Pagination.Page != page)
+            throw new TongaApiException("The TONGA server directory returned the wrong page.");
+
+        var servers = new List<ServerInfo>();
+        var seen = new HashSet<int>();
+        foreach (var server in response.Data)
+        {
+            if (server.Id > 0 && seen.Add(server.Id))
+                servers.Add(server);
+        }
+        return new ServerPageResult
+        {
+            Servers = servers,
+            Page = page,
+            Total = Math.Max(0, response.Pagination.Total),
+            TotalPages = Math.Max(1, response.Pagination.TotalPages),
+            HasNext = response.Pagination.HasNext
         };
     }
 

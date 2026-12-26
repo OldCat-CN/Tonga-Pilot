@@ -1183,7 +1183,10 @@ public sealed partial class MainForm
         Invalidate(true);
 
         if (show)
+        {
             SchedulePagePrewarm();
+            ScheduleUiCacheWarm();
+        }
         else
             _prewarmer?.Reset();
     }

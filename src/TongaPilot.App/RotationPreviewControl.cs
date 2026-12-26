@@ -105,6 +105,18 @@ internal sealed class RotationPreviewControl : Control
     /// </summary>
     internal void PrewarmTiles()
     {
+        var requests = new List<MapThumbnailCache.TileRequest>();
+        CollectTileRequests(requests);
+        foreach (var request in requests)
+            MapThumbnailCache.GetTile(request.MapPath, request.Width, request.Height);
+    }
+
+    /// <summary>
+    /// Adds the exact tile sizes OnPaint will request. The shell uses this for
+    /// an off-thread prewarm after a DPI or page-layout change.
+    /// </summary>
+    internal void CollectTileRequests(ICollection<MapThumbnailCache.TileRequest> requests)
+    {
         if (!_valid || _entries.Count == 0 || ClientSize.Width <= 0)
             return;
 
@@ -113,19 +125,19 @@ internal sealed class RotationPreviewControl : Control
         var nextCardWidth = Math.Max(10f, ClientSize.Width - pad * 2f);
         var tileHeight = 104f * scale;
         var tileWidth = Math.Min(nextCardWidth * 0.42f, tileHeight * 16f / 9f);
-        MapThumbnailCache.GetTile(
+        requests.Add(new MapThumbnailCache.TileRequest(
             _entries[0].Map,
             Math.Max(2, (int)Math.Round(tileWidth)),
-            Math.Max(2, (int)Math.Round(tileHeight)));
+            Math.Max(2, (int)Math.Round(tileHeight))));
 
         var rowTileHeight = 66f * scale;
         var rowTileWidth = rowTileHeight * 16f / 9f;
         for (var i = 1; i < _entries.Count; i++)
         {
-            MapThumbnailCache.GetTile(
+            requests.Add(new MapThumbnailCache.TileRequest(
                 _entries[i].Map,
                 Math.Max(2, (int)Math.Round(rowTileWidth)),
-                Math.Max(2, (int)Math.Round(rowTileHeight)));
+                Math.Max(2, (int)Math.Round(rowTileHeight))));
         }
     }
 

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -45,6 +47,7 @@ public sealed partial class MainForm
     private bool _backdropRenderInFlight;
     private bool _atomicFrameComposited;
     private bool _atomicFrameUnavailableLogged;
+    private CancellationTokenSource? _uiCacheWarmCancellation;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
@@ -422,7 +425,7 @@ public sealed partial class MainForm
             LauncherBackdrop.Publish(rendered, size);
             rendered = null;
             Invalidate(true);
-            SchedulePagePrewarm();
+            ScheduleUiCacheWarm();
         }
         catch (Exception ex)
         {
@@ -749,12 +752,169 @@ public sealed partial class MainForm
         }
 
         var selected = _tabs.SelectedTab;
+        if (selected is not null)
+            PreparePageForDisplay(selected);
         if (selected is not null && _deferredLanguagePages.Remove(selected))
             UiLocalization.PerformLayoutTree(selected);
         else
             selected?.PerformLayout();
 
         _pages.NotifySelectedView(selected);
+    }
+
+    /// <summary>
+    /// Asks a worker to render the visible card surfaces and map tiles for the
+    /// current DPI. The UI thread only collects immutable keys, publishes
+    /// finished bitmaps and invalidates; it never waits for the renders.
+    /// </summary>
+    private void ScheduleUiCacheWarm()
+    {
+        if (_closing || IsDisposed || !_shellInitialized || _interactiveSizeMove)
+            return;
+
+        var previous = _uiCacheWarmCancellation;
+        var cancellation = new CancellationTokenSource();
+        _uiCacheWarmCancellation = cancellation;
+        previous?.Cancel();
+
+        var dpi = UiFonts.ActiveDpi;
+        var cardKeys = new HashSet<CardOverlayKey>();
+        if (_header is { IsDisposed: false })
+            CollectVisibleCardOverlayKeys(_header, cardKeys);
+        if (_statusStrip is { IsDisposed: false })
+            CollectVisibleCardOverlayKeys(_statusStrip, cardKeys);
+        if (_tabs?.SelectedTab is { IsDisposed: false } selected &&
+            selected.Visible)
+        {
+            CollectVisibleCardOverlayKeys(selected, cardKeys);
+        }
+        if (_startPageCanvas is { IsDisposed: false, Visible: true })
+            _startPageCanvas.CollectOverlayCacheKeys(cardKeys);
+
+        var thumbnailRequests = new List<MapThumbnailCache.TileRequest>();
+        if (_featureUiShown && MapCatalog.KnownMaps.Length > 0)
+        {
+            var scale = Math.Max(1f, dpi / 96f);
+            var height = Math.Max(2, (int)Math.Round(
+                ServerListPainter.ThumbnailHeightLogical * scale));
+            var width = Math.Max(2, (int)Math.Round(height * 16.0 / 9.0));
+            foreach (var map in MapCatalog.KnownMaps)
+                thumbnailRequests.Add(new MapThumbnailCache.TileRequest(map, width, height));
+        }
+        if (_tabs?.SelectedTab is { IsDisposed: false, Visible: true } visiblePage)
+            CollectVisibleTileRequests(visiblePage, thumbnailRequests);
+
+        if (cardKeys.Count == 0 && thumbnailRequests.Count == 0)
+        {
+            if (ReferenceEquals(_uiCacheWarmCancellation, cancellation))
+                _uiCacheWarmCancellation = null;
+            cancellation.Dispose();
+            return;
+        }
+
+        _ = WarmUiCachesAsync(
+            cancellation,
+            dpi,
+            new List<CardOverlayKey>(cardKeys),
+            thumbnailRequests);
+    }
+
+    private static void CollectVisibleCardOverlayKeys(
+        Control root,
+        HashSet<CardOverlayKey> keys)
+    {
+        if (root.IsDisposed || !root.Visible)
+            return;
+
+        if (root is LauncherCardPanel card)
+        {
+            var key = card.GetOverlayCacheKey();
+            if (key.Width > 2 && key.Height > 2)
+                keys.Add(key);
+        }
+
+        foreach (Control child in root.Controls)
+            CollectVisibleCardOverlayKeys(child, keys);
+    }
+
+    private static void CollectVisibleTileRequests(
+        Control root,
+        ICollection<MapThumbnailCache.TileRequest> requests)
+    {
+        if (root.IsDisposed || !root.Visible)
+            return;
+
+        if (root is RotationPreviewControl preview)
+            preview.CollectTileRequests(requests);
+
+        foreach (Control child in root.Controls)
+            CollectVisibleTileRequests(child, requests);
+    }
+
+    private async Task WarmUiCachesAsync(
+        CancellationTokenSource cancellation,
+        int dpi,
+        IReadOnlyList<CardOverlayKey> cardKeys,
+        IReadOnlyList<MapThumbnailCache.TileRequest> thumbnailRequests)
+    {
+        var token = cancellation.Token;
+        var renderedCards = new List<RenderedCardOverlay>();
+        try
+        {
+            try
+            {
+                if (cardKeys.Count > 0)
+                {
+                    renderedCards = await Task.Run(
+                        () => CardOverlayCache.RenderMissing(cardKeys, token),
+                        token);
+                }
+                if (thumbnailRequests.Count > 0)
+                {
+                    await Task.Run(
+                        () => MapThumbnailCache.Prewarm(thumbnailRequests, token),
+                        token);
+                }
+                token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                CardOverlayCache.DiscardRendered(renderedCards);
+                return;
+            }
+            catch (Exception ex)
+            {
+                CardOverlayCache.DiscardRendered(renderedCards);
+                if (!_closing)
+                    _log.Warn("UI cache prewarm failed: " + ex.Message);
+                return;
+            }
+
+            if (_closing || IsDisposed || DeviceDpi != dpi)
+            {
+                CardOverlayCache.DiscardRendered(renderedCards);
+                return;
+            }
+
+            CardOverlayCache.PublishRendered(renderedCards);
+            renderedCards.Clear();
+            InvalidateVisibleShell();
+            _log.Info(
+                $"UI cache prewarm finished: DeviceDpi={dpi}, cards={cardKeys.Count}, tiles={thumbnailRequests.Count}.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_uiCacheWarmCancellation, cancellation))
+                _uiCacheWarmCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private void ShutdownUiCacheWarm()
+    {
+        var cancellation = _uiCacheWarmCancellation;
+        _uiCacheWarmCancellation = null;
+        try { cancellation?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     protected override void OnResize(EventArgs e)
@@ -846,6 +1006,7 @@ public sealed partial class MainForm
             UiInteractiveResize.End();
             CardOverlayCache.ClearPreviews();
             RequestBackdropRefresh();
+            ScheduleUiCacheWarm();
             return;
         }
 

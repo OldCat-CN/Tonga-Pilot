@@ -163,27 +163,53 @@ internal static class UiFonts
             GraphicsUnit.Pixel);
 
     /// <summary>
-    /// Replaces every design-font instance in the control tree with the pixel
-    /// set for the current monitor. Inactive pages and dialogs are included so
-    /// that switching pages after a monitor move cannot leave point fonts
-    /// behind.
+    /// Replaces every design-font instance in the supplied control tree with
+    /// the pixel set for the current monitor. After a monitor DPI move the
+    /// shell passes only the visible chrome and selected page; hidden pages
+    /// call this again just before they are selected.
     /// </summary>
     internal static void ApplyToTree(Control root)
     {
         if (root is null || root.IsDisposed)
             return;
 
+        var active = Active;
+        // Suspend every container in the tree, not only the root. Assigning
+        // Font raises FontChanged, and unsuspended nested table layouts
+        // otherwise run once for every changed control. A DPI move after
+        // all feature pages exist could keep the UI thread busy for many
+        // seconds. Resume from the leaves so the final layout runs once
+        // with all fonts already at the active monitor DPI.
+        SuspendLayoutTree(root);
         try
         {
-            var active = Active;
-            root.SuspendLayout();
             ApplyToControlRecursive(root, active);
         }
         finally
         {
-            if (!root.IsDisposed)
-                root.ResumeLayout(true);
+            ResumeLayoutTree(root);
         }
+    }
+
+    private static void SuspendLayoutTree(Control control)
+    {
+        if (control.IsDisposed || !control.HasChildren)
+            return;
+
+        control.SuspendLayout();
+        foreach (Control child in control.Controls)
+            SuspendLayoutTree(child);
+    }
+
+    private static void ResumeLayoutTree(Control control)
+    {
+        if (control.IsDisposed || !control.HasChildren)
+            return;
+
+        foreach (Control child in control.Controls)
+            ResumeLayoutTree(child);
+        if (!control.IsDisposed)
+            control.ResumeLayout(true);
     }
 
     private static void ApplyToControlRecursive(Control control, UiFontSet active)

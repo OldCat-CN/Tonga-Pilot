@@ -19,7 +19,7 @@ internal static class ExitGameDialog
                                       TextFormatFlags.NoPrefix |
                                       TextFormatFlags.TextBoxControl;
         var bodyHeight = TextRenderer.MeasureText(
-            body, UiTheme.BodyFont, new Size(textWidth, 0), flags).Height;
+            body, UiFonts.ForDpi(96)[UiFontKind.Body], new Size(textWidth, 0), flags).Height;
         var height = Math.Clamp(bodyHeight + 132, 252, 620);
 
         using var dialog = new HudDialog(owner, title, new Size(width, height), UiTheme.Warning);

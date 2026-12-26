@@ -31,7 +31,7 @@ internal static class UiMessageBox
         const int textWidth = 584;
         var measured = TextRenderer.MeasureText(
             text ?? string.Empty,
-            UiTheme.BodyFont,
+            UiFonts.ForDpi(96)[UiFontKind.Body],
             new Size(textWidth, 0),
             TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.TextBoxControl);
         var textHeight = Math.Max(48, measured.Height + 6);

@@ -14,6 +14,7 @@ internal sealed class AppPageRegistry : IDisposable
     private readonly List<AppPage> _pages = new();
     private readonly Dictionary<string, AppPage> _byId = new(StringComparer.Ordinal);
     private readonly Dictionary<LauncherTabPage, AppPage> _byView = new();
+    private readonly Dictionary<AppPage, int> _appliedDpis = new();
     private readonly Queue<Func<AppPage>> _deferred = new();
     private AppPage? _active;
     private bool _disposed;
@@ -57,6 +58,11 @@ internal sealed class AppPageRegistry : IDisposable
         _pages.Add(page);
         _byId.Add(page.Id, page);
         _byView.Add(page.View, page);
+        // Pages are constructed at the current monitor DPI. Record that
+        // baseline; when a hidden page is first shown after a monitor move,
+        // the recorded DPI is stale and its page-specific layout is refreshed
+        // lazily instead of during the WM_DPICHANGED handler.
+        _appliedDpis[page] = UiFonts.ActiveDpi;
     }
 
     public AppPage? Find(string pageId) =>
@@ -95,10 +101,21 @@ internal sealed class AppPageRegistry : IDisposable
             page.OnFeatureAccessChanged(granted);
     }
 
-    public void NotifyDpiChanged()
+    /// <summary>
+    /// Applies a page's DPI-dependent layout only when that page is actually
+    /// visible. Hidden pages keep their old record and are refreshed by
+    /// <see cref="RefreshDpiIfNeeded"/> when they are selected.
+    /// </summary>
+    public void RefreshDpiIfNeeded(Control? view, int dpi)
     {
-        foreach (var page in _pages)
+        if (view is LauncherTabPage tabPage &&
+            _byView.TryGetValue(tabPage, out var page))
+        {
+            if (_appliedDpis.TryGetValue(page, out var applied) && applied == dpi)
+                return;
+            _appliedDpis[page] = dpi;
             page.OnDpiChanged();
+        }
     }
 
     public void BindFromSettings()
@@ -133,6 +150,7 @@ internal sealed class AppPageRegistry : IDisposable
         _active?.OnDeactivated();
         _active = null;
         _deferred.Clear();
+        _appliedDpis.Clear();
         foreach (var page in _pages)
         {
             try { page.Dispose(); } catch { }

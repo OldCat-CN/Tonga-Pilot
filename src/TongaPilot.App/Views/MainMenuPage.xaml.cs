@@ -6,7 +6,9 @@ namespace TongaPilot.Views;
 
 public sealed partial class MainMenuPage : UserControl
 {
-    private const double CompactLayoutThreshold = 1210;
+    // At 1250 DIP the bold English "Browse LAN Matches" title still fits on one
+    // line; narrow windows stack the theaters before that column gets too tight.
+    private const double CompactLayoutThreshold = 1250;
     private bool? _compactLayout;
 
     public MainMenuPage(MainMenuViewModel viewModel)

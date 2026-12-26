@@ -47,8 +47,8 @@
         </Style>
         <Style x:Key="DualTheaterActionTitleStyle" TargetType="TextBlock">
             <Setter Property="FontFamily" Value="{StaticResource TongaDisplayFontFamily}" />
-            <Setter Property="FontSize" Value="22" />
-            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="FontSize" Value="21" />
+            <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
             <Setter Property="TextWrapping" Value="NoWrap" />
         </Style>
@@ -419,8 +419,8 @@
                                                 <Ellipse Canvas.Left="22" Canvas.Top="118" Width="3.5" Height="3.5" Fill="#9964EDD4" />
                                             </Canvas>
                                         </Viewbox>
-                                        <TextBlock Text="LOCAL // LINK 02" Style="{StaticResource DualTheaterMetaStyle}" FontSize="9.5"
-                                                   Foreground="#9960DDD0" HorizontalAlignment="Right" Margin="0,3,5,0" />
+                                        <TextBlock x:Name="LanLinkCaption" Text="LOCAL // LINK 02" Style="{StaticResource DualTheaterMetaStyle}" FontSize="9.5"
+                                                   Foreground="#9960DDD0" HorizontalAlignment="Right" Margin="0,3,1,0" />
                                     </StackPanel>
                                 </Grid>
 

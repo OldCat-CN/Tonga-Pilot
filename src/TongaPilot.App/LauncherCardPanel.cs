@@ -44,7 +44,7 @@ internal class LauncherCardPanel : Panel, ICachedCardOverlay
     }
 
     public Bitmap? GetCardOverlayBitmap() =>
-        CardOverlayCache.Get(CreateOverlayKey(), UiInteractiveResize.IsActive);
+        CardOverlayCache.Get(GetOverlayCacheKey(), UiInteractiveResize.IsActive);
 
     private void OnInteractiveResizeEnded(object? sender, EventArgs e)
     {
@@ -59,7 +59,7 @@ internal class LauncherCardPanel : Panel, ICachedCardOverlay
         base.Dispose(disposing);
     }
 
-    private CardOverlayKey CreateOverlayKey()
+    internal CardOverlayKey GetOverlayCacheKey()
     {
         var size = ClientSize;
         return new CardOverlayKey(

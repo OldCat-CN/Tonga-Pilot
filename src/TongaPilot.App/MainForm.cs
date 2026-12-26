@@ -852,11 +852,31 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private static void VerifyModeMapSelection()
     {
+        var language = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            foreach (var code in new[] { LauncherLocalization.SimplifiedChinese, LauncherLocalization.English })
+            {
+                LauncherLocalization.SetLanguage(code);
+                VerifyModeMapLayout();
+            }
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(language);
+        }
+    }
+
+    private static void VerifyModeMapLayout()
+    {
         var selector = new ModeMapSelector();
         using var panel = selector.ModeControl;
         using var maps = selector.MapControl;
-        var groups = (ComboBox)panel.GetControlFromPosition(0, 0)!;
-        var variants = (ComboBox)panel.GetControlFromPosition(0, 1)!;
+        var groups = (HudComboBox)panel.GetControlFromPosition(0, 0)!;
+        var variants = (HudComboBox)panel.GetControlFromPosition(1, 0)!;
+        panel.AutoSize = false;
+        panel.Font = UiTheme.BodyFont;
+        panel.Size = new Size(396 * panel.DeviceDpi / 96, 48 * panel.DeviceDpi / 96);
         selector.Select("DakarSolo0", "MP_Arras");
         if (selector.Mode != "DakarSolo0" || selector.Map != "Dakar/Levels/DK_Norway/DK_Norway")
             throw new InvalidOperationException("Restoring Firestorm must preserve the selected team size.");
@@ -867,6 +887,12 @@ public sealed partial class MainForm : Form, ILauncherHost
             var modes = BattlefieldModeCatalog.Groups[i].Modes;
             if (variants.Items.Count != modes.Count || variants.Visible != (modes.Count > 1))
                 throw new InvalidOperationException("Incorrect room mode variants.");
+            panel.PerformLayout();
+            if (groups.Width < groups.RequiredItemWidth() ||
+                (variants.Visible && (groups.Top != variants.Top || groups.Right >= variants.Left ||
+                    variants.Width < variants.RequiredItemWidth() || variants.Right > panel.Width)) ||
+                (!variants.Visible && groups.Right + groups.Margin.Right != panel.Width))
+                throw new InvalidOperationException($"Incorrect mode layout for {modes[0].ModeId}.");
             for (var j = 0; j < modes.Count; j++)
             {
                 variants.SelectedIndex = j;

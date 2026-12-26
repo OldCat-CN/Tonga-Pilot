@@ -6,14 +6,14 @@ namespace TongaPilot;
 /// <summary>One mode-first selector for room setup, room consoles and rotation.</summary>
 internal sealed class ModeMapSelector
 {
-    private readonly ComboBox _group = CreateList();
-    private readonly ComboBox _variant = CreateList();
+    private readonly HudComboBox _group = CreateList();
+    private readonly HudComboBox _variant = CreateList();
     private bool _binding;
 
     public TableLayoutPanel ModeControl { get; } = new()
     {
         AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        ColumnCount = 1, RowCount = 2, Dock = DockStyle.Fill, Margin = Padding.Empty
+        ColumnCount = 2, RowCount = 1, Dock = DockStyle.Fill, Margin = Padding.Empty
     };
 
     public ComboBox MapControl { get; } = CreateList();
@@ -23,11 +23,15 @@ internal sealed class ModeMapSelector
 
     public ModeMapSelector()
     {
-        ModeControl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        ModeControl.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        ModeControl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46));
+        ModeControl.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 0));
         ModeControl.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         ModeControl.Controls.Add(_group, 0, 0);
-        ModeControl.Controls.Add(_variant, 0, 1);
+        ModeControl.Controls.Add(_variant, 1, 0);
+        _variant.Visible = false;
+        _group.FontChanged += (_, _) => UpdateWidths();
+        _variant.FontChanged += (_, _) => UpdateWidths();
+        ModeControl.DpiChangedAfterParent += (_, _) => UpdateWidths();
         _group.SelectedIndexChanged += (_, _) =>
         {
             if (!_binding && _group.SelectedItem is GroupItem item)
@@ -76,12 +80,31 @@ internal sealed class ModeMapSelector
                     _variant.SelectedIndex = index;
             }
             _variant.Visible = group.Modes.Count > 1;
+            UpdateWidths();
         }
         finally
         {
             _binding = false;
         }
         SetMaps(map);
+    }
+
+    private void UpdateWidths()
+    {
+        var split = _variant.Items.Count > 1;
+        ModeControl.SuspendLayout();
+        try
+        {
+            var right = ModeControl.ColumnStyles[1];
+            right.SizeType = split ? SizeType.Percent : SizeType.Absolute;
+            right.Width = split ? 54 : 0;
+            _group.MinimumSize = new Size(_group.RequiredItemWidth(), 0);
+            _variant.MinimumSize = split ? new Size(_variant.RequiredItemWidth(), 0) : Size.Empty;
+        }
+        finally
+        {
+            ModeControl.ResumeLayout(true);
+        }
     }
 
     private void SetMaps(string? preferred)
@@ -114,7 +137,7 @@ internal sealed class ModeMapSelector
         }
     }
 
-    private static ComboBox CreateList() => new HudComboBox
+    private static HudComboBox CreateList() => new()
     {
         Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDownList
     };
@@ -126,6 +149,17 @@ internal sealed class ModeMapSelector
 
     private sealed record ModeItem(BattlefieldModeDefinition Definition)
     {
-        public override string ToString() => MapCatalog.ModeDisplayName(Definition.ModeId);
+        public override string ToString() => Definition.ModeId switch
+        {
+            "DakarSolo0" => Loc.T("单人"),
+            "DakarDuo0" => Loc.T("双人"),
+            "DakarSquad0" => Loc.T("小队"),
+            "FrontlinesMedium0" => Loc.F("{0} 人", 32),
+            "Frontlines0" => Loc.F("{0} 人", 64),
+            "Rush0" or "SquadConquest0" => Loc.T("标准"),
+            "RushLarge0" => Loc.T("大型"),
+            "SquadConquestTMNT0" => Loc.T("锦标赛"),
+            _ => Loc.T(Definition.ChineseName)
+        };
     }
 }

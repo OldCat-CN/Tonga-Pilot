@@ -146,6 +146,14 @@ internal sealed class HudComboBox : ComboBox
         base.WndProc(ref m);
     }
 
+    private int TextInset => (int)Math.Round(12f * DeviceDpi / 96f);
+    private int ChevronSpace => (int)Math.Round(22f * DeviceDpi / 96f);
+
+    internal int RequiredItemWidth() => Items.Cast<object>()
+        .Select(item => TextRenderer.MeasureText(item.ToString(), Font, Size.Empty,
+            TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix).Width)
+        .DefaultIfEmpty().Max() + TextInset + ChevronSpace;
+
     private void PaintClosedField()
     {
         var bounds = ClientRectangle;
@@ -176,12 +184,10 @@ internal sealed class HudComboBox : ComboBox
         {
             // Editable fields are painted by the native child edit control;
             // only the fixed-list selector needs text drawn here.
-            var padding = (int)Math.Round(12f * scale);
-            var chevronSpace = (int)Math.Round(22f * scale);
             var textRect = new Rectangle(
-                padding,
+                TextInset,
                 0,
-                Math.Max(0, bounds.Width - padding - chevronSpace),
+                Math.Max(0, bounds.Width - TextInset - ChevronSpace),
                 bounds.Height);
             // Draw from the selected item instead of the native window text
             // so a fixed-list field immediately reflects a new display name

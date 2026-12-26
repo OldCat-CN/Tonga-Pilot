@@ -324,6 +324,34 @@ internal static partial class Program
         Check(host["m_DisablePreRound"]!.GetValue<string>() == "1", "host pre-round flag must be the string 1");
         Check(host["m_UseProxy"]!.GetValue<string>() == "0", "host proxy flag must be the string 0");
 
+        foreach (var mode in new[] { "DakarSquad0", "DakarDuo0", "DakarSolo0" })
+        {
+            var firestormHost = RconCommands.Server(new HostSettings
+            {
+                ServerName = "Firestorm Unit Test",
+                Level = "Dakar/Levels/DK_Norway/DK_Norway",
+                Mode = mode,
+                MaxPlayers = 128,
+                DisablePreRound = false
+            });
+            Check(firestormHost["m_MaxClientCount"]!.GetValue<string>() == "60",
+                mode + " host request must cap combined human and Bot slots at 60");
+            Check(firestormHost["m_DisablePreRound"]!.GetValue<string>() == "0",
+                mode + " host request must preserve the selected pre-round setting");
+        }
+
+        var regularHost = RconCommands.Server(new HostSettings
+        {
+            ServerName = "Regular Unit Test",
+            Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam",
+            Mode = "Conquest0",
+            MaxPlayers = 42,
+            DisablePreRound = false
+        });
+        Check(regularHost["m_MaxClientCount"]!.GetValue<string>() == "42" &&
+              regularHost["m_DisablePreRound"]!.GetValue<string>() == "0",
+            "regular host settings must not be changed by Firestorm overrides");
+
         var update = RconCommands.UpdateServer(new HostSettings
         {
             ServerName = "Unit Test",
@@ -340,6 +368,16 @@ internal static partial class Program
         Check((string?)update["m_DisablePreRound"] == "0", "update pre-round flag is wrong");
         Check((string?)update["m_Password"] == "join-secret", "update password is wrong");
         Check((string?)RconCommands.RestartRound()["command"] == "restartround", "restartround command is wrong");
+        var firestormUpdate = RconCommands.UpdateServer(new HostSettings
+        {
+            ServerName = "Firestorm Unit Test",
+            Mode = "DakarSquad0",
+            MaxPlayers = 128,
+            DisablePreRound = false
+        });
+        Check(firestormUpdate["m_MaxClientCount"]!.GetValue<string>() == "60" &&
+              firestormUpdate["m_DisablePreRound"]!.GetValue<string>() == "0",
+            "Firestorm room updates must preserve the 60-player cap and selected pre-round setting");
 
         var switchTeam = RconCommands.SwitchTeam("ExamplePlayer");
         Check((string?)switchTeam["command"] == "switchteam" && (string?)switchTeam["m_Player"] == "ExamplePlayer",

@@ -75,6 +75,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - Click a room in the online room list to view details and join or spectate.
    - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page;
    - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
+   - Firestorm rooms are fixed at 60 player slots and preserve the selected pre-round setting. Automatic bot population keeps humans and bots within 60 total players.
 5. **Update the launcher**: The update card on the right side of the Start page automatically checks for the latest Release according to the setting; you can also click “Check for updates”. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu or close the launcher; either action disconnects and restores the anti-cheat file.
 

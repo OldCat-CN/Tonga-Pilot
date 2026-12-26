@@ -25,6 +25,8 @@ internal sealed class HostSettingsEditor
     private readonly CheckBox _useProxy;
     private readonly Label _mapHint;
     private readonly Label _modeHint;
+    private decimal _maxPlayersBeforeFirestorm;
+    private bool _firestormSettingsApplied;
     private int _row;
 
     public HostSettingsEditor(TableLayoutPanel layout, int startRow)
@@ -98,6 +100,7 @@ internal sealed class HostSettingsEditor
         AddRow("模式标志", flags);
 
         _selection.ModeChanged += UpdateModeHint;
+        _selection.ModeChanged += ApplyFirestormSettings;
         _selection.Select("Conquest0", null);
     }
 
@@ -153,6 +156,8 @@ internal sealed class HostSettingsEditor
 
     public void Bind(HostSettings host, bool useProxy, string preferredLevel, string preferredMode)
     {
+        _firestormSettingsApplied = false;
+        _maxPlayers.Enabled = true;
         _serverNameBox.Text = host.ServerName;
         _passwordBox.Text = host.ServerPassword;
         _maxPlayers.Value = ClampNumeric(_maxPlayers, host.MaxPlayers);
@@ -176,7 +181,7 @@ internal sealed class HostSettingsEditor
             ServerPassword = _passwordBox.Text,
             Level = MapText,
             Mode = ModeText,
-            MaxPlayers = (int)_maxPlayers.Value,
+            MaxPlayers = IsFirestormMode(ModeText) ? 60 : (int)_maxPlayers.Value,
             TicketCountScale = _ticketCount.Value,
             RoundTimeLimit = _roundTime.Value,
             TickRate = SelectedTickRate,
@@ -196,6 +201,35 @@ internal sealed class HostSettingsEditor
 
         return settings;
     }
+
+    private void ApplyFirestormSettings()
+    {
+        if (IsFirestormMode(ModeText))
+        {
+            if (!_firestormSettingsApplied)
+            {
+                _maxPlayersBeforeFirestorm = _maxPlayers.Value;
+                _firestormSettingsApplied = true;
+            }
+
+            _maxPlayers.Value = 60;
+            _maxPlayers.Enabled = false;
+            return;
+        }
+
+        if (_firestormSettingsApplied)
+        {
+            _maxPlayers.Value = ClampNumeric(_maxPlayers, _maxPlayersBeforeFirestorm);
+            _firestormSettingsApplied = false;
+        }
+
+        _maxPlayers.Enabled = true;
+    }
+
+    private static bool IsFirestormMode(string? mode) =>
+        string.Equals(mode?.Trim(), "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode?.Trim(), "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode?.Trim(), "DakarSolo0", StringComparison.OrdinalIgnoreCase);
 
     public void UpdateMapHint()
     {

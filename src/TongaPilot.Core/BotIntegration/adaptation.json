@@ -44,6 +44,14 @@
           "after": "-- The bot list: creates and removes bots (PlayerManager:CreatePlayer / DeletePlayer), respawns dead ones and runs\n-- every living bot's brain each server tick.\n\nlocal Behavior = require('Behavior')\nlocal Config = require('../Shared/Config')\nlocal Clock = require('Clock')\nlocal Log = require('Log')\n"
         },
         {
+          "before": "local BotManager = {}\n",
+          "after": "local BotManager = {}\n\nlocal FIRESTORM_PLAYER_LIMIT = 60\nlocal function isFirestormMode()\n    local mode = tostring(Game:GetGameMode())\n    return mode == 'DakarSquad0' or mode == 'DakarDuo0' or mode == 'DakarSolo0'\nend\n"
+        },
+        {
+          "before": "        if #bots >= Config.MaxBots then\n            Log.Warn(string.format(\"MaxBots (%d) reached\", Config.MaxBots))\n            break\n        end\n",
+          "after": "        local firestorm = isFirestormMode()\n        local botLimit = firestorm and math.min(Config.MaxBots, FIRESTORM_PLAYER_LIMIT) or Config.MaxBots\n        if #bots >= botLimit or (firestorm and #PlayerManager:GetPlayers() >= FIRESTORM_PLAYER_LIMIT) then\n            Log.Warn(string.format(\"MaxBots (%d) reached\", botLimit))\n            break\n        end\n"
+        },
+        {
           "before": "        assignSquad(bot)\n        -- Spawned by the tick loop, not here (64 spawns in one tick stall the server). Logins are staggered and the\n        -- respawn timer starts at a random point, so bots don't all land on the same spawn spots.\n        bot.deadTime = math.random() * Config.RespawnDelay - made * loginStagger()\n        made += 1\n    end\n    return made, perTeam[1], perTeam[2]\n",
           "after": "        assignSquad(bot)\n        -- Spawned by the tick loop, not here (64 spawns in one tick stall the server). Logins are staggered and the\n        -- respawn timer starts at a random point, so bots don't all land on the same spawn spots.\n        bot.deadTime = math.random() * Behavior.For(bot.player.teamId).respawn - made * loginStagger()\n        made += 1\n    end\n    return made, perTeam[1], perTeam[2]\n"
         },
@@ -70,6 +78,34 @@
         {
           "before": "                    spawnWork += os.clock() - spawnStart\n                    Perf.Stop(\"spawn\", start)\n                end\n            elseif bot.deadTime >= Config.RespawnDelay then\n                Stats.Add(\"spawnsDeferred\")\n            end\n        end\n",
           "after": "                    spawnWork += os.clock() - spawnStart\n                    Perf.Stop(\"spawn\", start)\n                end\n            elseif bot.deadTime >= Behavior.For(bot.player.teamId).respawn then\n                Stats.Add(\"spawnsDeferred\")\n            end\n        end\n"
+        },
+        {
+          "before": "local function modePlayerCount()\n",
+          "after": "local function modePlayerCount()\n    if isFirestormMode() then\n        return FIRESTORM_PLAYER_LIMIT, 'Firestorm'\n    end\n"
+        },
+        {
+          "before": "local function resolveAutoBotCount()\n    local wanted = tonumber(Config.AutoBotCount) -- (nil: \"auto\")\n",
+          "after": "local function resolveAutoBotCount()\n    if isFirestormMode() then\n        autoBotCount = math.min(FIRESTORM_PLAYER_LIMIT, Config.MaxBots)\n        return \"Firestorm total player target 60\"\n    end\n    local wanted = tonumber(Config.AutoBotCount) -- (nil: \"auto\")\n"
+        },
+        {
+          "before": "    local target = math.min(autoBotCount - (Config.BotsMakeRoomForHumans and humans[1] + humans[2] or 0), Config.MaxBots)\n",
+          "after": "    local includeHumans = Config.BotsMakeRoomForHumans or isFirestormMode()\n    local target = math.min(autoBotCount - (includeHumans and humans[1] + humans[2] or 0), Config.MaxBots)\n"
+        },
+        {
+          "before": "    if Config.BotsMakeRoomForHumans and autoBotsAdded and autoBotCount > 0 then\n",
+          "after": "    if (Config.BotsMakeRoomForHumans or isFirestormMode()) and autoBotsAdded and autoBotCount > 0 then\n"
+        },
+        {
+          "before": "    if #addQueue > 0 and Clock.now >= nextCreate then\n",
+          "after": "    if isFirestormMode() and trimFirestormPlayers then\n        trimFirestormPlayers()\n    end\n    if #addQueue > 0 and Clock.now >= nextCreate then\n"
+        },
+        {
+          "before": "-- Level:Loaded: arm the automatic bots (a dedicated test server has nobody to type !bots add).\nfunction BotManager.OnLevelLoaded()\n    BotManager.SetRoundOver(false)\n    local why = resolveAutoBotCount()\n",
+          "after": "local trimFirestormPlayers\n\n-- Level:Loaded: arm the automatic bots (a dedicated test server has nobody to type !bots add).\nfunction BotManager.OnLevelLoaded()\n    BotManager.SetRoundOver(false)\n    if isFirestormMode() and trimFirestormPlayers then\n        trimFirestormPlayers()\n    end\n    local why = resolveAutoBotCount()\n"
+        },
+        {
+          "before": "-- Room for humans (Config.BotsMakeRoomForHumans), every second: a team over its share loses one bot, one under it gets\n",
+          "after": "trimFirestormPlayers = function()\n    local removed = 0\n    while #PlayerManager:GetPlayers() > FIRESTORM_PLAYER_LIMIT do\n        local teamCounts = { #PlayerManager:GetPlayersByTeam(1), #PlayerManager:GetPlayersByTeam(2) }\n        local preferredTeam = teamCounts[1] >= teamCounts[2] and 1 or 2\n        local chosen, bestCost\n        for pass = 1, 2 do\n            local team = pass == 1 and preferredTeam or 3 - preferredTeam\n            for _, bot in ipairs(bots) do\n                if bot:IsValid() and bot.player.teamId == team then\n                    local cost = leaveCost(bot)\n                    if not bestCost or cost < bestCost then\n                        chosen, bestCost = bot, cost\n                    end\n                end\n            end\n            if chosen then break end\n        end\n        if not chosen then break end\n        local before = #PlayerManager:GetPlayers()\n        removeBot(chosen)\n        if #PlayerManager:GetPlayers() >= before then break end\n        removed += 1\n    end\n    if removed > 0 then\n        Log.Notice(string.format(\"Firestorm player cap: removed %d bots, total %d/%d\", removed,\n            #PlayerManager:GetPlayers(), FIRESTORM_PLAYER_LIMIT))\n    end\n    return removed\nend\n\n-- Room for humans (Config.BotsMakeRoomForHumans), every second: a team over its share loses one bot, one under it gets\n"
         }
       ]
     },

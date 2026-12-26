@@ -29,8 +29,12 @@ public sealed partial class MainForm
                         buttons.Any(button => button.Text is "开始地图" or "更新运行中设置" or "立即禁用准备阶段" or
                             "Start Map" or "Update Running Server Settings" or "Disable Pre-Round Now"))
                         throw new InvalidOperationException("Room controls must expose the revised round actions.");
+                    if (buttons.Any(button => button.Text is "重启当前回合" or "Restart Current Round"))
+                        throw new InvalidOperationException("Room controls must not expose the restart-round button.");
                     if (controls.OfType<CheckBox>().Count(check => check.Text == Loc.T("禁用准备阶段")) != 1)
                         throw new InvalidOperationException("The pre-round mode flag must remain available.");
+                    if (buttons.Any(button => button.Text is "重新同步队伍" or "Resync Teams"))
+                        throw new InvalidOperationException("Room controls must not expose the team resynchronization button.");
                 }
 
                 foreach (var compact in new[] { false, true })

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using TongaPilot.Core;
@@ -45,6 +47,7 @@ public sealed partial class MainForm
     private bool _backdropRenderInFlight;
     private bool _atomicFrameComposited;
     private bool _atomicFrameUnavailableLogged;
+    private CancellationTokenSource? _uiCacheWarmCancellation;
 
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
@@ -422,7 +425,7 @@ public sealed partial class MainForm
             LauncherBackdrop.Publish(rendered, size);
             rendered = null;
             Invalidate(true);
-            SchedulePagePrewarm();
+            ScheduleUiCacheWarm();
         }
         catch (Exception ex)
         {
@@ -475,6 +478,7 @@ public sealed partial class MainForm
         var onLanRoom = ReferenceEquals(selected, _pages.Find(PageIds.LanRoom)?.View);
         var hosting = _roomSession.Current is not null;
         var joined = _joinedRoom.Current;
+        var lanJoined = _lanJoinedRoom.Current;
         var lanHosting = _lanSession.Current is not null;
         var showCloseRoom = (_featureUiShown && hosting && onRoomConsole) ||
                             (_featureUiShown && lanHosting && (onLanRoom || onLanSetup));
@@ -491,8 +495,9 @@ public sealed partial class MainForm
         var showReturnStart = _featureUiShown && onMainMenu;
         var showBack = !onMainMenu && !onRoomControl && !showCloseRoom && previous is not null;
         var showOpenConsole = _featureUiShown &&
-                              joined?.State == JoinedRoomState.JoinRequested &&
-                             !onConsole;
+                              (joined?.State == JoinedRoomState.JoinRequested ||
+                               lanJoined?.State == LanJoinedRoomState.JoinRequested) &&
+                              !onConsole;
         _returnToMainButton.Visible = showReturnMain;
         _returnToStartButton.Visible = showReturnStart;
         _backButton.Visible = showBack;
@@ -511,11 +516,14 @@ public sealed partial class MainForm
 
         var current = _tabs.SelectedTab;
         var previous = _navigationHistory.Count > 0 ? _navigationHistory.Peek() : null;
-        var returningToRoomDetail = previous is not null &&
-                                    ReferenceEquals(previous, _pages.Find(PageIds.OnlineRoomDetail)?.View);
-        if (_joinedRoom.Current is not null &&
-            !returningToRoomDetail &&
-            !await ConfirmLeaveJoinedRoomAsync())
+        var returningToOnlineDetail = previous is not null &&
+                                      ReferenceEquals(previous, _pages.Find(PageIds.OnlineRoomDetail)?.View);
+        var returningToLanDetail = previous is not null &&
+                                   ReferenceEquals(previous, _pages.Find(PageIds.LanRoomDetail)?.View);
+        var returningToJoinedRoomDetail =
+            (_joinedRoom.Current is not null && returningToOnlineDetail) ||
+            (_lanJoinedRoom.Current is not null && returningToLanDetail);
+        if (HasJoinedRoom && !returningToJoinedRoomDetail && !await ConfirmLeaveJoinedRoomAsync())
         {
             return;
         }
@@ -562,7 +570,7 @@ public sealed partial class MainForm
 
     private async Task<bool> ConfirmLeaveJoinedRoomAsync()
     {
-        if (_joinedRoom.Current is null)
+        if (!HasJoinedRoom)
             return true;
 
         if (UiMessageBox.Show(this,
@@ -578,15 +586,25 @@ public sealed partial class MainForm
 
     private async Task LeaveJoinedRoomAsync()
     {
-        if (_joinedRoom.Current is null)
+        var online = _joinedRoom.Current;
+        var lan = _lanJoinedRoom.Current;
+        if (online is null && lan is null)
             return;
 
-        _joinedRoom.BeginLeaving();
+        if (online is not null)
+            _joinedRoom.BeginLeaving();
+        if (lan is not null)
+            _lanJoinedRoom.BeginLeaving();
         await TryReturnGameToLobbyAsync();
-        _joinedRoom.Clear();
+        if (online is not null)
+            _joinedRoom.Clear();
+        if (lan is not null)
+            _lanJoinedRoom.Clear();
         _roomRoster.Clear();
-        _log.Info("Joined room session closed.");
+        _log.Info(lan is not null ? "Joined LAN room session closed." : "Joined room session closed.");
     }
+
+    private bool HasJoinedRoom => _joinedRoom.Current is not null || _lanJoinedRoom.Current is not null;
 
     private async Task CloseHostedRoomAsync()
     {
@@ -734,12 +752,169 @@ public sealed partial class MainForm
         }
 
         var selected = _tabs.SelectedTab;
+        if (selected is not null)
+            PreparePageForDisplay(selected);
         if (selected is not null && _deferredLanguagePages.Remove(selected))
             UiLocalization.PerformLayoutTree(selected);
         else
             selected?.PerformLayout();
 
         _pages.NotifySelectedView(selected);
+    }
+
+    /// <summary>
+    /// Asks a worker to render the visible card surfaces and map tiles for the
+    /// current DPI. The UI thread only collects immutable keys, publishes
+    /// finished bitmaps and invalidates; it never waits for the renders.
+    /// </summary>
+    private void ScheduleUiCacheWarm()
+    {
+        if (_closing || IsDisposed || !_shellInitialized || _interactiveSizeMove)
+            return;
+
+        var previous = _uiCacheWarmCancellation;
+        var cancellation = new CancellationTokenSource();
+        _uiCacheWarmCancellation = cancellation;
+        previous?.Cancel();
+
+        var dpi = UiFonts.ActiveDpi;
+        var cardKeys = new HashSet<CardOverlayKey>();
+        if (_header is { IsDisposed: false })
+            CollectVisibleCardOverlayKeys(_header, cardKeys);
+        if (_statusStrip is { IsDisposed: false })
+            CollectVisibleCardOverlayKeys(_statusStrip, cardKeys);
+        if (_tabs?.SelectedTab is { IsDisposed: false } selected &&
+            selected.Visible)
+        {
+            CollectVisibleCardOverlayKeys(selected, cardKeys);
+        }
+        if (_startPageCanvas is { IsDisposed: false, Visible: true })
+            _startPageCanvas.CollectOverlayCacheKeys(cardKeys);
+
+        var thumbnailRequests = new List<MapThumbnailCache.TileRequest>();
+        if (_featureUiShown && MapCatalog.KnownMaps.Length > 0)
+        {
+            var scale = Math.Max(1f, dpi / 96f);
+            var height = Math.Max(2, (int)Math.Round(
+                ServerListPainter.ThumbnailHeightLogical * scale));
+            var width = Math.Max(2, (int)Math.Round(height * 16.0 / 9.0));
+            foreach (var map in MapCatalog.KnownMaps)
+                thumbnailRequests.Add(new MapThumbnailCache.TileRequest(map, width, height));
+        }
+        if (_tabs?.SelectedTab is { IsDisposed: false, Visible: true } visiblePage)
+            CollectVisibleTileRequests(visiblePage, thumbnailRequests);
+
+        if (cardKeys.Count == 0 && thumbnailRequests.Count == 0)
+        {
+            if (ReferenceEquals(_uiCacheWarmCancellation, cancellation))
+                _uiCacheWarmCancellation = null;
+            cancellation.Dispose();
+            return;
+        }
+
+        _ = WarmUiCachesAsync(
+            cancellation,
+            dpi,
+            new List<CardOverlayKey>(cardKeys),
+            thumbnailRequests);
+    }
+
+    private static void CollectVisibleCardOverlayKeys(
+        Control root,
+        HashSet<CardOverlayKey> keys)
+    {
+        if (root.IsDisposed || !root.Visible)
+            return;
+
+        if (root is LauncherCardPanel card)
+        {
+            var key = card.GetOverlayCacheKey();
+            if (key.Width > 2 && key.Height > 2)
+                keys.Add(key);
+        }
+
+        foreach (Control child in root.Controls)
+            CollectVisibleCardOverlayKeys(child, keys);
+    }
+
+    private static void CollectVisibleTileRequests(
+        Control root,
+        ICollection<MapThumbnailCache.TileRequest> requests)
+    {
+        if (root.IsDisposed || !root.Visible)
+            return;
+
+        if (root is RotationPreviewControl preview)
+            preview.CollectTileRequests(requests);
+
+        foreach (Control child in root.Controls)
+            CollectVisibleTileRequests(child, requests);
+    }
+
+    private async Task WarmUiCachesAsync(
+        CancellationTokenSource cancellation,
+        int dpi,
+        IReadOnlyList<CardOverlayKey> cardKeys,
+        IReadOnlyList<MapThumbnailCache.TileRequest> thumbnailRequests)
+    {
+        var token = cancellation.Token;
+        var renderedCards = new List<RenderedCardOverlay>();
+        try
+        {
+            try
+            {
+                if (cardKeys.Count > 0)
+                {
+                    renderedCards = await Task.Run(
+                        () => CardOverlayCache.RenderMissing(cardKeys, token),
+                        token);
+                }
+                if (thumbnailRequests.Count > 0)
+                {
+                    await Task.Run(
+                        () => MapThumbnailCache.Prewarm(thumbnailRequests, token),
+                        token);
+                }
+                token.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException)
+            {
+                CardOverlayCache.DiscardRendered(renderedCards);
+                return;
+            }
+            catch (Exception ex)
+            {
+                CardOverlayCache.DiscardRendered(renderedCards);
+                if (!_closing)
+                    _log.Warn("UI cache prewarm failed: " + ex.Message);
+                return;
+            }
+
+            if (_closing || IsDisposed || DeviceDpi != dpi)
+            {
+                CardOverlayCache.DiscardRendered(renderedCards);
+                return;
+            }
+
+            CardOverlayCache.PublishRendered(renderedCards);
+            renderedCards.Clear();
+            InvalidateVisibleShell();
+            _log.Info(
+                $"UI cache prewarm finished: DeviceDpi={dpi}, cards={cardKeys.Count}, tiles={thumbnailRequests.Count}.");
+        }
+        finally
+        {
+            if (ReferenceEquals(_uiCacheWarmCancellation, cancellation))
+                _uiCacheWarmCancellation = null;
+            cancellation.Dispose();
+        }
+    }
+
+    private void ShutdownUiCacheWarm()
+    {
+        var cancellation = _uiCacheWarmCancellation;
+        _uiCacheWarmCancellation = null;
+        try { cancellation?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     protected override void OnResize(EventArgs e)
@@ -831,6 +1006,7 @@ public sealed partial class MainForm
             UiInteractiveResize.End();
             CardOverlayCache.ClearPreviews();
             RequestBackdropRefresh();
+            ScheduleUiCacheWarm();
             return;
         }
 

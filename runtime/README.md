@@ -4,11 +4,12 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Tonga.dll` | 9,444,352 字节 | `829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5` |
+| `Tonga.dll` | 9,444,352 字节 | `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A` |
 
 1.3.17 使用 [build_host_rules.py](../tools/TongaLanPatch/build_host_rules.py) 在 1.3.17 重新构建的已校验规则锁运行时上生成。输入为 9,437,696 字节，SHA-256 为 `70E0AC22716FF349AEFC13EB879F12F14563DAD1C5593460FDC2CD7776D95274`。规则请求使用 TONGA 原有字符串标量格式，避免原生 JSON `false` 分支导致进程退出。普通房主的设置随开房请求送达，在服务器原生设置首次导出和刷新导出前应用，并保留原有初始化绑定、接收和刷新绑定。回读直接输出 49 个独立节点，包含两个运输节点与两个配备总项，手榴弹只出现一次。缺失值不被当成已禁用。第四阶段为本机 TONGA 会话补齐原生禁用界面的状态输入，保留名单的 LockedByRules 输出。步兵请求保留禁用品供服务器拒绝，载具和乘员继续单独过滤无关步兵禁用品。管理员身份、服务器校验和库存不变，具体边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
 
 - 来源由 [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) 的 `Tonga-Admin-V9` 基线开始，大小为 9,426,944 字节，SHA-256 为 `B0B155E1554CAB009686973AEA4D479A4BF5E4B1A21AABB69D99AA421F935DC8`。依次叠加本仓库 LAN 补丁、`build_talent_reset.py` 专长目标修复、`build_gamesettings_runtime.py` GameSettings 写入与回读、`build_restrictions_runtime.py` 部署限制修复和 `build_host_rules.py` 房主规则接入。
+- 第六阶段通过 [build_roster_runtime.py](../tools/TongaLanPatch/build_roster_runtime.py) 在最终运行时上增加玩家队伍同步：`playerstats` 的三条发送路径中，原本不继续发送 `switchteam` 的两条会在统计消息后补发同一玩家的当前队伍，并使用现有 `switchteam` 格式；补发路径不会再次调用游戏原生的换边函数。运行时大小保持 9,444,352 字节。
 - 补丁内容：新增 `.tglan` 代码节，在 host/client 网络线程入口读取 `%APPDATA%\TONGA\lan-mode.bin`，写入会话密钥/IV 与合成服务器 ID，并跳过 TONGA Rendezvous；未知、过期或不匹配的会话文件会让运行时原样调用原始线程。GameSettings 钩子把 `GameSettings.<SettingName>` 行写入 BFV 的 GameSettings 树，并在 `mainsettings` 的 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类中读取其历史 47 项聚合分类，其他行交回原路径。第五阶段将最终分类回读取代为 49 个独立节点。构建和验证命令见 `tools/TongaLanPatch/README.md`。
 - 0.25.3 从游戏的专长重置请求取得本次装备，避免使用上一件装备的预览缓存。1.2.7 起接入 GameSettings 树写入，1.2.9 起接入 `mainsettings` 回读，1.2.11 起按官方分类回读全部官方设置；LAN 入口、局域网会话格式和配装存档格式不变。构建与测试说明见 [构建说明](../tools/TongaLanPatch/README.md)。
 - 发布时由 `TongaPilot.App.csproj` 复制到 `TongaPilotLauncher.exe` 同目录。启动器默认优先使用这份伴随文件；找不到时才回退到 `%APPDATA%\TONGA\Tonga.dll` 或用户手动选择的路径。在线模式下未提供有效 `lan-mode.bin` 时，运行时仍走原版 Rendezvous 流程。

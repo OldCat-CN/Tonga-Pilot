@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 # When upgrading Tonga.dll, build it reproducibly from the approved baseline, update this file,
 # runtime/README.md and every document that records hashes, and document the source and validation results.
 $script:TongaPilotExpectedRuntimeDllSize = 9444352
-$script:TongaPilotExpectedRuntimeDllSha256 = '829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5'
+$script:TongaPilotExpectedRuntimeDllSha256 = 'B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A'
 
 function Get-TongaPilotRoot {
     [CmdletBinding()]

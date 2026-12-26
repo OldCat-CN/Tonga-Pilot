@@ -83,6 +83,29 @@ public sealed class RconRoomRoster
     }
 
     /// <summary>
+    /// Drops only the cached team assignments so the panel stops presenting
+    /// old teams while waiting for fresh runtime pushes. Player rows and their
+    /// statistical fields remain available.
+    /// </summary>
+    public bool ClearTeamAssignments()
+    {
+        lock (_gate)
+        {
+            var changed = false;
+            foreach (var name in _players.Keys.ToArray())
+            {
+                var player = _players[name];
+                if (player.TeamId is null)
+                    continue;
+                _players[name] = player with { TeamId = null };
+                changed = true;
+            }
+
+            return changed;
+        }
+    }
+
+    /// <summary>
     /// Applies one runtime message and returns whether the player list or a
     /// visible player field changed. Non-roster messages are ignored.
     /// </summary>

@@ -285,6 +285,7 @@ public sealed partial class MainForm
             if (rcon is null)
                 return;
             _rcon = null;
+            MarkRuntimeSessionEndedSilently();
             try { await rcon.DisposeAsync(); } catch { }
             RestoreEaac("RCON connection closed by user", showError: false);
             SetFeatureUi(false);
@@ -334,7 +335,7 @@ public sealed partial class MainForm
         "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
         "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
         "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；跨网段、IPv6 和绕过 EA/Steam 的完全离线模式不在当前范围内。\r\n" +
-        "关闭启动器会断开连接，但不会关闭 BFV。";
+        "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。";
 
     private void ShowProtocolHelp()
     {

@@ -37,6 +37,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     private readonly DirectoryStatus _directoryStatus = new();
     private readonly HostRoomSession _roomSession = new();
     private readonly JoinedRoomSession _joinedRoom = new();
+    private readonly LanJoinedRoomSession _lanJoinedRoom = new();
     private readonly LanRoomSession _lanSession = new();
     private readonly RconRoomRoster _roomRoster = new();
     private readonly AppPageRegistry _pages = new();
@@ -65,12 +66,18 @@ public sealed partial class MainForm : Form, ILauncherHost
     private System.Windows.Forms.Timer? _shellBuildTimer;
     private TaskCompletionSource<bool>? _shellReadyCompletion;
     private bool _uiSmokeTest;
+    private bool _uiSmokeDpiTransition;
     private IReadOnlyList<string> _uiSmokePageIds = Array.Empty<string>();
+    private int _appliedDpiRefreshVersion;
     private readonly Queue<TongaLink> _pendingLinks = new();
     private int _botPluginLocalInspectVersion;
     private PagePrewarmer? _prewarmer;
     private System.Windows.Forms.Timer? _featurePageBuildTimer;
     private readonly HashSet<Control> _deferredLanguagePages = new();
+    private readonly System.Windows.Forms.Timer _dpiRefreshTimer = new() { Interval = 80 };
+    private int _dpiRefreshVersion;
+    private bool _dpiRefreshRunning;
+    private long _dpiQueuedTimestamp;
 
     private HudSplitButton _startGameButton = null!;
     private LaunchMethodMenu? _launchMethodMenu;
@@ -182,8 +189,11 @@ public sealed partial class MainForm : Form, ILauncherHost
         Opacity = 0;
 
         InitializeBackdropRefresh();
+        _dpiRefreshTimer.Tick += OnDpiRefreshTimerTick;
+        InitializeRuntimeStatusMonitoring();
         _instance.ArgumentsReceived += OnForwardedArguments;
         _joinedRoom.Changed += (_, _) => UpdateNavigationChrome();
+        _lanJoinedRoom.Changed += (_, _) => UpdateNavigationChrome();
 
         Shown += MainForm_Shown;
         FormClosing += MainForm_FormClosing;
@@ -192,10 +202,11 @@ public sealed partial class MainForm : Form, ILauncherHost
             if (DeviceDpi == UiFonts.ActiveDpi)
                 return;
             UiFonts.SetActiveDpi(DeviceDpi);
-            UiFonts.ApplyToTree(this);
+            QueueUiDpiRefresh();
         };
-        DpiChanged += (_, _) =>
+        DpiChanged += (_, e) =>
         {
+            var dispatchWatch = Stopwatch.StartNew();
             UiFonts.SetActiveDpi(DeviceDpi);
             if (!_shellInitialized)
             {
@@ -211,29 +222,117 @@ public sealed partial class MainForm : Form, ILauncherHost
                 return;
             }
 
-            UiFonts.ApplyToTree(this);
-            _pages.NotifyDpiChanged();
-            UpdateMaximizedBounds();
-            SchedulePagePrewarm();
-            // WinForms may rescale native child fonts while processing
-            // WM_DPICHANGED. Re-apply once the current message and that
-            // rescale have finished so the update-notes EDIT and other native
-            // controls never retain a font scaled to the wrong DPI.
-            if (IsHandleCreated && !IsDisposed)
+            QueueUiDpiRefresh();
+            if (_uiSmokeDpiTransition && IsHandleCreated && !IsDisposed)
             {
-                try { BeginInvoke(new Action(RefreshUiFontsForCurrentDpi)); }
-                catch (ObjectDisposedException) { }
+                try
+                {
+                    BeginInvoke(new Action(() =>
+                        _log.Info(
+                            $"UI DPI smoke dispatch returned after {dispatchWatch.ElapsedMilliseconds} ms.")));
+                }
                 catch (InvalidOperationException) { }
             }
         };
     }
 
-    private void RefreshUiFontsForCurrentDpi()
+    /// <summary>
+    /// Coalesces the burst of WM_DPICHANGED messages during a cross-monitor
+    /// drag. The actual refresh runs on the UI thread after the window has
+    /// settled, and only refreshes the visible shell plus the selected page.
+    /// </summary>
+    private void QueueUiDpiRefresh()
     {
-        if (_closing || IsDisposed)
+        _dpiRefreshVersion++;
+        if (_uiSmokeDpiTransition)
+        {
+            _log.Info(
+                $"UI DPI smoke queue: version={_dpiRefreshVersion}, DeviceDpi={DeviceDpi}, " +
+                $"active={UiFonts.ActiveDpi}, running={_dpiRefreshRunning}, initialized={_shellInitialized}.");
+        }
+        if (_closing || IsDisposed || !_shellInitialized || _dpiRefreshRunning)
             return;
-        UiFonts.SetActiveDpi(DeviceDpi);
-        UiFonts.ApplyToTree(this);
+
+        _dpiRefreshTimer.Stop();
+        _dpiQueuedTimestamp = Stopwatch.GetTimestamp();
+        _dpiRefreshTimer.Start();
+    }
+
+    private void OnDpiRefreshTimerTick(object? sender, EventArgs e)
+    {
+        _dpiRefreshTimer.Stop();
+        var queuedForMs = _dpiQueuedTimestamp == 0
+            ? 0
+            : (long)Stopwatch.GetElapsedTime(_dpiQueuedTimestamp).TotalMilliseconds;
+        if (_uiSmokeDpiTransition)
+        {
+            _log.Info(
+                $"UI DPI smoke tick: version={_dpiRefreshVersion}, DeviceDpi={DeviceDpi}, " +
+                $"active={UiFonts.ActiveDpi}, running={_dpiRefreshRunning}, queuedFor={queuedForMs} ms.");
+        }
+        if (_closing || IsDisposed || !_shellInitialized || _dpiRefreshRunning)
+            return;
+
+        var version = _dpiRefreshVersion;
+        _dpiRefreshRunning = true;
+        try
+        {
+            ApplyDeferredUiDpiRefresh();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn("Deferred UI DPI refresh failed: " + ex.Message);
+        }
+        finally
+        {
+            _dpiRefreshRunning = false;
+        }
+
+        if (_dpiRefreshVersion != version || DeviceDpi != UiFonts.ActiveDpi)
+            QueueUiDpiRefresh();
+    }
+
+    private void ApplyDeferredUiDpiRefresh()
+    {
+        if (_closing || IsDisposed || !_shellInitialized)
+            return;
+
+        var stopwatch = Stopwatch.StartNew();
+        var dpi = DeviceDpi;
+        UiFonts.SetActiveDpi(dpi);
+
+        // Do not walk the whole Form: hidden LauncherTabPages are still in the
+        // control tree and may contain thousands of controls after unlock.
+        // The selected page and the persistent chrome are refreshed now.
+        if (_header is { IsDisposed: false })
+            UiFonts.ApplyToTree(_header);
+        if (_statusStrip is { IsDisposed: false })
+            UiFonts.ApplyToTree(_statusStrip);
+        if (_tabs?.SelectedTab is { IsDisposed: false } selected)
+        {
+            UiFonts.ApplyToTree(selected);
+            _pages.RefreshDpiIfNeeded(selected, dpi);
+        }
+
+        UpdateMaximizedBounds();
+        _prewarmer?.InvalidateForDpi();
+        InvalidateVisibleShell();
+        ScheduleUiCacheWarm();
+        _log.Info(
+            $"Deferred UI DPI refresh: DeviceDpi={dpi}, ClientSize={ClientSize}, " +
+            $"elapsed={stopwatch.ElapsedMilliseconds} ms.");
+        _appliedDpiRefreshVersion = _dpiRefreshVersion;
+    }
+
+    private void InvalidateVisibleShell()
+    {
+        if (_header is { IsDisposed: false })
+            _header.Invalidate(true);
+        if (_statusStrip is { IsDisposed: false })
+            _statusStrip.Invalidate(true);
+        if (_tabs?.SelectedTab is { IsDisposed: false } selected)
+            selected.Invalidate(true);
+        Invalidate();
     }
 
     protected override void OnHandleCreated(EventArgs e)
@@ -410,6 +509,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     /// </summary>
     private void CompleteFeaturePage(AppPage page)
     {
+        UiFonts.SetActiveDpi(DeviceDpi);
         UiTheme.ApplyToPage(page.View);
         UiTheme.WrapContentInCard(page.View);
         UiLocalization.Apply(page.View);
@@ -443,7 +543,7 @@ public sealed partial class MainForm : Form, ILauncherHost
             return;
         }
 
-        var page = _pages.AddNextDeferred();
+        var page = AddNextDeferredFeaturePage();
         if (page is not null)
             CompleteFeaturePage(page);
         if (!_pages.HasDeferredPages)
@@ -458,9 +558,20 @@ public sealed partial class MainForm : Form, ILauncherHost
     private void EnsureFeaturePagesBuilt()
     {
         StopFeaturePageBuild();
-        while (_pages.AddNextDeferred() is { } page)
+        while (AddNextDeferredFeaturePage() is { } page)
             CompleteFeaturePage(page);
         _mainMenuTab ??= _pages.Find(PageIds.MainMenu)?.View;
+    }
+
+    /// <summary>
+    /// A dialog opened on another DPI monitor can temporarily change the
+    /// thread's active font set. Page construction must always use the main
+    /// window's current DPI so its initial bounds and fonts agree.
+    /// </summary>
+    private AppPage? AddNextDeferredFeaturePage()
+    {
+        UiFonts.SetActiveDpi(DeviceDpi);
+        return _pages.AddNextDeferred();
     }
 
     private void StopFeaturePageBuild()
@@ -539,6 +650,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         // Finish hidden handle/layout/cache warm-up before the new page becomes
         // visible. The old page stays on screen while any remaining cache is
         // built, instead of showing a partly painted new page.
+        PreparePageForDisplay(page);
         _prewarmer?.WarmNow(page);
         BeginAtomicUiFrame();
         _switchingPage = true;
@@ -568,8 +680,58 @@ public sealed partial class MainForm : Form, ILauncherHost
             PerformLayout();
 
             if (selected)
+            {
                 _pages.NotifySelectedView(page);
+            }
         }
+
+        if (selected)
+            QueuePageFontRefreshAfterDisplay(page);
+    }
+
+    /// <summary>
+    /// A hidden page can lack child handles during WM_DPICHANGED. WinForms has
+    /// already scaled its managed bounds then, but the first handle creation can
+    /// deliver the child DPI notification a second time and rescale its pixel
+    /// fonts again. Re-apply the canonical active font set once after the page
+    /// has been displayed and the queued DPI messages have drained.
+    /// </summary>
+    private void QueuePageFontRefreshAfterDisplay(LauncherTabPage page)
+    {
+        if (_closing || IsDisposed)
+            return;
+        try
+        {
+            BeginInvoke(new Action(() =>
+            {
+                if (_closing || IsDisposed || page.IsDisposed ||
+                    !ReferenceEquals(_tabs.SelectedTab, page) ||
+                    page.DeviceDpi != UiFonts.ActiveDpi)
+                {
+                    return;
+                }
+
+                UiFonts.ApplyToTree(page);
+                page.PerformLayout();
+                page.Invalidate(true);
+            }));
+        }
+        catch (ObjectDisposedException) { }
+        catch (InvalidOperationException) { }
+    }
+
+    /// <summary>
+    /// Applies the current monitor font set and page-specific DPI layout just
+    /// before a page becomes visible. Hidden pages therefore do not pay for a
+    /// DPI move made while another page is on screen.
+    /// </summary>
+    private void PreparePageForDisplay(LauncherTabPage page)
+    {
+        if (page is null || page.IsDisposed)
+            return;
+
+        UiFonts.ApplyToTree(page);
+        _pages.RefreshDpiIfNeeded(page, UiFonts.ActiveDpi);
     }
 
     /// <summary>
@@ -589,7 +751,7 @@ public sealed partial class MainForm : Form, ILauncherHost
                 pages.Add(page);
         }
 
-        _prewarmer.Start(pages, _featureUiShown);
+        _prewarmer.Start(pages);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e)
@@ -777,6 +939,12 @@ public sealed partial class MainForm : Form, ILauncherHost
     internal void EnableUiSmokeTest(string[] arguments)
     {
         _uiSmokeTest = true;
+        _uiSmokeDpiTransition = Array.Exists(
+            arguments,
+            argument => string.Equals(
+                argument,
+                "--ui-smoke-dpi-transition",
+                StringComparison.OrdinalIgnoreCase));
         var ids = new List<string>();
         foreach (var argument in arguments)
         {
@@ -822,8 +990,15 @@ public sealed partial class MainForm : Form, ILauncherHost
         try
         {
             VerifyBotPluginStatusCardCaptions();
+            VerifyLauncherUpdateCardCacheState();
+            VerifyLauncherUpdateCardStableCheckLayout();
+            await VerifyLanHostAdapterStatusAsync();
             VerifyRoomControlActions();
             VerifyModeMapSelection();
+            VerifyLanRoomDetailPage();
+            VerifyServerListColumnLayout();
+            VerifyOnlineServersToolbar();
+            VerifyDeferredDpiRefreshKeepsHiddenTabsLazy();
             var pages = ResolveUiSmokePages();
             _log.Info($"UI smoke test: checking {pages.Count} shell page(s).");
             foreach (var page in pages)
@@ -837,6 +1012,8 @@ public sealed partial class MainForm : Form, ILauncherHost
                 await Task.Delay(150);
             }
             _log.Info("UI smoke test: shell pages checked.");
+            if (_uiSmokeDpiTransition)
+                await RunUiDpiTransitionSmokeAsync();
         }
         catch (Exception ex)
         {
@@ -1076,6 +1253,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         }
 
         _shellInitialized = true;
+        StartRuntimeStatusWatchdog();
         _log.Info($"Shell ready after {Program.StartupWatch.ElapsedMilliseconds} ms.");
 
         // Heavy disk/network work starts only after the shell is on screen and
@@ -1263,6 +1441,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         _ = CheckBotPluginUpdatesAsync(manual: false);
 
         SchedulePagePrewarm();
+        ScheduleUiCacheWarm();
 
         await HandlePendingLinksAsync();
         if (!_closing && TongaUri.TryFind(_initialArguments, out TongaLink link))
@@ -1353,16 +1532,17 @@ public sealed partial class MainForm : Form, ILauncherHost
             {
                 _game.Refresh();
                 if (_game.HasExited)
-                    _game = null;
+                    _trackedGameExitWatcher.PollForExit();
             }
             catch
             {
-                _game = null;
+                _trackedGameExitWatcher.PollForExit();
             }
         }
 
         if (_game is not null)
         {
+            ClearObservedGame();
             _gameStatusSource = "游戏: 运行中 PID {0}";
             _gameStatusArgs = new object?[] { _game.Id };
             _gameStatusColor = UiTheme.Success;
@@ -1372,12 +1552,14 @@ public sealed partial class MainForm : Form, ILauncherHost
             var running = BfvLocator.FindRunning();
             if (running is null)
             {
+                ClearObservedGame();
                 _gameStatusSource = "游戏: 未运行";
                 _gameStatusArgs = Array.Empty<object?>();
                 _gameStatusColor = UiTheme.TextMuted;
             }
             else
             {
+                ObserveRunningGame(running.Pid);
                 _gameStatusSource = running.TongaModuleState switch
                 {
                     TongaModuleState.Loaded => "游戏: 运行中 PID {0} Tonga.dll",
@@ -1605,17 +1787,63 @@ public sealed partial class MainForm : Form, ILauncherHost
 
     private void MainForm_FormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (!_launcherUpdateApplying && _shellInitialized && !_closing && !_pages.ConfirmClose())
+        if (_closing)
+            return;
+        if (_exitGameShutdownInProgress)
         {
             e.Cancel = true;
             return;
+        }
+
+        var closeTrackedGame = false;
+        if (!_launcherUpdateApplying && !_exitConfirmationPassed && _shellInitialized)
+        {
+            if (!_uiSmokeTest &&
+                e.CloseReason == CloseReason.UserClosing &&
+                HasRunningTrackedGame())
+            {
+                if (!ExitGameDialog.Confirm(this))
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                closeTrackedGame = true;
+            }
+
+            if (!_pages.ConfirmClose())
+            {
+                e.Cancel = true;
+                return;
+            }
+        }
+
+        if (closeTrackedGame)
+        {
+            e.Cancel = true;
+            _exitGameShutdownInProgress = true;
+            try
+            {
+                BeginInvoke(new Action(() => _ = ShutdownTrackedGameAndCloseAsync()));
+                return;
+            }
+            catch (InvalidOperationException)
+            {
+                // The window is already going away; do not leave the close stuck.
+                _exitGameShutdownInProgress = false;
+                e.Cancel = false;
+            }
         }
 
         _closing = true;
         StopAtomicUiFrameCompositing();
         UiInteractiveResize.End();
         ShutdownBackdropRefresh();
+        ShutdownUiCacheWarm();
+        _dpiRefreshTimer.Stop();
+        _dpiRefreshTimer.Dispose();
         StopFeaturePageBuild();
+        StopRuntimeStatusMonitoring();
         CancelShellBuild();
         CloseLoadingWindow();
         if (_launchMethodMenu is { IsDisposed: false } launchMenu)
@@ -1629,6 +1857,7 @@ public sealed partial class MainForm : Form, ILauncherHost
         _pages.NotifyFeatureAccessChanged(false);
         _roomSession.Clear();
         _joinedRoom.Clear();
+        _lanJoinedRoom.Clear();
         RestoreEaac("Launcher exit", showError: false);
         try { _instance.ArgumentsReceived -= OnForwardedArguments; } catch { }
         try { _lifetime.Cancel(); } catch { }
@@ -1661,6 +1890,7 @@ public sealed partial class MainForm : Form, ILauncherHost
     DirectoryStatus ILauncherHost.DirectoryStatus => _directoryStatus;
     HostRoomSession ILauncherHost.RoomSession => _roomSession;
     JoinedRoomSession ILauncherHost.JoinedRoom => _joinedRoom;
+    LanJoinedRoomSession ILauncherHost.LanJoinedRoom => _lanJoinedRoom;
     LanRoomSession ILauncherHost.LanSession => _lanSession;
     RconRoomRoster ILauncherHost.RoomRoster => _roomRoster;
     RuntimeSettingsSnapshot? ILauncherHost.RuntimeSettings => Volatile.Read(ref _runtimeSettings);

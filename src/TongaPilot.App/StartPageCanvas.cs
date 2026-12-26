@@ -124,6 +124,37 @@ internal sealed class StartPageCanvas : Control
     internal Rectangle SplitButtonScreenBounds =>
         RectangleToScreen(Rectangle.Round(_splitButton));
 
+    /// <summary>
+    /// Adds the card backgrounds painted directly by this canvas to the
+    /// off-thread card overlay prewarm. The four rectangles use the same
+    /// colors and rounding as OnPaint/DrawCardBackground.
+    /// </summary>
+    internal void CollectOverlayCacheKeys(ICollection<CardOverlayKey> keys)
+    {
+        if (IsDisposed)
+            return;
+
+        Add(_heroCard, Color.FromArgb(178, 2, 9, 16), UiTheme.CardBorder);
+        Add(_updateCard, _launcherUpdateCard.CardColor, _launcherUpdateCard.BorderColor);
+        Add(_statusCard, UiTheme.PanelSurface, UiTheme.CardBorder);
+        Add(_botCard, _botPluginCard.CardColor, _botPluginCard.BorderColor);
+
+        void Add(RectangleF bounds, Color cardColor, Color borderColor)
+        {
+            var width = Math.Max(3, (int)Math.Round(bounds.Width));
+            var height = Math.Max(3, (int)Math.Round(bounds.Height));
+            if (width <= 3 || height <= 3)
+                return;
+            keys.Add(new CardOverlayKey(
+                width,
+                height,
+                DeviceDpi,
+                cardColor,
+                borderColor,
+                ShowDecorations: true));
+        }
+    }
+
     internal void FocusStartPrimary()
     {
         Focus();
@@ -533,9 +564,10 @@ internal sealed class StartPageCanvas : Control
                 // Keep the native overlay's size fixed while dragging; moving
                 // it does not require the EDIT to reflow or repaint its plate.
                 // The final bounds are applied from UiInteractiveResize.Ended.
-                _notes.Location = target.Location;
+                if (_notes.Location != target.Location)
+                    _notes.Location = target.Location;
             }
-            else
+            else if (_notes.Bounds != target)
             {
                 _notes.Bounds = target;
             }
@@ -550,13 +582,21 @@ internal sealed class StartPageCanvas : Control
     {
         foreach (Control child in root.Controls)
         {
+            if (child is LauncherUpdateCard updateCard)
+            {
+                // The update card raises StateChanged once after its complete
+                // visual transition. Watching its internal labels as well
+                // caused several synchronous relayouts and native-EDIT resizes
+                // for a single status change.
+                updateCard.StateChanged += OnCanvasStateChanged;
+                continue;
+            }
+
             child.TextChanged += OnCanvasStateChanged;
             child.VisibleChanged += OnCanvasStateChanged;
             child.EnabledChanged += OnCanvasStateChanged;
             child.ForeColorChanged += OnCanvasStateChanged;
-            if (child is LauncherUpdateCard updateCard)
-                updateCard.StateChanged += OnCanvasStateChanged;
-            else if (child is BotPluginStatusCard botCard)
+            if (child is BotPluginStatusCard botCard)
                 botCard.StateChanged += OnCanvasStateChanged;
             WatchState(child);
         }

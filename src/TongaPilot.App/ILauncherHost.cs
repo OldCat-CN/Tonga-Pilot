@@ -28,6 +28,7 @@ internal interface ILauncherHost
     DirectoryStatus DirectoryStatus { get; }
     HostRoomSession RoomSession { get; }
     JoinedRoomSession JoinedRoom { get; }
+    LanJoinedRoomSession LanJoinedRoom { get; }
     LanRoomSession LanSession { get; }
     RconRoomRoster RoomRoster { get; }
     RuntimeSettingsSnapshot? RuntimeSettings { get; }

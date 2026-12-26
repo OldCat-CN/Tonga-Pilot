@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace TongaPilot;
 
@@ -46,4 +47,29 @@ internal sealed class ServerRowPresentation
     public string LatencyText { get; init; } = ServerLatencyPresentation.Missing;
     public ServerBadgeTone LatencyTone { get; init; } = ServerBadgeTone.Muted;
     public int? NatType { get; init; }
+
+    /// <summary>
+    /// True when every input used by <see cref="ServerListPainter"/> is the
+    /// same. Raw directory timestamps, probes and object identities do not
+    /// participate, so identical refreshes can skip row invalidation.
+    /// </summary>
+    public bool HasSameVisuals(ServerRowPresentation other)
+    {
+        if (ReferenceEquals(this, other))
+            return true;
+        if (other is null)
+            return false;
+
+        return string.Equals(MapPath, other.MapPath, StringComparison.Ordinal) &&
+               string.Equals(Title, other.Title, StringComparison.Ordinal) &&
+               string.Equals(Subtitle, other.Subtitle, StringComparison.Ordinal) &&
+               string.Equals(MapName, other.MapName, StringComparison.Ordinal) &&
+               string.Equals(ModeLine, other.ModeLine, StringComparison.Ordinal) &&
+               Badges.SequenceEqual(other.Badges) &&
+               string.Equals(PlayersPrimary, other.PlayersPrimary, StringComparison.Ordinal) &&
+               string.Equals(PlayersSecondary, other.PlayersSecondary, StringComparison.Ordinal) &&
+               string.Equals(LatencyText, other.LatencyText, StringComparison.Ordinal) &&
+               LatencyTone == other.LatencyTone &&
+               NatType == other.NatType;
+    }
 }

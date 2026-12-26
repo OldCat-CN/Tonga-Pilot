@@ -53,6 +53,7 @@ public sealed class AppPaths
         LauncherUpdateDownloadsDirectory = Path.Combine(LauncherUpdatesDirectory, "downloads");
         LauncherUpdateStagingDirectory = Path.Combine(LauncherUpdatesDirectory, "staging");
         LauncherUpdateResultPath = Path.Combine(LauncherUpdatesDirectory, "update-result.json");
+        LauncherUpdateCachePath = Path.Combine(LauncherUpdatesDirectory, "manifest-cache.json");
     }
 
     public string RoamingDirectory { get; }
@@ -72,6 +73,7 @@ public sealed class AppPaths
     public string LauncherUpdateDownloadsDirectory { get; }
     public string LauncherUpdateStagingDirectory { get; }
     public string LauncherUpdateResultPath { get; }
+    public string LauncherUpdateCachePath { get; }
     public string LegacyPortableLauncherDataDirectory { get; }
     public string LegacyLauncherDataDirectory { get; }
 

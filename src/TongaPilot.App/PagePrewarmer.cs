@@ -23,7 +23,6 @@ internal sealed class PagePrewarmer : IDisposable
     private readonly Queue<LauncherTabPage> _pages = new();
     private readonly HashSet<LauncherTabPage> _queuedPages = new();
     private readonly HashSet<LauncherTabPage> _warmedPages = new();
-    private readonly Queue<ThumbnailJob> _thumbnails = new();
     private bool _disposed;
 
     internal PagePrewarmer(LauncherTabControl tabs, LauncherLog log, Action<LauncherTabPage>? warmPageVisuals = null)
@@ -35,7 +34,7 @@ internal sealed class PagePrewarmer : IDisposable
         _timer.Tick += (_, _) => ProcessNext();
     }
 
-    internal void Start(IEnumerable<LauncherTabPage> pages, bool warmListThumbnails)
+    internal void Start(IEnumerable<LauncherTabPage> pages)
     {
         if (_disposed)
             return;
@@ -43,8 +42,6 @@ internal sealed class PagePrewarmer : IDisposable
         Reset();
         foreach (var page in pages)
             EnqueuePage(page);
-        if (warmListThumbnails)
-            QueueListThumbnails();
         EnsureTimer();
     }
 
@@ -81,7 +78,16 @@ internal sealed class PagePrewarmer : IDisposable
         _pages.Clear();
         _queuedPages.Clear();
         _warmedPages.Clear();
-        _thumbnails.Clear();
+    }
+
+    /// <summary>
+    /// Drops the warm-up state after a monitor DPI change without queueing all
+    /// hidden pages again. A page is warmed again only when navigation needs
+    /// it, which keeps the DPI transition off the full page set.
+    /// </summary>
+    internal void InvalidateForDpi()
+    {
+        Reset();
     }
 
     public void Dispose()
@@ -94,7 +100,6 @@ internal sealed class PagePrewarmer : IDisposable
         _pages.Clear();
         _queuedPages.Clear();
         _warmedPages.Clear();
-        _thumbnails.Clear();
     }
 
     private void EnqueuePage(LauncherTabPage page)
@@ -106,25 +111,11 @@ internal sealed class PagePrewarmer : IDisposable
         _pages.Enqueue(page);
     }
 
-    private void QueueListThumbnails()
-    {
-        if (MapCatalog.KnownMaps.Length == 0)
-            return;
-
-        // ServerListPainter uses a DPI-scaled 45 logical pixel tile. The width
-        // follows the same 16:9 calculation as its paint routine.
-        var scale = Math.Max(1f, _tabs.DeviceDpi / 96f);
-        var height = Math.Max(2, (int)Math.Round(ServerListPainter.ThumbnailHeightLogical * scale));
-        var width = Math.Max(2, (int)Math.Round(height * 16.0 / 9.0));
-        foreach (var map in MapCatalog.KnownMaps)
-            _thumbnails.Enqueue(new ThumbnailJob(map, width, height));
-    }
-
     private void EnsureTimer()
     {
         if (_disposed || _timer.Enabled)
             return;
-        if (_pages.Count > 0 || _thumbnails.Count > 0)
+        if (_pages.Count > 0)
             _timer.Start();
     }
 
@@ -155,22 +146,6 @@ internal sealed class PagePrewarmer : IDisposable
             return;
         }
 
-        if (_thumbnails.Count > 0)
-        {
-            var job = _thumbnails.Dequeue();
-            try
-            {
-                MapThumbnailCache.GetTile(job.MapPath, job.Width, job.Height);
-            }
-            catch (Exception ex)
-            {
-                _log.Warn("Thumbnail prewarm failed: " + ex.Message);
-            }
-
-            EnsureTimer();
-            return;
-        }
-
         _timer.Stop();
     }
 
@@ -185,19 +160,6 @@ internal sealed class PagePrewarmer : IDisposable
         return true;
     }
 
-    private readonly struct ThumbnailJob
-    {
-        internal ThumbnailJob(string mapPath, int width, int height)
-        {
-            MapPath = mapPath;
-            Width = width;
-            Height = height;
-        }
-
-        internal string MapPath { get; }
-        internal int Width { get; }
-        internal int Height { get; }
-    }
 }
 
 /// <summary>

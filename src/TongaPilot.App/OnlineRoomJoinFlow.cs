@@ -23,7 +23,7 @@ internal static class OnlineRoomJoinFlow
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentNullException.ThrowIfNull(server);
 
-        if (host.JoinedRoom.Current is not null)
+        if (host.JoinedRoom.Current is not null || host.LanJoinedRoom.Current is not null)
         {
             UiMessageBox.Show(owner, Loc.T("请先退出当前房间。"), "Tonga-Pilot",
                 MessageBoxButtons.OK, MessageBoxIcon.Information);

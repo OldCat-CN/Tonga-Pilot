@@ -616,6 +616,23 @@ internal static class UiTheme
 
     internal static void RefreshListViewHeaderFiller(ListView list) => FitHeaderFiller(list);
 
+    /// <summary>
+    /// Number of page-defined columns. The empty header filler column owned by
+    /// <see cref="EnsureHeaderFillerColumn"/> is not part of the page's column
+    /// schema and must not be counted by DPI/width calculations.
+    /// </summary>
+    internal static int GetListViewDataColumnCount(ListView list)
+    {
+        if (list is null || list.IsDisposed)
+            return 0;
+        return list.Columns.Count - (HeaderFillers.TryGetValue(list, out _) ? 1 : 0);
+    }
+
+    internal static bool IsListViewHeaderFiller(ListView? list, int columnIndex)
+        => list is not null && !list.IsDisposed &&
+           HeaderFillers.TryGetValue(list, out var filler) &&
+           filler.Index == columnIndex;
+
     private static void FitHeaderFiller(ListView list)
     {
         if (list.IsDisposed || !HeaderFillers.TryGetValue(list, out var filler))

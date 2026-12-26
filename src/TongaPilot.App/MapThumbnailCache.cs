@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
 using System.IO;
+using System.Threading;
 
 namespace TongaPilot;
 
@@ -15,6 +16,8 @@ namespace TongaPilot;
 /// </summary>
 internal static class MapThumbnailCache
 {
+    internal readonly record struct TileRequest(string MapPath, int Width, int Height);
+
     private const string ResourcePrefix = "TongaPilot.MapThumbnails.";
 
     private static readonly object Sync = new();
@@ -35,6 +38,34 @@ internal static class MapThumbnailCache
             var tile = CreateTile(segment, width, height);
             Tiles[cacheKey] = tile;
             return tile;
+        }
+    }
+
+    /// <summary>
+    /// Builds a batch of tiles off the UI thread. GetTile still serializes
+    /// actual rendering and only briefly holds its lock per tile, so a repaint
+    /// that needs one tile never waits for the whole batch. Repeated requests
+    /// for the same map size are collapsed before they reach the cache.
+    /// </summary>
+    internal static void Prewarm(
+        IReadOnlyList<TileRequest> requests,
+        CancellationToken cancellationToken)
+    {
+        if (requests.Count == 0)
+            return;
+
+        var seen = new HashSet<(string Segment, int Width, int Height)>();
+        foreach (var request in requests)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var width = Math.Max(2, request.Width);
+            var height = Math.Max(2, request.Height);
+            var segment = MapCatalog.LastSegment(request.MapPath);
+            if (!seen.Add((segment, width, height)))
+                continue;
+
+            GetTile(request.MapPath, width, height);
+            Thread.Yield();
         }
     }
 
@@ -116,7 +147,7 @@ internal static class MapThumbnailCache
         var text = Abbreviate(segment);
         var fontSize = Math.Max(7f, height * 0.24f);
         using var font = new Font(
-            UiTheme.DisplaySmallFont.FontFamily,
+            UiTheme.DisplayFontFamilyName,
             fontSize,
             FontStyle.Bold,
             GraphicsUnit.Pixel);

@@ -1081,7 +1081,7 @@ public sealed partial class MainForm
 
     private async Task ReturnToMainMenuAsync()
     {
-        if (_joinedRoom.Current is not null && !await ConfirmLeaveJoinedRoomAsync())
+        if (HasJoinedRoom && !await ConfirmLeaveJoinedRoomAsync())
             return;
 
         ShowFeaturePage(PageIds.MainMenu);
@@ -1147,6 +1147,7 @@ public sealed partial class MainForm
             _navigationHistory.Clear();
             _roomSession.Clear();
             _joinedRoom.Clear();
+            _lanJoinedRoom.Clear();
             _roomRoster.Clear();
             _runtimeSettings = null;
             NotifyFeatureAccessChanged();
@@ -1182,7 +1183,10 @@ public sealed partial class MainForm
         Invalidate(true);
 
         if (show)
+        {
             SchedulePagePrewarm();
+            ScheduleUiCacheWarm();
+        }
         else
             _prewarmer?.Reset();
     }
@@ -1217,6 +1221,7 @@ public sealed partial class MainForm
 
         var rcon = _rcon;
         _rcon = null;
+        MarkRuntimeSessionEndedSilently();
         if (rcon is not null)
         {
             try { await rcon.DisposeAsync(); } catch { }
@@ -1380,6 +1385,8 @@ public sealed partial class MainForm
 
             var rcon = _rcon;
             _rcon = null;
+            MarkRuntimeSessionEndedSilently();
+            SuppressTrackedGameExitNotice();
             if (rcon is not null)
             {
                 try { await rcon.DisposeAsync(); } catch { }
@@ -1398,7 +1405,7 @@ public sealed partial class MainForm
 
             LogBackgroundCleanupResult(result);
             _startupCleanupSuggested = !result.Succeeded;
-            UpdateStartPageState();
+            UpdateStatusLabels();
             if (result.Succeeded)
             {
                 if (result.HadTargets)
@@ -1428,6 +1435,7 @@ public sealed partial class MainForm
             if (gateHeld)
                 _runtimeGate.Release();
             _backgroundCleanupRunning = false;
+            RestoreTrackedGameExitNoticeIfAlive();
             if (!_closing && !IsDisposed)
             {
                 if (!_botPluginOperationRunning)

@@ -17,6 +17,7 @@ public sealed partial class MainForm
     private LauncherUpdateRepository _launcherUpdateCheckedRepository = LauncherUpdateRepository.Default;
     private LauncherReleaseManifest? _launcherUpdateManifest;
     private LauncherReleaseAsset? _launcherUpdateAsset;
+    private LauncherUpdateCacheEntry? _launcherUpdateCache;
     private CancellationTokenSource? _launcherUpdateCheckCts;
     private CancellationTokenSource? _launcherUpdateOperationCts;
     private int _launcherUpdateCheckVersion;
@@ -42,6 +43,26 @@ public sealed partial class MainForm
         _launcherUpdateCard.OpenReleaseRequested += (_, _) => OpenLauncherReleasePage();
         _launcherUpdateCard.ResetForRepository(_launcherUpdateRepository);
         _launcherUpdateCard.SetRepository(_launcherUpdateRepository);
+        RestoreLauncherUpdateCache(_launcherUpdateRepository);
+        if (_settings.AutoCheckLauncherUpdates && !_uiSmokeTest)
+        {
+            // Prepare only the display here; the network check still starts
+            // after the shell is visible in MainForm_Shown.
+            _launcherUpdateCard.PrepareCheckDisplay();
+        }
+    }
+
+    private void RestoreLauncherUpdateCache(LauncherUpdateRepository repository)
+    {
+        _launcherUpdateCache = LauncherUpdateCache.TryLoad(_paths.LauncherUpdateCachePath, repository);
+        if (_launcherUpdateCache is not { } cached)
+            return;
+
+        _launcherUpdateManifest = cached.Manifest;
+        _launcherUpdateAsset = null;
+        _launcherUpdateCheckedRepository = repository;
+        _launcherUpdateCard.ShowCachedManifest(cached.Manifest, cached.ManifestUpdatedAtUtc);
+        _log.Info($"Loaded cached launcher release notes: v{cached.Manifest.Version} from {repository.Url}.");
     }
 
     private async Task CheckLauncherUpdatesAsync(bool manual)
@@ -63,11 +84,50 @@ public sealed partial class MainForm
 
         try
         {
+            var cached = _launcherUpdateCache is { } candidate &&
+                         string.Equals(candidate.RepositoryUrl, repository.Url, StringComparison.OrdinalIgnoreCase)
+                ? candidate
+                : null;
             var client = new LauncherUpdateClient(_launcherUpdateHttp, repository);
-            var check = await client.FetchLatestAsync(cancellation.Token).ConfigureAwait(true);
+            var check = await client.FetchLatestAsync(cached, cancellation.Token).ConfigureAwait(true);
             var manifest = check.Manifest;
             if (checkVersion != _launcherUpdateCheckVersion || _closing || IsDisposed)
                 return;
+
+            var cacheChange = LauncherUpdateCache.Classify(cached, check);
+            if (cacheChange == LauncherUpdateCacheChange.SourceOlder)
+            {
+                _log.Warn($"Launcher update source returned {manifest.Version}, " +
+                          $"older than cached {cached!.Manifest.Version}; keeping cached release notes.");
+                _launcherUpdateManifest = cached.Manifest;
+                _launcherUpdateAsset = null;
+                _launcherUpdateCheckedRepository = repository;
+                _launcherUpdateCard.SetSourceRegression();
+                return;
+            }
+
+            var displayManifest = manifest;
+            var displayUpdatedAt = check.ManifestUpdatedAtUtc;
+            if (cacheChange is LauncherUpdateCacheChange.NoCache or LauncherUpdateCacheChange.Updated)
+            {
+                var entry = new LauncherUpdateCacheEntry(
+                    repository.Url,
+                    manifest,
+                    check.ManifestJson,
+                    check.ManifestUpdatedAtUtc,
+                    check.ETag,
+                    DateTimeOffset.UtcNow);
+                _launcherUpdateCache = entry;
+                if (!LauncherUpdateCache.TrySave(_paths.LauncherUpdateCachePath, entry))
+                    _log.Warn("Could not save the launcher update manifest cache.");
+            }
+            else if (cached is not null)
+            {
+                // A successful re-check without a changed manifest must not
+                // replace the cached notes or their original update time.
+                displayManifest = cached.Manifest;
+                displayUpdatedAt = cached.ManifestUpdatedAtUtc;
+            }
 
             var current = LauncherSemanticVersion.Parse(LauncherVersion.Number);
             var updateAvailable = manifest.Version.CompareTo(current) > 0;
@@ -77,12 +137,12 @@ public sealed partial class MainForm
             _launcherUpdateAsset = asset;
             _launcherUpdateCheckedRepository = repository;
             _launcherUpdateCard.ApplyCheckResult(
-                manifest,
+                displayManifest,
                 asset,
                 updateAvailable,
-                check.ManifestUpdatedAtUtc);
+                displayUpdatedAt);
             _log.Info($"Launcher update check: latest {manifest.Version} from {repository.Url}" +
-                      $" (available={updateAvailable}, flavor={flavor ?? "unknown"}, " +
+                      $" (available={updateAvailable}, cache={cacheChange}, flavor={flavor ?? "unknown"}, " +
                       $"asset={asset?.FileName ?? "none"}).");
         }
         catch (OperationCanceledException)
@@ -126,10 +186,12 @@ public sealed partial class MainForm
         CancelLauncherUpdateCheck();
         _launcherUpdateManifest = null;
         _launcherUpdateAsset = null;
+        _launcherUpdateCache = null;
         _launcherUpdateRepository = LauncherUpdateRepository.Resolve(_settings.LauncherUpdateRepositoryUrl);
         _launcherUpdateCheckedRepository = _launcherUpdateRepository;
         _launcherUpdateCard.ResetForRepository(_launcherUpdateRepository);
         _launcherUpdateCard.SetRepository(_launcherUpdateRepository);
+        RestoreLauncherUpdateCache(_launcherUpdateRepository);
         _log.Info("Launcher update repository changed to " + _launcherUpdateRepository.Url + ".");
         _ = CheckLauncherUpdatesAsync(manual: true);
     }

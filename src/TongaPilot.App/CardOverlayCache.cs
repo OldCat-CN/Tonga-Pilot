@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Threading;
 
 namespace TongaPilot;
 
@@ -13,6 +14,24 @@ internal readonly record struct CardOverlayKey(
     Color CardColor,
     Color BorderColor,
     bool ShowDecorations);
+
+/// <summary>
+/// A detached card bitmap produced on a worker thread. It is not visible to
+/// painters until the UI thread calls <see cref="CardOverlayCache.PublishRendered"/>.
+/// </summary>
+internal sealed class RenderedCardOverlay : IDisposable
+{
+    internal RenderedCardOverlay(CardOverlayKey key, Bitmap bitmap)
+    {
+        Key = key;
+        Bitmap = bitmap;
+    }
+
+    internal CardOverlayKey Key { get; }
+    internal Bitmap Bitmap { get; }
+
+    public void Dispose() => Bitmap.Dispose();
+}
 
 /// <summary>
 /// Shared cache for the translucent card appearance. Every card renders its
@@ -97,6 +116,81 @@ internal static class CardOverlayCache
                 node = next;
             }
         }
+    }
+
+    /// <summary>
+    /// Renders missing card overlays without touching the live cache. The
+    /// returned bitmaps are owned by the caller and must either be published
+    /// on the UI thread or disposed. Reading the existing keys is locked; GDI+
+    /// rendering itself is deliberately outside the lock so a UI paint never
+    /// waits for a background card rebuild.
+    /// </summary>
+    internal static List<RenderedCardOverlay> RenderMissing(
+        IReadOnlyList<CardOverlayKey> keys,
+        CancellationToken cancellationToken)
+    {
+        var rendered = new List<RenderedCardOverlay>(keys.Count);
+        var seen = new HashSet<CardOverlayKey>();
+        try
+        {
+            foreach (var key in keys)
+            {
+                if (!seen.Add(key))
+                    continue;
+
+                cancellationToken.ThrowIfCancellationRequested();
+                lock (Sync)
+                {
+                    if (Entries.TryGetValue(key, out var existing) && !existing.Preview)
+                        continue;
+                }
+
+                rendered.Add(new RenderedCardOverlay(key, Render(key)));
+            }
+
+            return rendered;
+        }
+        catch
+        {
+            DiscardRendered(rendered);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Publishes worker-rendered overlays. Only the UI thread may call this,
+    /// because insertion can evict and dispose entries that a paint callback
+    /// may currently be using.
+    /// </summary>
+    internal static void PublishRendered(IReadOnlyList<RenderedCardOverlay> rendered)
+    {
+        if (rendered.Count == 0)
+            return;
+
+        lock (Sync)
+        {
+            foreach (var item in rendered)
+            {
+                if (Entries.TryGetValue(item.Key, out var existing))
+                {
+                    if (!existing.Preview)
+                    {
+                        item.Dispose();
+                        continue;
+                    }
+
+                    RemoveEntryLocked(item.Key, existing);
+                }
+
+                InsertLocked(item.Key, item.Bitmap, preview: false);
+            }
+        }
+    }
+
+    internal static void DiscardRendered(IReadOnlyList<RenderedCardOverlay> rendered)
+    {
+        foreach (var item in rendered)
+            item.Dispose();
     }
 
     private static bool TryRenderPreviewLocked(CardOverlayKey key, out Bitmap? preview)

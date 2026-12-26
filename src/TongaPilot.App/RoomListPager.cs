@@ -119,9 +119,19 @@ internal sealed class RoomListPager : FlowLayoutPanel
 
     public void SetState(int pageIndex, int totalCount)
     {
-        _totalCount = Math.Max(0, totalCount);
-        _pageCount = Math.Max(1, (_totalCount + PageSize - 1) / PageSize);
-        _pageIndex = Math.Clamp(pageIndex, 0, _pageCount - 1);
+        var nextTotalCount = Math.Max(0, totalCount);
+        var nextPageCount = Math.Max(1, (nextTotalCount + PageSize - 1) / PageSize);
+        var nextPageIndex = Math.Clamp(pageIndex, 0, nextPageCount - 1);
+        if (_totalCount == nextTotalCount &&
+            _pageCount == nextPageCount &&
+            _pageIndex == nextPageIndex)
+        {
+            return;
+        }
+
+        _totalCount = nextTotalCount;
+        _pageCount = nextPageCount;
+        _pageIndex = nextPageIndex;
         UpdateControls();
     }
 

@@ -1,0 +1,184 @@
+<UserControl
+    x:Class="TongaPilot.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Grid x:Name="SettingsPageRoot" MaxWidth="1040" HorizontalAlignment="Stretch" Padding="32,24,32,32" RowSpacing="0">
+            <StackPanel>
+                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                <TextBlock Text="{x:Bind ViewModel.PageSubtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
+                <Border Style="{StaticResource TongaCard}" Margin="0,16,0,16"
+                        Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Style="{StaticResource TongaBody}" />
+                </Border>
+
+                <Border Style="{StaticResource TongaCard}">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="{x:Bind ViewModel.SectionLaunchUpdate, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                        <TextBlock Text="{x:Bind ViewModel.UpdateRepositoryLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.LauncherUpdateRepositoryUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetLauncherUpdateRepositoryCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.LauncherUpdateRepositoryError, Mode=OneWay}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasLauncherUpdateRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.UpdateRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        <CheckBox Content="{x:Bind ViewModel.AutoCheckLabel, Mode=OneWay}"
+                                  IsChecked="{x:Bind ViewModel.AutoCheckLauncherUpdates, Mode=TwoWay}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource TongaCard}">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="{x:Bind ViewModel.SectionEnvironment, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+
+                        <TextBlock Text="{x:Bind ViewModel.BfvPathLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.BfvPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.AutoFindLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.AutoFindBfvCommand}" />
+                            <Button Grid.Column="2" Content="{x:Bind ViewModel.BrowseLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.BrowseBfvCommand}" />
+                        </Grid>
+
+                        <TextBlock Text="{x:Bind ViewModel.DllPathLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.TongaDllPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     LostFocus="OnDllPathLostFocus" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.UseDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.UseDefaultDllCommand}" />
+                            <Button Grid.Column="2" Content="{x:Bind ViewModel.BrowseLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.BrowseDllCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.DllSourceText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        <TextBlock Text="{x:Bind ViewModel.DllHashText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+
+                        <TextBlock Text="{x:Bind ViewModel.BotRepositoryLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.BotPluginRepositoryUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetBotRepositoryCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.BotRepositoryError, Mode=OneWay}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.BotRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+
+                        <Grid ColumnSpacing="12" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="220" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel>
+                                <TextBlock Text="{x:Bind ViewModel.ControlHostLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                                <TextBox Text="{x:Bind ViewModel.ControlHost, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1">
+                                <TextBlock Text="{x:Bind ViewModel.ControlPortLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                                <NumberBox Value="{x:Bind ViewModel.ControlPort, Mode=TwoWay}" Minimum="0" Maximum="65535" SmallChange="1" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="{x:Bind ViewModel.RconTimeoutLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                                <NumberBox Value="{x:Bind ViewModel.RconAuthTimeoutSeconds, Mode=TwoWay}" Minimum="1" Maximum="60" SmallChange="1" />
+                            </StackPanel>
+                        </Grid>
+
+                        <TextBlock Text="{x:Bind ViewModel.RconPasswordLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <PasswordBox x:Name="RconPasswordBox" Password="{x:Bind ViewModel.RconPassword, Mode=TwoWay}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.ApplyRconPasswordLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ApplyRconPasswordCommand}" />
+                        </Grid>
+                        <CheckBox Content="{x:Bind ViewModel.ShowPasswordLabel, Mode=OneWay}"
+                                  IsChecked="{x:Bind ViewModel.ShowRconPassword, Mode=TwoWay}"
+                                  Checked="OnShowPasswordChecked" Unchecked="OnShowPasswordUnchecked" />
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource TongaCard}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{x:Bind ViewModel.SectionOperations, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                        <Grid ColumnSpacing="8" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <Button Content="{x:Bind ViewModel.SaveSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveSettingsCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.ReloadConfigLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ReloadConfigCommand}" />
+                            <Button Grid.Column="2" Content="{x:Bind ViewModel.DisconnectLabel, Mode=OneWay}" Command="{x:Bind ViewModel.DisconnectCommand}" />
+                            <Button Grid.Row="1" Content="{x:Bind ViewModel.ImportLegacyLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ImportLegacyCommand}" />
+                            <Button Grid.Row="1" Grid.Column="1" Content="{x:Bind ViewModel.CopyDiagnosticsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CopyDiagnosticsCommand}" />
+                            <Button Grid.Row="1" Grid.Column="2" Content="{x:Bind ViewModel.OpenDataLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenDataDirectoryCommand}" />
+                            <Button Grid.Row="2" Content="{x:Bind ViewModel.OpenLauncherDirectoryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenLauncherDirectoryCommand}" />
+                            <Button Grid.Row="2" Grid.Column="1" Content="{x:Bind ViewModel.OpenLogLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenLauncherLogCommand}" />
+                            <Button Grid.Row="2" Grid.Column="2" Content="{x:Bind ViewModel.ProtocolHelpLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ShowProtocolHelpCommand}" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource TongaCard}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="{x:Bind ViewModel.SectionEnvironment, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                        <Grid ColumnSpacing="12" RowSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Text="{x:Bind ViewModel.ConfigPathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.ConfigPath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.LauncherSettingsPathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.LauncherSettingsPath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.LauncherLogPathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.LauncherLogPath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.RoomProfilePathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.RoomProfilePath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
+                            <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.ServerSettingsProfilePathLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.ServerSettingsProfilePath, Mode=OneWay}" Style="{StaticResource TongaCaption}" IsTextSelectionEnabled="True" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

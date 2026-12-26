@@ -349,7 +349,7 @@ function Invoke-TongaPilotUiSmoke {
         [int]$TimeoutSeconds = 30
     )
 
-    $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows\TongaPilotLauncher.exe"
+    $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe"
     Invoke-TongaPilotUiSmokeFile -Executable $launcherExe -Label "Build output $Configuration" -TimeoutSeconds $TimeoutSeconds
 }
 
@@ -365,6 +365,7 @@ function Get-TongaPilotPublishTargets {
         $targets += [pscustomobject]@{
             Name                 = 'Tonga-Pilot'
             SelfContained        = $false
+            PublishSingleFile    = $false
             IncludeNativeLibraries = $false
             UpdateFlavor         = 'framework-dependent'
         }
@@ -373,6 +374,7 @@ function Get-TongaPilotPublishTargets {
         $targets += [pscustomobject]@{
             Name                 = 'Tonga-Pilot-selfcontained'
             SelfContained        = $true
+            PublishSingleFile    = $true
             IncludeNativeLibraries = $true
             UpdateFlavor         = 'self-contained'
         }
@@ -445,8 +447,56 @@ function Assert-TongaPilotArtifact {
         throw "Published Tonga.dll hash mismatch: expected $($runtimeDllInfo.Sha256), actual $actualHash ($dllPath)."
     }
 
+    $launcherDll = Join-Path $OutputDirectory 'TongaPilotLauncher.dll'
+    $sourceJson = Join-Path $OutputDirectory 'TongaPilotLauncher.deps.json'
+    if (Test-Path -LiteralPath $launcherDll -PathType Leaf) {
+        # Framework-dependent .NET layout: Windows App SDK is app-local and the
+        # XAML resources plus managed/native runtime payload must all be present.
+        $requiredFiles = @(
+            'TongaPilotLauncher.dll',
+            'TongaPilotLauncher.deps.json',
+            'TongaPilotLauncher.runtimeconfig.json',
+            'TongaPilotLauncher.pri',
+            'TongaPilot.Core.dll',
+            'TongaPilot.Application.dll',
+            'Microsoft.WinUI.dll',
+            'Microsoft.ui.xaml.dll',
+            'Microsoft.UI.Xaml.Controls.dll',
+            'Microsoft.WindowsAppRuntime.dll',
+            'WinRT.Runtime.dll',
+            'Assets\launcher-icon.ico'
+        )
+        foreach ($required in $requiredFiles) {
+            $requiredPath = Join-Path $OutputDirectory $required
+            if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+                throw "Framework-dependent publish is missing a required WinUI file: $requiredPath"
+            }
+        }
+    }
+    else {
+        # Self-contained single-file layout: the managed and native WinUI
+        # payload is embedded in the apphost executable inside the bundle.
+        $priPath = Join-Path $OutputDirectory 'TongaPilotLauncher.pri'
+        if (Test-Path -LiteralPath $priPath -PathType Leaf) {
+            throw "Self-contained single-file publish unexpectedly left an external app PRI beside the bundled executable: $priPath"
+        }
+        $exeSize = (Get-Item -LiteralPath $exePath).Length
+        if ($exeSize -lt 150MB) {
+            throw "Self-contained single-file executable is unexpectedly small ($exeSize bytes); the Windows App SDK payload may be missing: $exePath"
+        }
+    }
+
+    $publishedFiles = @(Get-ChildItem -LiteralPath $OutputDirectory -Recurse -File -Force)
+    $publishedBytes = ($publishedFiles | Measure-Object -Property Length -Sum).Sum
+    if ($publishedFiles.Count -gt 4096) {
+        throw "Published output has $($publishedFiles.Count) files, exceeding the update package limit of 4096."
+    }
+    if ($publishedBytes -gt 512MB) {
+        throw "Published output expands to $publishedBytes bytes, exceeding the update package limit of 512 MiB."
+    }
+
     $publishedName = Split-Path -Leaf $OutputDirectory
-    Write-TongaPilotSuccess "Artifact validation passed: dist\$publishedName (version $ExpectedVersion, Tonga.dll SHA-256 $actualHash)"
+    Write-TongaPilotSuccess "Artifact validation passed: dist\$publishedName (version $ExpectedVersion, $($publishedFiles.Count) files, $([math]::Round($publishedBytes / 1MB, 1)) MB, Tonga.dll SHA-256 $actualHash)"
 }
 
 function Invoke-TongaPilotPublish {
@@ -485,7 +535,14 @@ function Invoke-TongaPilotPublish {
         else {
             $publishArguments += 'false'
         }
-        $publishArguments += '-p:PublishSingleFile=true'
+        $publishArguments += '-p:WindowsAppSDKSelfContained=true'
+        $publishArguments += '-p:EnableMsixTooling=true'
+        if ($target.PublishSingleFile) {
+            $publishArguments += '-p:PublishSingleFile=true'
+        }
+        else {
+            $publishArguments += '-p:PublishSingleFile=false'
+        }
         if ($target.IncludeNativeLibraries) {
             $publishArguments += '-p:IncludeNativeLibrariesForSelfExtract=true'
         }

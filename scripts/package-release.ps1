@@ -247,6 +247,28 @@ function New-TongaPilotReleaseZip {
                 throw "Generated ZIP is missing required file ${required}: $DestinationPath"
             }
         }
+        $hasFrameworkDependentLayout = $names -contains 'TongaPilotLauncher.dll'
+        if ($hasFrameworkDependentLayout) {
+            foreach ($required in @(
+                'TongaPilotLauncher.pri',
+                'TongaPilot.Core.dll',
+                'TongaPilot.Application.dll',
+                'Microsoft.WinUI.dll',
+                'Microsoft.ui.xaml.dll',
+                'Microsoft.WindowsAppRuntime.dll',
+                'WinRT.Runtime.dll',
+                'Assets/launcher-icon.ico')) {
+                if ($names -notcontains $required) {
+                    throw "Framework-dependent ZIP is missing required WinUI file ${required}: $DestinationPath"
+                }
+            }
+        }
+        if ($names -contains 'settings.json' -or $names -contains 'launcher.log') {
+            throw "Generated ZIP unexpectedly contains launcher user state: $DestinationPath"
+        }
+        if (-not ($names | Where-Object { $_ -like 'bots/*' })) {
+            throw "Generated ZIP is missing the bundled bots tree: $DestinationPath"
+        }
     }
     finally {
         $check.Dispose()

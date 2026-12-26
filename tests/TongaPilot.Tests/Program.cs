@@ -103,6 +103,14 @@ internal static partial class Program
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
         await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
+        await RunAsync("application navigation cancel preserves history", ApplicationNavigationCancel);
+        await RunAsync("application access gate rejects unauthenticated and host-only actions", ApplicationAccessGate);
+        await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
+        await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
+        await RunAsync("application language theme and profile compatibility", ApplicationPreferenceCompatibility);
+        await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
+        await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
+        await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

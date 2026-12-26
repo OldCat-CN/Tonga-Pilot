@@ -1,0 +1,158 @@
+<UserControl
+    x:Class="TongaPilot.Views.OnlineServersPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:TongaPilot.ViewModels">
+    <UserControl.Resources>
+        <Style x:Key="ServerListItem" TargetType="ListViewItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="MinHeight" Value="64" />
+            <Setter Property="Padding" Value="8,4" />
+        </Style>
+    </UserControl.Resources>
+    <Grid x:Name="OnlineServersPageRoot" Padding="32,24,32,20" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <StackPanel>
+            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+            <TextBlock Text="{x:Bind ViewModel.DirectoryStatusText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
+        </StackPanel>
+        <Grid Grid.Row="1" ColumnSpacing="10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <Button Content="{x:Bind ViewModel.RefreshLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RefreshCommand}" />
+            <CheckBox Grid.Column="1" Content="{x:Bind ViewModel.AutoRefreshLabel, Mode=OneWay}"
+                      IsChecked="{x:Bind ViewModel.AutoRefresh, Mode=TwoWay}" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ProgressRing IsActive="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Width="16" Height="16"
+                              Visibility="{x:Bind ViewModel.IsLoading, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock Text="{x:Bind ViewModel.CountText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
+            </StackPanel>
+        </Grid>
+        <Grid Grid.Row="2" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.4*" />
+                <ColumnDefinition Width="0.9*" />
+                <ColumnDefinition Width="1.2*" />
+                <ColumnDefinition Width="1.3*" />
+                <ColumnDefinition Width="1.3*" />
+                <ColumnDefinition Width="1.1*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Spacing="2">
+                <TextBlock Text="{x:Bind ViewModel.FilterNameLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBox Text="{x:Bind ViewModel.FilterName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnFilterKeyDown" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Spacing="2">
+                <TextBlock Text="{x:Bind ViewModel.FilterRoomIdLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBox Text="{x:Bind ViewModel.FilterRoomId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnFilterKeyDown" />
+            </StackPanel>
+            <StackPanel Grid.Column="2" Spacing="2">
+                <TextBlock Text="{x:Bind ViewModel.RegionLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <ComboBox ItemsSource="{x:Bind ViewModel.Regions, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedRegionIndex, Mode=TwoWay}"
+                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <StackPanel Grid.Column="3" Spacing="2">
+                <TextBlock Text="{x:Bind ViewModel.MapFilterLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <ComboBox ItemsSource="{x:Bind ViewModel.Maps, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedMapIndex, Mode=TwoWay}"
+                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <StackPanel Grid.Column="4" Spacing="2">
+                <TextBlock Text="{x:Bind ViewModel.ModeFilterLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <ComboBox ItemsSource="{x:Bind ViewModel.Modes, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedModeIndex, Mode=TwoWay}"
+                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <StackPanel Grid.Column="5" Spacing="2">
+                <TextBlock Text="{x:Bind ViewModel.StatusFilterLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <ComboBox ItemsSource="{x:Bind ViewModel.Statuses, Mode=OneWay}" SelectedIndex="{x:Bind ViewModel.SelectedStatusIndex, Mode=TwoWay}"
+                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+            </StackPanel>
+            <Button Grid.Column="6" Content="{x:Bind ViewModel.SearchLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SearchCommand}"
+                    VerticalAlignment="Bottom" />
+        </Grid>
+        <Grid Grid.Row="3" RowSpacing="4">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+            <Grid ColumnSpacing="12" Padding="12,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="2*" />
+                    <ColumnDefinition Width="1.6*" />
+                    <ColumnDefinition Width="1.4*" />
+                    <ColumnDefinition Width="110" />
+                    <ColumnDefinition Width="80" />
+                    <ColumnDefinition Width="50" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.RoomColumnLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.MapModeColumnLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.StateColumnLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.PlayersColumnLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBlock Grid.Column="4" Text="{x:Bind ViewModel.LatencyColumnLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                <TextBlock Grid.Column="5" Text="{x:Bind ViewModel.NatColumnLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+            </Grid>
+            <ListView Grid.Row="1" x:Name="ServerList" ItemsSource="{x:Bind ViewModel.PageItems, Mode=OneWay}"
+                      SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnServerItemClick"
+                      ItemContainerStyle="{StaticResource ServerListItem}"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:ServerRowViewModel">
+                        <Grid ColumnSpacing="12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*" />
+                                <ColumnDefinition Width="1.6*" />
+                                <ColumnDefinition Width="1.4*" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="80" />
+                                <ColumnDefinition Width="50" />
+                            </Grid.ColumnDefinitions>
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="80" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="80" Height="45" CornerRadius="4" Background="{ThemeResource LayerFillColorDefaultBrush}">
+                                    <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource TongaCaption}" TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind MapName}" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{x:Bind ModeLine}" Style="{StaticResource TongaCaption}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="{x:Bind BadgesText}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <StackPanel Grid.Column="3" VerticalAlignment="Center">
+                                <TextBlock Text="{x:Bind PlayersPrimary}" />
+                                <TextBlock Text="{x:Bind PlayersSecondary}" Style="{StaticResource TongaCaption}" TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                            <TextBlock Grid.Column="4" Text="{x:Bind LatencyText, Mode=OneWay}" VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="5" Text="{x:Bind NatText}" VerticalAlignment="Center" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </Grid>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <TextBlock Text="{x:Bind ViewModel.PageSizeLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
+            <ComboBox Width="72" ItemsSource="{x:Bind ViewModel.PageSizes, Mode=OneWay}"
+                      SelectedIndex="{x:Bind ViewModel.PageSizeIndex, Mode=TwoWay}" />
+            <Button Content="{x:Bind ViewModel.FirstPageLabel, Mode=OneWay}" Command="{x:Bind ViewModel.FirstPageCommand}" />
+            <Button Content="{x:Bind ViewModel.PreviousPageLabel, Mode=OneWay}" Command="{x:Bind ViewModel.PreviousPageCommand}" />
+            <TextBlock Text="{x:Bind ViewModel.PageText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
+            <Button Content="{x:Bind ViewModel.NextPageLabel, Mode=OneWay}" Command="{x:Bind ViewModel.NextPageCommand}" />
+            <Button Content="{x:Bind ViewModel.LastPageLabel, Mode=OneWay}" Command="{x:Bind ViewModel.LastPageCommand}" />
+        </StackPanel>
+    </Grid>
+</UserControl>

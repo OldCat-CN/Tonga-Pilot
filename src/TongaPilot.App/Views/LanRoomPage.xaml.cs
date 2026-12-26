@@ -1,0 +1,18 @@
+using Microsoft.UI.Xaml.Controls;
+using TongaPilot.Controls;
+using TongaPilot.ViewModels;
+
+namespace TongaPilot.Views;
+
+public sealed partial class LanRoomPage : UserControl
+{
+    public LanRoomPage(LanRoomViewModel viewModel)
+    {
+        ViewModel = viewModel;
+        InitializeComponent();
+        HostEditorHost.Content = new HostSettingsEditor(viewModel.Host);
+        RosterHost.Content = new PlayerRosterPanel(viewModel.Roster);
+    }
+
+    public LanRoomViewModel ViewModel { get; }
+}

@@ -4,11 +4,11 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写（当前代码版本 1.4.0，最新 release 版本为 1.3.18，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.4.0，最新 release 版本为 1.3.18，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
-- 仅支持 Windows 10/11 x64，所有项目目标框架为 `net8.0-windows`。
-- 发布框架依赖版和自包含单文件版（均为 win-x64 单文件）。
-- 优先使用 BCL，不新增第三方依赖；确需新增时说明原因，并确认不影响两种发布方式。
+- 仅支持 Windows 10 1809 及以上 / 11 x64。Core、Application、测试目标框架为 `net8.0-windows`；App 为 `net8.0-windows10.0.19041.0` + `win-x64`，最低系统版本 `10.0.17763.0`。
+- Windows App SDK 固定为 `1.8.260921001`、Windows SDK BuildTools 固定为 `10.0.26100.6584`（两版均 app-local 自包含 Windows App SDK）。框架依赖版为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64）；自包含版为 .NET 自包含单文件，二者都保留 ZIP 分发与自更新。
+- 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
 
@@ -17,10 +17,11 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 | 路径 | 职责 |
 | --- | --- |
 | `src/TongaPilot.Core/` | 与 UI 无关的核心逻辑：配置、协议、进程/文件、目录、设置与本地化等 |
-| `src/TongaPilot.App/` | WinForms 入口、外壳和功能页（`Pages/Online/`、`Pages/Lan/`、`Pages/Tools/`） |
+| `src/TongaPilot.Application/` | 与 UI 框架无关的应用服务：会话/门禁、启动与 RCON 运行时服务、更新与 Bot 插件协调、展示模型、MVVM 基类 |
+| `src/TongaPilot.App/` | WinUI 3 入口、`MainWindow` 外壳、平台适配（`Platform/`）、ViewModel（`ViewModels/`）与 XAML 页面/共享控件（`Views/`、`Controls/`） |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tests/TongaPilot.Tests/` | 只引用 Core 的离线控制台测试运行器 |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（81 项既有 + 8 项应用层回归） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为历史过程与验证记录 |
@@ -28,14 +29,14 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 
 ## 通用开发规则
 
-- 新的可测试协议、文件或进程逻辑放在 Core；不要为测试而让 App 依赖 WinForms 页面。
-- `MainForm` 只保留外壳、服务组装和导航职责；功能页逻辑放在 `AppPage` 子类中，通过 `ILauncherHost` 使用共享服务和导航，页面之间只通过 `Host.Navigate(...)` 跳转。
-- 在线页面与局域网页面不得直接互相引用或访问对方字段；需要共享时新增中立的接口或 Core 服务。
-- 新增页面时优先只修改页面文件、`PageIds.cs`、`PageCatalog.cs`、导航入口和对应英文字典；如需修改中心外壳，在提交说明中写明原因。
+- 新的可测试协议、文件或进程逻辑放在 Core；跨页面业务编排与服务放 Application；Application 不得依赖 WinUI/WinForms/WPF、页面、控件或 DispatcherQueue。ViewModel 不持有页面实例，不直接操作游戏/用户配置目录或拼接协议负载。
+- `MainWindow` 只保留窗口、标题栏、导航呈现、关闭协调与平台事件接入；功能页面是 XAML `UserControl` + ViewModel，通过 `ShellViewModel.NavigateAsync` 与共享服务协作，页面之间不直接引用。
+- 在线页面与局域网页面不得直接互相引用或访问对方字段；需要共享时新增中立的接口、Application 服务或 Core 服务。
+- 新增页面时优先只修改页面 XAML、对应 ViewModel、`PageIds.cs`（Application）、`ShellViewModel` 注册/`MainWindow` 视图映射、导航入口和英文字典；如需修改中心外壳，在提交说明中写明原因。
 - 使用文件范围命名空间、4 空格缩进，启用 nullable 和 implicit usings；代码标识符使用英文。
 - 文件路径统一通过 `AppPaths` 和现有 Core 方法解析，不要在 UI 中硬编码 `%APPDATA%`、`%LOCALAPPDATA%` 或本机绝对路径。
 - 新增或修改的 UI 中文文案以简体中文为源文案，并同步补充英文；动态文本必须使用本地化 API，不要把中文硬编码在插值字符串中。界面语言切换必须即时生效，不能丢失运行时连接或未保存输入。
-- 复用现有主题、按钮、输入框、下拉框、列表和 HUD 组件，不新增零散样式；具体界面与控件规范见 `docs/UI设计与实现.md`。
+- 使用原生 WinUI 3 控件与系统 ThemeResource；共享样式集中在 `App.xaml`，共享控件在 `Controls/`。不新增第三方皮肤库、WebView 主界面或第二套 WPF UI；具体界面与控件规范见 `docs/UI设计与实现.md`。
 - 版本号只从程序集元数据读取，不要在界面、User-Agent 或日志中硬编码。
 - 日志和错误中不得出现密码、令牌、完整认证帧、完整 RCON 负载或用户目录内容；`rcon_pass` 等秘密不得写入日志、异常、提交或文档。
 - 不提交 `dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
@@ -59,7 +60,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinForms 重写
 dotnet build TongaPilot.sln -c Debug
 dotnet build TongaPilot.sln -c Release
 tests\TongaPilot.Tests\bin\Debug\net8.0-windows\TongaPilot.Tests.exe
-src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-test
+src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test
 .\scripts\verify.ps1
 ```
 
@@ -67,6 +68,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows\TongaPilotLauncher.exe --ui-smoke-te
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
+- `--ui-smoke-test` 在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助页面、语言/主题切换、页面状态保持、全部功能页视图的 XAML 构造（不导航、不解锁）与正常关闭；不得在正式程序中加入解锁或假装连接的测试参数。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
 

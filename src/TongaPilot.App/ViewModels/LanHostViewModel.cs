@@ -1,0 +1,427 @@
+using System.ComponentModel;
+using System.Net.Sockets;
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Services;
+using TongaPilot.Core;
+
+namespace TongaPilot.ViewModels;
+
+public sealed record LanAdapterChoice(LanNetworkAdapter Adapter, string Display)
+{
+    public override string ToString() => Display;
+}
+
+public sealed class LanHostViewModel : LocalizedViewModelBase
+{
+    private IReadOnlyList<LanAdapterChoice> _adapters = Array.Empty<LanAdapterChoice>();
+    private int _selectedAdapterIndex = -1;
+    private bool _adapterLoading;
+    private bool _adaptersLoaded;
+    private bool _busy;
+    private string _statusSource = "尚未创建局域网房间。";
+    private object?[] _statusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
+    private LanDirectoryHost? _directoryHost;
+    private string? _activeRoomId;
+    private LanNetworkAdapter? _activeAdapter;
+    private HostSettings? _fallbackHost;
+    private CancellationTokenSource? _lifecycleCts;
+    private string? _statusBeforeAdapterLoad;
+    private object?[] _statusArgsBeforeAdapterLoad = Array.Empty<object?>();
+    private RuntimeStatusSeverity _severityBeforeAdapterLoad;
+
+    public LanHostViewModel(LauncherContext context)
+        : base(context, PageIds.LanSetup, "局域网房间设置")
+    {
+        Host = new HostSettingsViewModel(context);
+        Host.SetUseProxyVisible(false);
+        Rules = new ServerRulesViewModel(context, compact: true);
+        CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy && !_adapterLoading && SelectedAdapter is not null, HandleError);
+        RefreshAdaptersCommand = new AsyncRelayCommand(() => EnsureAdaptersLoadedAsync(force: true), () => !_busy && !_adapterLoading, HandleError);
+        BindFromSettings();
+    }
+
+    public HostSettingsViewModel Host { get; }
+    public ServerRulesViewModel Rules { get; }
+    public AsyncRelayCommand CreateCommand { get; }
+    public AsyncRelayCommand RefreshAdaptersCommand { get; }
+    public Func<string, Task>? NavigateRequested { get; set; }
+    public string Subtitle => T("设置房间参数和局域网网卡后创建局域网对战。");
+    public string AdapterLabel => T("局域网网卡");
+    public string RefreshAdaptersLabel => T("刷新网卡");
+    public string CreateLabel => T("创建局域网对战");
+    public string Hint => T("仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
+    public bool IsAdapterLoading => _adapterLoading;
+    public bool IsBusy => _busy;
+    public IReadOnlyList<LanAdapterChoice> Adapters { get => _adapters; private set => SetProperty(ref _adapters, value); }
+    public int SelectedAdapterIndex
+    {
+        get => _selectedAdapterIndex;
+        set
+        {
+            if (SetProperty(ref _selectedAdapterIndex, value))
+            {
+                OnPropertyChanged(nameof(SelectedAdapter));
+                OnPropertyChanged(nameof(CanCreate));
+                CreateCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public LanAdapterChoice? SelectedAdapter =>
+        _selectedAdapterIndex >= 0 && _selectedAdapterIndex < Adapters.Count ? Adapters[_selectedAdapterIndex] : null;
+    public bool CanCreate => !_busy && !_adapterLoading && SelectedAdapter is not null;
+    public string StatusText => _statusSource.Length == 0 ? string.Empty :
+        _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
+    public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
+
+    public void BindFromSettings()
+    {
+        var profile = Context.RoomProfile;
+        var host = profile.ToHostSettings(Context.ServerSettingsProfile);
+        host.UseProxy = false;
+        Host.Bind(host, false, profile.Level, profile.Mode);
+    }
+
+    public override async void OnActivated()
+    {
+        base.OnActivated();
+        if (Context.LanSession.Current is not null)
+        {
+            if (NavigateRequested is not null)
+                await NavigateRequested(PageIds.LanRoom).ConfigureAwait(true);
+            return;
+        }
+        Rules.OnActivated();
+        if (!_adaptersLoaded)
+            await EnsureAdaptersLoadedAsync(force: false).ConfigureAwait(true);
+    }
+
+    public override void OnDeactivated()
+    {
+        Rules.OnDeactivated();
+        base.OnDeactivated();
+    }
+
+    public override void OnFeatureAccessChanged(bool granted)
+    {
+        if (granted)
+            return;
+        Rules.OnDeactivated();
+        StopLifecyclePolling();
+        if (_directoryHost is not null)
+            StopLanHostBroadcast(null);
+    }
+
+    public override async Task<bool> ConfirmCloseAsync() =>
+        await Rules.ConfirmCloseAsync().ConfigureAwait(true);
+
+    public async Task EnsureAdaptersLoadedAsync(bool force)
+    {
+        if (_adapterLoading || (_adaptersLoaded && !force))
+            return;
+        _adapterLoading = true;
+        _statusBeforeAdapterLoad = _statusSource;
+        _statusArgsBeforeAdapterLoad = _statusArgs;
+        _severityBeforeAdapterLoad = _statusSeverity;
+        SetStatus("正在读取局域网网卡...", RuntimeStatusSeverity.Neutral);
+        RaiseInteractiveState();
+        try
+        {
+            var previous = SelectedAdapter?.Adapter;
+            var discovered = await Task.Run(() => LanNetworkAdapter.Discover()).ConfigureAwait(true);
+            var choices = discovered
+                .Select(adapter => new LanAdapterChoice(adapter, FormatAdapter(adapter)))
+                .ToList();
+            Adapters = choices;
+            var index = -1;
+            if (previous is not null)
+            {
+                index = choices.FindIndex(choice =>
+                    choice.Adapter.InterfaceIndex == previous.InterfaceIndex &&
+                    choice.Adapter.Address.Equals(previous.Address));
+            }
+            SelectedAdapterIndex = index >= 0 ? index : choices.Count > 0 ? 0 : -1;
+            _adaptersLoaded = true;
+            if (choices.Count == 0)
+                SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+            else
+                RestoreStatusBeforeAdapterLoad();
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("LAN adapter discovery failed: " + ex.Message);
+            Adapters = Array.Empty<LanAdapterChoice>();
+            SelectedAdapterIndex = -1;
+            SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+        }
+        finally
+        {
+            _adapterLoading = false;
+            RaiseInteractiveState();
+        }
+    }
+
+    private void RestoreStatusBeforeAdapterLoad()
+    {
+        if (_statusBeforeAdapterLoad is not null)
+        {
+            _statusSource = _statusBeforeAdapterLoad;
+            _statusArgs = _statusArgsBeforeAdapterLoad;
+            _statusSeverity = _severityBeforeAdapterLoad;
+            _statusBeforeAdapterLoad = null;
+            OnPropertyChanged(nameof(StatusText));
+            OnPropertyChanged(nameof(StatusSeverity));
+        }
+    }
+
+    private async Task CreateAsync()
+    {
+        if (_busy)
+            return;
+        var host = Host.Read(out var error);
+        if (error is not null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("局域网对战"), error, UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        var adapter = SelectedAdapter?.Adapter;
+        if (adapter is null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("局域网对战"), T("请选择局域网网卡。"), UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        if (!LanWire.IsValidLabel(host.ServerName))
+        {
+            await Context.Dialogs.ShowMessageAsync(T("局域网对战"),
+                T("服务器名称必须为 1–32 个字符，且不能包含控制字符或首尾空白。"), UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        host.UseProxy = false;
+        if (!Context.RuntimeSupportsLanMode)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("局域网对战"),
+                T("当前 Tonga.dll 不支持 LAN 运行时模式。请使用随启动器分发的 Tonga.dll，或重启游戏后重试。"),
+                UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        if (!await Context.Dialogs.ConfirmAsync(T("局域网对战"),
+                T("将使用当前设置创建房间并开始局域网广播。"), T("创建局域网对战"), T("取消")).ConfigureAwait(true))
+            return;
+        _busy = true;
+        RaiseInteractiveState();
+        try
+        {
+            if (!await Context.Runtime.EnsureRuntimeAsync().ConfigureAwait(true))
+                return;
+            if (NavigateRequested is not null)
+                await NavigateRequested(PageIds.LanSetup).ConfigureAwait(true);
+            if (!Context.IsRconAuthenticated)
+                return;
+            _fallbackHost = host;
+            var directoryHost = default(LanDirectoryHost);
+            var roomId = default(string);
+            var created = false;
+            HostStartResult result;
+            try
+            {
+                result = await Rules.StartHostAsync(host, () =>
+                {
+                    StopLanHostBroadcast(null);
+                    roomId = LanWire.NewRoomId();
+                    directoryHost = new LanDirectoryHost(adapter, host.ServerName,
+                        presenceProvider: () => BuildPresence(host));
+                    _directoryHost = directoryHost;
+                    _activeRoomId = roomId;
+                    _activeAdapter = adapter;
+                    LanRuntimeMode.ArmHost(Context.Paths, roomId, LanWire.GamePort, host.ServerName);
+                    directoryHost.Start();
+                    created = true;
+                    Context.RoomRoster.Clear();
+                }).ConfigureAwait(true);
+            }
+            catch (SocketException ex)
+            {
+                Context.Log.Error("Could not start the LAN broadcast: " + ex.Message);
+                StopLanHostBroadcast(null);
+                SetStatus("无法开始局域网广播，请检查网络设置后重试。", RuntimeStatusSeverity.Error);
+                await Context.Dialogs.ShowMessageAsync(T("局域网对战"),
+                    T("无法开始局域网广播，请检查网络设置后重试。"), UserMessageKind.Error).ConfigureAwait(true);
+                return;
+            }
+            catch (Exception ex)
+            {
+                Context.Log.Error("LAN room creation failed: " + ex.Message);
+                StopLanHostBroadcast(null);
+                SetStatus("创建局域网房间失败。", RuntimeStatusSeverity.Error);
+                await Context.Dialogs.ShowMessageAsync(T("局域网对战"),
+                    T("创建局域网对战失败，请重试。"), UserMessageKind.Error).ConfigureAwait(true);
+                return;
+            }
+            if (!created || _directoryHost is null || _activeRoomId is null || !Context.IsRconAuthenticated)
+            {
+                StopLanHostBroadcast(null);
+                return;
+            }
+            var shareCode = _directoryHost.Room?.ShareCode ?? LanWire.FormatShareCode(adapter.Address, _activeRoomId);
+            Context.LanSession.SetHosting(new LanRoomSnapshot(host, _activeRoomId, shareCode,
+                adapter.DisplayName, adapter.Address.ToString(), LanWire.GamePort),
+                closeRequest: () => StopLanHostBroadcast(null));
+            StartLifecyclePolling();
+            Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}.");
+            SetStatus("局域网房间正在广播。查房码: {0}", RuntimeStatusSeverity.Success, shareCode);
+            if (!result.RulesConfirmed)
+            {
+                await Context.Dialogs.ShowMessageAsync(T("服务器设置"),
+                    T("开图命令已发送，但服务器规则未获完整回读确认。房间可能正在加载，请查看运行时设置。本次操作不能确认规则已生效。"),
+                    UserMessageKind.Warning).ConfigureAwait(true);
+            }
+            if (NavigateRequested is not null)
+                await NavigateRequested(PageIds.LanRoom).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("LAN host flow failed: " + ex.Message);
+            StopLanHostBroadcast(null);
+            SetStatus("创建局域网房间失败。", RuntimeStatusSeverity.Error);
+            await Context.Dialogs.ShowMessageAsync(T("局域网对战"), T("创建局域网对战失败，请重试。"),
+                UserMessageKind.Error).ConfigureAwait(true);
+        }
+        finally
+        {
+            _busy = false;
+            RaiseInteractiveState();
+        }
+    }
+
+    private LanRoomPresence BuildPresence(HostSettings initial)
+    {
+        var settings = Context.LanSession.Current?.Settings ?? initial;
+        var level = Context.RoomRoster.CurrentLevel;
+        if (string.IsNullOrWhiteSpace(level))
+            level = settings.Level;
+        var mode = Context.RoomRoster.CurrentMode;
+        if (string.IsNullOrWhiteSpace(mode))
+            mode = settings.Mode;
+        var max = Math.Clamp(settings.MaxPlayers, 0, 256);
+        var count = Math.Clamp(Context.RoomRoster.Count, 0, Math.Max(0, max));
+        return new LanRoomPresence(level, mode, count, max,
+            ServerRefreshRate.NormalizeHostRefreshRate(settings.TickRate),
+            !string.IsNullOrEmpty(settings.ServerPassword),
+            Context.RoomRoster.LastUpdateUtc is not null,
+            settings.IsSpectator);
+    }
+
+    private bool StopLanHostBroadcast(string? statusSource, params object?[] args)
+    {
+        StopLifecyclePolling();
+        var hadHost = _directoryHost is not null || Context.LanSession.Current is not null;
+        try { _directoryHost?.Dispose(); } catch (Exception ex) { Context.Log.Warn("Could not stop LAN broadcaster: " + ex.Message); }
+        _directoryHost = null;
+        _activeRoomId = null;
+        _activeAdapter = null;
+        _fallbackHost = null;
+        Context.RoomRoster.Clear();
+        Context.LanSession.Clear();
+        try { LanRuntimeMode.Clear(Context.Paths); }
+        catch (Exception ex) { Context.Log.Warn("Could not clear lan-mode.bin: " + ex.Message); }
+        if (statusSource is not null)
+            SetStatus(statusSource, RuntimeStatusSeverity.Warning, args);
+        RaiseInteractiveState();
+        return hadHost;
+    }
+
+    private void StartLifecyclePolling()
+    {
+        StopLifecyclePolling();
+        _lifecycleCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        var token = _lifecycleCts.Token;
+        _ = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
+                {
+                    if (_directoryHost is null)
+                        break;
+                    var running = BfvLocator.FindRunning();
+                    if (running is not null)
+                        continue;
+                    Context.Dispatcher.Post(() =>
+                    {
+                        if (_directoryHost is not null)
+                        {
+                            StopLanHostBroadcast("BFV 已退出，局域网广播已停止。");
+                            Context.Log.Info("BFV exited; the LAN broadcast was stopped.");
+                        }
+                    });
+                    break;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
+    }
+
+    private void StopLifecyclePolling()
+    {
+        try { _lifecycleCts?.Cancel(); } catch { }
+        _lifecycleCts?.Dispose();
+        _lifecycleCts = null;
+    }
+
+    private void RaiseInteractiveState()
+    {
+        OnPropertyChanged(nameof(IsAdapterLoading));
+        OnPropertyChanged(nameof(IsBusy));
+        OnPropertyChanged(nameof(CanCreate));
+        OnPropertyChanged(nameof(SelectedAdapter));
+        CreateCommand.RaiseCanExecuteChanged();
+        RefreshAdaptersCommand.RaiseCanExecuteChanged();
+    }
+
+    private string FormatAdapter(LanNetworkAdapter adapter) =>
+        adapter.IsVirtual ? adapter.DisplayName + " · " + T("虚拟") : adapter.DisplayName;
+
+    private void SetStatus(string source, RuntimeStatusSeverity severity, params object?[] args)
+    {
+        _statusSource = source;
+        _statusArgs = args;
+        _statusSeverity = severity;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusSeverity));
+    }
+
+    protected override void RefreshLocalization()
+    {
+        Host.RefreshLocalization();
+        Rules.RefreshLanguage();
+        var selected = SelectedAdapter?.Adapter;
+        var rebuilt = Adapters.Select(choice => new LanAdapterChoice(choice.Adapter, FormatAdapter(choice.Adapter))).ToList();
+        Adapters = rebuilt;
+        if (selected is not null)
+        {
+            SelectedAdapterIndex = rebuilt.FindIndex(choice =>
+                choice.Adapter.InterfaceIndex == selected.InterfaceIndex &&
+                choice.Adapter.Address.Equals(selected.Address));
+        }
+        RaiseInteractiveState();
+    }
+
+    private void HandleError(Exception ex)
+    {
+        Context.Log.Error("LAN host command failed: " + ex.Message);
+        _ = Context.Dialogs.ShowMessageAsync("Tonga-Pilot", T("操作失败，请稍后重试。"), UserMessageKind.Error);
+    }
+
+    public override void Dispose()
+    {
+        StopLifecyclePolling();
+        if (_directoryHost is not null)
+            StopLanHostBroadcast(null);
+        Rules.Dispose();
+        base.Dispose();
+    }
+}

@@ -1,0 +1,48 @@
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+
+namespace TongaPilot.ViewModels;
+
+public sealed class MainMenuViewModel : LocalizedViewModelBase
+{
+    public MainMenuViewModel(LauncherContext context)
+        : base(context, PageIds.MainMenu, "主菜单")
+    {
+        CreateOnlineCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.OnlineSetup));
+        JoinOnlineCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.OnlineList));
+        CreateLanCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.LanSetup));
+        BrowseLanCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.LanList));
+        BotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior));
+        ConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
+        SettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Settings));
+    }
+
+    public Func<string, Task>? NavigateRequested { get; set; }
+    public AsyncRelayCommand CreateOnlineCommand { get; }
+    public AsyncRelayCommand JoinOnlineCommand { get; }
+    public AsyncRelayCommand CreateLanCommand { get; }
+    public AsyncRelayCommand BrowseLanCommand { get; }
+    public AsyncRelayCommand BotBehaviorCommand { get; }
+    public AsyncRelayCommand ConsoleCommand { get; }
+    public AsyncRelayCommand SettingsCommand { get; }
+
+    public string Subtitle => T("选择对战方式。在线模式使用 TONGA 服务，局域网模式通过本地网络发现房间。");
+    public string CreateOnlineTitle => T("创建在线对战");
+    public string CreateOnlineDescription => T("使用 TONGA 服务创建一间在线房间。");
+    public string JoinOnlineTitle => T("加入在线对战");
+    public string JoinOnlineDescription => T("从 TONGA 公共目录选择并加入在线房间。");
+    public string CreateLanTitle => T("创建局域网对战");
+    public string CreateLanDescription => T("通过局域网广播发布可发现的房间。");
+    public string BrowseLanTitle => T("浏览局域网对战");
+    public string BrowseLanDescription => T("发现并加入同一局域网中的房间。");
+    public string ToolsTitle => T("更多工具");
+    public string BotBehaviorTitle => T("Bot 行为");
+    public string ConsoleTitle => T("控制台");
+    public string SettingsTitle => T("设置与诊断");
+
+    private async Task NavigateAsync(string pageId)
+    {
+        if (NavigateRequested is not null)
+            await NavigateRequested(pageId);
+    }
+}

@@ -1,15 +1,14 @@
-using System;
 using System.Diagnostics;
 using System.IO;
-using System.Windows.Forms;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot;
 
 /// <summary>
-/// Headless helper mode started from the staged update executable. It waits
-/// for the currently running launcher to exit, applies the verified package,
-/// records the result and starts the installed launcher again.
+/// Headless helper mode dispatched before WinUI/WinRT initialization. The
+/// staged launcher executable runs this path so replacing the installed UI
+/// payload can never depend on creating a WinUI window.
 /// </summary>
 internal static class LauncherUpdateApplyHost
 {
@@ -28,7 +27,6 @@ internal static class LauncherUpdateApplyHost
             planPath = value;
             return true;
         }
-
         return false;
     }
 
@@ -120,12 +118,9 @@ internal static class LauncherUpdateApplyHost
             log.Error("Could not restart the installed launcher: " + ex.Message);
             try
             {
-                ApplicationConfiguration.Initialize();
-                UiMessageBox.Show(
-                    Loc.T("更新已处理，但无法自动重新启动启动器。请手动运行 TongaPilotLauncher.exe。"),
-                    Loc.T("Tonga-Pilot 更新"),
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
+                NativeMessageBox.ShowWarning(
+                    LauncherLocalization.T("Tonga-Pilot 更新"),
+                    LauncherLocalization.T("更新已处理，但无法自动重新启动启动器。请手动运行 TongaPilotLauncher.exe。"));
             }
             catch
             {

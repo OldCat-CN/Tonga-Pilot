@@ -1,0 +1,216 @@
+using TongaPilot.Core;
+
+namespace TongaPilot.Application.Presentation;
+
+public static class MapCatalog
+{
+    public static string DisplayName(string? levelPath)
+    {
+        if (string.IsNullOrWhiteSpace(levelPath))
+            return string.Empty;
+        var definition = BattlefieldMapCatalog.FindForDisplay(levelPath);
+        if (definition is not null)
+            return LauncherLocalization.T(definition.ChineseName);
+        return LastSegment(levelPath);
+    }
+
+    public static string ModeDisplayName(string? modeId)
+    {
+        if (string.IsNullOrWhiteSpace(modeId))
+            return string.Empty;
+        var name = BattlefieldModeCatalog.DisplayName(modeId);
+        return name.Length == 0 ? modeId : LauncherLocalization.T(name);
+    }
+
+    public static string LastSegment(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? string.Empty : value.TrimEnd('/').Split('/')[^1];
+
+    public static string ThumbnailAssetName(string? levelPath)
+    {
+        if (string.IsNullOrWhiteSpace(levelPath))
+            return string.Empty;
+        var definition = BattlefieldMapCatalog.FindForDisplay(levelPath);
+        var id = definition?.InternalId ?? LastSegment(levelPath);
+        return id + ".jpg";
+    }
+}
+
+public static class ServerRegionCatalog
+{
+    private static readonly Dictionary<string, string> SourceByRegion = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["OC"] = "大洋洲",
+        ["Oceania"] = "大洋洲",
+        ["Asia"] = "亚洲",
+        ["AS"] = "亚洲",
+        ["EU"] = "欧洲",
+        ["Europe"] = "欧洲",
+        ["NA"] = "北美洲",
+        ["North America"] = "北美洲",
+        ["SA"] = "南美洲",
+        ["South America"] = "南美洲",
+        ["AF"] = "非洲",
+        ["Africa"] = "非洲",
+        ["ME"] = "中东",
+        ["Middle East"] = "中东"
+    };
+
+    public static string ServerLocation(ServerInfo server) =>
+        string.IsNullOrWhiteSpace(server.Region) ? server.Country : server.Region;
+
+    public static string DisplaySource(string region)
+    {
+        if (string.IsNullOrWhiteSpace(region))
+            return string.Empty;
+        var value = region.Trim();
+        return SourceByRegion.TryGetValue(value, out var source) ? source : value;
+    }
+
+    public static string DisplayName(string region)
+    {
+        var source = DisplaySource(region);
+        return source.Length == 0 ? string.Empty : LauncherLocalization.T(source);
+    }
+}
+
+public enum ServerBadgeTone
+{
+    Accent,
+    Success,
+    Warning,
+    Danger,
+    Muted
+}
+
+public sealed record ServerBadge(string Text, ServerBadgeTone Tone);
+
+public static class ServerLatencyPresentation
+{
+    public const string Missing = "—";
+
+    public static (string Text, ServerBadgeTone Tone) Format(int? milliseconds)
+    {
+        if (milliseconds is not int value)
+            return (Missing, ServerBadgeTone.Muted);
+        var tone = value < 50
+            ? ServerBadgeTone.Success
+            : value <= 100 ? ServerBadgeTone.Warning : ServerBadgeTone.Danger;
+        return (LauncherLocalization.F("{0} ms", value), tone);
+    }
+}
+
+public static class ServerRowPresentation
+{
+    public static string Title(ServerInfo server) =>
+        string.IsNullOrWhiteSpace(server.Name) ? $"#{server.Id}" : server.Name;
+
+    public static string Subtitle(ServerInfo server)
+    {
+        var location = ServerRegionCatalog.DisplayName(ServerRegionCatalog.ServerLocation(server));
+        return location.Length == 0 ? $"#{server.Id}" : LauncherLocalization.F("地区: {0} · #{1}", location, server.Id);
+    }
+
+    public static IReadOnlyList<ServerBadge> Badges(ServerInfo server)
+    {
+        var badges = new List<ServerBadge>();
+        var full = server.MaxPlayers > 0 && server.CurrentPlayers >= server.MaxPlayers;
+        badges.Add(full
+            ? new ServerBadge(LauncherLocalization.T("已满"), ServerBadgeTone.Warning)
+            : new ServerBadge(LauncherLocalization.T("可加入"), ServerBadgeTone.Success));
+        if (server.Password)
+            badges.Add(new ServerBadge(LauncherLocalization.T("密码"), ServerBadgeTone.Warning));
+        if (server.IsModded)
+            badges.Add(new ServerBadge(LauncherLocalization.T("Mod"), ServerBadgeTone.Muted));
+        if (server.NeedSameMods)
+            badges.Add(new ServerBadge(LauncherLocalization.T("需相同Mod"), ServerBadgeTone.Warning));
+        if (server.AllowMoreMods)
+            badges.Add(new ServerBadge(LauncherLocalization.T("允许更多Mod"), ServerBadgeTone.Muted));
+        if (server.IsProxied)
+            badges.Add(new ServerBadge(LauncherLocalization.T("代理"), ServerBadgeTone.Accent));
+        return badges;
+    }
+
+    public static string PlayersPrimary(ServerInfo server) =>
+        $"{server.CurrentPlayers}/{server.MaxPlayers}";
+
+    public static string PlayersSecondary(ServerInfo server) =>
+        LauncherLocalization.F("Bot {0} · 旁观 {1}", server.BotCount, server.CurrentSpectators);
+
+    public static string ModeLine(ServerInfo server)
+    {
+        var mode = MapCatalog.ModeDisplayName(server.GameMode);
+        var hz = ServerRefreshRate.GetDisplayHertz(server.TickRate);
+        return hz is int value && mode.Length > 0
+            ? $"{mode} · {value} Hz"
+            : mode.Length > 0 ? mode : server.GameMode;
+    }
+}
+
+public static class MapFactions
+{
+    public static string FactionName(string? levelPath, int teamId)
+    {
+        var definition = BattlefieldMapCatalog.FindForDisplay(levelPath);
+        var (first, second) = definition?.Teams switch
+        {
+            BattlefieldTeams.UnitedStatesJapan => ("美军", "日军"),
+            BattlefieldTeams.UnitedStatesGermany => ("美军", "德军"),
+            BattlefieldTeams.UnitedKingdomGermany => ("英军", "德军"),
+            _ => ("同盟国", "轴心国")
+        };
+        return teamId switch
+        {
+            1 => LauncherLocalization.T(first),
+            2 => LauncherLocalization.T(second),
+            _ => LauncherLocalization.T("未知")
+        };
+    }
+}
+
+public sealed record MapChoice(string? Value, string Display)
+{
+    public override string ToString() => Display;
+}
+
+public static class MapChoices
+{
+    public static IReadOnlyList<MapChoice> Groups()
+    {
+        var result = new List<MapChoice>();
+        for (var i = 0; i < BattlefieldModeCatalog.Groups.Count; i++)
+        {
+            var group = BattlefieldModeCatalog.Groups[i];
+            result.Add(new MapChoice(i.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                LauncherLocalization.T(group.ChineseName)));
+        }
+        return result;
+    }
+
+    public static IReadOnlyList<MapChoice> ModesForGroup(int groupIndex)
+    {
+        if (groupIndex < 0 || groupIndex >= BattlefieldModeCatalog.Groups.Count)
+            return Array.Empty<MapChoice>();
+        return BattlefieldModeCatalog.Groups[groupIndex].Modes
+            .Select(mode => new MapChoice(mode.ModeId, ModeLabel(mode)))
+            .ToList();
+    }
+
+    public static IReadOnlyList<MapChoice> MapsForMode(string? modeId) =>
+        BattlefieldModeCatalog.MapsForMode(modeId)
+            .Select(map => new MapChoice(map.LevelPath, LauncherLocalization.T(map.ChineseName)))
+            .ToList();
+
+    public static int GroupIndexForMode(string? modeId)
+    {
+        for (var i = 0; i < BattlefieldModeCatalog.Groups.Count; i++)
+        {
+            if (BattlefieldModeCatalog.Groups[i].Modes.Any(mode =>
+                    string.Equals(mode.ModeId, modeId, StringComparison.OrdinalIgnoreCase)))
+                return i;
+        }
+        return 0;
+    }
+
+    private static string ModeLabel(BattlefieldModeDefinition mode) =>
+        LauncherLocalization.T(mode.ChineseName);
+}

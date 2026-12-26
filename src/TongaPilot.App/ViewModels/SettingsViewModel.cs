@@ -1,0 +1,724 @@
+using System.ComponentModel;
+using System.IO;
+using System.Security.Cryptography;
+using System.Text;
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Services;
+using TongaPilot.Core;
+
+namespace TongaPilot.ViewModels;
+
+public sealed class SettingsViewModel : LocalizedViewModelBase
+{
+    private string _bfvPath;
+    private string _tongaDllPath;
+    private string _botPluginRepositoryUrl;
+    private string _launcherUpdateRepositoryUrl;
+    private bool _autoCheckLauncherUpdates;
+    private string _controlHost;
+    private double _controlPort;
+    private double _rconAuthTimeoutSeconds;
+    private string _rconPassword;
+    private bool _showRconPassword;
+    private string _botRepositoryError = string.Empty;
+    private string _launcherUpdateRepositoryError = string.Empty;
+    private string _dllHashText = string.Empty;
+    private string _dllSourceText = string.Empty;
+    private string _statusMessage = string.Empty;
+    private RuntimeStatusSeverity _statusSeverity;
+    private bool _dllExplicit;
+    private int _hashVersion;
+    private bool _loading;
+
+    public SettingsViewModel(LauncherContext context)
+        : base(context, PageIds.Settings, "设置与诊断", isFeaturePage: false)
+    {
+        _bfvPath = context.Settings.BfvPath;
+        _tongaDllPath = context.Settings.TongaDllPath;
+        _dllExplicit = context.Settings.TongaDllPathExplicit;
+        _botPluginRepositoryUrl = context.Settings.BotPluginRepositoryUrl;
+        _launcherUpdateRepositoryUrl = context.Settings.LauncherUpdateRepositoryUrl;
+        _autoCheckLauncherUpdates = context.Settings.AutoCheckLauncherUpdates;
+        _controlHost = string.IsNullOrWhiteSpace(context.Settings.ControlHost) ? "127.0.0.1" : context.Settings.ControlHost;
+        _controlPort = context.Settings.ControlPort;
+        _rconAuthTimeoutSeconds = Math.Clamp(context.Settings.RconAuthTimeoutSeconds,
+            LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds);
+        _rconPassword = context.Config.RconPassword;
+        _showRconPassword = false;
+
+        SaveSettingsCommand = new AsyncRelayCommand(SaveSettingsAsync, () => !_loading, HandleCommandError);
+        AutoFindBfvCommand = new AsyncRelayCommand(AutoFindBfvAsync, () => !_loading, HandleCommandError);
+        BrowseBfvCommand = new AsyncRelayCommand(BrowseBfvAsync, () => !_loading, HandleCommandError);
+        UseDefaultDllCommand = new RelayCommand(UseDefaultDll, () => !_loading);
+        BrowseDllCommand = new AsyncRelayCommand(BrowseDllAsync, () => !_loading, HandleCommandError);
+        RefreshDllHashCommand = new AsyncRelayCommand(RefreshDllHashAsync, () => !_loading, HandleCommandError);
+        ApplyRconPasswordCommand = new AsyncRelayCommand(ApplyRconPasswordAsync, () => !_loading, HandleCommandError);
+        ReloadConfigCommand = new AsyncRelayCommand(ReloadConfigAsync, () => !_loading, HandleCommandError);
+        ImportLegacyCommand = new AsyncRelayCommand(ImportLegacyHostDefaultsAsync, () => !_loading, HandleCommandError);
+        CopyDiagnosticsCommand = new AsyncRelayCommand(CopyDiagnosticsAsync, () => !_loading, HandleCommandError);
+        OpenDataDirectoryCommand = new AsyncRelayCommand(OpenDataDirectoryAsync, () => !_loading, HandleCommandError);
+        OpenLauncherDirectoryCommand = new AsyncRelayCommand(OpenLauncherDirectoryAsync, () => !_loading, HandleCommandError);
+        OpenLauncherLogCommand = new AsyncRelayCommand(OpenLauncherLogAsync, () => !_loading, HandleCommandError);
+        ShowProtocolHelpCommand = new AsyncRelayCommand(ShowProtocolHelpAsync, () => !_loading, HandleCommandError);
+        DisconnectCommand = new AsyncRelayCommand(DisconnectAsync, () => Context.IsRconAuthenticated && !_loading, HandleCommandError);
+        ResetBotRepositoryCommand = new RelayCommand(() => BotPluginRepositoryUrl = BotPluginRepository.DefaultUrl,
+            () => !_loading);
+        ResetLauncherUpdateRepositoryCommand = new RelayCommand(() =>
+            LauncherUpdateRepositoryUrl = LauncherUpdateRepository.DefaultUrl, () => !_loading);
+
+        Context.Runtime.AccessChanged += OnAccessChanged;
+        Context.Runtime.StatusChanged += OnRuntimeStatusChanged;
+        _ = RefreshDllHashAsync();
+    }
+
+    public AsyncRelayCommand SaveSettingsCommand { get; }
+    public AsyncRelayCommand AutoFindBfvCommand { get; }
+    public AsyncRelayCommand BrowseBfvCommand { get; }
+    public RelayCommand UseDefaultDllCommand { get; }
+    public AsyncRelayCommand BrowseDllCommand { get; }
+    public AsyncRelayCommand RefreshDllHashCommand { get; }
+    public AsyncRelayCommand ApplyRconPasswordCommand { get; }
+    public AsyncRelayCommand ReloadConfigCommand { get; }
+    public AsyncRelayCommand ImportLegacyCommand { get; }
+    public AsyncRelayCommand CopyDiagnosticsCommand { get; }
+    public AsyncRelayCommand OpenDataDirectoryCommand { get; }
+    public AsyncRelayCommand OpenLauncherDirectoryCommand { get; }
+    public AsyncRelayCommand OpenLauncherLogCommand { get; }
+    public AsyncRelayCommand ShowProtocolHelpCommand { get; }
+    public AsyncRelayCommand DisconnectCommand { get; }
+    public RelayCommand ResetBotRepositoryCommand { get; }
+    public RelayCommand ResetLauncherUpdateRepositoryCommand { get; }
+
+    // Wired by the shell to the bot/update services.
+    public Func<bool>? IsBotOperationRunning { get; set; }
+    public Func<bool>? IsLauncherUpdateOperationRunning { get; set; }
+    public Func<Task>? OnBotRepositoryChangedAsync { get; set; }
+    public Func<Task>? OnLauncherUpdateRepositoryChangedAsync { get; set; }
+    public Func<Task>? OnAutoCheckEnabledAsync { get; set; }
+    public Func<Task>? OnBotLocalRefreshAsync { get; set; }
+
+    public string BfvPath
+    {
+        get => _bfvPath;
+        set => SetProperty(ref _bfvPath, value ?? string.Empty);
+    }
+
+    public string TongaDllPath
+    {
+        get => _tongaDllPath;
+        set => SetProperty(ref _tongaDllPath, value ?? string.Empty);
+    }
+
+    public string BotPluginRepositoryUrl
+    {
+        get => _botPluginRepositoryUrl;
+        set
+        {
+            if (SetProperty(ref _botPluginRepositoryUrl, value ?? string.Empty))
+                BotRepositoryError = string.Empty;
+        }
+    }
+
+    public string LauncherUpdateRepositoryUrl
+    {
+        get => _launcherUpdateRepositoryUrl;
+        set
+        {
+            if (SetProperty(ref _launcherUpdateRepositoryUrl, value ?? string.Empty))
+                LauncherUpdateRepositoryError = string.Empty;
+        }
+    }
+
+    public bool AutoCheckLauncherUpdates
+    {
+        get => _autoCheckLauncherUpdates;
+        set => SetProperty(ref _autoCheckLauncherUpdates, value);
+    }
+
+    public string ControlHost
+    {
+        get => _controlHost;
+        set => SetProperty(ref _controlHost, value ?? string.Empty);
+    }
+
+    public double ControlPort
+    {
+        get => _controlPort;
+        set => SetProperty(ref _controlPort, double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value), 0, 65535));
+    }
+
+    public double RconAuthTimeoutSeconds
+    {
+        get => _rconAuthTimeoutSeconds;
+        set => SetProperty(ref _rconAuthTimeoutSeconds,
+            double.IsNaN(value) ? 10 : Math.Clamp(Math.Round(value),
+                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds));
+    }
+
+    public string RconPassword
+    {
+        get => _rconPassword;
+        set => SetProperty(ref _rconPassword, value ?? string.Empty);
+    }
+
+    public bool ShowRconPassword
+    {
+        get => _showRconPassword;
+        set => SetProperty(ref _showRconPassword, value);
+    }
+
+    public string BotRepositoryError
+    {
+        get => _botRepositoryError;
+        private set
+        {
+            if (SetProperty(ref _botRepositoryError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasBotRepositoryError));
+        }
+    }
+
+    public bool HasBotRepositoryError => !string.IsNullOrEmpty(_botRepositoryError);
+
+    public string LauncherUpdateRepositoryError
+    {
+        get => _launcherUpdateRepositoryError;
+        private set
+        {
+            if (SetProperty(ref _launcherUpdateRepositoryError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasLauncherUpdateRepositoryError));
+        }
+    }
+
+    public bool HasLauncherUpdateRepositoryError => !string.IsNullOrEmpty(_launcherUpdateRepositoryError);
+
+    public string DllHashText
+    {
+        get => _dllHashText;
+        private set => SetProperty(ref _dllHashText, value ?? string.Empty);
+    }
+
+    public string DllSourceText
+    {
+        get => _dllSourceText;
+        private set => SetProperty(ref _dllSourceText, value ?? string.Empty);
+    }
+
+    public string StatusMessage
+    {
+        get => _statusMessage;
+        private set
+        {
+            if (SetProperty(ref _statusMessage, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasStatusMessage));
+        }
+    }
+
+    public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
+    public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
+    public bool CanDisconnect => Context.IsRconAuthenticated;
+    public string ConfigPath => Context.Paths.ConfigPath;
+    public string LauncherSettingsPath => Context.Paths.LauncherSettingsPath;
+    public string LauncherLogPath => Context.Paths.LauncherLogPath;
+    public string RoomProfilePath => Context.Paths.RoomProfilePath;
+    public string ServerSettingsProfilePath => Context.Paths.ServerSettingsProfilePath;
+    public string DataDirectory => Context.Paths.LauncherDataDirectory;
+    public string SelectedDllSource => DescribeDllSource(ResolveDisplayedDllPath());
+    public string PageSubtitle => T("配置启动器行为、游戏路径、连接参数与诊断信息。");
+    public string SectionLaunchUpdate => T("启动器更新");
+    public string UpdateRepositoryLabel => T("更新仓库");
+    public string RestoreDefaultLabel => T("恢复默认");
+    public string UpdateRepositoryHint => T("仅支持 GitHub 正式 Release；更新包含可执行文件，请只使用可信仓库。");
+    public string AutoCheckLabel => T("启动时自动检查更新");
+    public string SectionEnvironment => T("环境与连接");
+    public string BfvPathLabel => T("bfv.exe 路径");
+    public string AutoFindLabel => T("自动查找");
+    public string BrowseLabel => T("浏览...");
+    public string DllPathLabel => T("Tonga.dll 路径");
+    public string UseDefaultLabel => T("使用默认版本");
+    public string BotRepositoryLabel => T("人机仓库");
+    public string BotRepositoryHint => T("仅支持 GitHub 或 CNB 上的 Tonga-Bots 仓库。");
+    public string ControlHostLabel => T("控制主机");
+    public string ControlPortLabel => T("端口（0=自动）");
+    public string RconTimeoutLabel => T("RCON 认证超时（秒）");
+    public string RconPasswordLabel => T("RCON 密码");
+    public string ShowPasswordLabel => T("显示密码");
+    public string ApplyRconPasswordLabel => T("保存 RCON 密码");
+    public string ConfigPathLabel => T("TONGA 配置");
+    public string LauncherSettingsPathLabel => T("启动器设置");
+    public string LauncherLogPathLabel => T("启动器日志");
+    public string RoomProfilePathLabel => T("房间默认值");
+    public string ServerSettingsProfilePathLabel => T("服务器规则");
+    public string SectionOperations => T("操作");
+    public string DisconnectLabel => T("断开 RCON");
+    public string ImportLegacyLabel => T("导入 Tonga.cfg 主机默认值");
+    public string ReloadConfigLabel => T("重新加载 Tonga.cfg");
+    public string SaveSettingsLabel => T("保存启动器设置");
+    public string CopyDiagnosticsLabel => T("复制诊断信息");
+    public string OpenDataLabel => T("打开 TONGA 数据目录");
+    public string OpenLauncherDirectoryLabel => T("打开启动器目录");
+    public string OpenLogLabel => T("打开启动器日志");
+    public string ProtocolHelpLabel => T("协议与边界说明...");
+
+    public void ReloadFromContext()
+    {
+        _loading = true;
+        try
+        {
+            BfvPath = Context.Settings.BfvPath;
+            TongaDllPath = Context.Settings.TongaDllPath;
+            _dllExplicit = Context.Settings.TongaDllPathExplicit;
+            BotPluginRepositoryUrl = Context.Settings.BotPluginRepositoryUrl;
+            LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
+            AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
+            ControlHost = string.IsNullOrWhiteSpace(Context.Settings.ControlHost) ? "127.0.0.1" : Context.Settings.ControlHost;
+            ControlPort = Context.Settings.ControlPort;
+            RconAuthTimeoutSeconds = Context.Settings.RconAuthTimeoutSeconds;
+            RconPassword = Context.Config.RconPassword;
+        }
+        finally
+        {
+            _loading = false;
+        }
+        _ = RefreshDllHashAsync();
+    }
+
+    private void OnAccessChanged(object? sender, RuntimeAccessChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(CanDisconnect));
+        DisconnectCommand.RaiseCanExecuteChanged();
+    }
+
+    private void OnRuntimeStatusChanged(object? sender, EventArgs e) =>
+        OnPropertyChanged(nameof(CanDisconnect));
+
+    private async Task RefreshDllHashAsync()
+    {
+        var version = Interlocked.Increment(ref _hashVersion);
+        var path = ResolveDisplayedDllPath();
+        DllSourceText = DescribeDllSource(path);
+        if (string.IsNullOrWhiteSpace(path))
+        {
+            DllHashText = T("文件不存在");
+            return;
+        }
+        try
+        {
+            var hash = await Task.Run(() => ComputeSha256(path)).ConfigureAwait(true);
+            if (version != _hashVersion)
+                return;
+            DllHashText = hash is null ? T("文件不存在") : "SHA-256: " + hash;
+        }
+        catch (Exception ex)
+        {
+            if (version != _hashVersion)
+                return;
+            DllHashText = F("无法读取文件 ({0})", ex.Message);
+        }
+    }
+
+    private string ResolveDisplayedDllPath()
+    {
+        var trimmed = TongaDllPath.Trim();
+        var resolved = Context.Paths.FindConfiguredRuntimeDll(trimmed, _dllExplicit);
+        return resolved ?? (trimmed.Length > 0 ? trimmed : string.Empty);
+    }
+
+    private string DescribeDllSource(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path))
+            return string.Empty;
+        if (SamePath(path, Context.Paths.LauncherRuntimeDllPath))
+            return T("来源: 启动器目录");
+        if (SamePath(path, Context.Paths.InstalledRuntimeDllPath))
+            return T("来源: TONGA 数据目录");
+        return T("来源: 自定义路径");
+    }
+
+    private static bool SamePath(string left, string right) =>
+        string.Equals(Path.GetFullPath(left), Path.GetFullPath(right), StringComparison.OrdinalIgnoreCase);
+
+    private static string? ComputeSha256(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(SHA256.HashData(stream));
+    }
+
+    private async Task AutoFindBfvAsync()
+    {
+        try
+        {
+            var found = await Task.Run(() => BfvLocator.FindInstalled()).ConfigureAwait(true);
+            if (found is null)
+            {
+                await Context.Dialogs.ShowMessageAsync(T("自动查找 BFV"), T("未找到 BFV 安装目录。"), UserMessageKind.Information).ConfigureAwait(true);
+                return;
+            }
+            BfvPath = found;
+            Context.Settings.BfvPath = found;
+            Context.Log.Info("BFV path found automatically: " + found);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Automatic BFV discovery failed: " + ex.Message);
+        }
+    }
+
+    private async Task BrowseBfvAsync()
+    {
+        var picked = await Context.Dialogs.PickFileAsync(T("选择 bfv.exe"), "bfv.exe", ".exe", BfvPath).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(picked))
+            return;
+        var normalized = BfvLocator.NormalizeGamePath(picked);
+        if (normalized is null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("BFV 路径"), T("选择的文件不是 bfv.exe，请重新选择。"), UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        BfvPath = normalized;
+        Context.Settings.BfvPath = normalized;
+        Context.Log.Info("BFV path set by user: " + normalized);
+    }
+
+    private void UseDefaultDll()
+    {
+        var path = Context.Paths.FindRuntimeDll() ?? string.Empty;
+        _dllExplicit = false;
+        TongaDllPath = path;
+        Context.Settings.TongaDllPath = path;
+        Context.Settings.TongaDllPathExplicit = false;
+        Context.Log.Info("Tonga.dll path reset to the default location.");
+        _ = RefreshDllHashAsync();
+    }
+
+    private async Task BrowseDllAsync()
+    {
+        var picked = await Context.Dialogs.PickFileAsync(T("选择 Tonga.dll"), "Tonga.dll", ".dll", TongaDllPath).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(picked))
+            return;
+        if (!File.Exists(picked))
+            return;
+        TongaDllPath = picked;
+        _dllExplicit = true;
+        Context.Settings.TongaDllPath = picked;
+        Context.Settings.TongaDllPathExplicit = true;
+        Context.Log.Info("Tonga.dll path set by user.");
+        await RefreshDllHashAsync().ConfigureAwait(true);
+    }
+
+    private async Task SaveSettingsAsync()
+    {
+        BotRepositoryError = string.Empty;
+        LauncherUpdateRepositoryError = string.Empty;
+        if (!BotPluginRepository.TryParse(BotPluginRepositoryUrl, out var botRepository) || botRepository is null)
+        {
+            BotRepositoryError = T("请输入有效的 GitHub 或 CNB 仓库地址");
+            return;
+        }
+        if (!LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var updateRepository) || updateRepository is null)
+        {
+            LauncherUpdateRepositoryError = T("请输入有效的 GitHub 仓库地址");
+            return;
+        }
+
+        var previousBot = BotPluginRepository.Resolve(Context.Settings.BotPluginRepositoryUrl);
+        var botChanged = !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase);
+        if (botChanged && IsBotOperationRunning?.Invoke() == true)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("人机仓库"),
+                T("人机插件操作进行中，请完成后再更换仓库。"), UserMessageKind.Information).ConfigureAwait(true);
+            return;
+        }
+        var previousUpdate = LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl);
+        var updateChanged = !string.Equals(previousUpdate.Url, updateRepository.Url, StringComparison.OrdinalIgnoreCase);
+        if (updateChanged && IsLauncherUpdateOperationRunning?.Invoke() == true)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("更新仓库"),
+                T("启动器更新操作进行中，请完成后再更换更新仓库。"), UserMessageKind.Information).ConfigureAwait(true);
+            return;
+        }
+
+        try
+        {
+            var previousAutoCheck = Context.Settings.AutoCheckLauncherUpdates;
+            var settings = Context.Settings;
+            settings.BfvPath = BfvPath.Trim();
+            settings.TongaDllPath = TongaDllPath.Trim();
+            settings.TongaDllPathExplicit = _dllExplicit;
+            settings.BotPluginRepositoryUrl = botRepository.Url;
+            settings.LauncherUpdateRepositoryUrl = updateRepository.Url;
+            settings.AutoCheckLauncherUpdates = AutoCheckLauncherUpdates;
+            settings.ControlHost = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
+            settings.ControlPort = (int)Math.Round(ControlPort);
+            settings.RconAuthTimeoutSeconds = (int)Math.Round(RconAuthTimeoutSeconds);
+            Context.SaveSettings();
+            BotPluginRepositoryUrl = botRepository.Url;
+            LauncherUpdateRepositoryUrl = updateRepository.Url;
+            ControlHost = settings.ControlHost;
+            StatusMessage = T("设置已保存。");
+            _statusSeverity = RuntimeStatusSeverity.Success;
+            OnPropertyChanged(nameof(StatusSeverity));
+            Context.Log.Info("Launcher settings saved.");
+            _ = RefreshDllHashAsync();
+
+            if (botChanged)
+            {
+                if (OnBotRepositoryChangedAsync is not null)
+                    await OnBotRepositoryChangedAsync().ConfigureAwait(true);
+            }
+            else if (OnBotLocalRefreshAsync is not null)
+            {
+                await OnBotLocalRefreshAsync().ConfigureAwait(true);
+            }
+            if (updateChanged)
+            {
+                if (OnLauncherUpdateRepositoryChangedAsync is not null)
+                    await OnLauncherUpdateRepositoryChangedAsync().ConfigureAwait(true);
+            }
+            else if (AutoCheckLauncherUpdates && !previousAutoCheck && OnAutoCheckEnabledAsync is not null)
+            {
+                await OnAutoCheckEnabledAsync().ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not save launcher settings: " + ex.Message);
+            StatusMessage = T("无法保存设置，请检查文件权限后重试。");
+            _statusSeverity = RuntimeStatusSeverity.Error;
+            OnPropertyChanged(nameof(StatusSeverity));
+        }
+    }
+
+    private async Task ApplyRconPasswordAsync()
+    {
+        var newPassword = RconPassword;
+        if (string.IsNullOrEmpty(newPassword))
+        {
+            if (!await Context.Dialogs.ConfirmAsync(T("RCON 密码"),
+                    T("当前密码为空，生成新密码并保存？"), T("生成并保存"), T("取消")).ConfigureAwait(true))
+                return;
+            var config = Context.Config.Clone();
+            config.RconPassword = string.Empty;
+            newPassword = config.EnsureRconPassword();
+            RconPassword = newPassword;
+        }
+        if (string.Equals(newPassword, Context.Config.RconPassword, StringComparison.Ordinal))
+        {
+            Context.Log.Info("RCON password unchanged.");
+            return;
+        }
+        if (!await Context.Dialogs.ConfirmAsync(T("保存 RCON 密码"), T("重启游戏后生效。"),
+                T("保存"), T("取消"), dangerous: true).ConfigureAwait(true))
+            return;
+        try
+        {
+            Context.Config.RconPassword = newPassword;
+            TongaConfigStore.Save(Context.Config, Context.Paths);
+            Context.Log.Info("RCON password written to Tonga.cfg (value hidden).");
+            StatusMessage = T("RCON 密码已保存，重启游戏后生效。");
+            _statusSeverity = RuntimeStatusSeverity.Success;
+            OnPropertyChanged(nameof(StatusSeverity));
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Could not save RCON password: " + ex.Message);
+            await Context.Dialogs.ShowMessageAsync(T("保存 RCON 密码"),
+                T("无法保存配置，请检查文件权限后重试。"), UserMessageKind.Error).ConfigureAwait(true);
+        }
+    }
+
+    private async Task ReloadConfigAsync()
+    {
+        try
+        {
+            var config = TongaConfig.Load(Context.Paths);
+            Context.ReplaceConfig(config);
+            RconPassword = config.RconPassword;
+            Context.Log.Info("Tonga.cfg reloaded.");
+            StatusMessage = T("已重新加载 Tonga.cfg。");
+            _statusSeverity = RuntimeStatusSeverity.Success;
+            OnPropertyChanged(nameof(StatusSeverity));
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Could not reload Tonga.cfg: " + ex.Message);
+            await Context.Dialogs.ShowMessageAsync(T("TONGA 配置"),
+                T("重新加载配置失败，请重试。"), UserMessageKind.Error).ConfigureAwait(true);
+        }
+    }
+
+    private async Task ImportLegacyHostDefaultsAsync()
+    {
+        if (!File.Exists(Context.Paths.ConfigPath))
+        {
+            await Context.Dialogs.ShowMessageAsync(T("导入旧版主机默认值"), T("未找到 Tonga.cfg。"),
+                UserMessageKind.Information).ConfigureAwait(true);
+            return;
+        }
+        if (!await Context.Dialogs.ConfirmAsync(T("导入旧版主机默认值"),
+                T("将从 Tonga.cfg 导入服务器名称、人数、刷新率、兵力值、回合时间和准备阶段等非密码字段到启动器配置；不会修改 Tonga.cfg，也不会导入加入密码或 RCON 密码。继续？"),
+                T("导入"), T("取消")).ConfigureAwait(true))
+            return;
+        try
+        {
+            var legacy = TongaConfig.Load(Context.Paths);
+            var imported = LegacyTongaHostImport.ReadNonSecretHostDefaults(legacy);
+            var room = Context.RoomProfile.Clone();
+            room.ServerName = imported.ServerName;
+            room.MaxPlayers = imported.MaxPlayers;
+            room.TickRate = imported.TickRate;
+            room.DisablePreRound = imported.DisablePreRound;
+            room.IsSpectator = imported.IsSpectator;
+            var rules = Context.ServerSettingsProfile.Clone();
+            rules.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], imported.TicketCountScale);
+            rules.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], imported.RoundTimeLimit);
+            if (File.Exists(Context.Paths.RoomProfilePath))
+                File.Copy(Context.Paths.RoomProfilePath, Context.Paths.RoomProfilePath + ".bak", overwrite: true);
+            if (File.Exists(Context.Paths.ServerSettingsProfilePath))
+                File.Copy(Context.Paths.ServerSettingsProfilePath, Context.Paths.ServerSettingsProfilePath + ".bak", overwrite: true);
+            Context.SaveRoomProfile(room);
+            Context.SaveServerSettingsProfile(rules);
+            Context.Log.Info("Imported non-secret host defaults from Tonga.cfg (passwords not imported).");
+            await Context.Dialogs.ShowMessageAsync(T("导入旧版主机默认值"),
+                T("已导入 Tonga.cfg 的非密码主机默认值；不会导入密码。"), UserMessageKind.Information).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Could not import Tonga.cfg host defaults: " + ex.Message);
+            await Context.Dialogs.ShowMessageAsync(T("导入旧版主机默认值"),
+                T("无法读取 Tonga.cfg，请检查文件后重试。"), UserMessageKind.Error).ConfigureAwait(true);
+        }
+    }
+
+    private async Task CopyDiagnosticsAsync()
+    {
+        try
+        {
+            var running = BfvLocator.FindRunning();
+            var dllPath = ResolveDisplayedDllPath();
+            string sha;
+            try { sha = string.IsNullOrEmpty(dllPath) || !File.Exists(dllPath) ? "not found" : ComputeSha256(dllPath) ?? ""; }
+            catch { sha = "unreadable"; }
+            var sb = new StringBuilder();
+            sb.AppendLine("Tonga-Pilot (independent rewrite) " + Context.Version.Number);
+            sb.AppendLine("Time: " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("OS: " + Environment.OSVersion);
+            sb.AppendLine("64-bit process: " + Environment.Is64BitProcess);
+            sb.AppendLine("Tonga.cfg: " + Context.Paths.ConfigPath);
+            sb.AppendLine("Launcher settings: " + Context.Paths.LauncherSettingsPath);
+            sb.AppendLine("Launcher log: " + Context.Paths.LauncherLogPath);
+            sb.AppendLine("Launcher data: " + Context.Paths.LauncherDataDirectory);
+            sb.AppendLine("Room profile: " + Context.Paths.RoomProfilePath);
+            sb.AppendLine("Server rules profile: " + Context.Paths.ServerSettingsProfilePath);
+            sb.AppendLine("Portable launcher mode: " + (Context.Paths.IsPortableLauncherData ? "yes" : "no"));
+            sb.AppendLine("BFV path: " + (BfvPath.Trim().Length == 0 ? "(not set)" : BfvPath.Trim()));
+            sb.AppendLine("Bot plugin repository: " + BotPluginRepository.Resolve(Context.Settings.BotPluginRepositoryUrl).Url);
+            sb.AppendLine("Launcher update repository: " + LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl).Url);
+            sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
+            sb.AppendLine("Running BFV: " + (running is null ? "no" :
+                $"PID {running.Pid}, Tonga.dll={running.TongaModuleState}, EAAC={BfvLocator.IsEaacActive()}"));
+            sb.AppendLine("EAAC processes: " + string.Join(", ", BfvLocator.GetEaacProcessNames()));
+            sb.AppendLine("Tonga.dll path: " + (dllPath.Length == 0 ? "(not set)" : dllPath));
+            sb.AppendLine("Tonga.dll source: " + DescribeDllSource(dllPath));
+            sb.AppendLine("Tonga.dll default locations: launcher=" + Context.Paths.LauncherRuntimeDllPath + "; TONGA data=" + Context.Paths.InstalledRuntimeDllPath);
+            sb.AppendLine("Tonga.dll SHA-256: " + sha);
+            sb.AppendLine("Control endpoint: " + (string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim()) +
+                          ":" + (Context.Settings.ControlPort == 0 ? "(auto)" : Context.Settings.ControlPort.ToString()));
+            sb.AppendLine("RCON auth timeout: " + Context.Settings.RconAuthTimeoutSeconds + " s");
+            sb.AppendLine("RCON status: " + (Context.IsRconAuthenticated ? "authenticated" : "not connected"));
+            sb.AppendLine("Server directory: " + Context.DirectoryStatus.RoomCount + " rooms; " + Context.DirectoryStatus.Text);
+            var eaacPath = BfvLocator.NormalizeGamePath(Context.Settings.BfvPath);
+            sb.AppendLine("EAAC handling: temporary rename implemented (active exe <-> .bak); current=" +
+                          (eaacPath is null ? "BFV path unavailable" :
+                              EaacBypass.IsTemporarilyDisabled(eaacPath) ? "temporarily disabled (.bak present)" : "normal or not installed"));
+            if (await Context.Dialogs.CopyTextAsync(sb.ToString()).ConfigureAwait(true))
+            {
+                Context.Log.Info("Diagnostics copied (no passwords included).");
+                StatusMessage = T("诊断信息已复制到剪贴板。");
+                _statusSeverity = RuntimeStatusSeverity.Success;
+                OnPropertyChanged(nameof(StatusSeverity));
+            }
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Could not copy diagnostics: " + ex.Message);
+        }
+    }
+
+    private async Task OpenDataDirectoryAsync()
+    {
+        if (!Directory.Exists(Context.Paths.RoamingDirectory))
+        {
+            await Context.Dialogs.ShowMessageAsync(T("TONGA 数据目录"), T("TONGA 数据目录不存在。"),
+                UserMessageKind.Information).ConfigureAwait(true);
+            return;
+        }
+        await Context.Dialogs.OpenPathAsync(Context.Paths.RoamingDirectory).ConfigureAwait(true);
+    }
+
+    private async Task OpenLauncherDirectoryAsync()
+    {
+        if (!Directory.Exists(Context.Paths.BaseDirectory))
+        {
+            await Context.Dialogs.ShowMessageAsync(T("启动器目录"), T("启动器目录不存在。"),
+                UserMessageKind.Information).ConfigureAwait(true);
+            return;
+        }
+        await Context.Dialogs.OpenPathAsync(Context.Paths.BaseDirectory).ConfigureAwait(true);
+    }
+
+    private async Task OpenLauncherLogAsync()
+    {
+        var target = File.Exists(Context.Paths.LauncherLogPath) ? Context.Paths.LauncherLogPath :
+            Directory.Exists(Context.Paths.LauncherDataDirectory) ? Context.Paths.LauncherDataDirectory : null;
+        if (target is null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("启动器日志"), T("启动器日志尚未创建。"),
+                UserMessageKind.Information).ConfigureAwait(true);
+            return;
+        }
+        await Context.Dialogs.OpenPathAsync(target).ConfigureAwait(true);
+    }
+
+    private async Task ShowProtocolHelpAsync()
+    {
+        const string source =
+            "Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
+            "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
+            "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
+            "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；跨网段、IPv6 和绕过 EA/Steam 的完全离线模式不在当前范围内。\r\n" +
+            "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。";
+        await Context.Dialogs.ShowMessageAsync(T("协议与边界说明"), T(source), UserMessageKind.Information).ConfigureAwait(true);
+    }
+
+    private async Task DisconnectAsync()
+    {
+        await Context.Runtime.DisconnectAsync().ConfigureAwait(true);
+        StatusMessage = T("已断开本地控制连接。");
+        _statusSeverity = RuntimeStatusSeverity.Info;
+        OnPropertyChanged(nameof(StatusSeverity));
+        OnPropertyChanged(nameof(CanDisconnect));
+        DisconnectCommand.RaiseCanExecuteChanged();
+    }
+
+    private void HandleCommandError(Exception ex)
+    {
+        Context.Log.Error("Settings command failed: " + ex.Message);
+        _ = Context.Dialogs.ShowMessageAsync(T("设置与诊断"), T("操作失败，请稍后重试。"), UserMessageKind.Error);
+    }
+
+    protected override void RefreshLocalization()
+    {
+        OnPropertyChanged(nameof(SelectedDllSource));
+        OnPropertyChanged(nameof(StatusSeverity));
+    }
+
+    public override void Dispose()
+    {
+        Context.Runtime.AccessChanged -= OnAccessChanged;
+        Context.Runtime.StatusChanged -= OnRuntimeStatusChanged;
+        base.Dispose();
+    }
+}

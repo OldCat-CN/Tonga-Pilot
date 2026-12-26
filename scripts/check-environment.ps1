@@ -49,21 +49,21 @@ $runtimes = @(& $dotnet --list-runtimes)
 if ($LASTEXITCODE -ne 0) {
     throw 'Could not list the installed .NET runtimes.'
 }
-$desktopRuntime = $null
+$netRuntime = $null
 foreach ($line in $runtimes) {
-    if ($line -match '^Microsoft\.WindowsDesktop\.App\s+(?<major>\d+)\.') {
+    if ($line -match '^Microsoft\.NETCore\.App\s+(?<major>\d+)\.') {
         if ([int]$Matches['major'] -ge 8) {
-            $desktopRuntime = $line
+            $netRuntime = $line
             break
         }
     }
 }
-if ($null -eq $desktopRuntime) {
+if ($null -eq $netRuntime) {
     $warnings++
-    Write-Host '  WARN: Microsoft.WindowsDesktop.App 8+ runtime was not found; the framework-dependent build cannot run directly. Self-contained publishing is still available.' -ForegroundColor Yellow
+    Write-Host '  WARN: Microsoft.NETCore.App 8+ runtime was not found; the framework-dependent WinUI folder cannot run directly. Self-contained publishing is still available. Windows App SDK 1.8 is app-local for both editions.' -ForegroundColor Yellow
 }
 else {
-    Write-TongaPilotSuccess ".NET Desktop Runtime available: $desktopRuntime"
+    Write-TongaPilotSuccess ".NET Runtime available: $netRuntime (Windows App SDK 1.8 is app-local for both editions)"
 }
 
 $solutionPath = Join-Path $root 'TongaPilot.sln'

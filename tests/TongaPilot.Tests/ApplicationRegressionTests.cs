@@ -1,0 +1,283 @@
+using System.Text.Json.Nodes;
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Presentation;
+using TongaPilot.Application.Services;
+using TongaPilot.Core;
+
+namespace TongaPilot.Tests;
+
+internal static partial class Program
+{
+    private sealed class FakeDialogs : IUserDialogService
+    {
+        public bool ConfirmResult { get; set; } = true;
+        public int ChoiceResult { get; set; } = 0;
+        public string? PromptResult { get; set; } = string.Empty;
+        public List<string> Messages { get; } = new();
+        public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
+        {
+            Messages.Add(title + ": " + message);
+            return Task.CompletedTask;
+        }
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous = false) =>
+            Task.FromResult(ConfirmResult);
+        public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options) =>
+            Task.FromResult(ChoiceResult);
+        public Task<string?> PromptAsync(string title, string message, string? placeholder = null, bool password = false, string initialValue = "") =>
+            Task.FromResult(PromptResult);
+        public Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null) =>
+            Task.FromResult<string?>(null);
+        public Task<string?> PickFolderAsync(string title, string? initialPath = null) => Task.FromResult<string?>(null);
+        public Task<bool> CopyTextAsync(string text) => Task.FromResult(true);
+        public Task OpenUrlAsync(string url) => Task.CompletedTask;
+        public Task OpenPathAsync(string path) => Task.CompletedTask;
+        public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) => work();
+    }
+
+    private sealed class TempApplication : IAsyncDisposable
+    {
+        public string Root { get; }
+        public LauncherContext Context { get; }
+        public FakeDialogs Dialogs { get; }
+        public TempApplication()
+        {
+            Root = Path.Combine(Path.GetTempPath(), "TongaPilot.AppTest." + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(Root);
+            var paths = new AppPaths(
+                roamingBase: Path.Combine(Root, "Roaming"),
+                localBase: Path.Combine(Root, "Local"),
+                baseDirectory: Path.Combine(Root, "App"),
+                launcherDataDirectory: Path.Combine(Root, "Data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            Dialogs = new FakeDialogs();
+            Context = new LauncherContext(paths, new LauncherSettings(),
+                new LauncherVersionInfo("1.4.0", "self-contained"),
+                new ImmediateUiDispatcher(), Dialogs, startRuntimeMonitoring: false);
+        }
+        public async ValueTask DisposeAsync()
+        {
+            try { await Context.DisposeAsync(); } catch { }
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            try { Directory.Delete(Root, recursive: true); } catch { }
+        }
+    }
+
+    private static bool PageAllowed(LauncherContext context, string pageId, bool unlocked, bool authenticated) =>
+        LauncherAccessPolicy.CanEnterPage(pageId, unlocked, authenticated, context.RoomSession, context.LanSession,
+            context.OnlineDetail, context.LanDetail, out _, out _);
+
+    private static async Task ApplicationNavigationCancel()
+    {
+        var history = new NavigationHistory();
+        history.Reset(PageIds.Start);
+        history.Navigate(PageIds.OnlineList, recordCurrent: true, clearOnArrival: false);
+        history.Navigate(PageIds.OnlineRoomDetail, recordCurrent: true, clearOnArrival: false);
+        var beforeEntries = history.Entries.ToArray();
+        var beforeCurrent = history.Current;
+        var beforeBack = history.PeekBack();
+        // A navigation confirmation returns "cancel": nothing is popped or replaced.
+        if (!history.CanGoBack())
+            throw new InvalidOperationException("Expected a back target.");
+        Check(history.Current == beforeCurrent, "cancelled back navigation must keep the current page");
+        Check(history.Entries.SequenceEqual(beforeEntries), "cancelled navigation must not mutate history");
+        Check(history.PeekBack() == beforeBack, "cancelled navigation must keep the pending target");
+        var popped = history.TakeBack();
+        Check(popped == PageIds.OnlineList && history.Current == PageIds.OnlineList,
+            "confirmed back navigation must consume exactly one history entry");
+        Check(history.Entries.Count == beforeEntries.Length - 1, "confirmed back navigation must shrink history by one");
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationAccessGate()
+    {
+        await using var app = new TempApplication();
+        var context = app.Context;
+        Check(!PageAllowed(context, PageIds.MainMenu, false, false), "locked runtime must reject feature navigation");
+        Check(!PageAllowed(context, PageIds.MainMenu, true, false), "unauthenticated runtime must reject feature navigation");
+        Check(PageAllowed(context, PageIds.MainMenu, true, true), "authenticated unlocked runtime may enter the main menu");
+        Check(PageAllowed(context, PageIds.Start, false, false), "start page is always available");
+        Check(PageAllowed(context, PageIds.Settings, false, false), "settings page is always available");
+        Check(PageAllowed(context, PageIds.Help, false, false), "help page is always available");
+        Check(!PageAllowed(context, PageIds.ServerSettings, true, true), "server settings requires a host session");
+        Check(!PageAllowed(context, PageIds.RoomConsole, true, true), "room console requires an online host session");
+        Check(!PageAllowed(context, PageIds.LanRoom, true, true), "LAN room control requires a LAN host session");
+        Check(!LauncherAccessPolicy.CanManageHostCapabilities(false, true), "unauthenticated host capabilities must be denied");
+        Check(!LauncherAccessPolicy.CanManageBotBehavior(true, false), "bot behavior requires a host session");
+        Check(!LauncherAccessPolicy.CanUseFeature(true, false), "lost RCON authentication must relock features");
+        var threw = false;
+        try { await context.Runtime.SendRconAsync(new JsonObject(), CancellationToken.None); }
+        catch (InvalidOperationException) { threw = true; }
+        Check(threw, "SendRconAsync must reject an unauthenticated command");
+        threw = false;
+        try { await context.Runtime.StartHostAsync(new HostSettings(), ServerSettingsProfile.CreateDefault()); }
+        catch (InvalidOperationException) { threw = true; }
+        Check(threw, "StartHostAsync must reject an unauthenticated host action");
+    }
+
+    private static async Task ApplicationGuestIsolation()
+    {
+        await using var app = new TempApplication();
+        var context = app.Context;
+        var server = new ServerInfo { Id = 7, Name = "guest room", MapName = "Levels/MP/MP_Arras/MP_Arras", GameMode = "Conquest0", Connection = new ServerConnection { IpAddress = "203.0.113.7", Port = 25200 } };
+        context.JoinedRoom.BeginJoining(server, spectator: false);
+        context.JoinedRoom.MarkJoinRequested();
+        Check(context.JoinedRoom.Current?.State == JoinedRoomState.JoinRequested, "joined session must record the sent request");
+        Check(!LauncherAccessPolicy.IsHosting(context.RoomSession, context.LanSession), "a joined guest has no host session");
+        Check(!LauncherAccessPolicy.CanManageHostCapabilities(true, LauncherAccessPolicy.IsHosting(context.RoomSession, context.LanSession)),
+            "a joined guest must never gain host capabilities");
+        Check(!PageAllowed(context, PageIds.ServerSettings, true, true), "a joined guest must not enter the host server settings page");
+        Check(!PageAllowed(context, PageIds.RoomConsole, true, true), "a joined guest must not enter the host room console");
+        context.JoinedRoom.Clear();
+        context.JoinedRoom.MarkJoinRequested();
+        context.JoinedRoom.BeginLeaving();
+        Check(context.JoinedRoom.Current is null, "a stale callback must not resurrect a cleared joined room");
+        context.RoomSession.SetHosting(new HostSettings { ServerName = "host", Level = "Levels/MP/MP_Arras/MP_Arras" });
+        Check(context.RoomSession.Current is not null && LauncherAccessPolicy.IsHosting(context.RoomSession, context.LanSession),
+            "an explicit host session permits host capabilities");
+        context.RoomSession.Clear();
+        context.RoomSession.UpdateHosting(new HostSettings { ServerName = "stale" });
+        Check(context.RoomSession.Current is null, "an old host callback must not restore a cleared host session");
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationReentrancyAndStaleCallbacks()
+    {
+        var calls = 0;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var command = new AsyncRelayCommand(async () =>
+        {
+            Interlocked.Increment(ref calls);
+            entered.TrySetResult();
+            await release.Task;
+        });
+        command.Execute(null);
+        await entered.Task;
+        Check(command.IsRunning, "an async command must expose its running state");
+        command.Execute(null);
+        command.Execute(null);
+        await Task.Delay(20);
+        Check(calls == 1, "duplicate clicks while a command is running must not repeat the business action");
+        release.SetResult();
+        for (var i = 0; i < 100 && command.IsRunning; i++)
+            await Task.Delay(5);
+        Check(!command.IsRunning && calls == 1, "the command must finish and remain re-enterable");
+        command.Execute(null);
+        await Task.Delay(20);
+        Check(calls == 2, "a completed command may run again");
+
+        await using var app = new TempApplication();
+        var context = app.Context;
+        context.JoinedRoom.BeginJoining(new ServerInfo { Id = 1, IpAddress = "203.0.113.1", Port = 25200 }, false);
+        context.JoinedRoom.MarkJoinRequested();
+        context.RoomSession.SetHosting(new HostSettings { ServerName = "room" });
+        context.LanJoinedRoom.BeginJoining(new LanRoom(System.Net.IPAddress.Parse("203.0.113.2"), "abcdef123456", "lan", 25200,
+            new LanRoomPresence("Levels/MP/MP_Arras/MP_Arras", "Conquest0", 1, 64, 60, false, true, false)));
+        context.ClearSessions();
+        context.JoinedRoom.MarkJoinRequested();
+        context.LanJoinedRoom.MarkJoinRequested();
+        Check(context.JoinedRoom.Current is null && context.LanJoinedRoom.Current is null &&
+              context.RoomSession.Current is null, "clearing sessions must invalidate every delayed request callback");
+    }
+
+    private static async Task ApplicationPreferenceCompatibility()
+    {
+        await using var app = new TempApplication();
+        var context = app.Context;
+        Check(context.Settings.Theme == LauncherSettings.SystemTheme, "new theme preference defaults to system");
+        Check(LauncherSettings.NormalizeTheme(null) == LauncherSettings.SystemTheme &&
+              LauncherSettings.NormalizeTheme("unknown") == LauncherSettings.SystemTheme,
+            "missing or unknown theme values must fall back to system");
+        var legacyPath = Path.Combine(app.Root, "legacy-settings.json");
+        File.WriteAllText(legacyPath,
+            "{\"language\":\"en-US\",\"bfvPath\":\"\",\"botPluginRepositoryUrl\":\"https://github.com/MarneBF/Tonga-Bots\"}");
+        var legacy = LauncherSettings.Load(legacyPath);
+        Check(legacy.Theme == LauncherSettings.SystemTheme && legacy.Language == LauncherLocalization.English,
+            "settings written before the theme field must load with a system default");
+        Check(legacy.LaunchMethod == BfvLaunchOptions.DefaultSettingValue, "missing launch method keeps the Steam default");
+        context.SetTheme(LauncherSettings.DarkTheme);
+        Check(context.SetLanguage(LauncherLocalization.English), "language switch must update the stored preference");
+        var reloaded = LauncherSettings.Load(context.Paths.LauncherSettingsPath);
+        Check(reloaded.Theme == LauncherSettings.DarkTheme && reloaded.Language == LauncherLocalization.English,
+            "theme and language preferences must round-trip through settings.json");
+        Check(LauncherLocalization.CurrentLanguage == LauncherLocalization.English, "language switch must be immediate");
+        context.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        context.SetTheme(LauncherSettings.SystemTheme);
+        var profilePath = context.Paths.ServerSettingsProfilePath;
+        var changed = context.ServerSettingsProfile.Clone();
+        changed.SetBoolean(ServerSettingsCatalog.ByKey["GameSettings.Generic_EnableBoltActionCarbines"], true);
+        context.SaveServerSettingsProfile(changed);
+        Check(ServerSettingsProfileStore.Load(profilePath) is { } disk &&
+              disk.GetBoolean(ServerSettingsCatalog.ByKey["GameSettings.Generic_EnableBoltActionCarbines"]),
+            "saving server settings must persist the same profile document");
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationCatalogExactness()
+    {
+        var groupChoices = MapChoices.Groups();
+        Check(groupChoices.Count == BattlefieldModeCatalog.Groups.Count, "mode group wrappers must cover every group");
+        for (var i = 0; i < BattlefieldModeCatalog.Groups.Count; i++)
+        {
+            var modes = MapChoices.ModesForGroup(i);
+            var expectedModes = BattlefieldModeCatalog.Groups[i].Modes;
+            Check(modes.Select(choice => choice.Value).SequenceEqual(expectedModes.Select(mode => mode.ModeId)),
+                "mode wrapper must preserve exact internal mode ids");
+            foreach (var mode in expectedModes)
+            {
+                var maps = MapChoices.MapsForMode(mode.ModeId);
+                Check(maps.Select(choice => choice.Value).SequenceEqual(
+                        BattlefieldModeCatalog.MapsForMode(mode.ModeId).Select(map => map.LevelPath)),
+                    "map wrapper must preserve exact compatible level paths for " + mode.ModeId);
+                Check(mode.ModeId != "Dakar" && maps.All(choice => BattlefieldModeCatalog.IsCompatible(choice.Value, mode.ModeId)),
+                    "wrapped modes and maps must remain compatible");
+            }
+        }
+        var firestormModes = new[] { "DakarSolo0", "DakarDuo0", "DakarSquad0" };
+        Check(firestormModes.All(mode => BattlefieldModeCatalog.IsSelectableMode(mode)),
+            "Firestorm internal mode ids must remain selectable");
+        Check(MapChoices.MapsForMode("DakarSolo0").Any(choice => choice.Value == "Dakar/Levels/DK_Norway/DK_Norway"),
+            "Firestorm wrapper must preserve the DK_Norway level path");
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationUpdateFilePolicy()
+    {
+        Check(LauncherUpdatePackage.IsUserManagedPath("settings.json") &&
+              LauncherUpdatePackage.IsUserManagedPath("launcher.log") &&
+              LauncherUpdatePackage.IsUserManagedPath("update-result.json") &&
+              LauncherUpdatePackage.IsUserManagedPath("bots/plugins/file.lua") &&
+              LauncherUpdatePackage.IsUserManagedPath("BOTS/x"),
+            "self-update must never overwrite user configuration, logs or the Bot tree");
+        var runtimeFiles = new[]
+        {
+            "TongaPilotLauncher.exe", "Tonga.dll", "resources.pri", "Microsoft.UI.Xaml.dll",
+            "runtimes/win-x64/native/Microsoft.ui.xaml.dll", "Assets/launcher-icon.ico"
+        };
+        Check(runtimeFiles.All(path => LauncherUpdatePackage.IsSafeRelativePath(path) &&
+                                       !LauncherUpdatePackage.IsUserManagedPath(path)),
+            "nested WinUI runtime files must be valid updater payload paths");
+        Check(!LauncherUpdatePackage.IsSafeRelativePath("../settings.json") &&
+              !LauncherUpdatePackage.IsSafeRelativePath("/absolute.dll") &&
+              !LauncherUpdatePackage.IsSafeRelativePath("C:/absolute.dll"),
+            "update paths must still reject traversal and rooted paths");
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationLanCloseCleanup()
+    {
+        var session = new LanRoomSession();
+        var snapshot = new LanRoomSnapshot(new HostSettings { ServerName = "lan", Level = "Levels/MP/MP_Arras/MP_Arras" },
+            "abcdef123456", "LL1/203.0.113.9/abcdef123456", "NIC", "203.0.113.9", 25200);
+        session.SetHosting(snapshot, () => throw new InvalidOperationException("broadcast stop failed"));
+        var threw = false;
+        try { session.RequestClose(); }
+        catch (InvalidOperationException) { threw = true; }
+        Check(threw, "the close callback failure must be observable");
+        Check(session.Current is null, "LAN session state must still be cleared when the close callback fails");
+        session.SetHosting(snapshot, () => true);
+        Check(session.RequestClose() && session.Current is null, "a normal LAN close must stop and clear the session");
+        await Task.CompletedTask;
+    }
+}

@@ -18,7 +18,7 @@
   English | <a href="README.md">简体中文</a>
 </p>
 
-Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled runtime. The interface uses a dark HUD style and supports Simplified Chinese and English.
+Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory; LAN play uses the bundled runtime. The interface uses native WinUI 3 / Fluent controls (NavigationView, the system title bar and a Mica fallback), follows the system light/dark theme, and supports Simplified Chinese and English.
 
 > [!NOTE]
 > **Version status**: latest release version `1.3.18` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
@@ -60,17 +60,17 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **Operating system**: Windows 10 / 11 x64
 - **Game**: *Battlefield V* installed (the launcher detects it automatically; you can also select `bfv.exe` manually in “Settings and Diagnostics”)
-- **Runtime environment**:
-  - **Framework-dependent** (`Tonga-Pilot`): requires the x64 **.NET Desktop Runtime 8 or later** (the highest installed major version is used)
-  - **Self-contained** (`Tonga-Pilot-selfcontained`): includes the .NET 8 runtime and works out of the box
+- **Runtime environment**: Both editions ship the managed and native components required by Windows App SDK 1.8 / WinUI 3, so Windows App Runtime does not need to be installed separately.
+  - **Framework-dependent** (`Tonga-Pilot`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). This is a multi-file WinUI runtime folder; copying only the exe is not sufficient.
+  - **Self-contained** (`Tonga-Pilot-selfcontained`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
 - **Permissions**: Before launch, the launcher temporarily renames `EAAntiCheat.GameServiceLauncher.exe` in the BFV folder; if the folder is not writable, run the launcher as administrator.
 
 ### Steps
 
 1. **Fully exit the game processes**: Make sure no `bfv.exe` or EAAC process is running.
-2. **Check paths (recommended for first use)**: Open `TongaPilotLauncher.exe`, click “Settings and Diagnostics”, and confirm that the `bfv.exe` and `Tonga.dll` paths are correct. The language can be changed at the far right of the bottom status bar or on the settings page. If you are unsure, click “Help” in the bottom status bar to see the buttons and functions of each module.
+2. **Check paths (recommended for first use)**: Open `TongaPilotLauncher.exe`, open “Settings and Diagnostics” in the left navigation, and confirm that the `bfv.exe` and `Tonga.dll` paths are correct. Language and theme (follow system / light / dark) can be switched immediately at the right of the bottom status bar. If you are unsure, click “Help” in the bottom status bar to see the buttons and functions of each module.
 3. **Start the game**: Click “Start Game” on the Start page to launch the game. The launcher automatically performs pre-launch preparation, starts the launch chain, loads `Tonga.dll`, and connects to the control port. After a successful launch, room, console, settings, and administration features unlock; they lock again when the connection is lost. When the running game exits or the control connection is lost unexpectedly, the launcher shows a corresponding confirmation notice, updates its status, and returns to the Start page. If launch makes no progress for a long time or fails repeatedly, the status card can show “Clean Up Background Processes” as needed; confirm the cleanup and click “Start Game” again.
-4. **Use the feature pages**: After connecting, you enter the Main Menu:
+4. **Use the feature pages**: After connecting, the left navigation unlocks the feature pages while the Main Menu keeps common entries. The navigation collapses automatically on narrow windows, and the contextual command bar at the top provides Back, Return to Main Menu, Close Room and Return to Start Page:
    - The 2×2 command deck on the left opens “Create Online Match”, “Join Online Match”, “Create LAN Match”, and “Browse LAN Matches”;
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. When the host starts the map, the bundled runtime applies the supported room rules before the game builds its initial settings batch. Choose a game mode first. The map drop-down then contains only levels supported by that mode. Select both values from the drop-down lists.
    - Click a room in the online room list to view details and join or spectate.
@@ -112,12 +112,14 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 ```text
 <launcher folder>/
-├── TongaPilotLauncher.exe   # Main launcher executable
+├── TongaPilotLauncher.exe   # Main launcher executable (the framework-dependent edition also needs the WinUI runtime files beside it)
+├── TongaPilotLauncher.pri   # Framework-dependent XAML/resource index (embedded in the self-contained single file)
+├── *.dll, Assets\\, ...      # Framework-dependent WinUI 3 / Windows App SDK app-local payload
 ├── Tonga.dll                # Bundled TONGA runtime (Tonga-Admin-V9 + LAN patch + specialization reset fix; loaded first by default)
 └── bots\\Tonga-Bots\\       # Bundled Bot plugin; install explicitly to adjust bots in a hosted match
 
 %LOCALAPPDATA%\TongaPilot\   # Launcher-owned data
-├── settings.json            # Global preferences (launch method, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
+├── settings.json            # Global preferences (launch method, language, theme, bot plugin repository, launcher update repository and auto-check, room list page size; no host or RCON passwords)
 ├── updates\                 # Cached release notes plus launcher update downloads, staging, and result file (managed by the launcher)
 ├── profiles\
 │   ├── room.json            # Room defaults (room name, map, mode, player count, tick rate, etc.; no join password)
@@ -145,10 +147,12 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 TongaPilot.sln
 ├── src/
 │   ├── TongaPilot.Core/          # UI-independent core logic
-│   └── TongaPilot.App/           # WinForms shell and feature pages
-│       ├── Pages/Online/         # Online room hosting, room console, and server list
-│       ├── Pages/Lan/            # LAN room hosting and room browsing
-│       └── Pages/Tools/          # Map rotation, server settings, console, and administration
+│   ├── TongaPilot.Application/  # UI-framework-independent application services, sessions/gates, view-model base and presentation models
+│   └── TongaPilot.App/           # WinUI 3 entry point, window shell, platform adapters, view models and XAML pages
+│       ├── Platform/             # Theme/backdrop, dialogs, file pickers, clipboard and UI dispatch adapters
+│       ├── ViewModels/           # Page state, commands, validation and lifecycle
+│       ├── Views/                # XAML for Start, Settings, Help, Main Menu, online/LAN and tool pages
+│       └── Controls/             # Shared XAML host settings, server rules and player roster panels
 ├── runtime/                      # Bundled Tonga.dll and notes included with releases
 ├── scripts/                      # PowerShell scripts for build, test, publish, and more
 ├── tests/TongaPilot.Tests/       # Offline automated tests
@@ -158,7 +162,7 @@ TongaPilot.sln
 
 ### Build, Test, and Publish Commands
 
-Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Windows desktop development components). Run the following from the repository root (the folder containing `TongaPilot.sln`) in PowerShell. If `dotnet` is not on PATH, pass `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'` to the scripts. See [Build and Compilation](docs/编译与构建.md) for full environment requirements, project configuration, test and publish details, and troubleshooting; see [scripts/README.md](scripts/README.md) for script arguments.
+Requires Windows 10 1809 / 11 x64 and **.NET SDK 8.0 or later**. Windows App SDK 1.8 and Windows SDK BuildTools, required by WinUI 3, are restored from NuGet at pinned versions. Run the following from the repository root (the folder containing `TongaPilot.sln`) in PowerShell. If `dotnet` is not on PATH, pass `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'` to the scripts. See [Build and Compilation](docs/编译与构建.md) for full environment requirements, project configuration, test and publish details, and troubleshooting; see [scripts/README.md](scripts/README.md) for script arguments.
 
 ```powershell
 # 1. Check the build environment (read-only; can be run at any time)
@@ -182,7 +186,7 @@ Requires Windows 10 / 11 x64 and **.NET SDK 8.0 or later** (including the Window
 
 The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](docs/编译与构建.md) to run the commands manually.
 
-Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The framework-dependent build requires the .NET Desktop Runtime 8 or later installed on the PC; the self-contained build runs directly. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
+Both publish directories contain `TongaPilotLauncher.exe` and a `Tonga.dll` beside it (`dist\` is not tracked). The framework-dependent build is a multi-file folder and requires the .NET Runtime 8 or later installed on the PC; the self-contained build is a single-file exe that still keeps `Tonga.dll` and `bots` beside it and runs directly. Both editions include the Windows App SDK 1.8 / WinUI 3 app-local runtime. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
 
 ---
 

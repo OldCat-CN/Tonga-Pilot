@@ -18,7 +18,7 @@
   简体中文 | <a href="README.en.md">English</a>
 </p>
 
-Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附运行时。界面为暗色 HUD 风格，支持简体中文与 English。
+Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附运行时。界面使用原生 WinUI 3 / Fluent 控件（NavigationView、系统标题栏与 Mica 材质回退），跟随系统明暗主题并支持简体中文与 English。
 
 > [!NOTE]
 > **版本状态**：最新 release 版本 `1.3.18`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
@@ -60,17 +60,17 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 - **操作系统**：Windows 10 / 11 x64
 - **游戏本体**：已安装《战地 5》（启动器会自动探测，也可在「设置与诊断」中手动指定 `bfv.exe`）
-- **运行时环境**：
-  - **框架依赖版**（`Tonga-Pilot`）：需安装 x64 的 **.NET Desktop Runtime 8 或更高版本**（会使用本机已安装的最高主版本）
-  - **自包含版**（`Tonga-Pilot-selfcontained`）：已内置 .NET 8 运行时，开箱即用
+- **运行时环境**：两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 所需的原生与托管组件，无需另装 Windows App Runtime。
+  - **框架依赖版**（`Tonga-Pilot`）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；这是包含多个 WinUI 运行时文件的目录，不能只复制 exe。
+  - **自包含版**（`Tonga-Pilot-selfcontained`）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll` 与 `bots`。
 - **权限说明**：启动前需要对 BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 做临时重命名；若目录权限不足，请以管理员身份运行启动器
 
 ### 使用步骤
 
 1. **完全退出游戏进程**：确保当前没有正在运行的 `bfv.exe` 或 EAAC 进程。
-2. **检查路径（首次使用推荐）**：打开 `TongaPilotLauncher.exe`，点击「设置与诊断」，确认 `bfv.exe` 与 `Tonga.dll` 路径无误；语言可在底部状态栏最右侧或设置页切换。不确定怎么操作时，可点击底部状态栏的「帮助」查看各模块的按钮与功能说明。
+2. **检查路径（首次使用推荐）**：打开 `TongaPilotLauncher.exe`，在左侧导航进入「设置与诊断」，确认 `bfv.exe` 与 `Tonga.dll` 路径无误；语言与主题（跟随系统 / 浅色 / 深色）可在底部状态栏右侧即时切换。不确定怎么操作时，可点击底部状态栏的「帮助」查看各模块的按钮与功能说明。
 3. **启动游戏**：点击启动页「启动游戏」拉起游戏。启动器会自动完成运行前准备、拉起启动链、加载 `Tonga.dll` 并连接控制端口；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。运行中的游戏退出或控制连接意外断开时，启动器会显示对应的确认提示、同步更新状态并返回启动页。如果启动长时间无进展或连续失败，状态卡会按需显示「清理后台进程」；确认清理后重新点击「启动游戏」。
-4. **使用功能页**：连接成功后可进入主菜单：
+4. **使用功能页**：连接成功后左侧导航会解锁功能页，主菜单同时提供常用入口；窗口变窄时导航自动折叠，顶部的上下文命令区提供返回、返回主菜单、关闭房间和返回启动页等操作：
    - 左侧 2×2 命令甲板进入「创建在线对战」「加入在线对战」「创建局域网对战」「浏览局域网对战」；
    - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整。房主开图时，随附运行时会在游戏生成本房间的初始规则批次前应用对应的规则。先选择游戏模式，地图下拉框随后只保留该模式支持的关卡；模式和地图只能从下拉列表选择。
    - 在线房间列表中单击房间可查看详情并参战或观战。
@@ -112,12 +112,14 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 ```text
 <启动器目录>/
-├── TongaPilotLauncher.exe   # 启动器主程序
+├── TongaPilotLauncher.exe   # 启动器主程序（框架依赖版还需要同目录 WinUI 运行时文件）
+├── TongaPilotLauncher.pri   # 框架依赖版的 XAML/资源索引（自包含单文件版已内嵌）
+├── *.dll, Assets\\, ...      # 框架依赖版的 WinUI 3 / Windows App SDK 本地载荷
 ├── Tonga.dll                # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复；默认优先加载）
 └── bots\\Tonga-Bots\\       # 随附 Bot 插件，显式安装后可在房主对局中调节
 
 %LOCALAPPDATA%\TongaPilot\   # 启动器自有数据
-├── settings.json            # 全局偏好（含启动方式、人机插件仓库、启动器更新仓库与自动检查、房间列表每页数量；不含主机密码和 RCON 密码）
+├── settings.json            # 全局偏好（含启动方式、语言、主题、人机插件仓库、启动器更新仓库与自动检查、房间列表每页数量；不含主机密码和 RCON 密码）
 ├── updates\                 # 启动器自动更新的缓存日志、下载包、暂存目录和结果文件（由启动器管理）
 ├── profiles\
 │   ├── room.json            # 房间默认值（房间名称、地图、模式、人数、刷新率等；不含加入密码）
@@ -145,10 +147,12 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 TongaPilot.sln
 ├── src/
 │   ├── TongaPilot.Core/          # 与界面无关的核心逻辑
-│   └── TongaPilot.App/           # WinForms 外壳与功能页面
-│       ├── Pages/Online/         # 在线开房、房间控制台与服务器列表
-│       ├── Pages/Lan/            # 局域网开房与房间浏览
-│       └── Pages/Tools/          # 地图轮换、服务器设置、控制台与管理
+│   ├── TongaPilot.Application/  # 与 UI 框架无关的应用服务、会话/门禁、视图模型基类与展示模型
+│   └── TongaPilot.App/           # WinUI 3 入口、窗口外壳、平台适配、ViewModel 与 XAML 页面
+│       ├── Platform/             # 窗口主题/材质、对话框、文件选择、剪贴板、UI 调度适配
+│       ├── ViewModels/           # 页面状态、命令、校验与生命周期
+│       ├── Views/                # 启动、设置、帮助、主菜单、在线/局域网与工具页 XAML
+│       └── Controls/             # 房主设置、服务器规则与玩家面板等共享 XAML 控件
 ├── runtime/                      # 随发布包附带的 Tonga.dll 及说明
 ├── scripts/                      # 构建、测试、发布等 PowerShell 脚本
 ├── tests/TongaPilot.Tests/       # 离线自动化测试
@@ -158,7 +162,7 @@ TongaPilot.sln
 
 ### 构建、测试与发布命令
 
-需要 Windows 10 / 11 x64 和 **.NET SDK 8.0 或更高版本**（需包含 Windows 桌面开发组件）。在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行；若 `dotnet` 不在 PATH 中，可给脚本传入 `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'`。完整的环境要求、项目配置、测试与发布细节和常见排错见 [编译与构建](docs/编译与构建.md)，各脚本的参数说明见 [scripts/README.md](scripts/README.md)。
+需要 Windows 10 1809 / 11 x64 和 **.NET SDK 8.0 或更高版本**；WinUI 3 所需的 Windows App SDK 1.8 与 Windows SDK BuildTools 由 NuGet 固定版本恢复。在仓库根目录（`TongaPilot.sln` 所在目录）使用 PowerShell 执行；若 `dotnet` 不在 PATH 中，可给脚本传入 `-DotNetPath 'C:\Program Files\dotnet\dotnet.exe'`。完整的环境要求、项目配置、测试与发布细节和常见排错见 [编译与构建](docs/编译与构建.md)，各脚本的参数说明见 [scripts/README.md](scripts/README.md)。
 
 ```powershell
 # 1. 检查构建环境（只读，可随时运行）
@@ -182,7 +186,7 @@ TongaPilot.sln
 
 脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
-两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版需要本机安装 .NET Desktop Runtime 8 或更高版本，自包含版可直接运行。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
+两个发布目录都会生成 `TongaPilotLauncher.exe` 和同目录的 `Tonga.dll`（`dist\` 不入库）。框架依赖版是多文件目录，需要本机安装 .NET Runtime 8 或更高版本；自包含版为单文件 exe（仍需同目录 `Tonga.dll` 与 `bots`），可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
 ---
 

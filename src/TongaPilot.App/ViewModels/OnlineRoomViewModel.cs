@@ -1,0 +1,234 @@
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Services;
+using TongaPilot.Core;
+
+namespace TongaPilot.ViewModels;
+
+public sealed class OnlineRoomViewModel : LocalizedViewModelBase
+{
+    private int _loadedRevision = -1;
+    private bool _busy;
+    private string _statusSource = "主机模式：修改后请发送到运行中的房间。";
+    private object?[] _statusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
+
+    public OnlineRoomViewModel(LauncherContext context)
+        : base(context, PageIds.RoomConsole, "房间控制台")
+    {
+        Host = new HostSettingsViewModel(context);
+        Roster = new PlayerRosterViewModel(context, () => Context.RoomSession.Current?.HostSettings.Level);
+        StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
+        SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => HasSession && !_busy, HandleError);
+        OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
+        OpenServerSettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.ServerSettings));
+        OpenConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
+        OpenBotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior));
+    }
+
+    public HostSettingsViewModel Host { get; }
+    public PlayerRosterViewModel Roster { get; }
+    public AsyncRelayCommand StartNextRoundCommand { get; }
+    public AsyncRelayCommand SaveDefaultsCommand { get; }
+    public AsyncRelayCommand OpenRotationCommand { get; }
+    public AsyncRelayCommand OpenServerSettingsCommand { get; }
+    public AsyncRelayCommand OpenConsoleCommand { get; }
+    public AsyncRelayCommand OpenBotBehaviorCommand { get; }
+    public Func<string, Task>? NavigateRequested { get; set; }
+    public bool HasSession => Context.RoomSession.Current is not null;
+    public bool ShowEmptyState => !HasSession;
+    public string EmptyText => T("房间控制台仅在创建房间并开服后可用。请先在“在线房间设置”创建在线对战。");
+    public string Note => T("房间参数和已保存的服务器规则将在“开始下一回合”时应用。");
+    public string StartNextRoundLabel => T("开始下一回合");
+    public string SaveDefaultsLabel => T("保存为房间默认设置");
+    public string StatusText => _statusSource.Length == 0 ? string.Empty :
+        _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
+    public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
+    public bool IsBusy => _busy;
+
+    public override void OnActivated()
+    {
+        base.OnActivated();
+        ApplySession();
+        Roster.OnActivated();
+    }
+
+    public override void OnDeactivated()
+    {
+        Roster.OnDeactivated();
+        base.OnDeactivated();
+    }
+
+    public override void OnFeatureAccessChanged(bool granted)
+    {
+        if (!granted)
+        {
+            _loadedRevision = -1;
+            Roster.OnAccessChanged(false);
+            OnPropertyChanged(nameof(HasSession));
+            OnPropertyChanged(nameof(ShowEmptyState));
+        }
+    }
+
+    private void ApplySession()
+    {
+        var snapshot = Context.RoomSession.Current;
+        if (snapshot is null)
+        {
+            _loadedRevision = -1;
+            OnPropertyChanged(nameof(HasSession));
+            OnPropertyChanged(nameof(ShowEmptyState));
+            StartNextRoundCommand.RaiseCanExecuteChanged();
+            SaveDefaultsCommand.RaiseCanExecuteChanged();
+            return;
+        }
+        if (snapshot.Revision != _loadedRevision)
+        {
+            _loadedRevision = snapshot.Revision;
+            Host.Bind(snapshot.HostSettings, snapshot.HostSettings.UseProxy, snapshot.HostSettings.Level,
+                snapshot.HostSettings.Mode);
+            SetStatus("主机模式：修改后请发送到运行中的房间。", RuntimeStatusSeverity.Neutral);
+        }
+        OnPropertyChanged(nameof(HasSession));
+        OnPropertyChanged(nameof(ShowEmptyState));
+        StartNextRoundCommand.RaiseCanExecuteChanged();
+        SaveDefaultsCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task StartNextRoundAsync()
+    {
+        if (_busy || !HasSession)
+            return;
+        var host = Host.Read(out var error);
+        if (error is not null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("开始下一回合"), error, UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        if (!await Context.Dialogs.ConfirmAsync(T("开始下一回合"),
+                T("将按当前设置重新载入地图并切换当前游戏会话。"), T("开始下一回合"), T("取消")).ConfigureAwait(true))
+            return;
+        _busy = true;
+        SetBusy();
+        try
+        {
+            if (!await Context.Runtime.EnsureRuntimeAsync().ConfigureAwait(true))
+                return;
+            if (!Context.IsRconAuthenticated || Context.RoomSession.Current is null)
+                return;
+            var result = await Context.Runtime.StartHostAsync(host, Context.ServerSettingsProfile, Context.RoomRoster.Clear)
+                .ConfigureAwait(true);
+            if (!Context.IsRconAuthenticated || Context.RoomSession.Current is null)
+                return;
+            Context.RoomSession.UpdateHosting(host);
+            _loadedRevision = Context.RoomSession.Current?.Revision ?? _loadedRevision;
+            PersistSentLevelMode(host);
+            Context.Log.Info($"Online room next-round command sent: mode={host.Mode}, level={host.Level}.");
+            SetStatus(result.RulesConfirmed ? "已发送开始下一回合命令。" : "开图命令已发送，服务器规则回读未确认。",
+                result.RulesConfirmed ? RuntimeStatusSeverity.Success : RuntimeStatusSeverity.Warning);
+            if (!result.RulesConfirmed)
+            {
+                await Context.Dialogs.ShowMessageAsync(T("服务器设置"),
+                    T("开图命令已发送，但服务器规则未获完整回读确认。房间可能正在加载，请查看运行时设置。本次操作不能确认规则已生效。"),
+                    UserMessageKind.Warning).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Online room next-round command failed: " + ex.Message);
+            SetStatus("发送开始下一回合命令失败。", RuntimeStatusSeverity.Error);
+            await Context.Dialogs.ShowMessageAsync(T("开始下一回合"),
+                T("操作失败，请确认游戏仍在运行后重试。"), UserMessageKind.Error).ConfigureAwait(true);
+        }
+        finally
+        {
+            _busy = false;
+            SetBusy();
+        }
+    }
+
+    private async Task SaveDefaultsAsync()
+    {
+        if (_busy || !HasSession)
+            return;
+        var host = Host.Read(out var error);
+        if (error is not null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("保存为房间默认设置"), error, UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        try
+        {
+            var room = LauncherRoomProfile.FromHostSettings(host);
+            room.UseProxy = host.UseProxy;
+            var rules = Context.ServerSettingsProfile.Clone();
+            HostSettingsRuleSync.ApplyHostToRules(host, rules);
+            Context.SaveRoomProfile(room);
+            Context.SaveServerSettingsProfile(rules);
+            SetStatus("设置已保存。", RuntimeStatusSeverity.Success);
+            Context.Log.Info("Saved the online host room defaults.");
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Could not save room defaults: " + ex.Message);
+            await Context.Dialogs.ShowMessageAsync(T("保存为房间默认设置"),
+                T("无法保存配置，请检查文件权限后重试。"), UserMessageKind.Error).ConfigureAwait(true);
+        }
+    }
+
+    private void PersistSentLevelMode(HostSettings host)
+    {
+        try
+        {
+            var room = Context.RoomProfile.Clone();
+            room.Level = host.Level;
+            room.Mode = host.Mode;
+            room.UseProxy = host.UseProxy;
+            Context.SaveRoomProfile(room);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not persist the last sent room level/mode: " + ex.Message);
+        }
+    }
+
+    private async Task NavigateAsync(string pageId)
+    {
+        if (NavigateRequested is not null)
+            await NavigateRequested(pageId).ConfigureAwait(true);
+    }
+
+    private void SetBusy()
+    {
+        OnPropertyChanged(nameof(IsBusy));
+        StartNextRoundCommand.RaiseCanExecuteChanged();
+        SaveDefaultsCommand.RaiseCanExecuteChanged();
+    }
+
+    private void SetStatus(string source, RuntimeStatusSeverity severity, params object?[] args)
+    {
+        _statusSource = source;
+        _statusArgs = args;
+        _statusSeverity = severity;
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusSeverity));
+    }
+
+    protected override void RefreshLocalization()
+    {
+        Host.RefreshLocalization();
+        Roster.RaiseAllPropertiesChanged();
+    }
+
+    private void HandleError(Exception ex)
+    {
+        Context.Log.Error("Room console command failed: " + ex.Message);
+        _ = Context.Dialogs.ShowMessageAsync("Tonga-Pilot", T("操作失败，请稍后重试。"), UserMessageKind.Error);
+    }
+
+    public override void Dispose()
+    {
+        Roster.Dispose();
+        base.Dispose();
+    }
+}

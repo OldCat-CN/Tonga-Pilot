@@ -768,6 +768,9 @@ internal static partial class Program
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
+            Check(LauncherLocalization.F("最后确认 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
+                  "Last confirmed 09:08:07",
+                "LAN room confirmation text was not translated");
             Check(LauncherLocalization.T("迷你地图标记") == "Minimap Spotting" &&
                   LauncherLocalization.T("医疗兵") == "Medic" &&
                   LauncherLocalization.T("配备") == "Gadgets" &&
@@ -1000,6 +1003,24 @@ internal static partial class Program
                     "the discovered room did not carry the advertised map/mode/player metadata");
                 Check(found.LatencyMs is >= 0,
                     "the discovered room did not carry the measured LL1 query/offer latency");
+
+                var revision = browser.Revision;
+                Check(revision > 0, "confirming a visible room did not advance the directory revision");
+                _ = browser.GetRooms();
+                Check(browser.Revision == revision,
+                    "reading the visible rooms without new packets must not advance the revision");
+
+                host.Dispose();
+                var withdrawDeadline = DateTime.UtcNow.AddSeconds(3);
+                while (DateTime.UtcNow < withdrawDeadline &&
+                       browser.GetRooms().Any(item => item.Room.Id == found.Room.Id))
+                {
+                    await Task.Delay(50);
+                }
+                Check(browser.GetRooms().All(item => item.Room.Id != found.Room.Id),
+                    "the host withdrawal was not reflected in the visible rooms");
+                Check(browser.Revision > revision,
+                    "withdrawing a visible room did not advance the directory revision");
             }
         }
         finally

@@ -876,12 +876,16 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         try
         {
             _serverList.BeginUpdate();
+            var changedRows = new List<int>();
             try
             {
                 if (sameOrder)
                 {
                     for (var i = 0; i < pageCount; i++)
-                        UpdateServerRow(_serverList.Items[i], visible[pageStart + i]);
+                    {
+                        if (UpdateServerRow(_serverList.Items[i], visible[pageStart + i]))
+                            changedRows.Add(i);
+                    }
                 }
                 else
                 {
@@ -903,10 +907,17 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 _serverList.EndUpdate();
             }
 
-            _serverList.Invalidate();
-
-            if (!sameOrder)
+            if (sameOrder)
             {
+                foreach (var index in changedRows)
+                {
+                    if (index >= 0 && index < _serverList.Items.Count)
+                        _serverList.Invalidate(_serverList.Items[index].Bounds);
+                }
+            }
+            else
+            {
+                _serverList.Invalidate();
                 if (revealSelection && _serverList.SelectedItems.Count > 0)
                     _serverList.SelectedItems[0].EnsureVisible();
                 else if (!revealSelection && topId is not null)
@@ -1022,12 +1033,13 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         if (_disposed || _serverList is null || _serverList.IsDisposed)
             return;
 
-        var changed = false;
+        var changedRows = new List<int>();
         _serverList.BeginUpdate();
         try
         {
-            foreach (ListViewItem item in _serverList.Items)
+            for (var i = 0; i < _serverList.Items.Count; i++)
             {
+                var item = _serverList.Items[i];
                 if (item.Tag is not ServerRowItem row)
                     continue;
                 if (!HostLatencyProbe.TryParseHost(row.Server.EndpointIp, out var rowKey, out _) ||
@@ -1037,9 +1049,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
                 }
 
                 var presentation = BuildServerPresentation(row.Server);
+                if (row.Presentation.HasSameVisuals(presentation))
+                    continue;
                 row.Presentation = presentation;
                 ApplyServerPresentation(item, presentation);
-                changed = true;
+                changedRows.Add(i);
             }
         }
         finally
@@ -1047,8 +1061,11 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
             _serverList.EndUpdate();
         }
 
-        if (changed)
-            _serverList.Invalidate();
+        foreach (var index in changedRows)
+        {
+            if (index >= 0 && index < _serverList.Items.Count)
+                _serverList.Invalidate(_serverList.Items[index].Bounds);
+        }
     }
 
     private ListViewItem CreateServerItem(ServerInfo server)
@@ -1065,24 +1082,23 @@ internal sealed class OnlineServersPage : AppPage, ITongaLinkHandler, IOnlineDir
         return item;
     }
 
-    private void UpdateServerRow(ListViewItem item, ServerInfo server)
+    private bool UpdateServerRow(ListViewItem item, ServerInfo server)
     {
         var presentation = BuildServerPresentation(server);
-        var row = item.Tag as ServerRowItem;
-        if (row is null)
-        {
-            row = new ServerRowItem(server, presentation);
-            item.Tag = row;
-            item.ImageIndex = 0;
-        }
-        else
+        if (item.Tag is ServerRowItem row)
         {
             row.Server = server;
+            if (row.Presentation.HasSameVisuals(presentation))
+                return false;
             row.Presentation = presentation;
-            item.Tag = row;
+            ApplyServerPresentation(item, presentation);
+            return true;
         }
 
+        item.Tag = new ServerRowItem(server, presentation);
+        item.ImageIndex = 0;
         ApplyServerPresentation(item, presentation);
+        return true;
     }
 
     private ServerRowPresentation BuildServerPresentation(ServerInfo server)

@@ -1128,15 +1128,35 @@ internal sealed class OnlineRoomDetailPage : AppPage
 
     private static void FillPlayerList(HudListView list, IEnumerable<PublicServerPlayer> players)
     {
+        var names = players
+            .Where(player => !string.IsNullOrWhiteSpace(player.Name))
+            .Select(player => player.Name.Trim())
+            .ToList();
+        var samePlayers = list.Items.Count == names.Count;
+        if (samePlayers)
+        {
+            for (var i = 0; i < names.Count; i++)
+            {
+                if (!string.Equals(list.Items[i].Text, names[i], StringComparison.Ordinal))
+                {
+                    samePlayers = false;
+                    break;
+                }
+            }
+        }
+
+        if (samePlayers)
+        {
+            FitListColumn(list);
+            return;
+        }
+
         list.BeginUpdate();
         try
         {
             list.Items.Clear();
-            foreach (var player in players)
-            {
-                if (!string.IsNullOrWhiteSpace(player.Name))
-                    list.Items.Add(player.Name.Trim());
-            }
+            foreach (var name in names)
+                list.Items.Add(name);
         }
         finally
         {

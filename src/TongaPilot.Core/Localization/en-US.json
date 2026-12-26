@@ -56,7 +56,7 @@
   "{0:HH:mm:ss} 已发送服务器设置。": "{0:HH:mm:ss} Sent server settings.",
   "{0:HH:mm:ss} 已载入 ServerSettings.txt。": "{0:HH:mm:ss} Loaded ServerSettings.txt.",
   "{0:HH:mm:ss} 服务器设置发送失败。": "{0:HH:mm:ss} Failed to send server settings.",
-  "{0} 秒前": "{0} s ago",
+  "最后确认 {0:HH:mm:ss}": "Last confirmed {0:HH:mm:ss}",
   "{0}玩家“{1}”？": "{0} player “{1}”?",
   "主机": "Host",
   "主机启动": "Host Launch",

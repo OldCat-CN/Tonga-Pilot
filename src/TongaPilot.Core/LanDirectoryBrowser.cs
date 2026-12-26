@@ -55,6 +55,7 @@ public sealed class LanDirectoryBrowser : IDisposable
     private readonly Dictionary<IPEndPoint, Contact> _pending = new();
     private readonly Dictionary<IPEndPoint, Contact> _active = new();
     private string _query = string.Empty;
+    private long _revision;
     private long _nextQueryAt;
     private long _querySentTimestamp;
     private volatile string _lastError = string.Empty;
@@ -63,6 +64,19 @@ public sealed class LanDirectoryBrowser : IDisposable
     public string LastError => _lastError;
     public LanNetworkAdapter Adapter => _adapter;
     public IPAddress? ManualTarget => _manualTarget;
+
+    /// <summary>
+    /// Monotonic version of the visible room set. UI readers use it to avoid
+    /// diffing and repainting the list while no confirmed/withdrawn room changed.
+    /// </summary>
+    public long Revision
+    {
+        get
+        {
+            lock (_sync)
+                return _revision;
+        }
+    }
 
     public LanDirectoryBrowser(
         LanNetworkAdapter adapter,
@@ -207,7 +221,8 @@ public sealed class LanDirectoryBrowser : IDisposable
                         Send(_destination, LanWire.Request(_query));
                     }
 
-                    Sweep(now);
+                    if (Sweep(now))
+                        _revision++;
                 }
 
                 if (_socket.Poll(100_000, SelectMode.SelectRead))
@@ -260,8 +275,9 @@ public sealed class LanDirectoryBrowser : IDisposable
         }
     }
 
-    private void Sweep(long now)
+    private bool Sweep(long now)
     {
+        var activeChanged = false;
         var expiredPending = _pending
             .Where(pair => now - pair.Value.Time >= PendingLifetimeMs)
             .Select(pair => pair.Key)
@@ -274,7 +290,12 @@ public sealed class LanDirectoryBrowser : IDisposable
             .Select(pair => pair.Key)
             .ToArray();
         foreach (var key in expiredActive)
+        {
             _active.Remove(key);
+            activeChanged = true;
+        }
+
+        return activeChanged;
     }
 
     private void HandlePacket(IPEndPoint peer, LanPacket packet, long now)
@@ -320,13 +341,17 @@ public sealed class LanDirectoryBrowser : IDisposable
                     pending.Time = now;
                     pending.LastSeenUtc = DateTimeOffset.UtcNow;
                     _active[peer] = pending;
+                    _revision++;
                     _lastError = string.Empty;
                     break;
                 }
                 case LanPacketType.Withdraw:
                 {
                     if (_active.TryGetValue(peer, out var active) && active.Matches(packet))
+                    {
                         _active.Remove(peer);
+                        _revision++;
+                    }
                     if (_pending.TryGetValue(peer, out var pending) && pending.Matches(packet))
                         _pending.Remove(peer);
                     break;

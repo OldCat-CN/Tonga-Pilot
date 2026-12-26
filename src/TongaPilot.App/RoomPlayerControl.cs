@@ -413,6 +413,9 @@ internal sealed class RoomPlayerControl : UserControl
 
     private static void PopulateTeam(HudListView list, IReadOnlyList<RconRoomPlayer> players, string? selectedName)
     {
+        if (TryUpdateTeamInPlace(list, players))
+            return;
+
         list.BeginUpdate();
         try
         {
@@ -440,6 +443,53 @@ internal sealed class RoomPlayerControl : UserControl
         }
     }
 
+    /// <summary>
+    /// A playerstats push often changes only a kill/death/latency value. Reuse
+    /// the existing rows when the team membership and order are unchanged so
+    /// selection is not dropped and the whole team list is not rebuilt.
+    /// </summary>
+    private static bool TryUpdateTeamInPlace(
+        HudListView list,
+        IReadOnlyList<RconRoomPlayer> players)
+    {
+        if (list.Items.Count != players.Count)
+            return false;
+
+        for (var i = 0; i < players.Count; i++)
+        {
+            if (list.Items[i].Tag is not RconRoomPlayer existing ||
+                !string.Equals(existing.Name, players[i].Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        for (var i = 0; i < players.Count; i++)
+        {
+            var item = list.Items[i];
+            var player = players[i];
+            if (!string.Equals(item.Text, player.Name, StringComparison.Ordinal))
+                item.Text = player.Name;
+            SetPlayerCell(item, 1, player.Kills ?? "—");
+            SetPlayerCell(item, 2, player.Deaths ?? "—");
+            SetPlayerCell(item, 3, player.Latency ?? "—");
+            item.Tag = player;
+        }
+
+        return true;
+    }
+
+    private static void SetPlayerCell(ListViewItem item, int index, string text)
+    {
+        if (index >= item.SubItems.Count ||
+            string.Equals(item.SubItems[index].Text, text, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        item.SubItems[index].Text = text;
+    }
+
     private static string BuildRosterSignature(
         IReadOnlyList<RconRoomPlayer> players,
         bool hasData,
@@ -449,7 +499,7 @@ internal sealed class RoomPlayerControl : UserControl
     {
         return (hasData ? "1" : "0") + "|" + level + "|" + mode + "|" + unknown + "|" +
                string.Join("\n", players.Select(player =>
-                   $"{player.Name}|{player.TeamId}|{player.Rank}|{player.Kills}|{player.Deaths}|{player.Score}|{player.Latency}"));
+                   $"{player.Name}|{player.TeamId}|{player.Kills}|{player.Deaths}|{player.Latency}"));
     }
 
     private void OnTeamSelectionChanged(HudListView source, HudListView other)

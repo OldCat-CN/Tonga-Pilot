@@ -9,6 +9,12 @@ namespace TongaPilot.Core;
 /// </summary>
 public sealed class HostSettings
 {
+    public static int DefaultMaxPlayersForMode(string? mode) =>
+        string.Equals(mode, "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "DakarSolo0", StringComparison.OrdinalIgnoreCase)
+            ? 60 : 64;
+
     public string ServerName { get; set; } = string.Empty;
     public string ServerPassword { get; set; } = string.Empty;
     public string Level { get; set; } = string.Empty;

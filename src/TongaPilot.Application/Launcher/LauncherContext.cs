@@ -75,6 +75,7 @@ public sealed class LauncherContext : IAsyncDisposable
     public JoinedRoomSession JoinedRoom { get; } = new();
     public LanJoinedRoomSession LanJoinedRoom { get; } = new();
     public LanRoomSession LanSession { get; } = new();
+    public MapRotationState MapRotation { get; } = new();
     public RconRoomRoster RoomRoster { get; } = new();
     public OnlineRoomDetailContext OnlineDetail { get; } = new();
     public LanRoomDetailContext LanDetail { get; } = new();

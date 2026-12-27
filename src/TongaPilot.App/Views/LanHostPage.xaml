@@ -44,8 +44,12 @@
                             </Grid>
                         </Grid>
                         <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                        <Button Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CreateCommand}"
-                                Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="{x:Bind ViewModel.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}" Width="160" Height="38" />
+                            <Button Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveDefaultsCommand}" Width="160" Height="38" />
+                            <Button Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CreateCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" Width="180" Height="42" />
+                        </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                     </StackPanel>

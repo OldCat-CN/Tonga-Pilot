@@ -34,8 +34,6 @@ public sealed class HostSettingsViewModel : ObservableObject
     private IReadOnlyList<MapChoice> _modeChoices = Array.Empty<MapChoice>();
     private IReadOnlyList<MapChoice> _mapChoices = Array.Empty<MapChoice>();
     private IReadOnlyList<RefreshRateChoice> _refreshRateChoices = Array.Empty<RefreshRateChoice>();
-    private double _maxPlayersBeforeFirestorm = 64;
-    private bool _firestormSettingsApplied;
     private bool _updating;
 
     public HostSettingsViewModel(LauncherContext context)
@@ -206,8 +204,7 @@ public sealed class HostSettingsViewModel : ObservableObject
         _updating = true;
         try
         {
-            _firestormSettingsApplied = false;
-            _maxPlayers = Math.Clamp(host.MaxPlayers, 1, 256);
+            _maxPlayers = IsFirestormModeValue(host.Mode) ? 60 : 64;
             ServerName = host.ServerName;
             ServerPassword = host.ServerPassword;
             TicketCountScale = host.TicketCountScale;
@@ -271,7 +268,6 @@ public sealed class HostSettingsViewModel : ObservableObject
             OnPropertyChanged(nameof(PasswordLabel));
             OnPropertyChanged(nameof(ModeLabel));
             OnPropertyChanged(nameof(MapLabel));
-            OnPropertyChanged(nameof(MaxPlayersLabel));
             OnPropertyChanged(nameof(TicketCountLabel));
             OnPropertyChanged(nameof(RoundTimeLabel));
             OnPropertyChanged(nameof(RefreshRateLabel));
@@ -300,7 +296,7 @@ public sealed class HostSettingsViewModel : ObservableObject
             ServerPassword = ServerPassword,
             Level = Level,
             Mode = Mode,
-            MaxPlayers = IsFirestormMode ? 60 : (int)Math.Round(MaxPlayers),
+            MaxPlayers = IsFirestormMode ? 60 : 64,
             TicketCountScale = (int)Math.Round(TicketCountScale),
             RoundTimeLimit = (int)Math.Round(RoundTimeLimit),
             TickRate = TickRate,
@@ -417,17 +413,11 @@ public sealed class HostSettingsViewModel : ObservableObject
     {
         if (IsFirestormMode)
         {
-            if (!_firestormSettingsApplied)
-            {
-                _maxPlayersBeforeFirestorm = _maxPlayers;
-                _firestormSettingsApplied = true;
-            }
             _maxPlayers = 60;
         }
-        else if (_firestormSettingsApplied)
+        else
         {
-            _maxPlayers = Math.Clamp(_maxPlayersBeforeFirestorm, 1, 256);
-            _firestormSettingsApplied = false;
+            _maxPlayers = 64;
         }
         OnPropertyChanged(nameof(MaxPlayers));
         OnPropertyChanged(nameof(CanEditMaxPlayers));
@@ -441,6 +431,11 @@ public sealed class HostSettingsViewModel : ObservableObject
     private string SelectedMapOrDefault() =>
         MapChoices.Count == 0 ? string.Empty :
         MapChoices[Math.Clamp(_selectedMapIndex, 0, MapChoices.Count - 1)].Value ?? string.Empty;
+
+    private static bool IsFirestormModeValue(string? mode) =>
+        string.Equals(mode, "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "DakarSolo0", StringComparison.OrdinalIgnoreCase);
 
     private void RaiseSelectionProperties()
     {

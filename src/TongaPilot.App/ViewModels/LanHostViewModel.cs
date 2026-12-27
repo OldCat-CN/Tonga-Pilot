@@ -37,20 +37,27 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         Host = new HostSettingsViewModel(context);
         Host.SetUseProxyVisible(false);
         Rules = new ServerRulesViewModel(context, compact: true);
+        Rules.UseProxyVisible = false;
         CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy && !_adapterLoading && SelectedAdapter is not null, HandleError);
+        SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => !_busy, HandleError);
         RefreshAdaptersCommand = new AsyncRelayCommand(() => EnsureAdaptersLoadedAsync(force: true), () => !_busy && !_adapterLoading, HandleError);
+        OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
         BindFromSettings();
     }
 
     public HostSettingsViewModel Host { get; }
     public ServerRulesViewModel Rules { get; }
     public AsyncRelayCommand CreateCommand { get; }
+    public AsyncRelayCommand SaveDefaultsCommand { get; }
     public AsyncRelayCommand RefreshAdaptersCommand { get; }
+    public AsyncRelayCommand OpenRotationCommand { get; }
     public Func<string, Task>? NavigateRequested { get; set; }
     public string Subtitle => T("设置房间参数和局域网网卡后创建局域网对战。");
     public string AdapterLabel => T("局域网网卡");
     public string RefreshAdaptersLabel => T("刷新网卡");
     public string CreateLabel => T("创建局域网对战");
+    public string RotationLabel => T("地图轮换");
+    public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string Hint => T("仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
     public bool IsAdapterLoading => _adapterLoading;
     public bool IsBusy => _busy;
@@ -81,6 +88,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         var host = profile.ToHostSettings(Context.ServerSettingsProfile);
         host.UseProxy = false;
         Host.Bind(host, false, profile.Level, profile.Mode);
+        Rules.BindLauncherValues(host);
     }
 
     public override async void OnActivated()
@@ -297,6 +305,34 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         }
     }
 
+    private async Task SaveDefaultsAsync()
+    {
+        if (_busy)
+            return;
+        var host = Host.Read(out var error);
+        if (error is not null)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("保存为房间默认设置"), error, UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        Rules.ApplyLauncherValues(host);
+        try
+        {
+            var room = LauncherRoomProfile.FromHostSettings(host);
+            room.UseProxy = false;
+            var rules = Rules.BuildProfile();
+            Context.SaveRoomProfile(room);
+            Context.SaveServerSettingsProfile(rules);
+            Rules.AcceptSavedProfile(rules);
+            SetStatus("设置已保存。", RuntimeStatusSeverity.Success);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("Could not save the LAN room defaults: " + ex.Message);
+            SetStatus("无法保存配置，请检查文件权限后重试。", RuntimeStatusSeverity.Error);
+        }
+    }
+
     private LanRoomPresence BuildPresence(HostSettings initial, ServerSettingsProfile initialRules)
     {
         var settings = Context.LanSession.Current?.Settings ?? initial;
@@ -384,6 +420,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(CanCreate));
         OnPropertyChanged(nameof(SelectedAdapter));
         CreateCommand.RaiseCanExecuteChanged();
+        SaveDefaultsCommand.RaiseCanExecuteChanged();
         RefreshAdaptersCommand.RaiseCanExecuteChanged();
     }
 
@@ -397,6 +434,12 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         _statusSeverity = severity;
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(StatusSeverity));
+    }
+
+    private async Task NavigateAsync(string pageId)
+    {
+        if (NavigateRequested is not null)
+            await NavigateRequested(pageId).ConfigureAwait(true);
     }
 
     protected override void RefreshLocalization()

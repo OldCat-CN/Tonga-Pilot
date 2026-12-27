@@ -93,6 +93,7 @@
   "创建前将设置写入 Tonga.cfg": "Save settings to Tonga.cfg before creating",
   "创建或更新会切换当前 BFV 会话。地图路径和模式须与当前 TONGA 运行时兼容。": "Creating or updating switches the current BFV session. The map path and mode must match the current TONGA runtime.",
   "前线": "Frontlines",
+  "前线（中型）": "Frontlines (Medium)",
   "加入密码（可留空）": "Join Password (optional)",
   "协议与边界说明": "Protocol and Boundaries",
   "协议与边界说明...": "Protocol and Boundaries...",

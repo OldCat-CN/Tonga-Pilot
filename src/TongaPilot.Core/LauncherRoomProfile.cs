@@ -53,7 +53,7 @@ public sealed class LauncherRoomProfile
             ServerPassword = password ?? string.Empty,
             Level = Level ?? string.Empty,
             Mode = string.IsNullOrWhiteSpace(Mode) ? "Conquest0" : Mode,
-            MaxPlayers = MaxPlayers,
+            MaxPlayers = HostSettings.DefaultMaxPlayersForMode(Mode),
             TickRate = TickRate,
             DisablePreRound = DisablePreRound,
             IsSpectator = IsSpectator,
@@ -79,7 +79,7 @@ public sealed class LauncherRoomProfile
         ServerName = host.ServerName ?? string.Empty;
         Level = host.Level ?? string.Empty;
         Mode = string.IsNullOrWhiteSpace(host.Mode) ? "Conquest0" : host.Mode;
-        MaxPlayers = Math.Clamp(host.MaxPlayers, 1, 256);
+        MaxPlayers = HostSettings.DefaultMaxPlayersForMode(host.Mode);
         TickRate = Math.Clamp(host.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate);
         DisablePreRound = host.DisablePreRound;
         IsSpectator = host.IsSpectator;
@@ -107,7 +107,7 @@ public sealed class LauncherRoomProfile
         ServerName ??= string.Empty;
         Level ??= string.Empty;
         Mode = string.IsNullOrWhiteSpace(Mode) ? "Conquest0" : Mode;
-        MaxPlayers = Math.Clamp(MaxPlayers, 1, 256);
+        MaxPlayers = HostSettings.DefaultMaxPlayersForMode(Mode);
         if (SchemaVersion < 2)
         {
             // The old launcher default was 1. Upgrade only that untouched

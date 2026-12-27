@@ -115,6 +115,12 @@ public sealed class ServerRulesViewModel : ObservableObject
     private bool _active;
     private bool _disposed;
     private CancellationTokenSource? _runtimePollCts;
+    private int _tickRate = LauncherRoomProfile.DefaultTickRate;
+    private bool _disablePreRound = true;
+    private bool _isSpectator;
+    private bool _useProxy;
+    private bool _useProxyVisible = true;
+    private IReadOnlyList<RefreshRateChoice> _refreshRateChoices = Array.Empty<RefreshRateChoice>();
 
     public ServerRulesViewModel(LauncherContext context, bool compact)
     {
@@ -122,6 +128,11 @@ public sealed class ServerRulesViewModel : ObservableObject
         _compact = compact;
         _draft = context.ServerSettingsProfile.Clone();
         _baselineSignature = Signature(_draft);
+        _refreshRateChoices = ServerRefreshRate.HostRefreshRates
+            .Select(rate => new RefreshRateChoice(rate, $"{rate} Hz"))
+            .ToList();
+        var launcherHost = context.RoomProfile.ToHostSettings(context.ServerSettingsProfile);
+        BindLauncherValues(launcherHost);
         SaveCommand = new AsyncRelayCommand(() => SaveAsync(), () => !_busy, HandleError);
         LoadCommand = new AsyncRelayCommand(() => ReloadAsync(), () => !_busy, HandleError);
         RestoreDefaultsCommand = new AsyncRelayCommand(RestoreDefaultsAsync, () => !_busy, HandleError);
@@ -155,6 +166,65 @@ public sealed class ServerRulesViewModel : ObservableObject
     public IReadOnlyList<ServerRuleItem> Rules { get => _rules; private set => SetProperty(ref _rules, value); }
     public IReadOnlyList<ServerRuleItem> BooleanRules { get => _booleanRules; private set => SetProperty(ref _booleanRules, value); }
     public IReadOnlyList<ServerRuleItem> PercentRules { get => _percentRules; private set => SetProperty(ref _percentRules, value); }
+    public bool IsRulesCategorySelected => SelectedGroup == ServerSettingGroup.Rules;
+    public bool IsOtherCategorySelected => SelectedGroup == ServerSettingGroup.Other;
+    public ServerSettingGroup SelectedGroup => Categories.Count == 0
+        ? ServerSettingGroup.Rules
+        : Categories[Math.Clamp(_selectedCategoryIndex, 0, Categories.Count - 1)].Group;
+    public string TicketCountLabel => T("兵力值");
+    public string RoundTimeLabel => T("回合时间");
+    public string RefreshRateLabel => T("刷新率");
+    public string FlagsLabel => T("模式标志");
+    public string DisablePreRoundLabel => T("禁用准备阶段");
+    public string SpectatorLabel => T("主持者观战");
+    public string UseProxyLabel => T("使用代理");
+    public bool UseProxyVisible { get => _useProxyVisible; set => SetProperty(ref _useProxyVisible, value); }
+    public IReadOnlyList<RefreshRateChoice> RefreshRateChoices => _refreshRateChoices;
+    public double TicketCountScale
+    {
+        get => _draft.GetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey]);
+        set
+        {
+            if (double.IsNaN(value)) return;
+            _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], (int)Math.Round(value));
+            MarkLauncherDirty();
+            OnPropertyChanged(nameof(TicketCountText));
+        }
+    }
+    public double RoundTimeLimit
+    {
+        get => _draft.GetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey]);
+        set
+        {
+            if (double.IsNaN(value)) return;
+            _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], (int)Math.Round(value));
+            MarkLauncherDirty();
+            OnPropertyChanged(nameof(RoundTimeText));
+        }
+    }
+    public string TicketCountText => $"{TicketCountScale:0} %";
+    public string RoundTimeText => $"{RoundTimeLimit:0} %";
+    public int SelectedRefreshRateIndex
+    {
+        get
+        {
+            var index = _refreshRateChoices.ToList().FindIndex(choice => choice.Value == _tickRate);
+            return index < 0 ? 0 : index;
+        }
+        set
+        {
+            if (value < 0 || value >= _refreshRateChoices.Count) return;
+            var next = _refreshRateChoices[value].Value;
+            if (_tickRate == next) return;
+            _tickRate = next;
+            MarkLauncherDirty();
+            OnPropertyChanged();
+        }
+    }
+    public int TickRate => _tickRate;
+    public bool DisablePreRound { get => _disablePreRound; set { if (SetProperty(ref _disablePreRound, value)) MarkLauncherDirty(); } }
+    public bool IsSpectator { get => _isSpectator; set { if (SetProperty(ref _isSpectator, value)) MarkLauncherDirty(); } }
+    public bool UseProxy { get => _useProxy; set { if (SetProperty(ref _useProxy, value)) MarkLauncherDirty(); } }
     public int SelectedCategoryIndex
     {
         get => _selectedCategoryIndex;
@@ -168,6 +238,8 @@ public sealed class ServerRulesViewModel : ObservableObject
             OnPropertyChanged();
             RebuildRules();
             RaiseAllPropertiesChanged();
+            OnPropertyChanged(nameof(IsRulesCategorySelected));
+            OnPropertyChanged(nameof(IsOtherCategorySelected));
         }
     }
 
@@ -279,6 +351,34 @@ public sealed class ServerRulesViewModel : ObservableObject
         return profile;
     }
 
+    public void BindLauncherValues(HostSettings host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        _tickRate = ServerRefreshRate.NormalizeHostRefreshRate(host.TickRate);
+        _disablePreRound = host.DisablePreRound;
+        _isSpectator = host.IsSpectator;
+        _useProxy = host.UseProxy;
+        _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], host.TicketCountScale);
+        _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], host.RoundTimeLimit);
+        OnPropertyChanged(nameof(SelectedRefreshRateIndex));
+        OnPropertyChanged(nameof(TicketCountScale));
+        OnPropertyChanged(nameof(RoundTimeLimit));
+        OnPropertyChanged(nameof(TicketCountText));
+        OnPropertyChanged(nameof(RoundTimeText));
+        OnPropertyChanged(nameof(DisablePreRound));
+        OnPropertyChanged(nameof(IsSpectator));
+    }
+
+    public void ApplyLauncherValues(HostSettings host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        host.TickRate = _tickRate;
+        host.DisablePreRound = _disablePreRound;
+        host.IsSpectator = _isSpectator;
+        host.UseProxy = _useProxy;
+        HostSettingsRuleSync.ApplyRulesToHost(_draft, host);
+    }
+
     /// <summary>Accepts a profile persisted by the host-creation flow as the new saved baseline.</summary>
     public void AcceptSavedProfile(ServerSettingsProfile profile)
     {
@@ -303,6 +403,12 @@ public sealed class ServerRulesViewModel : ObservableObject
         {
             var profile = BuildProfile();
             _context.SaveServerSettingsProfile(profile);
+            var room = _context.RoomProfile.Clone();
+            room.TickRate = _tickRate;
+            room.DisablePreRound = _disablePreRound;
+            room.IsSpectator = _isSpectator;
+            room.UseProxy = _useProxy;
+            _context.SaveRoomProfile(room);
             _draft = profile.Clone();
             _baselineSignature = Signature(_draft);
             SetDirty(false);
@@ -372,6 +478,7 @@ public sealed class ServerRulesViewModel : ObservableObject
         try
         {
             var rules = BuildProfile();
+            ApplyLauncherValues(host);
             HostSettingsRuleSync.PrepareForHost(host, rules);
             var result = await _context.Runtime.StartHostAsync(host, rules, beforeServer).ConfigureAwait(true);
             _draft = _context.ServerSettingsProfile.Clone();
@@ -407,6 +514,7 @@ public sealed class ServerRulesViewModel : ObservableObject
     private void ReloadFromContext()
     {
         _draft = _context.ServerSettingsProfile.Clone();
+        BindLauncherValues(_context.RoomProfile.ToHostSettings(_draft));
         _baselineSignature = Signature(_draft);
         RebuildRules();
         SetDirty(false);
@@ -425,6 +533,8 @@ public sealed class ServerRulesViewModel : ObservableObject
         Categories = categories;
         OnPropertyChanged(nameof(Categories));
         OnPropertyChanged(nameof(SelectedCategoryIndex));
+        OnPropertyChanged(nameof(IsRulesCategorySelected));
+        OnPropertyChanged(nameof(IsOtherCategorySelected));
     }
 
     private void RebuildRules()
@@ -469,6 +579,12 @@ public sealed class ServerRulesViewModel : ObservableObject
         OnPropertyChanged(nameof(DirtyText));
     }
 
+    private void MarkLauncherDirty()
+    {
+        SetDirty(true);
+        OnPropertyChanged(nameof(DirtyText));
+    }
+
     private void SetStatus(string source, RuntimeStatusSeverity severity, params object?[] args)
     {
         _statusSource = source;
@@ -497,6 +613,13 @@ public sealed class ServerRulesViewModel : ObservableObject
         OnPropertyChanged(nameof(DirtyText));
         OnPropertyChanged(nameof(SaveHint));
         OnPropertyChanged(nameof(PathLabel));
+        OnPropertyChanged(nameof(TicketCountLabel));
+        OnPropertyChanged(nameof(RoundTimeLabel));
+        OnPropertyChanged(nameof(RefreshRateLabel));
+        OnPropertyChanged(nameof(FlagsLabel));
+        OnPropertyChanged(nameof(DisablePreRoundLabel));
+        OnPropertyChanged(nameof(SpectatorLabel));
+        OnPropertyChanged(nameof(UseProxyLabel));
         OnPropertyChanged(nameof(StatusText));
         RefreshRuntimeStatus();
     }

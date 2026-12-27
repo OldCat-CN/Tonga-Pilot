@@ -76,6 +76,7 @@ internal static partial class Program
         await RunAsync("launcher room profile isolation", LauncherRoomProfileIsolation);
         await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
         await RunAsync("map rotation text normalization", RotationTextParsing);
+        await RunAsync("map rotation queue state", MapRotationStateTests);
         await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
         await RunAsync("Bot behavior launcher restart marker", BotBehaviorLaunchSessionTests);
         await RunAsync("bot behavior confirmed values and team drafts", BotBehaviorEditorTests);
@@ -353,7 +354,7 @@ internal static partial class Program
             MaxPlayers = 42,
             DisablePreRound = false
         });
-        Check(regularHost["m_MaxClientCount"]!.GetValue<string>() == "42" &&
+        Check(regularHost["m_MaxClientCount"]!.GetValue<string>() == "64" &&
               regularHost["m_DisablePreRound"]!.GetValue<string>() == "0",
             "regular host settings must not be changed by Firestorm overrides");
 
@@ -367,7 +368,7 @@ internal static partial class Program
             DisablePreRound = false
         });
         Check((string?)update["command"] == "updateserver", "update command is wrong");
-        Check((string?)update["m_MaxClientCount"] == "32", "update player count is wrong");
+        Check((string?)update["m_MaxClientCount"] == "64", "regular update player count must use the 64-player default");
         Check((string?)update["m_TicketCountScale"] == "150", "update ticket count is wrong");
         Check((string?)update["m_RoundTimeLimit"] == "80", "update round time is wrong");
         Check((string?)update["m_DisablePreRound"] == "0", "update pre-round flag is wrong");
@@ -2442,6 +2443,50 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static Task MapRotationStateTests()
+    {
+        Check(HostSettings.DefaultMaxPlayersForMode("Conquest0") == 64 &&
+              HostSettings.DefaultMaxPlayersForMode("DakarSquad0") == 60,
+            "room max-player defaults must be 64 except for Firestorm");
+
+        var host = new HostSettings
+        {
+            ServerName = "Queue Test",
+            Level = "Levels/MP/MP_Arras/MP_Arras",
+            Mode = "Conquest0"
+        };
+        var state = new MapRotationState();
+        state.SyncCurrent(host);
+        state.Enqueue(new MapRotationEntry("Levels/MP/MP_Rotterdam/MP_Rotterdam", "Conquest0", 2));
+        Check(state.Snapshot?.Queue.Count == 1, "rotation queue did not accept an entry");
+
+        var openingSwap = state.NextHost(host);
+        Check(openingSwap.Level == host.Level && state.Snapshot?.CurrentMatch == 2,
+            "the current map did not receive its side-swap match");
+        var first = state.NextHost(openingSwap);
+        Check(first.Level.EndsWith("MP_Rotterdam", StringComparison.Ordinal) &&
+              state.Snapshot?.CurrentRound == 1 && state.Snapshot?.CurrentMatch == 1 &&
+              state.Snapshot?.Queue.Count == 0,
+            "next round did not consume the first queued map");
+        var second = state.NextHost(first);
+        Check(second.Level == first.Level && state.Snapshot?.CurrentRound == 1 &&
+              state.Snapshot?.CurrentMatch == 2,
+            "a full round did not keep the same map for the side-swap match");
+        var third = state.NextHost(second);
+        Check(third.Level == first.Level && state.Snapshot?.CurrentRound == 2 &&
+              state.Snapshot?.CurrentMatch == 1,
+            "the next configured round did not stay on the same map");
+        var fourth = state.NextHost(third);
+        Check(fourth.Level == first.Level && state.Snapshot?.CurrentRound == 2 &&
+              state.Snapshot?.CurrentMatch == 2,
+            "the second side-swap match did not stay on the same map");
+        var repeated = state.NextHost(fourth);
+        Check(repeated.Level == first.Level && state.Snapshot?.CurrentRound == 1 &&
+              state.Snapshot?.CurrentMatch == 1,
+            "an exhausted queue did not repeat the current map cycle");
+        return Task.CompletedTask;
+    }
+
     private static Task LauncherRoomProfileIsolation()
     {
         var defaults = LauncherRoomProfile.CreateDefault();
@@ -2491,7 +2536,7 @@ internal static partial class Program
 
         var roundTrip = LauncherRoomProfile.FromHostSettings(host);
         Check(roundTrip.ServerName == room.ServerName && roundTrip.Level == room.Level &&
-              roundTrip.MaxPlayers == 48 && roundTrip.TickRate == 144 && roundTrip.IsSpectator &&
+              roundTrip.MaxPlayers == 64 && roundTrip.TickRate == 144 && roundTrip.IsSpectator &&
               roundTrip.UseProxy && !roundTrip.DisablePreRound,
             "room profile did not capture non-secret host fields");
 
@@ -2506,7 +2551,7 @@ internal static partial class Program
                 "room defaults must never persist the join password");
             var reloaded = LauncherRoomProfileStore.Load(path);
             Check(reloaded is not null && reloaded.ServerName == "Unit Test Room" &&
-                  reloaded.Level == room.Level && reloaded.MaxPlayers == 48 &&
+                   reloaded.Level == room.Level && reloaded.MaxPlayers == 64 &&
                   reloaded.TickRate == 144,
                 "room profile did not round-trip");
 

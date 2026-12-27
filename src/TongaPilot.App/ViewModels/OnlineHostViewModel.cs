@@ -20,6 +20,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
         Rules = new ServerRulesViewModel(context, compact: true);
         CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => !_busy, HandleError);
+        OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
         BindFromSettings();
     }
 
@@ -27,11 +28,13 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     public ServerRulesViewModel Rules { get; }
     public AsyncRelayCommand CreateCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
+    public AsyncRelayCommand OpenRotationCommand { get; }
     public Func<string, Task>? NavigateRequested { get; set; }
     public string Subtitle => T("设置房间参数后创建在线对战。");
     public string CreateLabel => T("创建在线对战");
     public string SaveAsDefaultLabel => T("创建前保存为房间默认设置");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
+    public string RotationLabel => T("地图轮换");
     public string Hint => T("创建会切换当前 BFV 会话。开服后的更新和重启操作位于房间控制页。");
     public bool SaveAsDefault { get => _saveAsDefault; set => SetProperty(ref _saveAsDefault, value); }
     public bool IsBusy => _busy;
@@ -46,6 +49,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
         var host = profile.ToHostSettings(Context.ServerSettingsProfile);
         host.UseProxy = profile.UseProxy;
         Host.Bind(host, profile.UseProxy, profile.Level, profile.Mode);
+        Rules.BindLauncherValues(host);
     }
 
     public override void OnActivated()
@@ -148,6 +152,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         try
         {
+            Rules.ApplyLauncherValues(host);
             var room = LauncherRoomProfile.FromHostSettings(host);
             room.UseProxy = host.UseProxy;
             var rules = Rules.BuildProfile();
@@ -174,6 +179,12 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(HasStatus));
         OnPropertyChanged(nameof(StatusSeverity));
+    }
+
+    private async Task NavigateAsync(string pageId)
+    {
+        if (NavigateRequested is not null)
+            await NavigateRequested(pageId).ConfigureAwait(true);
     }
 
     private void HandleError(Exception ex)

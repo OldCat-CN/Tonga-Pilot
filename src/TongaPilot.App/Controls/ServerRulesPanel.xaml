@@ -59,6 +59,55 @@
 
         <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="2" Padding="0,0,4,0">
+                <StackPanel Spacing="4" Margin="0,0,0,8"
+                            Visibility="{x:Bind ViewModel.IsRulesCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{x:Bind ViewModel.TicketCountLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                    <Grid ColumnSpacing="8" MinHeight="34">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="86" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.TicketCountLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                   VerticalAlignment="Center" />
+                        <Slider Minimum="0" Maximum="300" StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
+                                Grid.Column="1" Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <NumberBox Grid.Column="2" Minimum="0" Maximum="300" SmallChange="1"
+                                   Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnSpacing="8" MinHeight="34">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="86" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.RoundTimeLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                   VerticalAlignment="Center" />
+                        <Slider Minimum="0" Maximum="500" StepFrequency="10" TickFrequency="50" TickPlacement="Outside"
+                                Grid.Column="1" Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <NumberBox Grid.Column="2" Minimum="0" Maximum="500" SmallChange="1"
+                                   Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+
+                <StackPanel Spacing="4" Margin="0,0,0,8"
+                            Visibility="{x:Bind ViewModel.IsOtherCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{x:Bind ViewModel.RefreshRateLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                    <controls:HudComboBox ItemsSource="{x:Bind ViewModel.RefreshRateChoices, Mode=OneWay}"
+                                          SelectedIndex="{x:Bind ViewModel.SelectedRefreshRateIndex, Mode=TwoWay}"
+                                          DisplayMemberPath="Display" Width="180" HorizontalAlignment="Left" />
+                    <TextBlock Text="{x:Bind ViewModel.FlagsLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" Margin="0,4,0,0" />
+                    <controls:WrapPanel HorizontalSpacing="14" VerticalSpacing="0">
+                        <CheckBox Content="{x:Bind ViewModel.DisablePreRoundLabel, Mode=OneWay}"
+                                  IsChecked="{x:Bind ViewModel.DisablePreRound, Mode=TwoWay}" />
+                        <CheckBox Content="{x:Bind ViewModel.SpectatorLabel, Mode=OneWay}"
+                                  IsChecked="{x:Bind ViewModel.IsSpectator, Mode=TwoWay}" />
+                        <CheckBox Content="{x:Bind ViewModel.UseProxyLabel, Mode=OneWay}"
+                                  IsChecked="{x:Bind ViewModel.UseProxy, Mode=TwoWay}"
+                                  Visibility="{x:Bind ViewModel.UseProxyVisible, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </controls:WrapPanel>
+                </StackPanel>
+
                 <ItemsControl ItemsSource="{x:Bind ViewModel.BooleanRules, Mode=OneWay}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>

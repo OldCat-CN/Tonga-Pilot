@@ -27,6 +27,9 @@ public sealed class ReleaseNotesLinkRequestedEventArgs : EventArgs
 public sealed partial class ReleaseNotesView : UserControl
 {
     private const int MaximumInlineCodeChipCharacters = 44;
+    // InlineUIContainer places the host Border on the text baseline; the visual
+    // offset matches the chip centre to the surrounding CJK line box.
+    private const double InlineCodeVisualOffset = 4;
     private readonly Brush _accentBrush;
     private readonly Brush _bodyBrush;
     private readonly Brush _bulletBrush;
@@ -330,7 +333,7 @@ public sealed partial class ReleaseNotesView : UserControl
         var body = CreateInlineTextBlock(
             block.Inlines,
             fontSize: 14,
-            lineHeight: 20,
+            lineHeight: 22,
             fontFamily: _bodyFont,
             foreground: _bodyBrush,
             isSelectable: true);
@@ -500,16 +503,18 @@ public sealed partial class ReleaseNotesView : UserControl
             FontFamily = _monoFont,
             FontSize = 12.5,
             Foreground = _codeForegroundBrush,
+            VerticalAlignment = VerticalAlignment.Center,
             IsTextSelectionEnabled = false
         };
         return new Border
         {
             Margin = new Thickness(1, 0, 1, 0),
-            Padding = new Thickness(5, 1, 5, 2),
+            Padding = new Thickness(5, 0, 5, 0),
             BorderThickness = new Thickness(1),
             BorderBrush = _codeBorderBrush,
             Background = _codeBackgroundBrush,
             Child = code,
+            RenderTransform = new TranslateTransform { Y = InlineCodeVisualOffset },
             IsHitTestVisible = false
         };
     }

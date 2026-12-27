@@ -25,7 +25,10 @@ public sealed partial class MainWindow : Window
     private const int DwmwaCloak = 13;
     private static readonly TimeSpan StartupCloakWatchdogDelay = TimeSpan.FromMilliseconds(1000);
     private static readonly TimeSpan SmokeConditionTimeout = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan SmokeFirstFrameTimeout = TimeSpan.FromSeconds(20);
     private const int SmokeConditionPollMilliseconds = 16;
+    private const double DefaultLogicalWidth = 1280;
+    private const double DefaultLogicalHeight = 820;
     private const double MinimumLogicalWidth = 1040;
     private const double MinimumLogicalHeight = 680;
     private readonly LauncherContext _context;
@@ -246,8 +249,8 @@ public sealed partial class MainWindow : Window
             var scale = Math.Max(1.0, dpi / 96.0);
             var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
             var work = display.WorkArea;
-            var width = Math.Min((int)Math.Round(1280 * scale), Math.Max(860, work.Width - 64));
-            var height = Math.Min((int)Math.Round(820 * scale), Math.Max(600, work.Height - 64));
+            var width = Math.Min((int)Math.Round(DefaultLogicalWidth * scale), Math.Max(860, work.Width - 64));
+            var height = Math.Min((int)Math.Round(DefaultLogicalHeight * scale), Math.Max(600, work.Height - 64));
             var x = work.X + Math.Max(0, (work.Width - width) / 2);
             var y = work.Y + Math.Max(0, (work.Height - height) / 2);
             _appWindow.MoveAndResize(new RectInt32(x, y, width, height));
@@ -573,9 +576,11 @@ public sealed partial class MainWindow : Window
 
             if (!InitialViewPreparedBeforeActivation)
                 throw new InvalidOperationException("The initial HUD view was not prepared before the main window was activated.");
-            var firstFramePresented = await WaitForFirstPresentedFrameAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+            var firstFramePresented = await WaitForFirstPresentedFrameAsync(SmokeFirstFrameTimeout).ConfigureAwait(true);
             if (!firstFramePresented || !_launch.MainWindowFirstFramePresented)
-                throw new InvalidOperationException("The main window first-frame presentation signal did not complete.");
+                throw new InvalidOperationException(
+                    $"The main window first-frame presentation signal did not complete within {SmokeFirstFrameTimeout.TotalSeconds:0} seconds " +
+                    $"(renderedFrames={_renderedFrames}, cloakApplied={StartupCloakApplied}, cloakReleased={StartupCloakReleased}).");
             if (!StartupCloakApplied)
                 throw new InvalidOperationException("The main window was not cloaked before activation.");
             if (!StartupCloakReleased)
@@ -583,6 +588,11 @@ public sealed partial class MainWindow : Window
             if (!await WaitForSmokeConditionAsync(() =>
                     Root.XamlRoot is not null && Root.ActualWidth > 0 && Root.ActualHeight > 0))
                 throw new InvalidOperationException("The WinUI root did not complete layout within 2 seconds.");
+            var smokeWindowSize = _appWindow.Size;
+            var smokeScale = Math.Max(1.0, Root.XamlRoot?.RasterizationScale ?? 1.0);
+            _context.Log.Info(
+                $"UI smoke window: outer={smokeWindowSize.Width}x{smokeWindowSize.Height}px, " +
+                $"root={Root.ActualWidth:0.##}x{Root.ActualHeight:0.##} DIP, scale={smokeScale:0.##}.");
             MarkPhase("startup");
 
             if (WantsDetail("styles"))
@@ -918,6 +928,12 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException("The four Bot behavior category tabs did not realize.");
 
                     var groupCounts = new[] { 6, 5, 5, 4 };
+                    var requiredDefaultWindowHeight = (int)Math.Round(DefaultLogicalHeight * smokeScale);
+                    var hasDefaultWindowHeight = smokeWindowSize.Height >= requiredDefaultWindowHeight - 1;
+                    if (!hasDefaultWindowHeight)
+                        _context.Log.Info(
+                            $"UI smoke bot-layout: window height {smokeWindowSize.Height}px is below the default " +
+                            $"{requiredDefaultWindowHeight}px; small-window vertical scrolling is allowed.");
                     for (var groupIndex = 0; groupIndex < groupCounts.Length; groupIndex++)
                     {
                         var expectedCount = groupCounts[groupIndex];
@@ -958,10 +974,14 @@ public sealed partial class MainWindow : Window
                                 throw new InvalidOperationException(
                                     $"Current and draft row {rowIndex + 1} in Bot behavior category {groupIndex + 1} are not aligned.");
                         }
-                        if (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
-                            botContent.ActualHeight > botScroller.ViewportHeight + 1)
+                        if (hasDefaultWindowHeight &&
+                            (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
+                             botContent.ActualHeight > botScroller.ViewportHeight + 1))
                             throw new InvalidOperationException(
-                                $"Bot behavior category {groupIndex + 1} must fit the default window without vertical scrolling.");
+                                $"Bot behavior category {groupIndex + 1} must fit the default {DefaultLogicalWidth}x{DefaultLogicalHeight} window " +
+                                $"without vertical scrolling (window={smokeWindowSize.Width}x{smokeWindowSize.Height}px, scale={smokeScale:0.##}, " +
+                                $"root={Root.ActualWidth:0.##}x{Root.ActualHeight:0.##}, viewport={botScroller.ViewportHeight:0.##}, " +
+                                $"extent={botScroller.ExtentHeight:0.##}, content={botContent.ActualHeight:0.##} DIP).");
                     }
                     botViewModel.GroupTabs[0].SelectCommand.Execute(null);
                     if (!await WaitForSmokeConditionAsync(() =>

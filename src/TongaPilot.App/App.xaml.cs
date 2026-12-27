@@ -46,7 +46,10 @@ public partial class App : Microsoft.UI.Xaml.Application
             // The main window is DWM-cloaked until its first XAML frame is
             // ready; keep the topmost loading window until that handoff has
             // revealed the fully rendered main window.
-            var presented = await _window.WaitForFirstPresentedFrameAsync(MainWindowFirstFrameTimeout);
+            var firstFrameTimeout = _launch.IsSmokeTest
+                ? MainWindow.SmokeFirstFrameTimeout
+                : MainWindowFirstFrameTimeout;
+            var presented = await _window.WaitForFirstPresentedFrameAsync(firstFrameTimeout);
             if (!presented)
             {
                 try

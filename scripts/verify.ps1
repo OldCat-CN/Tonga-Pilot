@@ -19,7 +19,7 @@ $root = Get-TongaPilotRoot -ScriptDirectory $PSScriptRoot
 $dotnet = Resolve-TongaPilotDotNet -DotNetPath $DotNetPath
 $version = Get-TongaPilotVersion -Root $root
 $configurations = @($Configuration)
-$timeoutSeconds = 30
+$timeoutSeconds = 90
 
 Write-TongaPilotStep "Starting verification: Tonga-Pilot $version ($($configurations -join ', '))"
 

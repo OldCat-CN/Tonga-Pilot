@@ -29,6 +29,10 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     private string _thumbnailMap = string.Empty;
     private IReadOnlyList<PublicPlayerRow> _team1Players = Array.Empty<PublicPlayerRow>();
     private IReadOnlyList<PublicPlayerRow> _team2Players = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team1LeftPlayers = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team1RightPlayers = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team2LeftPlayers = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team2RightPlayers = Array.Empty<PublicPlayerRow>();
     private string _otherPlayersText = string.Empty;
     private int _otherPlayerCount;
 
@@ -38,7 +42,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         JoinPlayerCommand = new AsyncRelayCommand(() => JoinAsync(spectator: false), () => CanJoin, HandleError);
         JoinSpectatorCommand = new AsyncRelayCommand(() => JoinAsync(spectator: true), () => CanJoin, HandleError);
         ExitRoomCommand = new AsyncRelayCommand(ExitAsync, () => CanExit, HandleError);
-        CopyLinkCommand = new AsyncRelayCommand(CopyLinkAsync, () => _server is not null && _server.Id > 0, HandleError);
         Context.JoinedRoom.Changed += OnJoinedChanged;
         Context.LanJoinedRoom.Changed += OnJoinedChanged;
     }
@@ -46,7 +49,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public AsyncRelayCommand JoinPlayerCommand { get; }
     public AsyncRelayCommand JoinSpectatorCommand { get; }
     public AsyncRelayCommand ExitRoomCommand { get; }
-    public AsyncRelayCommand CopyLinkCommand { get; }
 
     public bool HasServer => _server is not null;
     public bool Unavailable => _unavailable;
@@ -85,7 +87,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         settings.TryGetBoolean("misc", "disable pre-round", out var disabled)
             ? T(disabled ? "是" : "否")
             : RoomRulePresentation.MissingValue;
-    public string SpectatorSettingText => RoomRulePresentation.MissingValue;
     public string ProxyText => _server is null ? "—" : _server.IsProxied ? T("是") : T("否");
     public string RegionText => _server is null ? "—" :
         ServerRegionCatalog.DisplayName(ServerRegionCatalog.ServerLocation(_server)) is { Length: > 0 } name ? name : "—";
@@ -101,6 +102,10 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public IReadOnlyList<RoomRuleGroup> RightRuleGroups => _ruleColumns.Right;
     public IReadOnlyList<PublicPlayerRow> Team1Players => _team1Players;
     public IReadOnlyList<PublicPlayerRow> Team2Players => _team2Players;
+    public IReadOnlyList<PublicPlayerRow> Team1LeftPlayers => _team1LeftPlayers;
+    public IReadOnlyList<PublicPlayerRow> Team1RightPlayers => _team1RightPlayers;
+    public IReadOnlyList<PublicPlayerRow> Team2LeftPlayers => _team2LeftPlayers;
+    public IReadOnlyList<PublicPlayerRow> Team2RightPlayers => _team2RightPlayers;
     public string OtherPlayersText => _otherPlayersText;
     public bool HasOtherPlayers => !string.IsNullOrEmpty(_otherPlayersText);
     public bool HasPlayerList => _team1Players.Count > 0 || _team2Players.Count > 0 || !string.IsNullOrEmpty(_otherPlayersText);
@@ -114,7 +119,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public string RoundTimeLabel => T("回合时间");
     public string TickRateLabel => T("刷新率");
     public string DisablePreRoundLabel => T("禁用准备阶段");
-    public string SpectatorLabel => T("主持者观战");
     public string ProxyLabel => T("使用代理");
     public string RegionLabel => T("地区");
     public string MapPreviewName => _server is null || string.IsNullOrWhiteSpace(_server.MapName)
@@ -134,7 +138,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         }
     }
     public bool HasMapThumbnail => _mapThumbnail is not null;
-    public string CopyLinkLabel => T("复制链接");
     public string JoinLabel => T("参战");
     public string SpectateLabel => T("观战");
     public string ExitLabel => T("退出房间");
@@ -329,6 +332,10 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         {
             _team1Players = Array.Empty<PublicPlayerRow>();
             _team2Players = Array.Empty<PublicPlayerRow>();
+            _team1LeftPlayers = Array.Empty<PublicPlayerRow>();
+            _team1RightPlayers = Array.Empty<PublicPlayerRow>();
+            _team2LeftPlayers = Array.Empty<PublicPlayerRow>();
+            _team2RightPlayers = Array.Empty<PublicPlayerRow>();
             _otherPlayersText = string.Empty;
             _otherPlayerCount = 0;
         }
@@ -338,6 +345,8 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
                 .Select(player => new PublicPlayerRow(player.Name)).ToList();
             _team2Players = players.Where(player => player.Team == 2)
                 .Select(player => new PublicPlayerRow(player.Name)).ToList();
+            (_team1LeftPlayers, _team1RightPlayers) = SplitTeamColumns(_team1Players);
+            (_team2LeftPlayers, _team2RightPlayers) = SplitTeamColumns(_team2Players);
             var others = players.Where(player => player.Team != 1 && player.Team != 2)
                 .Select(player => player.Name).ToList();
             _otherPlayerCount = others.Count;
@@ -347,11 +356,22 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(RightRuleGroups));
         OnPropertyChanged(nameof(Team1Players));
         OnPropertyChanged(nameof(Team2Players));
+        OnPropertyChanged(nameof(Team1LeftPlayers));
+        OnPropertyChanged(nameof(Team1RightPlayers));
+        OnPropertyChanged(nameof(Team2LeftPlayers));
+        OnPropertyChanged(nameof(Team2RightPlayers));
         OnPropertyChanged(nameof(OtherPlayersText));
         OnPropertyChanged(nameof(HasOtherPlayers));
         OnPropertyChanged(nameof(HasPlayerList));
         OnPropertyChanged(nameof(MapPreviewName));
         OnPropertyChanged(nameof(MapPreviewCode));
+    }
+
+    private static (IReadOnlyList<PublicPlayerRow> Left, IReadOnlyList<PublicPlayerRow> Right)
+        SplitTeamColumns(IReadOnlyList<PublicPlayerRow> players)
+    {
+        var split = (players.Count + 1) / 2;
+        return (players.Take(split).ToArray(), players.Skip(split).ToArray());
     }
 
     private async Task UpdateMapThumbnailAsync(string? mapName)
@@ -427,21 +447,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         await RefreshDetailAsync().ConfigureAwait(true);
     }
 
-    private async Task CopyLinkAsync()
-    {
-        if (_server is null || _server.Id <= 0)
-            return;
-        try
-        {
-            await Context.Dialogs.CopyTextAsync(TongaUri.Format(_server.Id)).ConfigureAwait(true);
-            Context.Log.Info($"Copied the tonga:// link for room #{_server.Id}.");
-        }
-        catch (Exception ex)
-        {
-            Context.Log.Warn("Could not copy room link: " + ex.Message);
-        }
-    }
-
     private void OnJoinedChanged(object? sender, EventArgs e)
     {
         OnPropertyChanged(nameof(IsJoinedCurrent));
@@ -461,7 +466,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         JoinPlayerCommand.RaiseCanExecuteChanged();
         JoinSpectatorCommand.RaiseCanExecuteChanged();
         ExitRoomCommand.RaiseCanExecuteChanged();
-        CopyLinkCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanJoin));
         OnPropertyChanged(nameof(CanExit));
     }
@@ -528,7 +532,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(RoundTimeText));
         OnPropertyChanged(nameof(TickRateText));
         OnPropertyChanged(nameof(DisablePreRoundText));
-        OnPropertyChanged(nameof(SpectatorSettingText));
         OnPropertyChanged(nameof(ProxyText));
         OnPropertyChanged(nameof(RegionText));
         OnPropertyChanged(nameof(MapPreviewName));

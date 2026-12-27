@@ -989,9 +989,12 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(startNextRoundButton.Parent, roundActionsGrid) ||
                         Grid.GetColumn(saveDefaultsButton) != 0 ||
                         Grid.GetColumn(rotationButton) != 1 ||
+                        new[] { saveDefaultsButton, rotationButton, startNextRoundButton }.Any(button =>
+                            button.HorizontalAlignment != HorizontalAlignment.Stretch ||
+                            button.HorizontalContentAlignment != HorizontalAlignment.Left) ||
                         Grid.GetColumn(startNextRoundButton) != 2)
                         throw new InvalidOperationException(
-                            $"The {page.PageId} room control page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, and keep Game Mode and Maps between the two round actions.");
+                            $"The {page.PageId} room control page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, stretch the three left-aligned round actions across equal columns, and keep Game Mode and Maps between the last two actions.");
                 }
                 if (WantsDetail("styles") && page.PageId == PageIds.Rotation)
                 {

@@ -21,6 +21,8 @@ public sealed partial class OnlineRoomPage : UserControl
         ParametersHost.Content = parameterCard;
         RosterHost.Content = new PlayerRosterPanel(viewModel.Roster);
         Loaded += OnPageLoaded;
+        PageScroller.SizeChanged += OnPageScrollerSizeChanged;
+        RoomControlContent.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, OnRoomControlVisibilityChanged);
         RoundActionsGrid.SizeChanged += OnRoundActionsSizeChanged;
         RoomToolsGrid.SizeChanged += OnRoomToolsSizeChanged;
     }
@@ -29,8 +31,32 @@ public sealed partial class OnlineRoomPage : UserControl
 
     private void OnPageLoaded(object sender, RoutedEventArgs e)
     {
+        UpdateContentHeight();
         ApplyRoundActionsLayout(RoundActionsGrid.ActualWidth);
         ApplyToolHintVisibility(RoomToolsGrid.ActualWidth);
+    }
+
+    private void OnPageScrollerSizeChanged(object sender, SizeChangedEventArgs e) => UpdateContentHeight();
+
+    private void OnRoomControlVisibilityChanged(DependencyObject sender, DependencyProperty dp) =>
+        UpdateContentHeight();
+
+    private void UpdateContentHeight()
+    {
+        if (RoomControlContent.Visibility != Visibility.Visible)
+        {
+            RoomControlContent.MinHeight = 0;
+            return;
+        }
+        var viewportHeight = PageScroller.ViewportHeight;
+        if (viewportHeight <= 0 || PageTitleRow.ActualHeight <= 0)
+            return;
+        var padding = OnlineRoomPageRoot.Padding;
+        var available = viewportHeight - padding.Top - padding.Bottom -
+            PageTitleRow.ActualHeight - RoomControlContent.Margin.Top - 1;
+        var target = Math.Max(0, available);
+        if (Math.Abs(RoomControlContent.MinHeight - target) > 0.5)
+            RoomControlContent.MinHeight = target;
     }
 
     private void OnRoundActionsSizeChanged(object sender, SizeChangedEventArgs e) =>

@@ -32,7 +32,7 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:RotationPreviewItemViewModel">
-                        <controls:HudFrame Width="174" Height="78" Padding="6" Cut="8" Margin="0"
+                        <controls:HudFrame Width="174" Height="66" Padding="6,4" Cut="8" Margin="0"
                                            ShowDecorations="False"
                                            Fill="{StaticResource TongaPanelSurfaceBrush}"
                                            Stroke="{StaticResource TongaSeparatorBrush}">

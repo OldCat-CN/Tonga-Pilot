@@ -44,11 +44,11 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         : base(context, PageIds.Rotation, "游戏模式和地图")
     {
         Selector = new HostSettingsViewModel(context);
-        var initial = context.RoomSession.Current?.HostSettings ??
-                      context.LanSession.Current?.Settings ??
-                      context.RoomProfile.ToHostSettings(context.ServerSettingsProfile);
+        var activeHost = context.RoomSession.Current?.HostSettings ?? context.LanSession.Current?.Settings;
+        var initial = activeHost ?? context.RoomProfile.ToHostSettings(context.ServerSettingsProfile);
         Selector.SelectModeAndMap(initial.Mode, initial.Level);
-        Context.MapRotation.SyncCurrent(initial);
+        if (activeHost is not null)
+            Context.MapRotation.SyncCurrent(activeHost);
         JoinQueueCommand = new AsyncRelayCommand(JoinQueueAsync, () => !_busy, HandleError);
         ClearQueueCommand = new RelayCommand(ClearQueue);
         Context.MapRotation.Changed += OnRotationChanged;
@@ -158,7 +158,18 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     {
         var snapshot = Context.MapRotation.Snapshot;
         if (snapshot is null)
+        {
+            CurrentMapText = T("尚未开始房间");
+            CurrentRoundText = T("尚未开始回合");
+            CurrentMapThumbnail = null;
+            var queuedItems = Context.MapRotation.Queue
+                .Select((entry, index) => new RotationQueueItemViewModel(entry, index, RemoveQueueItem))
+                .ToList();
+            QueueItems = queuedItems;
+            OnPropertyChanged(nameof(HasQueueItems));
+            LoadThumbnailsAsync(null, queuedItems);
             return;
+        }
 
         CurrentMapText = MapCatalog.DisplayName(snapshot.Current.Level);
         CurrentRoundText = F("第 {0} / {1} 回合 · 换边第 {2} / 2 局",
@@ -180,7 +191,7 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         }
     }
 
-    private async void LoadThumbnailsAsync(string currentLevel, IReadOnlyList<RotationQueueItemViewModel> items)
+    private async void LoadThumbnailsAsync(string? currentLevel, IReadOnlyList<RotationQueueItemViewModel> items)
     {
         try { _thumbnailCts?.Cancel(); } catch { }
         _thumbnailCts?.Dispose();
@@ -188,7 +199,8 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         var token = _thumbnailCts.Token;
         try
         {
-            CurrentMapThumbnail = await MapImageCache.GetAsync(currentLevel, 220).ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(currentLevel))
+                CurrentMapThumbnail = await MapImageCache.GetAsync(currentLevel, 220).ConfigureAwait(true);
             foreach (var item in items)
             {
                 if (token.IsCancellationRequested)

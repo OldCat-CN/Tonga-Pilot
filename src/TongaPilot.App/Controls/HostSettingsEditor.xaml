@@ -24,14 +24,18 @@
         <PasswordBox Grid.Row="1" Grid.Column="1" Password="{x:Bind ViewModel.ServerPassword, Mode=TwoWay}" />
 
         <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.RefreshRateLabel, Mode=OneWay}"
+                   Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
         <controls:HudComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{x:Bind ViewModel.RefreshRateChoices, Mode=OneWay}"
                               SelectedIndex="{x:Bind ViewModel.SelectedRefreshRateIndex, Mode=TwoWay}"
-                              DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                              DisplayMemberPath="Display" HorizontalAlignment="Stretch"
+                              Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}" />
 
         <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.FlagsLabel, Mode=OneWay}"
+                   Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
-        <controls:WrapPanel Grid.Row="3" Grid.Column="1" HorizontalSpacing="14" VerticalSpacing="0">
+        <controls:WrapPanel Grid.Row="3" Grid.Column="1" HorizontalSpacing="14" VerticalSpacing="0"
+                            Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}">
             <CheckBox Content="{x:Bind ViewModel.DisablePreRoundLabel, Mode=OneWay}"
                       IsChecked="{x:Bind ViewModel.DisablePreRound, Mode=TwoWay}" />
             <CheckBox Content="{x:Bind ViewModel.SpectatorLabel, Mode=OneWay}"

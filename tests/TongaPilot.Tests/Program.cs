@@ -2460,6 +2460,19 @@ internal static partial class Program
             Mode = "Conquest0"
         };
         var state = new MapRotationState();
+        Check(state.Snapshot is null && state.Queue.Count == 0,
+            "a new rotation state must start without a current map or queued map");
+        state.Enqueue(new MapRotationEntry(host.Level, host.Mode, 2));
+        Check(state.TryPeekInitialHost(host, out var initialHost) &&
+              initialHost.Level == host.Level && initialHost.Mode == host.Mode &&
+              state.Snapshot is null && state.Queue.Count == 1,
+            "the first queued map must be previewable without committing it");
+        Check(state.CommitInitialHost() && state.Snapshot?.Current.Level == host.Level &&
+              state.Snapshot.Queue.Count == 0,
+            "the first queued map was not promoted to the active map");
+        state.Reset();
+        Check(state.Snapshot is null && state.Queue.Count == 0,
+            "reset must clear the active map and queue");
         state.SyncCurrent(host);
         state.Enqueue(new MapRotationEntry("Levels/MP/MP_Rotterdam/MP_Rotterdam", "Conquest0", 2));
         Check(state.Snapshot?.Queue.Count == 1, "rotation queue did not accept an entry");

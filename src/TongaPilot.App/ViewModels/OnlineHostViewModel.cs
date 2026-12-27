@@ -18,9 +18,10 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         Host = new HostSettingsViewModel(context);
         Rules = new ServerRulesViewModel(context, compact: true);
-        CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy, HandleError);
+        CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy && HasRotationQueue, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => !_busy, HandleError);
         OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
+        Context.MapRotation.Changed += OnRotationChanged;
         BindFromSettings();
     }
 
@@ -36,8 +37,11 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string RotationLabel => T("游戏模式和地图");
     public string Hint => T("创建会切换当前 BFV 会话。开服后的更新和重启操作位于房间控制页。");
+    public string RotationRequiredText => T("请先设置游戏模式和地图");
     public bool SaveAsDefault { get => _saveAsDefault; set => SetProperty(ref _saveAsDefault, value); }
     public bool IsBusy => _busy;
+    public bool HasRotationQueue => Context.MapRotation.Queue.Count > 0;
+    public bool ShowRotationRequired => !HasRotationQueue;
     public string StatusText => _statusSource.Length == 0 ? string.Empty :
         _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
     public bool HasStatus => _statusSource.Length > 0;
@@ -83,10 +87,20 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         if (_busy)
             return;
+        if (!HasRotationQueue)
+        {
+            SetStatus("请先设置游戏模式和地图", RuntimeStatusSeverity.Warning);
+            return;
+        }
         var host = Host.Read(out var error);
         if (error is not null)
         {
             await Context.Dialogs.ShowMessageAsync(T("主机启动"), error, UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        if (!Context.MapRotation.TryPeekInitialHost(host, out host))
+        {
+            SetStatus("请先设置游戏模式和地图", RuntimeStatusSeverity.Warning);
             return;
         }
         if (!await Context.Dialogs.ConfirmAsync(T("启动在线对战"),
@@ -102,10 +116,12 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
                 return;
             if (SaveAsDefault)
                 SaveProfiles(host, showStatus: false);
+            Rules.ApplyHostRuntimeOptions(host);
             var result = await Rules.StartHostAsync(host, Context.RoomRoster.Clear).ConfigureAwait(true);
             if (!Context.IsRconAuthenticated)
                 return;
             Context.RoomSession.SetHosting(host);
+            Context.MapRotation.CommitInitialHost();
             Context.Log.Info($"Online room created: mode={host.Mode}, level={host.Level}, maxPlayers={host.MaxPlayers}.");
             if (!result.RulesConfirmed)
             {
@@ -152,6 +168,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         try
         {
+            Rules.ApplyHostRuntimeOptions(host);
             Rules.ApplyLauncherValues(host);
             var room = LauncherRoomProfile.FromHostSettings(host);
             room.UseProxy = host.UseProxy;
@@ -181,6 +198,16 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StatusSeverity));
     }
 
+    private void OnRotationChanged(object? sender, EventArgs args)
+    {
+        Context.Dispatcher.Post(() =>
+        {
+            OnPropertyChanged(nameof(HasRotationQueue));
+            OnPropertyChanged(nameof(ShowRotationRequired));
+            CreateCommand.RaiseCanExecuteChanged();
+        });
+    }
+
     private async Task NavigateAsync(string pageId)
     {
         if (NavigateRequested is not null)
@@ -195,6 +222,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        Context.MapRotation.Changed -= OnRotationChanged;
         Rules.Dispose();
         base.Dispose();
     }

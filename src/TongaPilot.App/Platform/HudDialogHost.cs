@@ -142,7 +142,7 @@ internal sealed class HudDialogHost : Grid
             SmallChange = 1,
             Value = Math.Clamp(initialCount, 1, 32),
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
-            Width = 128,
+            Width = 190,
             HorizontalAlignment = HorizontalAlignment.Left
         };
         var teamBox = new HudComboBox

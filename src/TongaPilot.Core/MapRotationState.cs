@@ -106,6 +106,24 @@ public sealed class MapRotationState
             Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    public void Reset()
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            if (_queue.Count > 0 || _current is not null || _currentRound != 1 || _currentMatch != 1)
+            {
+                _queue.Clear();
+                _current = null;
+                _currentRound = 1;
+                _currentMatch = 1;
+                changed = true;
+            }
+        }
+        if (changed)
+            Changed?.Invoke(this, EventArgs.Empty);
+    }
+
     public IReadOnlyList<MapRotationEntry> Queue
     {
         get
@@ -113,6 +131,39 @@ public sealed class MapRotationState
             lock (_gate)
                 return _queue.ToArray();
         }
+    }
+
+    /// <summary>Builds the first queued map as a host without changing rotation state.</summary>
+    public bool TryPeekInitialHost(HostSettings baseHost, out HostSettings host)
+    {
+        ArgumentNullException.ThrowIfNull(baseHost);
+        lock (_gate)
+        {
+            if (_queue.Count == 0)
+            {
+                host = baseHost;
+                return false;
+            }
+
+            host = BuildHost(baseHost, _queue[0]);
+            return true;
+        }
+    }
+
+    /// <summary>Promotes the first queued map to the active map after a room starts.</summary>
+    public bool CommitInitialHost()
+    {
+        lock (_gate)
+        {
+            if (_queue.Count == 0)
+                return false;
+            _current = _queue[0];
+            _queue.RemoveAt(0);
+            _currentRound = 1;
+            _currentMatch = 1;
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+        return true;
     }
 
     /// <summary>
@@ -151,24 +202,26 @@ public sealed class MapRotationState
                 _currentMatch = 1;
             }
 
-            var next = new HostSettings
-            {
-                ServerName = baseHost.ServerName,
-                ServerPassword = baseHost.ServerPassword,
-                Level = _current.Level,
-                Mode = _current.Mode,
-                MaxPlayers = IsFirestorm(_current.Mode) ? 60 : 64,
-                TicketCountScale = baseHost.TicketCountScale,
-                RoundTimeLimit = baseHost.RoundTimeLimit,
-                TickRate = baseHost.TickRate,
-                DisablePreRound = baseHost.DisablePreRound,
-                IsSpectator = baseHost.IsSpectator,
-                UseProxy = baseHost.UseProxy
-            };
+            var next = BuildHost(baseHost, _current);
             Changed?.Invoke(this, EventArgs.Empty);
             return next;
         }
     }
+
+    private static HostSettings BuildHost(HostSettings baseHost, MapRotationEntry entry) => new()
+    {
+        ServerName = baseHost.ServerName,
+        ServerPassword = baseHost.ServerPassword,
+        Level = entry.Level,
+        Mode = entry.Mode,
+        MaxPlayers = HostSettings.DefaultMaxPlayersForMode(entry.Mode),
+        TicketCountScale = baseHost.TicketCountScale,
+        RoundTimeLimit = baseHost.RoundTimeLimit,
+        TickRate = baseHost.TickRate,
+        DisablePreRound = baseHost.DisablePreRound,
+        IsSpectator = baseHost.IsSpectator,
+        UseProxy = baseHost.UseProxy
+    };
 
     private static bool SameMap(MapRotationEntry entry, string? level, string? mode) =>
         string.Equals(entry.Level, level, StringComparison.OrdinalIgnoreCase) &&

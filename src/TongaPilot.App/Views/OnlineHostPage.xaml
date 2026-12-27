@@ -32,6 +32,8 @@
                                 <Button Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CreateCommand}"
                                         Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="46" />
                             </StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.RotationRequiredText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                       Visibility="{x:Bind ViewModel.ShowRotationRequired, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                        Visibility="{x:Bind ViewModel.HasStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />

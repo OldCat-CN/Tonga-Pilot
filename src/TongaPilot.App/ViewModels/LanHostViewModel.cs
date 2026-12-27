@@ -38,10 +38,12 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         Host.SetUseProxyVisible(false);
         Rules = new ServerRulesViewModel(context, compact: true);
         Rules.UseProxyVisible = false;
-        CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy && !_adapterLoading && SelectedAdapter is not null, HandleError);
+        CreateCommand = new AsyncRelayCommand(CreateAsync,
+            () => !_busy && !_adapterLoading && SelectedAdapter is not null && HasRotationQueue, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => !_busy, HandleError);
         RefreshAdaptersCommand = new AsyncRelayCommand(() => EnsureAdaptersLoadedAsync(force: true), () => !_busy && !_adapterLoading, HandleError);
         OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
+        Context.MapRotation.Changed += OnRotationChanged;
         BindFromSettings();
     }
 
@@ -59,8 +61,11 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string RotationLabel => T("游戏模式和地图");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string Hint => T("仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
+    public string RotationRequiredText => T("请先设置游戏模式和地图");
     public bool IsAdapterLoading => _adapterLoading;
     public bool IsBusy => _busy;
+    public bool HasRotationQueue => Context.MapRotation.Queue.Count > 0;
+    public bool ShowRotationRequired => !HasRotationQueue;
     public IReadOnlyList<LanAdapterChoice> Adapters { get => _adapters; private set => SetProperty(ref _adapters, value); }
     public int SelectedAdapterIndex
     {
@@ -187,10 +192,20 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     {
         if (_busy)
             return;
+        if (!HasRotationQueue)
+        {
+            SetStatus("请先设置游戏模式和地图", RuntimeStatusSeverity.Warning);
+            return;
+        }
         var host = Host.Read(out var error);
         if (error is not null)
         {
             await Context.Dialogs.ShowMessageAsync(T("局域网对战"), error, UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+        if (!Context.MapRotation.TryPeekInitialHost(host, out host))
+        {
+            SetStatus("请先设置游戏模式和地图", RuntimeStatusSeverity.Warning);
             return;
         }
         var adapter = SelectedAdapter?.Adapter;
@@ -206,6 +221,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             return;
         }
         host.UseProxy = false;
+        Rules.ApplyHostRuntimeOptions(host);
         if (!Context.RuntimeSupportsLanMode)
         {
             await Context.Dialogs.ShowMessageAsync(T("局域网对战"),
@@ -278,6 +294,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 adapter.DisplayName, adapter.Address.ToString(), LanWire.GamePort)
                 { Rules = broadcastRules },
                 closeRequest: () => StopLanHostBroadcast(null));
+            Context.MapRotation.CommitInitialHost();
             StartLifecyclePolling();
             Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}.");
             SetStatus("局域网房间正在广播。查房码: {0}", RuntimeStatusSeverity.Success, shareCode);
@@ -315,6 +332,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             await Context.Dialogs.ShowMessageAsync(T("保存为房间默认设置"), error, UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
+        Rules.ApplyHostRuntimeOptions(host);
         Rules.ApplyLauncherValues(host);
         try
         {
@@ -427,6 +445,16 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     private string FormatAdapter(LanNetworkAdapter adapter) =>
         adapter.IsVirtual ? adapter.DisplayName + " · " + T("虚拟") : adapter.DisplayName;
 
+    private void OnRotationChanged(object? sender, EventArgs args)
+    {
+        Context.Dispatcher.Post(() =>
+        {
+            OnPropertyChanged(nameof(HasRotationQueue));
+            OnPropertyChanged(nameof(ShowRotationRequired));
+            CreateCommand.RaiseCanExecuteChanged();
+        });
+    }
+
     private void SetStatus(string source, RuntimeStatusSeverity severity, params object?[] args)
     {
         _statusSource = source;
@@ -467,6 +495,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        Context.MapRotation.Changed -= OnRotationChanged;
         StopLifecyclePolling();
         if (_directoryHost is not null)
             StopLanHostBroadcast(null);

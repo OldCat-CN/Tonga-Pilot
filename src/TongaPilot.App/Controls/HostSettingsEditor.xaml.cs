@@ -5,11 +5,13 @@ namespace TongaPilot.Controls;
 
 public sealed partial class HostSettingsEditor : UserControl
 {
-    public HostSettingsEditor(HostSettingsViewModel viewModel)
+    public HostSettingsEditor(HostSettingsViewModel viewModel, bool showRuntimeOptions = true)
     {
         ViewModel = viewModel;
+        ShowRuntimeOptions = showRuntimeOptions;
         InitializeComponent();
     }
 
     public HostSettingsViewModel ViewModel { get; }
+    public bool ShowRuntimeOptions { get; }
 }

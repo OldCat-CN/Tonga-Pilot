@@ -379,6 +379,19 @@ public sealed class ServerRulesViewModel : ObservableObject
         HostSettingsRuleSync.ApplyRulesToHost(_draft, host);
     }
 
+    public void ApplyHostRuntimeOptions(HostSettings host)
+    {
+        ArgumentNullException.ThrowIfNull(host);
+        _tickRate = ServerRefreshRate.NormalizeHostRefreshRate(host.TickRate);
+        _disablePreRound = host.DisablePreRound;
+        _isSpectator = host.IsSpectator;
+        _useProxy = host.UseProxy;
+        OnPropertyChanged(nameof(SelectedRefreshRateIndex));
+        OnPropertyChanged(nameof(DisablePreRound));
+        OnPropertyChanged(nameof(IsSpectator));
+        OnPropertyChanged(nameof(UseProxy));
+    }
+
     /// <summary>Accepts a profile persisted by the host-creation flow as the new saved baseline.</summary>
     public void AcceptSavedProfile(ServerSettingsProfile profile)
     {

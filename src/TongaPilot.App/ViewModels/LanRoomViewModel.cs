@@ -259,7 +259,8 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
 
     private void ApplySavedServerValues(HostSettings host)
     {
-        var saved = Context.RoomProfile.ToHostSettings(Context.ServerSettingsProfile);
+        var current = Context.LanSession.Current?.Settings;
+        var saved = current ?? Context.RoomProfile.ToHostSettings(Context.ServerSettingsProfile);
         host.TickRate = saved.TickRate;
         host.DisablePreRound = saved.DisablePreRound;
         host.IsSpectator = saved.IsSpectator;

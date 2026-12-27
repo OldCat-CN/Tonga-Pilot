@@ -208,7 +208,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
 
     private void ApplySavedServerValues(HostSettings host)
     {
-        var saved = Context.RoomProfile.ToHostSettings(Context.ServerSettingsProfile);
+        var saved = Context.RoomSession.Current?.HostSettings ?? Context.RoomProfile.ToHostSettings(Context.ServerSettingsProfile);
         host.TickRate = saved.TickRate;
         host.DisablePreRound = saved.DisablePreRound;
         host.IsSpectator = saved.IsSpectator;

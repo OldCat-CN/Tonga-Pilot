@@ -185,6 +185,7 @@ public sealed class LauncherContext : IAsyncDisposable
     {
         await TryReturnGameToLobbyAsync();
         RoomSession.Clear();
+        MapRotation.Reset();
         RoomRoster.Clear();
     }
 
@@ -192,6 +193,7 @@ public sealed class LauncherContext : IAsyncDisposable
     {
         await TryReturnGameToLobbyAsync();
         LanSession.RequestClose();
+        MapRotation.Reset();
         RoomRoster.Clear();
     }
 
@@ -202,6 +204,7 @@ public sealed class LauncherContext : IAsyncDisposable
         LanJoinedRoom.Clear();
         if (LanSession.Current is not null)
             LanSession.RequestClose();
+        MapRotation.Reset();
         RoomRoster.Clear();
     }
 

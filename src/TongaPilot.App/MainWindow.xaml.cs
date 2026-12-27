@@ -641,6 +641,39 @@ public sealed partial class MainWindow : Window
                 };
                 if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
+                if (id == PageIds.Settings)
+                {
+                    if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
+                        operationsGrid.ColumnDefinitions.Count != 4 ||
+                        operationsGrid.RowDefinitions.Count != 2 ||
+                        operationsGrid.ColumnSpacing != 12 ||
+                        operationsGrid.RowSpacing != 12)
+                        throw new InvalidOperationException(
+                            "The Settings operations grid must use four equal-width columns, two rows and 12-DIP gaps.");
+                    var operationButtons = operationsGrid.Children.OfType<Button>().ToList();
+                    if (operationButtons.Count != 8 ||
+                        operationButtons.Any(button =>
+                            button.HorizontalAlignment != HorizontalAlignment.Stretch ||
+                            button.HorizontalContentAlignment != HorizontalAlignment.Left ||
+                            Equals(button.Content, ViewModel.Settings.DisconnectLabel)))
+                        throw new InvalidOperationException(
+                            "The Settings operations grid must have eight stretched, left-aligned buttons and no Disconnect RCON action.");
+                    var firstOperationWidth = operationButtons[0].ActualWidth;
+                    for (var index = 0; index < operationButtons.Count; index++)
+                    {
+                        // Star columns round to device pixels, so equal columns can differ by less than one DIP.
+                        if (operationButtons[index].ActualWidth <= 0 ||
+                            Math.Abs(operationButtons[index].ActualWidth - firstOperationWidth) > 1 ||
+                            Grid.GetRow(operationButtons[index]) != index / 4 ||
+                            Grid.GetColumn(operationButtons[index]) != index % 4)
+                        {
+                            var layout = string.Join(", ", operationButtons.Select((button, buttonIndex) =>
+                                $"{buttonIndex}:{button.ActualWidth:0.##}@{Grid.GetRow(button)},{Grid.GetColumn(button)}"));
+                            throw new InvalidOperationException(
+                                "The Settings operations grid did not lay out eight equal-width buttons in four columns and two rows: " + layout);
+                        }
+                    }
+                }
                 if (id == PageIds.Start)
                 {
                     if (view.FindName("UpdateNotesView") is not Controls.ReleaseNotesView updateNotesView ||

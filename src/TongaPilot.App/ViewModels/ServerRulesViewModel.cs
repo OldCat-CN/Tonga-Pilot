@@ -10,14 +10,17 @@ public sealed class ServerCategoryChoice : ObservableObject
 {
     private bool _isSelected;
 
-    public ServerCategoryChoice(ServerSettingGroup group, string display)
+    public ServerCategoryChoice(ServerSettingGroup group, string display, int itemCount)
     {
         Group = group;
         Display = display;
+        ItemCount = itemCount;
     }
 
     public ServerSettingGroup Group { get; }
     public string Display { get; }
+    public int ItemCount { get; }
+    public string CountText => ItemCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
     public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
     public override string ToString() => Display;
 }
@@ -190,6 +193,7 @@ public sealed class ServerRulesViewModel : ObservableObject
     private IReadOnlyList<ServerRuleItem> _rules = Array.Empty<ServerRuleItem>();
     private IReadOnlyList<ServerRuleItem> _booleanRules = Array.Empty<ServerRuleItem>();
     private IReadOnlyList<ServerRuleItem> _percentRules = Array.Empty<ServerRuleItem>();
+    private IReadOnlyList<ServerRuleSection> _sections = Array.Empty<ServerRuleSection>();
     private ServerRuleColumn _ruleColumn1 = null!;
     private ServerRuleColumn _ruleColumn2 = null!;
     private ServerRuleColumn _ruleColumn3 = null!;
@@ -255,6 +259,7 @@ public sealed class ServerRulesViewModel : ObservableObject
     public IReadOnlyList<ServerRuleItem> Rules { get => _rules; private set => SetProperty(ref _rules, value); }
     public IReadOnlyList<ServerRuleItem> BooleanRules { get => _booleanRules; private set => SetProperty(ref _booleanRules, value); }
     public IReadOnlyList<ServerRuleItem> PercentRules { get => _percentRules; private set => SetProperty(ref _percentRules, value); }
+    public IReadOnlyList<ServerRuleSection> Sections { get => _sections; private set => SetProperty(ref _sections, value); }
     public bool IsRulesCategorySelected => SelectedGroup == ServerSettingGroup.Rules;
     public bool IsOtherCategorySelected => SelectedGroup == ServerSettingGroup.Other;
     public ServerSettingGroup SelectedGroup => Categories.Count == 0
@@ -278,6 +283,11 @@ public sealed class ServerRulesViewModel : ObservableObject
             var definition = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
             var rounded = (int)Math.Clamp(Math.Round(value), 0, definition.MaxPercent);
             if (rounded == _draft.GetPercent(definition)) return;
+            if (FindRule(definition.Key) is { } rule)
+            {
+                rule.PercentValue = rounded;
+                return;
+            }
             _draft.SetPercent(definition, rounded);
             MarkLauncherDirty();
             OnPropertyChanged();
@@ -293,6 +303,11 @@ public sealed class ServerRulesViewModel : ObservableObject
             var definition = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
             var rounded = (int)Math.Clamp(Math.Round(value), 0, definition.MaxPercent);
             if (rounded == _draft.GetPercent(definition)) return;
+            if (FindRule(definition.Key) is { } rule)
+            {
+                rule.PercentValue = rounded;
+                return;
+            }
             _draft.SetPercent(definition, rounded);
             MarkLauncherDirty();
             OnPropertyChanged();
@@ -346,8 +361,8 @@ public sealed class ServerRulesViewModel : ObservableObject
             _selectedCategoryIndex = value;
             Categories[_selectedCategoryIndex].IsSelected = true;
             OnPropertyChanged();
-            RebuildRules();
-            RaiseAllPropertiesChanged();
+            RefreshSelectedCategoryRules();
+            OnPropertyChanged(nameof(SelectedGroup));
             OnPropertyChanged(nameof(IsRulesCategorySelected));
             OnPropertyChanged(nameof(IsOtherCategorySelected));
         }
@@ -649,7 +664,10 @@ public sealed class ServerRulesViewModel : ObservableObject
     {
         var selected = _selectedCategoryIndex;
         var categories = ServerSettingsCatalog.Groups
-            .Select(info => new ServerCategoryChoice(info.Group, LauncherLocalization.T(info.Label)))
+            .Select(info => new ServerCategoryChoice(
+                info.Group,
+                LauncherLocalization.T(info.Label),
+                ServerSettingsCatalog.InGroup(info.Group).Count()))
             .ToList();
         _selectedCategoryIndex = Math.Clamp(selected, 0, Math.Max(0, categories.Count - 1));
         for (var index = 0; index < categories.Count; index++)
@@ -664,6 +682,11 @@ public sealed class ServerRulesViewModel : ObservableObject
     private void RebuildRules()
     {
         RebuildRuleSections();
+        RefreshSelectedCategoryRules();
+    }
+
+    private void RefreshSelectedCategoryRules()
+    {
         if (Categories.Count == 0)
         {
             Rules = Array.Empty<ServerRuleItem>();
@@ -671,10 +694,15 @@ public sealed class ServerRulesViewModel : ObservableObject
             PercentRules = Array.Empty<ServerRuleItem>();
             return;
         }
-        var group = Categories[Math.Clamp(_selectedCategoryIndex, 0, Categories.Count - 1)].Group;
-        var section = new[] { RuleColumn1, RuleColumn2, RuleColumn3 }
-            .SelectMany(column => new[] { column.First, column.Second })
-            .First(item => item.Group == group);
+        var group = SelectedGroup;
+        var section = Sections.FirstOrDefault(item => item.Group == group);
+        if (section is null)
+        {
+            Rules = Array.Empty<ServerRuleItem>();
+            BooleanRules = Array.Empty<ServerRuleItem>();
+            PercentRules = Array.Empty<ServerRuleItem>();
+            return;
+        }
         var visibleKeys = ServerSettingsCatalog.PanelInGroup(group, roomSetup: _compact)
             .Select(definition => definition.Key)
             .ToHashSet(StringComparer.Ordinal);
@@ -711,6 +739,9 @@ public sealed class ServerRulesViewModel : ObservableObject
             sections[ServerSettingGroup.Vehicles]);
         RuleColumn3 = new ServerRuleColumn("03", sections[ServerSettingGroup.Gadgets],
             sections[ServerSettingGroup.Rules]);
+        Sections = ServerSettingsCatalog.Groups
+            .Select(info => sections[info.Group])
+            .ToList();
 
         PendingRuleCount = RuleColumn1.First.Rules
             .Concat(RuleColumn1.Second.Rules)
@@ -748,6 +779,16 @@ public sealed class ServerRulesViewModel : ObservableObject
             _draft.SetBoolean(def, item.BoolValue);
         else
             _draft.SetPercent(def, (int)Math.Round(item.PercentValue));
+        if (def.Key == ServerSettingsCatalog.TicketCountScaleKey)
+        {
+            OnPropertyChanged(nameof(TicketCountScale));
+            OnPropertyChanged(nameof(TicketCountText));
+        }
+        else if (def.Key == ServerSettingsCatalog.RoundTimeLimitKey)
+        {
+            OnPropertyChanged(nameof(RoundTimeLimit));
+            OnPropertyChanged(nameof(RoundTimeText));
+        }
         SetDirty(!string.Equals(Signature(_draft), _baselineSignature, StringComparison.Ordinal));
         RefreshRuntimeStatus();
         OnPropertyChanged(nameof(DirtyText));
@@ -759,6 +800,10 @@ public sealed class ServerRulesViewModel : ObservableObject
         RuleColumn3.RefreshSummary();
         UpdateRuleSummary();
     }
+
+    private ServerRuleItem? FindRule(string key) =>
+        Sections.SelectMany(section => section.Rules)
+            .FirstOrDefault(item => string.Equals(item.Definition.Key, key, StringComparison.Ordinal));
 
     private void SetDirty(bool dirty)
     {

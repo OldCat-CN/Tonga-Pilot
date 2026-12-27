@@ -1136,6 +1136,87 @@ public sealed partial class MainWindow : Window
                         compactRules.Dispose();
                     }
                 }
+                if (WantsDetail("server-rules") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)
+                {
+                    var compactRules = page.PageId == PageIds.OnlineSetup
+                        ? ViewModel.Pages.OfType<OnlineHostViewModel>().First().Rules
+                        : ViewModel.Pages.OfType<LanHostViewModel>().First().Rules;
+                    if (featureRoot.FindName("RulesHost") is not ContentControl rulesHost ||
+                        rulesHost.Content is not Controls.ServerRulesPanel compactRulesPanel ||
+                        !ReferenceEquals(compactRulesPanel.ViewModel, compactRules) ||
+                        compactRulesPanel.FindName("CategoryItems") is not ItemsControl categoryItems ||
+                        compactRulesPanel.FindName("SectionItems") is not ItemsControl sectionItems ||
+                        compactRulesPanel.FindName("RulesScroller") is not ScrollViewer rulesScroller ||
+                        !ReferenceEquals(rulesScroller.Content, sectionItems))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must host the embedded server rules panel with jump tabs and the grouped rule list.");
+
+                    var expectedSections = new[]
+                    {
+                        (Group: ServerSettingGroup.Classes, Count: 4),
+                        (Group: ServerSettingGroup.Gadgets, Count: 10),
+                        (Group: ServerSettingGroup.Other, Count: 12),
+                        (Group: ServerSettingGroup.Rules, Count: 5),
+                        (Group: ServerSettingGroup.Vehicles, Count: 5),
+                        (Group: ServerSettingGroup.Weapons, Count: 13)
+                    };
+                    if (compactRules.Sections.Count != expectedSections.Length ||
+                        compactRules.Categories.Count != expectedSections.Length ||
+                        compactRules.Sections.Zip(expectedSections).Any(pair =>
+                            pair.First.Group != pair.Second.Group ||
+                            pair.First.TotalCount != pair.Second.Count) ||
+                        compactRules.Categories.Zip(expectedSections).Any(pair =>
+                            pair.First.Group != pair.Second.Group ||
+                            pair.First.ItemCount != pair.Second.Count ||
+                            !string.Equals(pair.First.CountText, pair.Second.Count.ToString(), StringComparison.Ordinal)))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} embedded server rules panel must expose all six categories with their rule counts.");
+
+                    var sectionRules = compactRules.Sections.SelectMany(section => section.Rules).ToList();
+                    if (sectionRules.Count != 49 ||
+                        sectionRules.Select(item => item.Definition.Key).Distinct(StringComparer.Ordinal).Count() != 49 ||
+                        sectionRules.Count(item => item.IsBoolean) != 44 ||
+                        sectionRules.Count(item => item.IsPercent) != 5)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} embedded server rules panel must expose all 49 unique rules.");
+
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        {
+                            var categoryTabs = FindVisualDescendants<RadioButton>(categoryItems)
+                                .Where(tab => tab.ActualHeight > 0)
+                                .ToList();
+                            return categoryItems.Items.Count == expectedSections.Length &&
+                                   sectionItems.Items.Count == expectedSections.Length &&
+                                   categoryTabs.Count == expectedSections.Length &&
+                                   categoryTabs.All(tab => tab.Tag is string) &&
+                                   FindVisualDescendants<CheckBox>(sectionItems).Count(check => check.ActualHeight > 0) == 44 &&
+                                   FindVisualDescendants<Slider>(sectionItems).Count(slider => slider.ActualHeight > 0) == 5 &&
+                                   FindVisualDescendants<NumberBox>(sectionItems).Count(box => box.ActualHeight > 0) == 5;
+                        }))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} embedded server rules panel did not realize all six sections and 49 rule controls.");
+
+                    var sectionsBeforeJump = compactRules.Sections;
+                    compactRules.SelectedCategoryIndex = expectedSections.Length - 1;
+                    if (!ReferenceEquals(compactRules.Sections, sectionsBeforeJump) ||
+                        compactRules.SelectedGroup != ServerSettingGroup.Weapons)
+                        throw new InvalidOperationException(
+                            $"Jumping between categories on {page.PageId} must keep the full grouped rule list intact.");
+                    compactRulesPanel.ScrollToSection(ServerSettingGroup.Weapons, animate: false);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        {
+                            if (rulesScroller.VerticalOffset <= 0 ||
+                                sectionItems.ContainerFromItem(compactRules.Sections[^1]) is not FrameworkElement weaponSection)
+                                return false;
+                            var top = weaponSection.TransformToVisual(rulesScroller)
+                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            return top >= -2 && top <= rulesScroller.ViewportHeight;
+                        }))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} category jump did not scroll the final rule section into view.");
+                    compactRules.SelectedCategoryIndex = 0;
+                    compactRulesPanel.ScrollToSection(ServerSettingGroup.Classes, animate: false);
+                }
                 if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
                 {
                     var botViewModel = ViewModel.BotBehavior;

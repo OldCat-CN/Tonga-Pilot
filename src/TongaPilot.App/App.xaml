@@ -912,12 +912,19 @@
                             <VisualState x:Name="Indeterminate" />
                         </VisualStateGroup>
                     </VisualStateManager.VisualStateGroups>
-                    <ContentPresenter x:Name="TabContent" Content="{TemplateBinding Content}"
-                                      ContentTemplate="{TemplateBinding ContentTemplate}"
-                                      Foreground="{TemplateBinding Foreground}"
-                                      Margin="{TemplateBinding Padding}"
-                                      HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
-                                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                    <StackPanel Orientation="Horizontal" Spacing="5"
+                                Margin="{TemplateBinding Padding}"
+                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <ContentPresenter x:Name="TabContent" Content="{TemplateBinding Content}"
+                                          ContentTemplate="{TemplateBinding ContentTemplate}"
+                                          Foreground="{TemplateBinding Foreground}"
+                                          HorizontalContentAlignment="Center" VerticalContentAlignment="Center"
+                                          VerticalAlignment="Center" />
+                        <TextBlock x:Name="TabCount" Text="{TemplateBinding Tag}"
+                                   FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="11"
+                                   Foreground="{TemplateBinding Foreground}" Opacity="0.72"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
                     <Border x:Name="TabUnderline" Height="2" VerticalAlignment="Bottom"
                             Background="#00E0F4" Opacity="0" Margin="4,0,4,0" />
                 </Grid>

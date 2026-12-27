@@ -84,6 +84,36 @@ internal static partial class Program
         foreach (var d in BotBehaviorCatalog.All)
             Check(LauncherLocalization.HasSource(d.Title) && LauncherLocalization.HasSource(d.Description),
                 "bot behavior translations " + d.Key);
+        foreach (var d in BotBehaviorCatalog.All)
+        {
+            Check(!string.IsNullOrWhiteSpace(d.EffectUp) && LauncherLocalization.HasSource(d.EffectUp),
+                "bot behavior upward effect translation " + d.Key);
+            if (d.Key != "DefaultOrder")
+                Check(!string.IsNullOrWhiteSpace(d.EffectDown) && LauncherLocalization.HasSource(d.EffectDown),
+                    "bot behavior downward effect translation " + d.Key);
+            Check(LauncherLocalization.HasSource(d.GetEffectSource(d.DefaultValue, d.DefaultValue)),
+                "bot behavior default effect translation " + d.Key);
+            if (d.Key != "DefaultOrder")
+            {
+                Check(d.GetEffectSource(d.DefaultValue, d.FromPosition(60)) == d.EffectUp,
+                    "bot behavior upward effect selection " + d.Key);
+                Check(d.GetEffectSource(d.DefaultValue, d.FromPosition(40)) == d.EffectDown,
+                    "bot behavior downward effect selection " + d.Key);
+            }
+        }
+        Check(LauncherLocalization.HasSource(BotBehaviorCatalog.Get("DefaultOrder").GetEffectSource("objective", "roam")),
+            "default order roam effect translation");
+        Check(LauncherLocalization.HasSource(BotBehaviorCatalog.Get("DefaultOrder").GetEffectSource("objective", "stop")),
+            "default order stop effect translation");
+        foreach (var value in new[] { "objective", "stop", "roam" })
+            Check(LauncherLocalization.HasSource(BotBehaviorCatalog.Get("DefaultOrder").DisplayCompact(value)),
+                "compact order value translation " + value);
+        Check(BotBehaviorCatalog.Get("RespawnDelay").ValuesEquivalent("1", "1.0"),
+            "seconds equivalence uses numeric value");
+        Check(BotBehaviorCatalog.Get("SquadSpawnChance").ValuesEquivalent("0.5", "0.50"),
+            "probability equivalence uses numeric value");
+        Check(!BotBehaviorCatalog.Get("Marksmanship").ValuesEquivalent("50", "51"),
+            "different control values remain pending");
         return Task.CompletedTask;
     }
 

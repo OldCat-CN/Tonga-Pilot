@@ -9,7 +9,7 @@ param(
     [ValidateSet('Core', 'Full')]
     [string]$Profile = 'Core',
 
-    [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode')]
+    [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout')]
     [string[]]$Detail = @(),
 
     [ValidateRange(5, 300)]

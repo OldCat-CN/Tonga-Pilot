@@ -874,6 +874,138 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
+                {
+                    var botViewModel = ViewModel.BotBehavior;
+                    if (featureRoot.FindName("BotBehaviorBoard") is not Grid botBoard ||
+                        botBoard.ColumnDefinitions.Count != 4 ||
+                        featureRoot.FindName("PageScroller") is not ScrollViewer botScroller ||
+                        featureRoot.FindName("PageContent") is not Grid botContent)
+                        throw new InvalidOperationException(
+                            "The Bot behavior board must use four category columns in a single scrollable page.");
+
+                    var botColumns = new (string ColumnName, string ItemsName, int Count, string Title)[]
+                    {
+                        ("StrategicColumn", "StrategicItems", 6, botViewModel.StrategicTitle),
+                        ("CombatColumn", "CombatItems", 5, botViewModel.CombatTitle),
+                        ("SupportColumn", "SupportItems", 5, botViewModel.SupportTitle),
+                        ("SpawnColumn", "SpawnItems", 4, botViewModel.SpawnTitle)
+                    };
+                    var realizedBotCards = new List<Controls.HudFrame>();
+                    for (var columnIndex = 0; columnIndex < botColumns.Length; columnIndex++)
+                    {
+                        var spec = botColumns[columnIndex];
+                        if (featureRoot.FindName(spec.ColumnName) is not Grid column ||
+                            featureRoot.FindName(spec.ItemsName) is not ItemsControl items ||
+                            items.Items.Count != spec.Count || Grid.GetColumn(column) != columnIndex)
+                            throw new InvalidOperationException(
+                                $"The Bot behavior category column '{spec.ColumnName}' is missing its {spec.Count} controls.");
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var cards = FindVisualDescendants<Controls.HudFrame>(items)
+                                    .Where(card => card.ActualHeight > 0).ToList();
+                                return cards.Count == spec.Count &&
+                                       FindVisualDescendants<Slider>(items).Count() == spec.Count;
+                            }))
+                            throw new InvalidOperationException(
+                                $"The Bot behavior category '{spec.Title}' did not realize its cards and sliders.");
+                        var cards = FindVisualDescendants<Controls.HudFrame>(items)
+                            .Where(card => card.ActualHeight > 0).ToList();
+                        for (var cardIndex = 0; cardIndex < cards.Count; cardIndex++)
+                        {
+                            var top = cards[cardIndex].TransformToVisual(items).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            var bottom = top + cards[cardIndex].ActualHeight;
+                            if (top < -0.5 || bottom > items.ActualHeight + 0.5)
+                                throw new InvalidOperationException(
+                                    $"A Bot behavior card in '{spec.Title}' overflows its equal-height column.");
+                            if (cardIndex > 0)
+                            {
+                                var previous = cards[cardIndex - 1];
+                                var previousTop = previous.TransformToVisual(items).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                                var gap = top - (previousTop + previous.ActualHeight);
+                                if (gap < 4.5 || gap > 5.5)
+                                    throw new InvalidOperationException(
+                                        $"Bot behavior cards in '{spec.Title}' must use a 5-DIP vertical gap (got {gap:0.##}).");
+                            }
+                        }
+                        realizedBotCards.AddRange(cards);
+                    }
+                    if (realizedBotCards.Count != 20)
+                        throw new InvalidOperationException("The Bot behavior board must show all 20 controls at once.");
+                    if (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
+                        botContent.ActualHeight > botScroller.ViewportHeight + 1)
+                        throw new InvalidOperationException(
+                            "All 20 Bot behavior controls must fit the default window without vertical scrolling.");
+
+                    var firstBotParameter = botViewModel.StrategicParameters[0];
+                    if (firstBotParameter.CurrentValueText != "50" || firstBotParameter.DraftValueText != "50" ||
+                        firstBotParameter.IsChanged)
+                        throw new InvalidOperationException("The Bot behavior board must start with matching current and draft values.");
+                    try
+                    {
+                        firstBotParameter.SliderValue = 72;
+                        if (firstBotParameter.CurrentValueText != "50" ||
+                            firstBotParameter.DraftValueText != "72" ||
+                            firstBotParameter.DeltaText != "+22" ||
+                            !firstBotParameter.IsChanged ||
+                            !firstBotParameter.EffectText.Contains("提高后", StringComparison.Ordinal) ||
+                            botViewModel.PendingCount != 1 || !botViewModel.HasPendingChanges)
+                            throw new InvalidOperationException(
+                                "Adjusting a Bot behavior slider must only change the draft and show its pending delta.");
+                        firstBotParameter.SliderValue = 50;
+                        if (firstBotParameter.IsChanged || botViewModel.HasPendingChanges || botViewModel.PendingCount != 0)
+                            throw new InvalidOperationException(
+                                "Returning a Bot behavior slider to its current value must clear the pending state.");
+                        firstBotParameter.SliderValue = 72;
+                        botViewModel.DiscardCommand.Execute(null);
+                        firstBotParameter = botViewModel.StrategicParameters[0];
+                        if (firstBotParameter.CurrentValueText != "50" ||
+                            firstBotParameter.DraftValueText != "50" ||
+                            firstBotParameter.IsChanged || botViewModel.PendingCount != 0)
+                            throw new InvalidOperationException(
+                                "Discard changes must restore the draft from the read-only current value.");
+                    }
+                    finally
+                    {
+                        if (botViewModel.HasPendingChanges)
+                            botViewModel.DiscardCommand.Execute(null);
+                    }
+
+                    var originalBotDirectory = botViewModel.InstanceDirectory;
+                    var botProbeRoot = Path.Combine(Path.GetTempPath(),
+                        "TongaPilot.BotLayoutSmoke." + Guid.NewGuid().ToString("N"));
+                    var botProbeServer = Path.Combine(botProbeRoot, "plugins", "Tonga-Bots", "Server");
+                    Directory.CreateDirectory(botProbeServer);
+                    File.WriteAllText(Path.Combine(botProbeServer, "Behavior.lua"), "return {}");
+                    File.WriteAllText(Path.Combine(botProbeServer, "LauncherBridge.lua"), "return {}");
+                    try
+                    {
+                        botViewModel.InstanceDirectory = botProbeRoot;
+                        firstBotParameter = botViewModel.StrategicParameters[0];
+                        firstBotParameter.SliderValue = 72;
+                        if (!botViewModel.CanApplyNow || !botViewModel.ApplyCommand.CanExecute(null) ||
+                            firstBotParameter.CurrentValueText != "50" ||
+                            firstBotParameter.DraftValueText != "72")
+                            throw new InvalidOperationException(
+                                "A pending Bot behavior edit must leave the current value unchanged before Save and apply.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.PendingCount == 0 &&
+                                       saved.CurrentValueText == "72" &&
+                                       saved.DraftValueText == "72" &&
+                                       !saved.IsChanged;
+                            }))
+                            throw new InvalidOperationException(
+                                "Saving the Bot behavior profile without a room must synchronize current values after success.");
+                    }
+                    finally
+                    {
+                        botViewModel.InstanceDirectory = originalBotDirectory;
+                        try { Directory.Delete(botProbeRoot, recursive: true); } catch { }
+                    }
+                }
                 if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu)
                 {
                     if (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
@@ -1086,6 +1218,18 @@ public sealed partial class MainWindow : Window
                 return nested;
         }
         return null;
+    }
+
+    private static IEnumerable<T> FindVisualDescendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+                yield return match;
+            foreach (var nested in FindVisualDescendants<T>(child))
+                yield return nested;
+        }
     }
 
     private static T? FindVisualDescendantByName<T>(DependencyObject parent, string name) where T : FrameworkElement

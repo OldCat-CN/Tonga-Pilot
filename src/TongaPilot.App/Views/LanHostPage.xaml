@@ -25,7 +25,7 @@
                 </Grid.RowDefinitions>
                 <ContentControl x:Name="ParametersHost" HorizontalContentAlignment="Stretch" />
                 <controls:HudFrame Grid.Row="1" Style="{StaticResource TongaCard}" Padding="18,14,18,14" Margin="0">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="10">
                             <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                             <ContentControl x:Name="HostEditorHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />

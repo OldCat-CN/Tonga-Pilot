@@ -120,9 +120,16 @@
                                                         StepFrequency="10" Style="{StaticResource TongaRuleSlider}"
                                                         Value="{x:Bind PercentValue, Mode=TwoWay}"
                                                         ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
-                                                <NumberBox Grid.Column="2" Minimum="0" Maximum="{x:Bind PercentMaximum}"
-                                                           SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
-                                                           VerticalAlignment="Center" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <NumberBox Width="64" Minimum="0" Maximum="{x:Bind PercentMaximum}"
+                                                               SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Text="%" Tag="PercentSuffix" FontSize="12"
+                                                               Foreground="{StaticResource TongaTextSecondaryBrush}"
+                                                               VerticalAlignment="Center" IsHitTestVisible="False"
+                                                               AutomationProperties.AccessibilityView="Raw" />
+                                                </StackPanel>
                                             </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>

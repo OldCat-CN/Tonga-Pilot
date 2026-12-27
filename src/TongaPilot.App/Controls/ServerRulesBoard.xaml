@@ -146,11 +146,18 @@
                                    VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                    Foreground="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource ServerRuleTitleBrush}}"
                                    ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
-                        <NumberBox Grid.Column="1" Width="68" Height="26" MinHeight="0" Padding="5,0"
-                                   Minimum="0" Maximum="{x:Bind PercentMaximum}"
-                                   SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
-                                   AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
-                                   FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4"
+                                    HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <NumberBox Width="64" Height="26" MinHeight="0" Padding="5,0"
+                                       Minimum="0" Maximum="{x:Bind PercentMaximum}"
+                                       SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                       AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
+                                       FontSize="12" VerticalAlignment="Center" />
+                            <TextBlock Text="%" Tag="PercentSuffix" FontSize="12"
+                                       Foreground="{StaticResource TongaTextSecondaryBrush}"
+                                       VerticalAlignment="Center" IsHitTestVisible="False"
+                                       AutomationProperties.AccessibilityView="Raw" />
+                        </StackPanel>
                     </Grid>
                     <Slider Grid.Row="1" Height="20" Style="{StaticResource TongaRuleSlider}"
                             Minimum="0" Maximum="{x:Bind PercentMaximum}" StepFrequency="10"

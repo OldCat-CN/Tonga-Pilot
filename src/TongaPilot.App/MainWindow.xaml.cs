@@ -1120,7 +1120,11 @@ public sealed partial class MainWindow : Window
                                    FindVisualDescendants<Slider>(rulesBoard).Count(slider => slider.ActualHeight > 0) ==
                                    percentRuleCount &&
                                    FindVisualDescendants<NumberBox>(rulesBoard).Count(box => box.ActualHeight > 0) ==
-                                   percentRuleCount;
+                                   percentRuleCount &&
+                                   FindVisualDescendants<TextBlock>(rulesBoard).Count(label =>
+                                       label.ActualHeight > 0 &&
+                                       string.Equals(label.Tag as string, "PercentSuffix", StringComparison.Ordinal) &&
+                                       string.Equals(label.Text, "%", StringComparison.Ordinal)) == percentRuleCount;
                         }))
                         throw new InvalidOperationException(
                             "The server rules board did not realize three equal-height columns with all rule controls.");
@@ -1295,7 +1299,11 @@ public sealed partial class MainWindow : Window
                                    categoryTabs.All(tab => tab.Tag is string) &&
                                    FindVisualDescendants<CheckBox>(sectionItems).Count(check => check.ActualHeight > 0) == 44 &&
                                    FindVisualDescendants<Slider>(sectionItems).Count(slider => slider.ActualHeight > 0) == 5 &&
-                                   FindVisualDescendants<NumberBox>(sectionItems).Count(box => box.ActualHeight > 0) == 5;
+                                   FindVisualDescendants<NumberBox>(sectionItems).Count(box => box.ActualHeight > 0) == 5 &&
+                                   FindVisualDescendants<TextBlock>(sectionItems).Count(label =>
+                                       label.ActualHeight > 0 &&
+                                       string.Equals(label.Tag as string, "PercentSuffix", StringComparison.Ordinal) &&
+                                       string.Equals(label.Text, "%", StringComparison.Ordinal)) == 5;
                         }))
                         throw new InvalidOperationException(
                             $"The {page.PageId} embedded server rules panel did not realize all six sections and 49 rule controls.");

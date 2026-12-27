@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Text;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
@@ -41,9 +42,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     private readonly LauncherContext _context;
     private readonly Func<string?> _levelProvider;
     private readonly DispatcherQueueRunner _dispatcher;
-    private ObservableCollection<PlayerRow> _team1 = new();
-    private ObservableCollection<PlayerRow> _team2 = new();
-    private ObservableCollection<PlayerRow> _unassigned = new();
+    private readonly ObservableCollection<PlayerRow> _team1 = new();
+    private readonly ObservableCollection<PlayerRow> _team2 = new();
+    private readonly ObservableCollection<PlayerRow> _unassigned = new();
     private RconRoomPlayer? _selectedPlayer;
     private string _selectedSource = string.Empty;
     private string _statusSource = string.Empty;
@@ -53,9 +54,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     private bool _active;
     private bool _disposed;
     private CancellationTokenSource? _pollCts;
-    private string _lastStructureSignature = string.Empty;
-    private long _lastUpdateTicks;
-    private int _lastSnapshotHash;
+    private string _lastSnapshotSignature = string.Empty;
     private bool _hasData;
 
     public PlayerRosterViewModel(LauncherContext context, Func<string?> levelProvider)
@@ -74,9 +73,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public AsyncRelayCommand AddBotsCommand { get; }
     public AsyncRelayCommand RemoveBotsCommand { get; }
 
-    public ObservableCollection<PlayerRow> Team1Players { get => _team1; private set => SetProperty(ref _team1, value); }
-    public ObservableCollection<PlayerRow> Team2Players { get => _team2; private set => SetProperty(ref _team2, value); }
-    public ObservableCollection<PlayerRow> UnassignedPlayers { get => _unassigned; private set => SetProperty(ref _unassigned, value); }
+    public ObservableCollection<PlayerRow> Team1Players => _team1;
+    public ObservableCollection<PlayerRow> Team2Players => _team2;
+    public ObservableCollection<PlayerRow> UnassignedPlayers => _unassigned;
     public string SectionTitle => T("当前玩家");
     public string CountText => _hasData ? F("{0} 名玩家", Team1Players.Count + Team2Players.Count + UnassignedPlayers.Count) :
         T("等待运行时推送");
@@ -108,6 +107,8 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public bool HasData => _hasData;
     public bool HasUnassigned => UnassignedPlayers.Count > 0;
     public bool HasSelectedPlayer => _selectedPlayer is not null;
+    public string SelectedPlayerText => _selectedPlayer is null ? string.Empty : F("已选择 {0}", _selectedPlayer.Name);
+    public string MemberActionsTitle => T("成员操作");
     public string KickReason { get => _kickReason; set => SetProperty(ref _kickReason, value ?? string.Empty); }
     public bool CanSwitchTeam => CanUseSelectedPlayer();
     public bool CanKick => CanUseSelectedPlayer();
@@ -154,12 +155,11 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         {
             _selectedPlayer = null;
             _selectedSource = string.Empty;
-            _lastStructureSignature = string.Empty;
-            _lastSnapshotHash = 0;
+            _lastSnapshotSignature = string.Empty;
             _hasData = false;
-            Team1Players = new ObservableCollection<PlayerRow>();
-            Team2Players = new ObservableCollection<PlayerRow>();
-            UnassignedPlayers = new ObservableCollection<PlayerRow>();
+            _team1.Clear();
+            _team2.Clear();
+            _unassigned.Clear();
             _statusSource = string.Empty;
         }
         Refresh();
@@ -180,6 +180,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         }
         OnPropertyChanged(nameof(HasSelectedPlayer));
         OnPropertyChanged(nameof(SelectedPlayerName));
+        OnPropertyChanged(nameof(SelectedPlayerText));
         RaiseCommandStates();
     }
 
@@ -190,30 +191,15 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanOpenBotBehavior));
         var snapshot = _context.RoomRoster.Snapshot();
         var hasData = _context.RoomRoster.LastUpdateUtc is not null;
-        if (hasData != _hasData)
-        {
-            _hasData = hasData;
-            OnPropertyChanged(nameof(HasData));
-            OnPropertyChanged(nameof(CountText));
-            OnPropertyChanged(nameof(HintText));
-        }
-
-        var hash = 17;
-        var structure = new System.Text.StringBuilder();
-        foreach (var player in snapshot)
-        {
-            hash = HashCode.Combine(hash, player.Name.ToLowerInvariant(), player.TeamId,
-                player.Kills, player.Deaths, player.Latency);
-            structure.Append(player.Name).Append('|').Append(player.TeamId?.ToString() ?? "-").Append(';');
-        }
-        if (hash == _lastSnapshotHash && structure.ToString() == _lastStructureSignature)
+        var signature = BuildSnapshotSignature(hasData, CurrentLevel, _context.RoomRoster.CurrentMode, snapshot);
+        if (string.Equals(signature, _lastSnapshotSignature, StringComparison.Ordinal))
             return;
 
-        var existing = Team1Players.Concat(Team2Players).Concat(UnassignedPlayers)
+        var existing = _team1.Concat(_team2).Concat(_unassigned)
             .ToDictionary(row => row.Name, StringComparer.OrdinalIgnoreCase);
-        var team1 = new ObservableCollection<PlayerRow>();
-        var team2 = new ObservableCollection<PlayerRow>();
-        var unassigned = new ObservableCollection<PlayerRow>();
+        var team1 = new List<PlayerRow>();
+        var team2 = new List<PlayerRow>();
+        var unassigned = new List<PlayerRow>();
         foreach (var player in snapshot)
         {
             if (!existing.TryGetValue(player.Name, out var row))
@@ -226,22 +212,22 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             else
                 unassigned.Add(row);
         }
-        var sameStructure = structure.ToString() == _lastStructureSignature;
-        if (!sameStructure)
+
+        ObservableCollectionReconciler.Reconcile(_team1, team1);
+        ObservableCollectionReconciler.Reconcile(_team2, team2);
+        ObservableCollectionReconciler.Reconcile(_unassigned, unassigned);
+
+        if (_selectedPlayer is not null && _selectedSource.Length > 0)
         {
-            Team1Players = team1;
-            Team2Players = team2;
-            UnassignedPlayers = unassigned;
-            if (_selectedPlayer is not null && _selectedSource.Length > 0)
-            {
-                var updated = snapshot.FirstOrDefault(player =>
-                    string.Equals(player.Name, _selectedPlayer.Name, StringComparison.OrdinalIgnoreCase));
-                _selectedPlayer = updated;
-            }
+            _selectedPlayer = snapshot.FirstOrDefault(player =>
+                string.Equals(player.Name, _selectedPlayer.Name, StringComparison.OrdinalIgnoreCase));
+            if (_selectedPlayer is null)
+                _selectedSource = string.Empty;
         }
-        _lastStructureSignature = structure.ToString();
-        _lastSnapshotHash = hash;
-        _lastUpdateTicks = _context.RoomRoster.LastUpdateUtc?.UtcTicks ?? 0;
+        _lastSnapshotSignature = signature;
+        _hasData = hasData;
+        OnPropertyChanged(nameof(HasData));
+        OnPropertyChanged(nameof(CountText));
         OnPropertyChanged(nameof(Team1CountText));
         OnPropertyChanged(nameof(Team2CountText));
         OnPropertyChanged(nameof(Team1Title));
@@ -251,7 +237,29 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(HintText));
         OnPropertyChanged(nameof(SelectedPlayerName));
         OnPropertyChanged(nameof(HasSelectedPlayer));
+        OnPropertyChanged(nameof(SelectedPlayerText));
         RaiseCommandStates();
+    }
+
+    private static string BuildSnapshotSignature(
+        bool hasData,
+        string level,
+        string? mode,
+        IReadOnlyList<RconRoomPlayer> snapshot)
+    {
+        var builder = new StringBuilder();
+        builder.Append(hasData ? '1' : '0').Append('\n')
+            .Append(level).Append('\n')
+            .Append(mode ?? string.Empty).Append('\n');
+        foreach (var player in snapshot)
+        {
+            builder.Append(player.Name.ToLowerInvariant()).Append('|')
+                .Append(player.TeamId?.ToString() ?? "-").Append('|')
+                .Append(player.Kills ?? string.Empty).Append('|')
+                .Append(player.Deaths ?? string.Empty).Append('|')
+                .Append(player.Latency ?? string.Empty).Append(';');
+        }
+        return builder.ToString();
     }
 
     private void StartPolling()

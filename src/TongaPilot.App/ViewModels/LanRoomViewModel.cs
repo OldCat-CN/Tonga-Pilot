@@ -19,6 +19,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         Host = new HostSettingsViewModel(context);
         Host.SetUseProxyVisible(false);
         Parameters = new RoomControlParameterViewModel(context, online: false);
+        RotationQueue = new RoomRotationQueueViewModel(context);
         Roster = new PlayerRosterViewModel(context,
             () => Context.RoomRoster.CurrentLevel ?? Context.LanSession.Current?.Settings.Level);
         StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
@@ -32,6 +33,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
 
     public HostSettingsViewModel Host { get; }
     public RoomControlParameterViewModel Parameters { get; }
+    public RoomRotationQueueViewModel RotationQueue { get; }
     public PlayerRosterViewModel Roster { get; }
     public AsyncRelayCommand StartNextRoundCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
@@ -49,6 +51,11 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public string CopyShareCodeLabel => T("复制查房码");
     public string Intro => T("房间由本机启动器主持。关闭房间会停止局域网广播、断开当前对局并让 BFV 返回大厅，但不会关闭 BFV。");
     public string Note => T("房间参数和已保存的服务器规则将在“开始下一回合”时应用。");
+    public string RoomToolsTitle => T("房间工具");
+    public string RoundActionsTitle => T("回合操作");
+    public string ServerSettingsHint => T("规则、兵力与回合");
+    public string BotBehaviorHint => T("行为参数与预设");
+    public string ConsoleHint => T("服务器指令与日志");
     public string StartNextRoundLabel => T("开始下一回合");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string ShareCodeText => Context.LanSession.Current?.ShareCode ?? "—";
@@ -321,6 +328,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     {
         Host.RefreshLocalization();
         Parameters.RefreshLocalization();
+        RotationQueue.RefreshLocalization();
         Roster.RaiseAllPropertiesChanged();
     }
 
@@ -333,6 +341,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public override void Dispose()
     {
         Parameters.Dispose();
+        RotationQueue.Dispose();
         Roster.Dispose();
         base.Dispose();
     }

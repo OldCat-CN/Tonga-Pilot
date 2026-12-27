@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using TongaPilot.Controls;
 using TongaPilot.ViewModels;
@@ -6,15 +7,58 @@ namespace TongaPilot.Views;
 
 public sealed partial class LanRoomPage : UserControl
 {
+    private const double CompactRoundActionsThreshold = 640;
+    private bool? _compactRoundActions;
+
     public LanRoomPage(LanRoomViewModel viewModel)
     {
         ViewModel = viewModel;
         InitializeComponent();
-        ParametersHost.Content = new RoomParameterCard(viewModel.Parameters);
-        HostEditorHost.Content = new HostSettingsEditor(viewModel.Host,
-            showRuntimeOptions: false, showIdentityOptions: false);
+        var parameterCard = new RoomParameterCard(viewModel.Parameters);
+        parameterCard.SetFooter(new RoomRotationQueuePanel(viewModel.RotationQueue));
+        ParametersHost.Content = parameterCard;
         RosterHost.Content = new PlayerRosterPanel(viewModel.Roster);
+        Loaded += OnPageLoaded;
+        RoundActionsGrid.SizeChanged += OnRoundActionsSizeChanged;
     }
 
     public LanRoomViewModel ViewModel { get; }
+
+    private void OnPageLoaded(object sender, RoutedEventArgs e) =>
+        ApplyRoundActionsLayout(RoundActionsGrid.ActualWidth);
+
+    private void OnRoundActionsSizeChanged(object sender, SizeChangedEventArgs e) =>
+        ApplyRoundActionsLayout(e.NewSize.Width);
+
+    /// <summary>
+    /// Keeps the three room commands on one row when the card is wide enough.
+    /// At narrower widths Save / Game Mode and Maps share the first row and the
+    /// primary Start button occupies a full-width second row, preventing long
+    /// localized labels from being clipped.
+    /// </summary>
+    private void ApplyRoundActionsLayout(double width)
+    {
+        if (width <= 0)
+            return;
+        var compact = width < CompactRoundActionsThreshold;
+        if (_compactRoundActions == compact)
+            return;
+        _compactRoundActions = compact;
+
+        RoundActionColumn0.Width = new GridLength(1, GridUnitType.Star);
+        RoundActionColumn1.Width = new GridLength(1, GridUnitType.Star);
+        RoundActionColumn2.Width = compact
+            ? new GridLength(0)
+            : new GridLength(1, GridUnitType.Star);
+
+        Grid.SetRow(SaveDefaultsButton, 0);
+        Grid.SetColumn(SaveDefaultsButton, 0);
+        Grid.SetColumnSpan(SaveDefaultsButton, 1);
+        Grid.SetRow(RotationButton, 0);
+        Grid.SetColumn(RotationButton, 1);
+        Grid.SetColumnSpan(RotationButton, 1);
+        Grid.SetRow(StartNextRoundButton, compact ? 1 : 0);
+        Grid.SetColumn(StartNextRoundButton, compact ? 0 : 2);
+        Grid.SetColumnSpan(StartNextRoundButton, compact ? 2 : 1);
+    }
 }

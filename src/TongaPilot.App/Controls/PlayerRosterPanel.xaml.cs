@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using Microsoft.UI.Xaml.Controls;
 using TongaPilot.ViewModels;
@@ -13,6 +14,9 @@ public sealed partial class PlayerRosterPanel : UserControl
         ViewModel = viewModel;
         InitializeComponent();
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.Team1Players.CollectionChanged += OnRosterCollectionChanged;
+        ViewModel.Team2Players.CollectionChanged += OnRosterCollectionChanged;
+        ViewModel.UnassignedPlayers.CollectionChanged += OnRosterCollectionChanged;
     }
 
     public PlayerRosterViewModel ViewModel { get; }
@@ -26,6 +30,11 @@ public sealed partial class PlayerRosterPanel : UserControl
         {
             var source = (ListView)sender;
             var row = source.SelectedItem as PlayerRow;
+            // Collection reconciliation can clear a selection while a row moves
+            // between lists. Keep the view model's selected player name and let
+            // RestoreSelection attach it to the new list.
+            if (row is null)
+                return;
             if (!ReferenceEquals(source, Team1List))
                 Team1List.SelectedItem = null;
             if (!ReferenceEquals(source, Team2List))
@@ -43,12 +52,13 @@ public sealed partial class PlayerRosterPanel : UserControl
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is not (nameof(PlayerRosterViewModel.Team1Players) or
-            nameof(PlayerRosterViewModel.Team2Players) or nameof(PlayerRosterViewModel.UnassignedPlayers) or
-            nameof(PlayerRosterViewModel.SelectedPlayerName)))
+        if (e.PropertyName != nameof(PlayerRosterViewModel.SelectedPlayerName))
             return;
         RestoreSelection();
     }
+
+    private void OnRosterCollectionChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        RestoreSelection();
 
     private void RestoreSelection()
     {

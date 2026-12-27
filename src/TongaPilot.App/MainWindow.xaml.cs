@@ -928,6 +928,54 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             $"The {page.PageId} page action footer status and buttons must not overlap.");
                 }
+                if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
+                {
+                    if (FindVisualDescendantByName<ContentControl>(featureView, "RosterHost") is not { } rosterHost ||
+                        rosterHost.Content is not Controls.PlayerRosterPanel rosterPanel ||
+                        rosterPanel.Content is not Grid rosterRoot)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page roster host does not contain the shared player roster panel.");
+                    var rosterSplit = rosterRoot.Children.OfType<Grid>()
+                        .FirstOrDefault(child => child.Name == "RosterSplitHost");
+                    var dockFrame = rosterRoot.Children.OfType<Controls.HudFrame>()
+                        .FirstOrDefault(child => child.Name == "PlayerDockFrame");
+                    if (rosterSplit is null || dockFrame is null ||
+                        rosterSplit.ColumnDefinitions.Count != 3 ||
+                        Math.Abs(rosterSplit.ColumnDefinitions[1].Width.Value - 32) > 0.5 ||
+                        Grid.GetRow(dockFrame) != 3)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must keep the center VS rail and bottom member dock.");
+                    var teamColumns = rosterSplit.Children.OfType<StackPanel>()
+                        .Where(child => Grid.GetRow(child) == 1)
+                        .OrderBy(child => Grid.GetColumn(child))
+                        .ToList();
+                    var teamLists = teamColumns
+                        .Select(column => column.Children.OfType<ListView>().SingleOrDefault())
+                        .ToList();
+                    if (teamColumns.Count != 2 || teamLists.Any(list => list is null) ||
+                        teamColumns.Any(column => column.Children.OfType<ListView>().Count() != 1) ||
+                        teamLists.Any(list => Math.Abs(list!.Height - 320) > 0.5))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must keep both team lists at the fixed roster height.");
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.LanRoom)
+                {
+                    if (featureRoot.FindName("ParametersHost") is not ContentControl parametersHost ||
+                        parametersHost.Content is not Controls.RoomParameterCard parameterCard ||
+                        parameterCard.Footer is not Controls.RoomRotationQueuePanel ||
+                        featureRoot.FindName("RoundActionsGrid") is not Grid roundActionsGrid ||
+                        featureRoot.FindName("SaveDefaultsButton") is not Button saveDefaultsButton ||
+                        featureRoot.FindName("RotationButton") is not Button rotationButton ||
+                        featureRoot.FindName("StartNextRoundButton") is not Button startNextRoundButton ||
+                        !ReferenceEquals(saveDefaultsButton.Parent, roundActionsGrid) ||
+                        !ReferenceEquals(rotationButton.Parent, roundActionsGrid) ||
+                        !ReferenceEquals(startNextRoundButton.Parent, roundActionsGrid) ||
+                        Grid.GetColumn(saveDefaultsButton) != 0 ||
+                        Grid.GetColumn(rotationButton) != 1 ||
+                        Grid.GetColumn(startNextRoundButton) != 2)
+                        throw new InvalidOperationException(
+                            "The LAN room page must embed the rotation queue in the parameter card and keep Game Mode and Maps between the two round actions.");
+                }
                 if (WantsDetail("server-rules") && page.PageId == PageIds.ServerSettings)
                 {
                     if (featureView is not ServerSettingsPage serverSettingsView)

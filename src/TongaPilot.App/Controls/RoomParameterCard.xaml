@@ -68,6 +68,8 @@
                     </Grid>
                 </StackPanel>
             </Grid>
+            <ContentControl x:Name="FooterHost" HorizontalContentAlignment="Stretch"
+                            Margin="0,2,0,0" Visibility="Collapsed" />
         </StackPanel>
     </controls:HudFrame>
 </UserControl>

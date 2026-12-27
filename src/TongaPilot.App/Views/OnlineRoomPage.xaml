@@ -44,8 +44,10 @@
                         </StackPanel>
                     </controls:HudFrame>
                     </StackPanel>
-                    <controls:HudFrame Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource TongaCard}">
-                        <ContentControl x:Name="RosterHost" />
+                    <controls:HudFrame Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource TongaCard}"
+                                       Padding="18,16,18,16" Margin="0">
+                        <ContentControl x:Name="RosterHost" HorizontalContentAlignment="Stretch"
+                                        VerticalContentAlignment="Stretch" />
                     </controls:HudFrame>
                 </Grid>
             </StackPanel>

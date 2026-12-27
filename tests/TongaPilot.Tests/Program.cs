@@ -1,5 +1,7 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
@@ -8,6 +10,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
 using TongaPilot.Core;
 
@@ -77,6 +80,7 @@ internal static partial class Program
         await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
         await RunAsync("map rotation text normalization", RotationTextParsing);
         await RunAsync("map rotation queue state", MapRotationStateTests);
+        await RunAsync("observable collection reconciliation preserves bound items", ObservableCollectionReconcilerTests);
         await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
         await RunAsync("Bot behavior launcher restart marker", BotBehaviorLaunchSessionTests);
         await RunAsync("bot behavior confirmed values and team drafts", BotBehaviorEditorTests);
@@ -2577,8 +2581,42 @@ internal static partial class Program
             "clearing the follow-up queue must keep the primary map");
         state.Reset(new MapRotationEntry(hamada, "Conquest0", 1));
         Check(state.Snapshot.Current.Level == hamada && state.Snapshot.Queue.Count == 0 &&
-              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+               state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
             "resetting to a saved primary must clear the queue and progress");
+        return Task.CompletedTask;
+    }
+
+    private static Task ObservableCollectionReconcilerTests()
+    {
+        var a = new object();
+        var b = new object();
+        var c = new object();
+        var d = new object();
+        var target = new ObservableCollection<object> { a, b, c };
+        var actions = new List<NotifyCollectionChangedAction>();
+        target.CollectionChanged += (_, args) => actions.Add(args.Action);
+
+        ObservableCollectionReconciler.Reconcile(target, new[] { a, d, c });
+        Check(target.SequenceEqual(new[] { a, d, c }), "insert/remove reconciliation order is wrong");
+        Check(!actions.Contains(NotifyCollectionChangedAction.Reset),
+            "incremental reconciliation must not reset the collection");
+        Check(actions.Contains(NotifyCollectionChangedAction.Remove) &&
+              actions.Contains(NotifyCollectionChangedAction.Add),
+            "incremental reconciliation must use remove/add notifications");
+        Check(ReferenceEquals(target[0], a) && ReferenceEquals(target[2], c),
+            "existing bound rows must be reused during reconciliation");
+
+        actions.Clear();
+        ObservableCollectionReconciler.Reconcile(target, new[] { c, a, d });
+        Check(target.SequenceEqual(new[] { c, a, d }),
+            "move reconciliation order is wrong");
+        Check(!actions.Contains(NotifyCollectionChangedAction.Reset) &&
+              actions.Contains(NotifyCollectionChangedAction.Move),
+            "moving rows must use Move instead of resetting the collection");
+
+        actions.Clear();
+        ObservableCollectionReconciler.Reconcile(target, new[] { c, a, d });
+        Check(actions.Count == 0, "an unchanged roster must not notify collection changes");
         return Task.CompletedTask;
     }
 

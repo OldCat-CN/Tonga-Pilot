@@ -26,6 +26,7 @@ internal static partial class Program
         Check(team1.Values["AttackPressure"] == "91" && team1.Values["GiveUpSeconds"] == "invalid draft", "plugin confirmation preserves unsent inputs");
         Check(team1.Values["EngagementDistance"] == "80" && editor.Get("all").Values["DefaultOrder"] == "stop", "confirmed values reconcile clean drafts");
         Check(snapshot.HasDifferentTeams("EngagementDistance"), "equal team overrides differing from global are visible");
+        Check(!snapshot.TeamsDiffer("EngagementDistance"), "equal team overrides are not an inconsistent pair");
         editor.Get("team2").Values["Marksmanship"] = "20";
         editor.Get("team2").Changed.Add("Marksmanship");
         editor.Reconcile(snapshot, "team1");
@@ -73,6 +74,17 @@ internal static partial class Program
         var snapshot = BotBehaviorBridge.ParseSnapshot(BotSnapshotLines());
         Check(snapshot.Value("all", "AttackPressure") == "50", "global display");
         Check(!snapshot.HasDifferentTeams("AttackPressure"), "equal teams");
+        Check(!snapshot.TeamsDiffer("AttackPressure"), "equal effective teams");
+        var equivalentLines = BotSnapshotLines().ToArray();
+        equivalentLines = equivalentLines.Select(x => x switch
+        {
+            "team1.RespawnDelay=1" => "team1.RespawnDelay=1.0",
+            "team2.SquadSpawnChance=0.5" => "team2.SquadSpawnChance=0.50",
+            _ => x
+        }).ToArray();
+        var equivalentSnapshot = BotBehaviorBridge.ParseSnapshot(equivalentLines);
+        Check(!equivalentSnapshot.TeamsDiffer("RespawnDelay") && !equivalentSnapshot.TeamsDiffer("SquadSpawnChance"),
+            "team comparison uses numeric equivalence");
         var lines = BotSnapshotLines().ToArray();
         lines[0] = "global.Unknown=50";
         var rejected = false;
@@ -84,6 +96,36 @@ internal static partial class Program
         foreach (var d in BotBehaviorCatalog.All)
             Check(LauncherLocalization.HasSource(d.Title) && LauncherLocalization.HasSource(d.Description),
                 "bot behavior translations " + d.Key);
+        foreach (var d in BotBehaviorCatalog.All)
+        {
+            Check(!string.IsNullOrWhiteSpace(d.EffectUp) && LauncherLocalization.HasSource(d.EffectUp),
+                "bot behavior upward effect translation " + d.Key);
+            if (d.Key != "DefaultOrder")
+                Check(!string.IsNullOrWhiteSpace(d.EffectDown) && LauncherLocalization.HasSource(d.EffectDown),
+                    "bot behavior downward effect translation " + d.Key);
+            Check(LauncherLocalization.HasSource(d.GetEffectSource(d.DefaultValue, d.DefaultValue)),
+                "bot behavior default effect translation " + d.Key);
+            if (d.Key != "DefaultOrder")
+            {
+                Check(d.GetEffectSource(d.DefaultValue, d.FromPosition(60)) == d.EffectUp,
+                    "bot behavior upward effect selection " + d.Key);
+                Check(d.GetEffectSource(d.DefaultValue, d.FromPosition(40)) == d.EffectDown,
+                    "bot behavior downward effect selection " + d.Key);
+            }
+        }
+        Check(LauncherLocalization.HasSource(BotBehaviorCatalog.Get("DefaultOrder").GetEffectSource("objective", "roam")),
+            "default order roam effect translation");
+        Check(LauncherLocalization.HasSource(BotBehaviorCatalog.Get("DefaultOrder").GetEffectSource("objective", "stop")),
+            "default order stop effect translation");
+        foreach (var value in new[] { "objective", "stop", "roam" })
+            Check(LauncherLocalization.HasSource(BotBehaviorCatalog.Get("DefaultOrder").DisplayCompact(value)),
+                "compact order value translation " + value);
+        Check(BotBehaviorCatalog.Get("RespawnDelay").ValuesEquivalent("1", "1.0"),
+            "seconds equivalence uses numeric value");
+        Check(BotBehaviorCatalog.Get("SquadSpawnChance").ValuesEquivalent("0.5", "0.50"),
+            "probability equivalence uses numeric value");
+        Check(!BotBehaviorCatalog.Get("Marksmanship").ValuesEquivalent("50", "51"),
+            "different control values remain pending");
         return Task.CompletedTask;
     }
 
@@ -133,6 +175,7 @@ internal static partial class Program
             await server;
             Check(snapshot.Value("team1", "AttackPressure") == "80" && snapshot.HasDifferentTeams("AttackPressure"),
                 "acknowledged snapshot");
+            Check(snapshot.TeamsDiffer("AttackPressure"), "a one-team override creates an inconsistent pair");
             Check(seen.Count == 2 && seen[0].Split('\n')[0].EndsWith(" probe") &&
                 seen[1].Contains("apply " + seen[0].Split(' ')[1]) && seen[1].Contains("team1.AttackPressure=80"),
                 "probe lease then scoped apply");

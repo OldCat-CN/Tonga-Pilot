@@ -5,12 +5,38 @@ namespace TongaPilot.Core;
 public sealed record BotBehaviorParameterDetail(string Label, string ValueText, string RangeText);
 
 public sealed record BotBehaviorDefinition(string Key, string Title, string Description, string Group,
-    string DefaultValue, double Maximum = 100)
+    string DefaultValue, double Maximum = 100, string EffectUp = "", string EffectDown = "")
 {
     public bool IsSeconds => Key is "RespawnDelay" or "GiveUpSeconds";
     public bool IsOrder => Key == "DefaultOrder";
+    public bool IsPlainPercent => !IsSeconds && !IsOrder && Key != "SquadSpawnChance";
     public int Step => IsOrder ? 50 : 1;
     public int TickFrequency => IsOrder ? 50 : IsSeconds ? 5 : 10;
+
+    /// <summary>
+    /// Returns the short, user-facing effect sentence for the current and draft
+    /// values. Equal values describe the upward direction; once the draft moves
+    /// below the current value the opposite wording is selected.
+    /// </summary>
+    public string GetEffectSource(string currentValue, string draftValue)
+    {
+        if (Key == "DefaultOrder" && !string.Equals(currentValue, draftValue, StringComparison.Ordinal))
+        {
+            return draftValue switch
+            {
+                "stop" => "改为停止移动：非紧急时留在原地，不主动移动",
+                "roam" => "改为自由游走：更常自主移动，不固守目标",
+                _ => "改为争夺目标：默认优先向目标区域移动"
+            };
+        }
+        if (string.Equals(currentValue, draftValue, StringComparison.Ordinal))
+            return EffectUp;
+        if (!IsValid(currentValue) || !IsValid(draftValue))
+            return EffectUp;
+        return ToPosition(draftValue) >= ToPosition(currentValue)
+            ? EffectUp
+            : EffectDown.Length > 0 ? EffectDown : EffectUp;
+    }
 
     // Both halves have their own scale so existing defaults are always at the midpoint.
     public string FromPosition(int position)
@@ -49,6 +75,17 @@ public sealed record BotBehaviorDefinition(string Key, string Title, string Desc
         return IsSeconds || (Key == "SquadSpawnChance" ? n <= 1 : n <= 100 && n == Math.Floor(n));
     }
 
+    public bool ValuesEquivalent(string firstValue, string secondValue)
+    {
+        if (string.Equals(firstValue, secondValue, StringComparison.Ordinal))
+            return true;
+        if (IsOrder || !IsValid(firstValue) || !IsValid(secondValue))
+            return false;
+        return double.TryParse(firstValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var first) &&
+               double.TryParse(secondValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var second) &&
+               first == second;
+    }
+
     public string Display(string value)
     {
         if (IsOrder)
@@ -58,6 +95,14 @@ public sealed record BotBehaviorDefinition(string Key, string Title, string Desc
         if (Key == "SquadSpawnChance")
             return (double.Parse(value, CultureInfo.InvariantCulture) * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
         return value;
+    }
+
+    /// <summary>Compact value text for the one-screen board; full option labels stay in tooltips/help.</summary>
+    public string DisplayCompact(string value)
+    {
+        if (IsOrder)
+            return LauncherLocalization.T(value switch { "stop" => "停止", "roam" => "游走", _ => "目标" });
+        return Display(value);
     }
 
     public IReadOnlyList<BotBehaviorParameterDetail> GetParameterDetails(string value)
@@ -291,26 +336,66 @@ public static class BotBehaviorCatalog
 {
     public static IReadOnlyList<BotBehaviorDefinition> All { get; } = Array.AsReadOnly(new[]
     {
-        new BotBehaviorDefinition("AttackPressure", "进攻积极性", "提高后减少留守名额，并调整原有攻旗和突袭目标推进阈值。", "战略与协同", "50"),
-        new BotBehaviorDefinition("BattleAttraction", "交火欲望", "提高后增强原有争夺旗点评分、枪声响应和失去视野后的追踪倾向。", "战略与协同", "50"),
-        new BotBehaviorDefinition("EngagementDistance", "交火距离", "提高后扩大选敌范围，并调整自动武器和副武器的原有超距判断。", "战斗与生存", "50"),
-        new BotBehaviorDefinition("FlankingAbility", "绕侧能力", "提高后调整原有侧翼路线的尝试概率、距离和落点评分。", "战略与协同", "50"),
-        new BotBehaviorDefinition("DefenseCommitment", "防守意愿", "提高后分配更多兵力守旗，已到达目标的个体也会更坚持防守。", "战略与协同", "50"),
-        new BotBehaviorDefinition("ObjectiveDiscipline", "目标专注度", "提高后优先完成当前任务，减少追逐远处敌人和偏离目标。", "战略与协同", "50"),
-        new BotBehaviorDefinition("SquadCohesion", "小队凝聚力", "提高后增强跟随真人队长、同小队救援与补给的原有倾向。", "战略与协同", "50"),
-        new BotBehaviorDefinition("Awareness", "战场警觉性", "提高后扩大观察范围，并增强对附近威胁的发现倾向。", "战斗与生存", "50"),
-        new BotBehaviorDefinition("ReactionSpeed", "反应速度", "提高后缩短发现敌人后的反应等待时间。", "战斗与生存", "50"),
-        new BotBehaviorDefinition("Marksmanship", "射击精度", "提高后减小瞄准与每发射击的角度误差，减缓连发偏差增长。武器自身散布保持原样。", "战斗与生存", "50"),
-        new BotBehaviorDefinition("CoverDiscipline", "掩体意识", "提高后更积极寻找和利用掩体，并减少暴露。", "战斗与生存", "50"),
-        new BotBehaviorDefinition("ReviveWillingness", "救援意愿", "提高后更愿意前往倒地队友处实施救援。", "支援与载具", "50"),
-        new BotBehaviorDefinition("ResupplyWillingness", "补给意愿", "提高后更积极寻找补给、为队友补给，并扩大补给搜索范围。", "支援与载具", "50"),
-        new BotBehaviorDefinition("EngineeringWillingness", "工程与修理意愿", "提高后更愿意修理友军载具、建造工事和维护设施。", "支援与载具", "50"),
-        new BotBehaviorDefinition("AntiVehicleWillingness", "反载具意愿", "提高后优先寻找并追击敌方载具，增加使用反载具装备的倾向。", "支援与载具", "50"),
-        new BotBehaviorDefinition("VehicleUtilization", "载具使用意愿", "提高后更愿意寻找、驾驶和乘坐可用载具。", "支援与载具", "50"),
-        new BotBehaviorDefinition("RespawnDelay", "重生等待时间", "阵亡后最早尝试重生的秒数，仍需等待部署队列和游戏许可。中点为 1 秒，右端为 30 秒。", "出生与命令", "1", 30),
-        new BotBehaviorDefinition("GiveUpSeconds", "放弃救援等待时间", "倒地后的基础等待秒数，中点为 15 秒，右端为 120 秒。空降守方固定等候 25 秒，最终决战不主动放弃。", "出生与命令", "15", 120),
-        new BotBehaviorDefinition("SquadSpawnChance", "小队部署概率", "原有小队部署基础概率，中点为 50%。前线压力可提高实际尝试概率，紧急与失败保底规则保留。", "出生与命令", "0.5", 1),
-        new BotBehaviorDefinition("DefaultOrder", "默认行动命令", "左端选择上游停止命令，中点争夺目标，右端游走。救援、战斗、载具和紧急任务仍按原有优先级执行。", "出生与命令", "objective")
+        new BotBehaviorDefinition("AttackPressure", "进攻积极性", "提高后减少留守名额，并调整原有攻旗和突袭目标推进阈值。", "战略与协同", "50",
+            EffectUp: "提高后：留守更少，更积极攻旗与突袭",
+            EffectDown: "降低后：留守更多，攻旗与突袭更谨慎"),
+        new BotBehaviorDefinition("BattleAttraction", "交火欲望", "提高后增强原有争夺旗点评分、枪声响应和失去视野后的追踪倾向。", "战略与协同", "50",
+            EffectUp: "提高后：更愿意争夺旗点，更快响应枪声",
+            EffectDown: "降低后：争夺旗点与追踪枪声的意愿更弱"),
+        new BotBehaviorDefinition("EngagementDistance", "交火距离", "提高后扩大选敌范围，并调整自动武器和副武器的原有超距判断。", "战斗与生存", "50",
+            EffectUp: "提高后：更远的敌人也会进入交火范围",
+            EffectDown: "降低后：只在更近距离内选择敌人交火"),
+        new BotBehaviorDefinition("FlankingAbility", "绕侧能力", "提高后调整原有侧翼路线的尝试概率、距离和落点评分。", "战略与协同", "50",
+            EffectUp: "提高后：更常绕侧，尝试更多侧翼路线",
+            EffectDown: "降低后：更少绕侧，更倾向正面接敌"),
+        new BotBehaviorDefinition("DefenseCommitment", "防守意愿", "提高后分配更多兵力守旗，已到达目标的个体也会更坚持防守。", "战略与协同", "50",
+            EffectUp: "提高后：更多兵力守旗，防守更坚定",
+            EffectDown: "降低后：守旗兵力更少，防守角色更少"),
+        new BotBehaviorDefinition("ObjectiveDiscipline", "目标专注度", "提高后优先完成当前任务，减少追逐远处敌人和偏离目标。", "战略与协同", "50",
+            EffectUp: "提高后：更专注当前任务，减少追敌偏离",
+            EffectDown: "降低后：更愿意追敌，任务专注度下降"),
+        new BotBehaviorDefinition("SquadCohesion", "小队凝聚力", "提高后增强跟随真人队长、同小队救援与补给的原有倾向。", "战略与协同", "50",
+            EffectUp: "提高后：更贴近队长，更愿意救援和补给",
+            EffectDown: "降低后：与队长距离更松，救援补给意愿更低"),
+        new BotBehaviorDefinition("Awareness", "战场警觉性", "提高后扩大观察范围，并增强对附近威胁的发现倾向。", "战斗与生存", "50",
+            EffectUp: "提高后：观察范围更广，更早发现附近威胁",
+            EffectDown: "降低后：观察范围更窄，威胁更难被察觉"),
+        new BotBehaviorDefinition("ReactionSpeed", "反应速度", "提高后缩短发现敌人后的反应等待时间。", "战斗与生存", "50",
+            EffectUp: "提高后：发现敌人后反应更快，开镜更迅速",
+            EffectDown: "降低后：发现敌人后反应更慢，开镜更迟"),
+        new BotBehaviorDefinition("Marksmanship", "射击精度", "提高后减小瞄准与每发射击的角度误差，减缓连发偏差增长。武器自身散布保持原样。", "战斗与生存", "50",
+            EffectUp: "提高后：瞄准更准，连发时的误差增长更慢",
+            EffectDown: "降低后：瞄准误差更大，连发更容易失准"),
+        new BotBehaviorDefinition("CoverDiscipline", "掩体意识", "提高后更积极寻找和利用掩体，并减少暴露。", "战斗与生存", "50",
+            EffectUp: "提高后：更主动找掩体，减少暴露与压制",
+            EffectDown: "降低后：更少主动找掩体，更容易在火线暴露"),
+        new BotBehaviorDefinition("ReviveWillingness", "救援意愿", "提高后更愿意前往倒地队友处实施救援。", "支援与载具", "50",
+            EffectUp: "提高后：更愿意靠近并救援倒地队友",
+            EffectDown: "降低后：更少主动救援，救援距离更短"),
+        new BotBehaviorDefinition("ResupplyWillingness", "补给意愿", "提高后更积极寻找补给、为队友补给，并扩大补给搜索范围。", "支援与载具", "50",
+            EffectUp: "提高后：更主动补给队友，搜索范围更大",
+            EffectDown: "降低后：更少主动补给，搜索范围更小"),
+        new BotBehaviorDefinition("EngineeringWillingness", "工程与修理意愿", "提高后更愿意修理友军载具、建造工事和维护设施。", "支援与载具", "50",
+            EffectUp: "提高后：更愿意修载具、建工事和维护设施",
+            EffectDown: "降低后：更少修理、建造和维护设施"),
+        new BotBehaviorDefinition("AntiVehicleWillingness", "反载具意愿", "提高后优先寻找并追击敌方载具，增加使用反载具装备的倾向。", "支援与载具", "50",
+            EffectUp: "提高后：更主动搜索、追击并攻击敌方载具",
+            EffectDown: "降低后：更少主动寻找和追击敌方载具"),
+        new BotBehaviorDefinition("VehicleUtilization", "载具使用意愿", "提高后更愿意寻找、驾驶和乘坐可用载具。", "支援与载具", "50",
+            EffectUp: "提高后：更愿意寻找、驾驶和乘坐可用载具",
+            EffectDown: "降低后：更少主动使用载具，更多徒步行动"),
+        new BotBehaviorDefinition("RespawnDelay", "重生等待时间", "阵亡后最早尝试重生的秒数，仍需等待部署队列和游戏许可。中点为 1 秒，右端为 30 秒。", "出生与命令", "1", 30,
+            EffectUp: "提高后：阵亡后等待更久再尝试重生",
+            EffectDown: "降低后：阵亡后更快尝试重生"),
+        new BotBehaviorDefinition("GiveUpSeconds", "放弃救援等待时间", "倒地后的基础等待秒数，中点为 15 秒，右端为 120 秒。空降守方固定等候 25 秒，最终决战不主动放弃。", "出生与命令", "15", 120,
+            EffectUp: "提高后：倒地等待更久才放弃，留更多救援时间",
+            EffectDown: "降低后：倒地后更快放弃，留给救援的时间更短"),
+        new BotBehaviorDefinition("SquadSpawnChance", "小队部署概率", "原有小队部署基础概率，中点为 50%。前线压力可提高实际尝试概率，紧急与失败保底规则保留。", "出生与命令", "0.5", 1,
+            EffectUp: "提高后：更常尝试部署在小队队友身边",
+            EffectDown: "降低后：更少尝试小队部署，更多常规部署"),
+        new BotBehaviorDefinition("DefaultOrder", "默认行动命令", "左端选择上游停止命令，中点争夺目标，右端游走。救援、战斗、载具和紧急任务仍按原有优先级执行。", "出生与命令", "objective",
+            EffectUp: "更改后：调整空闲时的默认去向与移动方式",
+            EffectDown: "更改后：调整空闲时的默认去向与移动方式")
     });
 
     public static BotBehaviorDefinition Get(string key) =>

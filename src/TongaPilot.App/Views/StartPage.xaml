@@ -44,27 +44,32 @@
                                        FontSize="15" Margin="0,0,0,14" MaxWidth="520" HorizontalAlignment="Left" />
 
                             <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" HorizontalAlignment="Left">
-                                <controls:HudFrame x:Name="LaunchFrame" MinWidth="250" Height="54" Cut="11"
-                                                   Fill="{StaticResource TongaPrimaryBrush}" Stroke="{StaticResource TongaAccentBorderBrush}"
-                                                   StrokeThickness="1" Padding="0" ShowDecorations="False">
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="1" />
-                                            <ColumnDefinition Width="46" />
-                                        </Grid.ColumnDefinitions>
-                                        <Button x:Name="LaunchMainButton" Click="OnLaunchClick" Style="{StaticResource TongaPlainButton}"
-                                                MinHeight="0" MinWidth="0" Padding="18,0,12,0" HorizontalAlignment="Stretch"
-                                                VerticalAlignment="Stretch" HorizontalContentAlignment="Center">
-                                            <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" FontFamily="Bahnschrift"
-                                                       FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
-                                        </Button>
-                                        <Border Grid.Column="1" Width="1" Margin="0,7" Background="{StaticResource TongaAccentBorderBrush}" Opacity="0.6" />
-                                        <Button x:Name="LaunchMenuButton" Grid.Column="2" Click="OnLaunchMenuClick"
-                                                Style="{StaticResource TongaPlainButton}" MinWidth="0" MinHeight="0" Padding="0"
-                                                HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                                AutomationProperties.Name="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}">
-                                            <FontIcon Glyph="&#xE70D;" FontSize="13" Foreground="{StaticResource TongaTextPrimaryBrush}" />
+                                <Grid x:Name="LaunchFrame" MinWidth="250" Height="54">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="1" />
+                                        <ColumnDefinition Width="46" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:LaunchSegmentButton x:Name="LaunchMainButton" Click="OnLaunchClick"
+                                            Style="{StaticResource TongaLaunchMainButton}"
+                                            IsEnabled="{x:Bind ViewModel.CanStartGame, Mode=OneWay}"
+                                            MinHeight="0" MinWidth="0" Padding="18,0,12,0" HorizontalAlignment="Stretch"
+                                            VerticalAlignment="Stretch" HorizontalContentAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" FontFamily="Bahnschrift"
+                                                   FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    </controls:LaunchSegmentButton>
+                                    <Grid Grid.Column="1" Background="{StaticResource TongaPrimaryBrush}" IsHitTestVisible="False">
+                                        <Border Height="1" VerticalAlignment="Top" Background="{StaticResource TongaAccentBorderBrush}" />
+                                        <Border Width="1" Margin="0,7" HorizontalAlignment="Center"
+                                                Background="{StaticResource TongaAccentBorderBrush}" Opacity="0.6" />
+                                        <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource TongaAccentBorderBrush}" />
+                                    </Grid>
+                                    <controls:LaunchSegmentButton x:Name="LaunchMenuButton" Grid.Column="2" Click="OnLaunchMenuClick"
+                                            Style="{StaticResource TongaLaunchMenuButton}" MinWidth="0" MinHeight="0" Padding="0"
+                                            IsEnabled="{x:Bind ViewModel.CanStartGame, Mode=OneWay}"
+                                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Center"
+                                            AutomationProperties.Name="{x:Bind ViewModel.LaunchMenuTitle, Mode=OneWay}">
+                                            <FontIcon Glyph="&#xE70D;" FontSize="13" />
                                             <Button.Flyout>
                                                 <Flyout Placement="BottomEdgeAlignedLeft"
                                                         FlyoutPresenterStyle="{StaticResource TongaFlyoutPresenterStyle}"
@@ -153,9 +158,8 @@
                                                     </Border>
                                                 </Flyout>
                                             </Button.Flyout>
-                                        </Button>
-                                    </Grid>
-                                </controls:HudFrame>
+                                    </controls:LaunchSegmentButton>
+                                </Grid>
                                 <Button Content="{x:Bind ViewModel.SettingsButtonLabel, Mode=OneWay}"
                                         Command="{x:Bind ViewModel.OpenSettingsCommand}" VerticalAlignment="Center" />
                                 <Button Content="{x:Bind ViewModel.InstallBotsButtonLabel, Mode=OneWay}"

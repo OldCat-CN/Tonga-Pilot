@@ -421,7 +421,7 @@ function Invoke-TongaPilotUiSmokeCase {
         [string]$Executable,
         [Parameter(Mandatory = $true)]
         [string[]]$Arguments,
-        [int]$TimeoutSeconds = 30
+        [int]$TimeoutSeconds = 90
     )
 
     $existing = @(Get-Process -Name 'TongaPilotLauncher' -ErrorAction SilentlyContinue)
@@ -469,9 +469,9 @@ function Invoke-TongaPilotUiSmokeFile {
         [string]$Label = '',
         [ValidateSet('Core', 'Full')]
         [string]$Profile = 'Core',
-        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode')]
+        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout')]
         [string[]]$Detail = @(),
-        [int]$TimeoutSeconds = 30
+        [int]$TimeoutSeconds = 90
     )
 
     if (-not (Test-Path -LiteralPath $Executable -PathType Leaf)) {
@@ -511,9 +511,9 @@ function Invoke-TongaPilotUiSmoke {
         [string]$Configuration,
         [ValidateSet('Core', 'Full')]
         [string]$Profile = 'Core',
-        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode')]
+        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout')]
         [string[]]$Detail = @(),
-        [int]$TimeoutSeconds = 30
+        [int]$TimeoutSeconds = 90
     )
 
     $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe"

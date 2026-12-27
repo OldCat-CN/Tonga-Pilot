@@ -4,7 +4,7 @@
 
 ## 1. 工作流
 
-- `.github/workflows/ci.yml`：`pull_request` 指向 `main` 或 `workflow_dispatch` 手动触发；一个 `verify` job 在 `windows-latest` 上安装/使用 .NET `8.0.x`，运行 `./scripts/verify.ps1 -Configuration Release`，只验证实际交付的 Release 配置，不重复整套 Debug 构建、测试和 UI 冒烟。成功后上传 `dist/` 作为工件 7 天；失败时先把 `%TEMP%\TongaPilot.UiSmoke.last.txt` 指向的隔离冒烟日志复制到 `ci-failure-logs/`，再随构建、发布和测试目录中的 `launcher.log` 一起上传，便于定位具体断言。
+- `.github/workflows/ci.yml`：`pull_request` 指向 `main` 或 `workflow_dispatch` 手动触发；一个 `verify` job 在 `windows-latest` 上安装/使用 .NET `8.0.x`，运行 `./scripts/verify.ps1 -Configuration Release`，只验证实际交付的 Release 配置，不重复整套 Debug 构建、测试和 UI 冒烟。成功后上传 `dist/` 作为工件 7 天；失败时先把 `%TEMP%\TongaPilot.UiSmoke.last.txt` 指向的隔离冒烟日志复制到 `ci-failure-logs/`，再随构建、发布和测试目录中的 `launcher.log` 一起上传，便于定位具体断言。`verify.ps1` 每次只在一个构建配置的构建输出上运行 `full`（有 Release 时用 Release，否则用首个所选配置），其余构建配置和两个发布目录只运行 `core` 冒烟。
 - `.github/workflows/release.yml`：仅在 `v*.*.*` tag 推送时运行。先校验 tag 符合 `vX.Y.Z`、与 App csproj `<Version>` 一致，且 HEAD 是 `origin/main` 的祖先；随后运行默认参数的 `./scripts/verify.ps1`（完整验证 Debug 与 Release），写 `dist/SHA256SUMS.txt` 并上传 `dist/` 90 天。它不调用 `package-release.ps1`、不自动创建 GitHub Release；Release 资产仍由项目负责人手动发布。
 - 工作流不调用真实 BFV/RCON/LAN/更新源；WinUI 依赖从 NuGet 固定版本恢复。
 
@@ -15,10 +15,10 @@
 1. 校验随附 `runtime\Tonga.dll` 的大小与 SHA-256（9,444,352 字节 / `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`）。
 2. `Invoke-TongaPilotBuild`：按所选配置执行 `dotnet build TongaPilot.sln -c <Config>`（自动附加 SHA-256 Git 仓库的两个 SCM 属性）；默认构建 Debug 与 Release，CI 只构建 Release；预期 0 警告 0 错误。
 3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 对所选配置各跑一次；默认 Debug/Release 各 93 项通过（82 项 Core + 11 项 Application 回归，包含无清单时发布页入口仍可用），CI 只运行 Release 的 93 项。
-4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；默认对 Debug/Release 各运行一次，CI 只运行 Release。冒烟等待真实首帧呈现信号（最多 5 秒）后再检查布局，使用隔离临时数据目录并验证真实 WinUI 窗口、HUD 样式与标题栏拖动区、启动/设置/帮助页面、语言切换、草稿保持、全部功能页根 Grid 的左右页边距与帮助按钮无框样式、全部功能页视图 XAML 构造与正常关闭；并实际打开语言下拉，切换另一语言，检查弹出层在输入框下方、原字段仍显示当前值、`Popup.IsOpen` 在关闭后为 false、可再次打开并恢复原语言；另检查单/多变体游戏模式占位切换、所有标题栏按钮位于右侧并采用白字无框样式。
+4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；默认对 Debug/Release 各运行一次，CI 只运行 Release。默认 `core` 档验证真实 WinUI 窗口首帧、启动 cloak 释放、启动/设置/帮助页与未解锁返回流程、语言即时生效与草稿保持、固定深色 HUD、全部 13 个功能页视图 XAML 构造与正常关闭。每次验证会在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）追加 `--ui-smoke-profile=full`：HUD 样式与顶栏/底栏/页面边距几何、共享模板、设置页 4×2 等宽按钮、更新日志样张渲染、语言下拉完整弹层闭环、主菜单双战区命名元素、单/多变体游戏模式占位切换。所有布局/弹层/本地化/样张等待均为 16ms 条件轮询、单项 2 秒超时，成功和失败日志（以及脚本输出）记录耗时。
 5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（lite：根原生引导器、受保护的 `bots\`、`runtime\app\` 托管主体与 `runtime\Tonga.dll`）与 `dist\Tonga-Pilot-selfcontained`（full：.NET 与 Windows App SDK 自包含单文件，根 `Tonga.dll` 与 `bots`）。lite 的原生引导器需要 MSVC x64 生成工具，`windows-latest` 已提供；CI 不安装运行时或启动 BFV。
 6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.4.1、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
-7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
+7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`（只跑 `core`，覆盖真实发布布局下的启动、页面与全部功能页 XAML 构造；细节回归已在构建输出的 `full` 中完成）；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
 
 当前完整入口和 `-Configuration Release` 快速入口均在本机通过；`verify.ps1` 成功时以退出码 0 结束。
 
@@ -36,7 +36,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1 -Config
 ```powershell
 .\scripts\build.ps1
 .\scripts\test.ps1 -NoBuild
-.\scripts\ui-smoke-test.ps1 -NoBuild
+.\scripts\ui-smoke-test.ps1 -NoBuild                    # 默认 core
+.\scripts\ui-smoke-test.ps1 -Configuration Release -Profile Full
+.\scripts\ui-smoke-test.ps1 -Configuration Release -NoBuild -Detail popup,styles
 .\scripts\publish.ps1 -Mode Both
 # 发布目录冒烟可用 scripts\common.ps1 的 Invoke-TongaPilotUiSmokeFile，或直接：
 .\dist\Tonga-Pilot\TongaPilotLauncher.exe --ui-smoke-test

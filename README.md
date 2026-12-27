@@ -163,7 +163,7 @@ TongaPilot.sln
 # 3. 运行 Debug 与 Release 的离线自动化测试（默认先构建）
 .\scripts\test.ps1
 
-# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（每个配置运行一次）
+# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（默认 core 档，每个配置运行一次）
 .\scripts\ui-smoke-test.ps1
 
 # 5. 发布 lite 和 full 的内部构建目录到 dist\ 下
@@ -173,7 +173,7 @@ TongaPilot.sln
 .\scripts\verify.ps1
 ```
 
-脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
+脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。`ui-smoke-test.ps1` 默认只跑轻量 `core` 冒烟；需要全部细节回归时加 `-Profile Full`，只跑某组时加 `-Detail popup,styles,settings-layout,release-notes,main-menu,lan-mode`（按需选择）。`verify.ps1` 会自动在所选构建配置中的一个运行 `full`，其余构建配置和两个发布目录只跑 `core`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
 两个发布目录都会生成 `TongaPilotLauncher.exe`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 的根目录为原生引导器、`bots\` 和 `runtime\`，随附运行时位于 `runtime\Tonga.dll`，托管主体位于 `runtime\app\`；它需要本机安装 .NET Runtime 8 或更高版本。full 为单文件 exe，仍在同目录保留 `Tonga.dll` 与 `bots`，可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 

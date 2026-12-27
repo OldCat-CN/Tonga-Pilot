@@ -70,7 +70,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
-- `--ui-smoke-test` 在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、HUD 外壳与背景资源、启动/设置/帮助页面、语言切换、页面状态保持、全部功能页视图的 XAML 构造（不导航、不解锁）与正常关闭；不得在正式程序中加入解锁或假装连接的测试参数。
+- `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 13 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素和游戏模式占位等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
 

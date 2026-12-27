@@ -163,7 +163,7 @@ Requires Windows 10 1809 / 11 x64 and **.NET SDK 8.0 or later**. Windows App SDK
 # 3. Run the offline automated tests for Debug and Release (builds first by default)
 .\scripts\test.ps1
 
-# 4. Optional: run the Debug and Release UI smoke tests (one run per configuration)
+# 4. Optional: run the Debug and Release UI smoke tests (core profile by default, one run per configuration)
 .\scripts\ui-smoke-test.ps1
 
 # 5. Publish the lite and full staging builds under dist\
@@ -173,7 +173,7 @@ Requires Windows 10 1809 / 11 x64 and **.NET SDK 8.0 or later**. Windows App SDK
 .\scripts\verify.ps1
 ```
 
-The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](docs/编译与构建.md) to run the commands manually.
+The scripts build as needed and echo the full `dotnet` arguments; any failing command exits with a non-zero code. Use `-Configuration Debug` or `-Configuration Release` to select a single configuration (`build.ps1`, `test.ps1`, `ui-smoke-test.ps1`), `-NoBuild` with `test.ps1`, and `-Mode FrameworkDependent` or `-Mode SelfContained` with `publish.ps1` to publish only one variant. `verify.ps1` also supports `-SkipTests`, `-SkipUiSmoke`, and `-SkipPublish`. `ui-smoke-test.ps1` runs only the lightweight `core` smoke by default; add `-Profile Full` for all detailed regressions, or `-Detail popup,styles,settings-layout,release-notes,main-menu,lan-mode` to select individual groups. `verify.ps1` automatically runs `full` on one selected build configuration and `core` on the other build outputs and both publish directories. If your PowerShell execution policy blocks scripts, run `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`, or follow [Build and Compilation](docs/编译与构建.md) to run the commands manually.
 
 Both publish directories contain `TongaPilotLauncher.exe` (`dist\` is not tracked). The Release ZIP assets are named `Tonga-Pilot-x.y.z-win-x64-lite.zip` and `Tonga-Pilot-x.y.z-win-x64-full.zip`. The lite root contains the native bootstrap, `bots\` and `runtime\`; its bundled runtime is `runtime\Tonga.dll` and its managed payload is under `runtime\app\`, and it requires the .NET Runtime 8 or later installed on the PC. The full build is a single-file exe that still keeps `Tonga.dll` and `bots` beside it and runs directly. Both editions include the Windows App SDK 1.8 / WinUI 3 app-local runtime. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the full verification scope.
 

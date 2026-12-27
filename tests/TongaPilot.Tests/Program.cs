@@ -916,8 +916,8 @@ internal static partial class Program
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
                 "LAN room control English text was not loaded");
             Check(LauncherLocalization.T(
-                      "房间由本机启动器主持；关闭会停止局域网广播并让 BFV 返回大厅，不关闭 BFV。房间参数和规则将在“开始下一回合”时应用。") ==
-                  "This launcher hosts the room. Closing it stops the LAN broadcast and returns Battlefield V to the lobby without closing Battlefield V. Room options and rules apply on Start Next Round.",
+                      "房间由本机启动器主持；房间参数和规则将在“开始下一回合”时应用。") ==
+                  "This launcher hosts the room. Room options and rules apply on Start Next Round.",
                 "LAN room control compact introduction was not translated");
             Check(LauncherLocalization.T("局域网房间详情") == "LAN Room Details" &&
                   LauncherLocalization.T("查看详情") == "View Details" &&

@@ -958,7 +958,7 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             $"The {page.PageId} page must keep both team lists at the fixed roster height.");
                 }
-                if (WantsDetail("styles") && page.PageId == PageIds.LanRoom)
+                if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
                 {
                     if (featureRoot.FindName("ParametersHost") is not ContentControl parametersHost ||
                         parametersHost.Content is not Controls.RoomParameterCard parameterCard ||
@@ -991,7 +991,7 @@ public sealed partial class MainWindow : Window
                         Grid.GetColumn(rotationButton) != 1 ||
                         Grid.GetColumn(startNextRoundButton) != 2)
                         throw new InvalidOperationException(
-                            "The LAN room page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, and keep Game Mode and Maps between the two round actions.");
+                            $"The {page.PageId} room control page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, and keep Game Mode and Maps between the two round actions.");
                 }
                 if (WantsDetail("styles") && page.PageId == PageIds.Rotation)
                 {

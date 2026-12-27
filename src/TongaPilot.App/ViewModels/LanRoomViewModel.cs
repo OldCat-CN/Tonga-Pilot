@@ -24,7 +24,6 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             () => Context.RoomRoster.CurrentLevel ?? Context.LanSession.Current?.Settings.Level);
         StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => HasSession && !_busy, HandleError);
-        CopyShareCodeCommand = new AsyncRelayCommand(CopyShareCodeAsync, () => HasSession, HandleError);
         OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
         OpenServerSettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.ServerSettings));
         OpenConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
@@ -37,7 +36,6 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public PlayerRosterViewModel Roster { get; }
     public AsyncRelayCommand StartNextRoundCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
-    public AsyncRelayCommand CopyShareCodeCommand { get; }
     public AsyncRelayCommand OpenRotationCommand { get; }
     public AsyncRelayCommand OpenServerSettingsCommand { get; }
     public AsyncRelayCommand OpenConsoleCommand { get; }
@@ -46,10 +44,8 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public bool HasSession => Context.LanSession.Current is not null;
     public bool ShowEmptyState => !HasSession;
     public string EmptyText => T("局域网房间控制仅在创建并广播局域网房间后可用。");
-    public string ShareCodeLabel => T("查房码");
     public string AdapterCaption => T("局域网网卡");
-    public string CopyShareCodeLabel => T("复制查房码");
-    public string Intro => T("房间由本机启动器主持；关闭会停止局域网广播并让 BFV 返回大厅，不关闭 BFV。房间参数和规则将在“开始下一回合”时应用。");
+    public string Intro => T("房间由本机启动器主持；房间参数和规则将在“开始下一回合”时应用。");
     public string RoomToolsTitle => T("房间工具");
     public string RoundActionsTitle => T("回合操作");
     public string ServerSettingsHint => T("规则、兵力与回合");
@@ -57,7 +53,6 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public string ConsoleHint => T("服务器指令与日志");
     public string StartNextRoundLabel => T("开始下一回合");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string ShareCodeText => Context.LanSession.Current?.ShareCode ?? "—";
     public string AdapterText
     {
         get
@@ -92,7 +87,6 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             Roster.OnAccessChanged(false);
             OnPropertyChanged(nameof(HasSession));
             OnPropertyChanged(nameof(ShowEmptyState));
-            OnPropertyChanged(nameof(ShareCodeText));
             OnPropertyChanged(nameof(AdapterText));
         }
     }
@@ -105,11 +99,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             _loadedRevision = -1;
             OnPropertyChanged(nameof(HasSession));
             OnPropertyChanged(nameof(ShowEmptyState));
-            OnPropertyChanged(nameof(ShareCodeText));
             OnPropertyChanged(nameof(AdapterText));
             StartNextRoundCommand.RaiseCanExecuteChanged();
             SaveDefaultsCommand.RaiseCanExecuteChanged();
-            CopyShareCodeCommand.RaiseCanExecuteChanged();
             return;
         }
         if (Context.LanSession.Revision != _loadedRevision)
@@ -120,11 +112,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         }
         OnPropertyChanged(nameof(HasSession));
         OnPropertyChanged(nameof(ShowEmptyState));
-        OnPropertyChanged(nameof(ShareCodeText));
         OnPropertyChanged(nameof(AdapterText));
         StartNextRoundCommand.RaiseCanExecuteChanged();
         SaveDefaultsCommand.RaiseCanExecuteChanged();
-        CopyShareCodeCommand.RaiseCanExecuteChanged();
     }
 
     private async Task StartNextRoundAsync()
@@ -222,23 +212,6 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             Context.Log.Error("Could not save LAN room defaults: " + ex.Message);
             await Context.Dialogs.ShowMessageAsync(T("保存为房间默认设置"),
                 T("无法保存配置，请检查文件权限后重试。"), UserMessageKind.Error).ConfigureAwait(true);
-        }
-    }
-
-    private async Task CopyShareCodeAsync()
-    {
-        var shareCode = Context.LanSession.Current?.ShareCode;
-        if (string.IsNullOrEmpty(shareCode))
-            return;
-        try
-        {
-            await Context.Dialogs.CopyTextAsync(shareCode).ConfigureAwait(true);
-            SetStatus("已复制查房码: {0}", RuntimeStatusSeverity.Success, shareCode);
-        }
-        catch (Exception ex)
-        {
-            Context.Log.Warn("Could not copy the LAN share code: " + ex.Message);
-            SetStatus("复制查房码失败，请稍后重试。", RuntimeStatusSeverity.Error);
         }
     }
 

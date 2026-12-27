@@ -874,14 +874,84 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
-                if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu &&
-                    (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
-                     featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
-                     featureRoot.FindName("OnlineCreateButton") is not Button ||
-                     featureRoot.FindName("OnlineJoinButton") is not Button ||
-                     featureRoot.FindName("LanCreateButton") is not Button ||
-                     featureRoot.FindName("LanBrowseButton") is not Button))
-                    throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
+                if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu)
+                {
+                    if (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
+                        featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
+                        featureRoot.FindName("OnlineCreateButton") is not Controls.TheaterActionButton onlineCreate ||
+                        featureRoot.FindName("OnlineJoinButton") is not Controls.TheaterActionButton onlineJoin ||
+                        featureRoot.FindName("LanCreateButton") is not Controls.TheaterActionButton lanCreate ||
+                        featureRoot.FindName("LanBrowseButton") is not Controls.TheaterActionButton lanBrowse)
+                        throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
+
+                    var actionButtonChecks = new (Controls.TheaterActionButton Button, string HoverBackgroundKey, string HoverBorderKey)[]
+                    {
+                        (onlineCreate, "TongaTheaterOnlinePrimaryHoverBrush", "TongaTheaterOnlineAccentBrush"),
+                        (onlineJoin, "TongaTheaterOnlineSecondaryHoverBrush", "TongaTheaterOnlineAccentBrush"),
+                        (lanCreate, "TongaTheaterLanPrimaryHoverBrush", "TongaTheaterLanAccentBrush"),
+                        (lanBrowse, "TongaTheaterLanSecondaryHoverBrush", "TongaTheaterLanAccentBrush"),
+                    };
+                    foreach (var actionCheck in actionButtonChecks)
+                    {
+                        if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(
+                                actionCheck.HoverBackgroundKey, out var hoverBackground) ||
+                            !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(
+                                actionCheck.HoverBorderKey, out var hoverBorder) ||
+                            !ReferenceEquals(actionCheck.Button.HoverBackground, hoverBackground) ||
+                            !ReferenceEquals(actionCheck.Button.HoverBorderBrush, hoverBorder))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' does not use its full-surface hover brushes.");
+
+                        Controls.HudFrame? hoverSurface = null;
+                        Controls.HudFrame? actionBorder = null;
+                        Grid? actionRoot = null;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                hoverSurface = FindVisualDescendantByName<Controls.HudFrame>(
+                                    actionCheck.Button, "ActionHoverSurface");
+                                actionBorder = FindVisualDescendantByName<Controls.HudFrame>(
+                                    actionCheck.Button, "ActionBorder");
+                                actionRoot = FindVisualDescendantByName<Grid>(
+                                    actionCheck.Button, "ActionRoot");
+                                return hoverSurface is not null && actionBorder is not null &&
+                                       actionRoot is not null && hoverSurface.ActualWidth > 0 &&
+                                       actionBorder.ActualWidth > 0;
+                            }))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' did not realize its hover surface.");
+
+                        var realizedHoverSurface = hoverSurface;
+                        var realizedHoverRoot = actionRoot;
+                        if (realizedHoverSurface is null || realizedHoverRoot is null)
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' has an incomplete hover template.");
+
+                        var hoverOffset = realizedHoverSurface.TransformToVisual(actionCheck.Button)
+                            .TransformPoint(new Windows.Foundation.Point(0, 0));
+                        if (Math.Abs(realizedHoverSurface.ActualWidth - actionCheck.Button.ActualWidth) > 0.5 ||
+                            Math.Abs(realizedHoverSurface.ActualHeight - actionCheck.Button.ActualHeight) > 0.5 ||
+                            Math.Abs(hoverOffset.X) > 0.5 || Math.Abs(hoverOffset.Y) > 0.5 ||
+                            FindVisualDescendantByName<FrameworkElement>(
+                                actionCheck.Button, "ActionStateOverlay") is not null)
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' still draws its hover face inside the padded content.");
+
+                        if (!VisualStateManager.GoToState(actionCheck.Button, "PointerOver", false) ||
+                            !await WaitForSmokeConditionAsync(() => realizedHoverSurface.Opacity >= 0.99))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' did not show its whole-surface hover state.");
+                        if (!VisualStateManager.GoToState(actionCheck.Button, "Pressed", false) ||
+                            !await WaitForSmokeConditionAsync(() =>
+                                realizedHoverSurface.Opacity <= 0.01 && realizedHoverRoot.Opacity <= 0.87))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' does not keep a distinct pressed state.");
+                        if (!VisualStateManager.GoToState(actionCheck.Button, "Normal", false) ||
+                            !await WaitForSmokeConditionAsync(() =>
+                                realizedHoverSurface.Opacity <= 0.01 && realizedHoverRoot.Opacity >= 0.99))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' did not restore its normal state.");
+                    }
+                }
                 if (WantsDetail("styles") && page.PageId == PageIds.OnlineList &&
                     ViewModel.Pages.OfType<OnlineServersViewModel>().FirstOrDefault() is { } onlineServersSmoke)
                 {

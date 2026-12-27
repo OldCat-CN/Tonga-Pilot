@@ -121,5 +121,7 @@
   "已向房间 #{0} 发送请求；连接结果请查看游戏或控制台。": "Request sent for room #{0}. Check the game or console for the connection result.",
   "在线 {0} 人 · 名单 {1} 人": "{0} online · {1} names provided",
   "未分队或旁观 {0} 人，{1}": "Unassigned or spectating ({0}) — {1}",
-  "已有其他房间的加入请求，请先退出。": "A join request for another room is active. Leave it first."
+  "已有其他房间的加入请求，请先退出。": "A join request for another room is active. Leave it first.",
+  "规则与玩家来自公共目录；—— 表示目录未提供": "Rules and players come from the public directory; — means the directory did not provide it.",
+  "禁用": "Disabled"
 }

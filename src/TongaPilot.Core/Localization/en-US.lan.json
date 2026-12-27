@@ -95,5 +95,7 @@
   "已向局域网房间 {0} 发送请求；连接结果请查看游戏或控制台。": "Request sent to LAN room {0}. Check the game or console for the connection result.",
   "使用当前局域网地址连接；房间设有密码时，会在加入前询问。": "Connect using the current LAN address; password-protected rooms ask before joining.",
   "加入局域网房间？\n\n{0}\n{1}:{2}": "Join the LAN room?\n\n{0}\n{1}:{2}",
-  "查看详情": "View Details"
+  "查看详情": "View Details",
+  "来自房主的局域网规则广播；—— 表示未广播": "LAN rule broadcast from the host; — means not broadcast.",
+  "局域网广播提供房间参数与启动器规则快照；玩家名单和地区不通过 LL1 提供。": "The LAN broadcast provides room parameters and a launcher rule snapshot; player names and region are not provided by LL1."
 }

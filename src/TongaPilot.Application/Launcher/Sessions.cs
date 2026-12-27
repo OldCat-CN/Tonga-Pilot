@@ -202,7 +202,11 @@ public sealed record LanRoomSnapshot(
     string ShareCode,
     string AdapterName,
     string HostAddress,
-    int GamePort);
+    int GamePort)
+{
+    /// <summary>The exact saved rule snapshot most recently sent for this LAN room.</summary>
+    public ServerSettingsProfile Rules { get; init; } = ServerSettingsProfile.CreateDefault();
+}
 
 /// <summary>Memory-only LAN host session with a close callback owned by the broadcaster.</summary>
 public sealed class LanRoomSession
@@ -216,18 +220,25 @@ public sealed class LanRoomSession
     public void SetHosting(LanRoomSnapshot snapshot, Func<bool> closeRequest)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        Volatile.Write(ref _current, snapshot with { Settings = HostSettingsCopy.Clone(snapshot.Settings) });
+        Volatile.Write(ref _current, snapshot with
+        {
+            Settings = HostSettingsCopy.Clone(snapshot.Settings),
+            Rules = snapshot.Rules.Clone()
+        });
         _closeRequest = closeRequest ?? throw new ArgumentNullException(nameof(closeRequest));
         Revision++;
     }
 
-    public void UpdateHosting(HostSettings settings)
+    public void UpdateHosting(HostSettings settings, ServerSettingsProfile? rules = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var current = Volatile.Read(ref _current);
         if (current is null)
             return;
-        Volatile.Write(ref _current, current with { Settings = HostSettingsCopy.Clone(settings) });
+        var updated = current with { Settings = HostSettingsCopy.Clone(settings) };
+        if (rules is not null)
+            updated = updated with { Rules = rules.Clone() };
+        Volatile.Write(ref _current, updated);
         Revision++;
     }
 

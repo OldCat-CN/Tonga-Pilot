@@ -112,6 +112,9 @@
             <local:BoolToBrushConverter x:Key="LatestUpdateBrush"
                                         TrueBrush="{StaticResource TongaSuccessBrush}"
                                         FalseBrush="{StaticResource TongaTextPrimaryBrush}" />
+            <local:BoolToBrushConverter x:Key="KnownValueBrush"
+                                        TrueBrush="{StaticResource TongaTextPrimaryBrush}"
+                                        FalseBrush="{StaticResource TongaTextMutedBrush}" />
 
             <!-- HUD input colors for the native WinUI templates. -->
             <SolidColorBrush x:Key="TextControlBackground" Color="#040E16" />

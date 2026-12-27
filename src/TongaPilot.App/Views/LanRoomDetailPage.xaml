@@ -13,10 +13,10 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel>
                         <StackPanel Orientation="Horizontal" Spacing="12">
-                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
-                </StackPanel>
+                            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                            <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                       VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                        </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.SubtitleText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                     </StackPanel>
                     <Button Grid.Column="1" Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}"
@@ -36,7 +36,40 @@
                             <StackPanel Spacing="8">
                                 <TextBlock Text="{x:Bind ViewModel.ParametersTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
                                 <TextBlock Text="{x:Bind ViewModel.ParametersSource, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                <TextBlock Text="{x:Bind ViewModel.RoomName, Mode=OneWay}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <Grid ColumnSpacing="18">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="304" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="304" Height="171" HorizontalAlignment="Left" Background="#040E16"
+                                            BorderBrush="{StaticResource TongaCardBorderBrush}" BorderThickness="1">
+                                        <Grid>
+                                            <Image Source="{x:Bind ViewModel.MapThumbnail, Mode=OneWay}" Stretch="UniformToFill"
+                                                   AutomationProperties.Name="{x:Bind ViewModel.MapPreviewName, Mode=OneWay}"
+                                                   Visibility="{x:Bind ViewModel.HasMapThumbnail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                            <TextBlock Text="NO MAP PREVIEW" Style="{StaticResource TongaTechLabel}" HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"
+                                                       Visibility="{x:Bind ViewModel.HasMapThumbnail, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                                            <Border VerticalAlignment="Bottom" Background="#D9020A11" Padding="10,5">
+                                                <StackPanel Orientation="Horizontal" Spacing="7">
+                                                    <TextBlock Text="{x:Bind ViewModel.MapPreviewName, Mode=OneWay}" FontSize="17" FontWeight="SemiBold" />
+                                                    <TextBlock Text="{x:Bind ViewModel.MapPreviewCode, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Bottom" />
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="10" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.RoomName, Mode=OneWay}" FontSize="22" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <controls:WrapPanel HorizontalSpacing="6" VerticalSpacing="6">
+                                            <controls:HudFrame Fill="{StaticResource TongaPrimaryBrush}" Padding="8,3" Cut="5" ShowDecorations="False">
+                                                <TextBlock Text="{x:Bind ViewModel.CapacityBadgeText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                            </controls:HudFrame>
+                                            <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Padding="8,3" Cut="5" ShowDecorations="False">
+                                                <TextBlock Text="{x:Bind ViewModel.FlagsBadgeText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                            </controls:HudFrame>
+                                        </controls:WrapPanel>
+                                    </StackPanel>
+                                </Grid>
                                 <Grid ColumnSpacing="12" RowSpacing="6">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="120" />
@@ -79,36 +112,42 @@
                                 </StackPanel>
                             </StackPanel>
                         </controls:HudFrame>
+                        <controls:HudFrame Style="{StaticResource TongaCard}">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="{x:Bind ViewModel.BroadcastTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                                <TextBlock Text="{x:Bind ViewModel.BroadcastSource, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                <Grid ColumnSpacing="12" RowSpacing="6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock Text="{x:Bind ViewModel.RoomIdLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.RoomIdText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" IsTextSelectionEnabled="True" />
+                                    <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.HostAddressLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                                    <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.HostAddressText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" IsTextSelectionEnabled="True" />
+                                    <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.ShareCodeLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                                    <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.ShareCodeText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" IsTextSelectionEnabled="True" />
+                                    <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.AdapterLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                                    <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.AdapterText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" TextWrapping="Wrap" />
+                                    <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.FirstSeenLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                                    <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.FirstSeenText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" />
+                                    <TextBlock Grid.Row="5" Text="{x:Bind ViewModel.FirstLatencyLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
+                                    <TextBlock Grid.Row="5" Grid.Column="1" Text="{x:Bind ViewModel.FirstLatencyText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" />
+                                </Grid>
+                                <TextBlock Text="{x:Bind ViewModel.BroadcastNote, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                <TextBlock Text="{x:Bind ViewModel.SourceFooter, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                            </StackPanel>
+                        </controls:HudFrame>
                     </StackPanel>
                     <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}" VerticalAlignment="Top">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="{x:Bind ViewModel.BroadcastTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                            <TextBlock Text="{x:Bind ViewModel.BroadcastSource, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <Grid ColumnSpacing="12" RowSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="120" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Text="{x:Bind ViewModel.RoomIdLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.RoomIdText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" IsTextSelectionEnabled="True" />
-                                <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.HostAddressLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.HostAddressText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" IsTextSelectionEnabled="True" />
-                                <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.ShareCodeLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
-                                <TextBlock Grid.Row="2" Grid.Column="1" Text="{x:Bind ViewModel.ShareCodeText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" IsTextSelectionEnabled="True" />
-                                <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.AdapterLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
-                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.AdapterText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="4" Text="{x:Bind ViewModel.FirstSeenLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
-                                <TextBlock Grid.Row="4" Grid.Column="1" Text="{x:Bind ViewModel.FirstSeenText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" />
-                                <TextBlock Grid.Row="5" Text="{x:Bind ViewModel.FirstLatencyLabel, Mode=OneWay}" Style="{StaticResource TongaInlineLabel}" />
-                                <TextBlock Grid.Row="5" Grid.Column="1" Text="{x:Bind ViewModel.FirstLatencyText, Mode=OneWay}" Style="{StaticResource TongaInlineValue}" />
-                            </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.BroadcastNote, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Text="{x:Bind ViewModel.SourceFooter, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                        </StackPanel>
+                        <controls:RoomRuleBoard Header="{x:Bind ViewModel.RulesHeader, Mode=OneWay}"
+                                                SourceText="{x:Bind ViewModel.RulesSource, Mode=OneWay}"
+                                                LeftGroups="{x:Bind ViewModel.LeftRuleGroups, Mode=OneWay}"
+                                                RightGroups="{x:Bind ViewModel.RightRuleGroups, Mode=OneWay}" />
                     </controls:HudFrame>
                 </Grid>
             </StackPanel>

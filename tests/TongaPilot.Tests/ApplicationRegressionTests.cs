@@ -315,9 +315,24 @@ internal static partial class Program
     private static async Task ApplicationLanCloseCleanup()
     {
         var session = new LanRoomSession();
+        var hud = ServerSettingsCatalog.ByKey["GameSettings.EnableHUD"];
+        var carriedRules = ServerSettingsProfile.CreateDefault();
+        carriedRules.SetBoolean(hud, false);
         var snapshot = new LanRoomSnapshot(new HostSettings { ServerName = "lan", Level = "Levels/MP/MP_Arras/MP_Arras" },
-            "abcdef123456", "LL1/203.0.113.9/abcdef123456", "NIC", "203.0.113.9", 25200);
+            "abcdef123456", "LL1/203.0.113.9/abcdef123456", "NIC", "203.0.113.9", 25200)
+            { Rules = carriedRules };
         session.SetHosting(snapshot, () => throw new InvalidOperationException("broadcast stop failed"));
+        Check(session.Current?.Rules.GetBoolean(hud) == false &&
+              !ReferenceEquals(session.Current.Rules, carriedRules),
+            "the LAN host session must retain its own sent rule snapshot");
+        carriedRules.SetBoolean(hud, true);
+        Check(session.Current?.Rules.GetBoolean(hud) == false,
+            "mutating the caller rule profile must not change the LAN host snapshot");
+        var updatedRules = ServerSettingsProfile.CreateDefault();
+        updatedRules.SetBoolean(hud, true);
+        session.UpdateHosting(new HostSettings { ServerName = "lan2", Level = "Levels/MP/MP_Arras/MP_Arras" }, updatedRules);
+        Check(session.Current?.Rules.GetBoolean(hud) == true && session.Current.Settings.ServerName == "lan2",
+            "updating a LAN room must replace its broadcast rule snapshot");
         var threw = false;
         try { session.RequestClose(); }
         catch (InvalidOperationException) { threw = true; }

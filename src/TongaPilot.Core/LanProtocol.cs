@@ -24,7 +24,8 @@ public sealed record LanRoomPresence(
     int TickRate,
     bool PasswordRequired,
     bool PlayersKnown,
-    bool SpectatorAllowed)
+    bool SpectatorAllowed,
+    string RulesToken = "")
 {
     public static LanRoomPresence Unknown { get; } =
         new(string.Empty, string.Empty, 0, 0, 0, false, false, false);
@@ -130,7 +131,7 @@ public static class LanWire
     public const int MaxLevelBytes = 128;
     public const int MaxModeBytes = 64;
 
-    private const string OfferVersion = "2";
+    private const string OfferVersion = "3";
     private const int FlagPassword = 1;
     private const int FlagPlayersKnown = 2;
     private const int FlagSpectatorAllowed = 4;
@@ -198,6 +199,9 @@ public static class LanWire
         var label = Convert.ToBase64String(StrictUtf8.GetBytes(room.Label));
         var level = EncodeOptionalText(presence.Level, MaxLevelBytes);
         var mode = EncodeOptionalText(presence.Mode, MaxModeBytes);
+        var rulesToken = presence.RulesToken;
+        if (rulesToken.Length != 0 && !LanRoomRuleCodec.TryDecode(rulesToken, out _))
+            throw new ArgumentException("The LAN room rule snapshot is invalid.", nameof(presence));
         var flags = (presence.PasswordRequired ? FlagPassword : 0) |
                     (presence.PlayersKnown ? FlagPlayersKnown : 0) |
                     (presence.SpectatorAllowed ? FlagSpectatorAllowed : 0);
@@ -206,7 +210,7 @@ public static class LanWire
                    $"{Clamp(presence.CurrentPlayers, 0, 256).ToString(CultureInfo.InvariantCulture)}|" +
                    $"{Clamp(presence.MaxPlayers, 0, 256).ToString(CultureInfo.InvariantCulture)}|" +
                    $"{Clamp(presence.TickRate, ServerRefreshRate.MinHostRefreshRate, ServerRefreshRate.MaxHostRefreshRate).ToString(CultureInfo.InvariantCulture)}|" +
-                   flags.ToString(CultureInfo.InvariantCulture);
+                   flags.ToString(CultureInfo.InvariantCulture) + "|" + rulesToken;
         if (text.Length <= MaxPacketBytes)
             return text;
 
@@ -261,7 +265,7 @@ public static class LanWire
     private static bool TryParseOffer(string[] parts, out LanPacket? packet)
     {
         packet = null;
-        if (parts.Length != 14 || parts[2] != OfferVersion)
+        if (parts.Length != 15 || parts[2] != OfferVersion)
             return false;
         if (!IsHex(parts[3], NonceLength) ||
             !IsHex(parts[4], NonceLength) ||
@@ -286,6 +290,8 @@ public static class LanWire
         {
             return false;
         }
+        if (parts[14].Length != 0 && !LanRoomRuleCodec.TryDecode(parts[14], out _))
+            return false;
 
         var presence = new LanRoomPresence(
             level,
@@ -295,7 +301,8 @@ public static class LanWire
             tickRate,
             (flags & FlagPassword) != 0,
             (flags & FlagPlayersKnown) != 0,
-            (flags & FlagSpectatorAllowed) != 0);
+            (flags & FlagSpectatorAllowed) != 0,
+            parts[14]);
         packet = new LanPacket(
             LanPacketType.Offer,
             parts[3],

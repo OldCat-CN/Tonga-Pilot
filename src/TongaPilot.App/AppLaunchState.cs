@@ -37,7 +37,8 @@ internal sealed class SmokeOptions
         "release-notes",
         "main-menu",
         "lan-mode",
-        "bot-layout"
+        "bot-layout",
+        "server-rules"
     };
 
     public bool IsSmokeTest { get; private init; }

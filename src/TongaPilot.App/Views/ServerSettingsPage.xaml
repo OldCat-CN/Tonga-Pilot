@@ -3,19 +3,115 @@
     x:Class="TongaPilot.Views.ServerSettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Grid x:Name="ServerSettingsPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
-            <StackPanel>
+    <Grid x:Name="ServerSettingsPageRoot" Padding="{StaticResource TongaPagePadding}" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid Grid.Row="0" RowSpacing="3">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <Grid Grid.Row="0" ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
                     <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
                                VerticalAlignment="Bottom" Margin="0,0,0,5" />
                 </StackPanel>
-                <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" Margin="0,4,0,18" />
-                <controls:HudFrame Style="{StaticResource TongaCard}">
-                    <ContentControl x:Name="RulesHost" />
-                </controls:HudFrame>
-            </StackPanel>
+                <TextBlock x:Name="RulesSummaryText" Grid.Column="1"
+                           Text="{x:Bind ViewModel.Rules.SummaryText, Mode=OneWay}"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,4"
+                           MaxWidth="420" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                           FontSize="12.5" Foreground="{StaticResource TongaTextMutedBrush}"
+                           ToolTipService.ToolTip="{x:Bind ViewModel.Rules.SummaryText, Mode=OneWay}" />
+            </Grid>
+            <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}"
+                       Style="{StaticResource TongaPageSubtitle}" Margin="0,0,0,0" />
+            <Grid Grid.Row="2" x:Name="RulesContextStrip" ColumnSpacing="18" Margin="0,1,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="RulesPathText" Text="{x:Bind ViewModel.Rules.PathLabel, Mode=OneWay}"
+                           Style="{StaticResource TongaCaption}" FontSize="10.5" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                           ToolTipService.ToolTip="{x:Bind ViewModel.Rules.PathLabel, Mode=OneWay}" />
+                <TextBlock x:Name="RulesRuntimeText" Grid.Column="1"
+                           Text="{x:Bind ViewModel.Rules.RuntimeStatus, Mode=OneWay}"
+                           Style="{StaticResource TongaCaption}" FontSize="10.5" TextWrapping="NoWrap"
+                           TextTrimming="CharacterEllipsis" MaxWidth="610" VerticalAlignment="Center"
+                           ToolTipService.ToolTip="{x:Bind ViewModel.Rules.RuntimeStatus, Mode=OneWay}" />
+            </Grid>
         </Grid>
-    </ScrollViewer>
+
+        <ScrollViewer x:Name="BoardScroller" Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      SizeChanged="OnBoardScrollerSizeChanged">
+            <ContentControl x:Name="RulesBoardHost"
+                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        </ScrollViewer>
+
+        <controls:HudFrame x:Name="RulesActionBar" Grid.Row="2" Height="54" Cut="10"
+                           Padding="16,0,10,0" ShowDecorations="False"
+                           Fill="{StaticResource TongaPanelSurfaceBrush}"
+                           Stroke="{StaticResource TongaCardBorderBrush}">
+            <Grid ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid VerticalAlignment="Center">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid x:Name="RulesPendingRow" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Ellipse Grid.Column="0" Width="5" Height="5" Fill="{StaticResource TongaWarningBrush}"
+                                 VerticalAlignment="Center"
+                                 Visibility="{x:Bind ViewModel.Rules.HasPendingRuleChanges, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Grid.Column="1" x:Name="RulesPendingText"
+                                   Text="{x:Bind ViewModel.Rules.PendingSummary, Mode=OneWay}"
+                                   FontSize="13" LineHeight="17" FontWeight="SemiBold"
+                                   Foreground="{StaticResource TongaTextSecondaryBrush}" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="2" x:Name="RulesDockHint"
+                                   Text="{x:Bind ViewModel.Rules.SaveHint, Mode=OneWay}"
+                                   FontSize="11.5" LineHeight="16" Foreground="{StaticResource TongaTextMutedBrush}"
+                                   VerticalAlignment="Center" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                   ToolTipService.ToolTip="{x:Bind ViewModel.Rules.SaveHint, Mode=OneWay}" />
+                    </Grid>
+                    <TextBlock Grid.Row="1" x:Name="RulesStatusText"
+                               Text="{x:Bind ViewModel.Rules.StatusText, Mode=OneWay}"
+                               FontSize="11.5" LineHeight="15" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               Foreground="{x:Bind ViewModel.Rules.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                               ToolTipService.ToolTip="{x:Bind ViewModel.Rules.StatusText, Mode=OneWay}" />
+                </Grid>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <Button x:Name="RulesDefaultsButton" Content="{x:Bind ViewModel.Rules.DefaultsLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.Rules.RestoreDefaultsCommand}"
+                            Height="36" MinHeight="0" Padding="12,0" FontSize="12.5" />
+                    <Button x:Name="RulesLoadButton" Content="{x:Bind ViewModel.Rules.LoadLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.Rules.LoadCommand}"
+                            Height="36" MinHeight="0" Padding="12,0" FontSize="12.5" />
+                    <Button x:Name="RulesSaveButton" Content="{x:Bind ViewModel.Rules.SaveLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.Rules.SaveCommand}"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Height="36" MinHeight="0" Padding="16,0" FontSize="12.5" />
+                </StackPanel>
+            </Grid>
+        </controls:HudFrame>
+    </Grid>
 </UserControl>

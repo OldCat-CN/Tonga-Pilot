@@ -69,8 +69,9 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{x:Bind ViewModel.TicketCountLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                    VerticalAlignment="Center" />
-                        <Slider Minimum="0" Maximum="300" StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
-                                Grid.Column="1" Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <Slider Minimum="0" Maximum="300" StepFrequency="10"
+                                Style="{StaticResource TongaRuleSlider}"
+                                Grid.Column="1" Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" />
                         <NumberBox Grid.Column="2" Minimum="0" Maximum="300" SmallChange="1"
                                    Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
                     </Grid>
@@ -82,8 +83,9 @@
                         </Grid.ColumnDefinitions>
                         <TextBlock Text="{x:Bind ViewModel.RoundTimeLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                    VerticalAlignment="Center" />
-                        <Slider Minimum="0" Maximum="500" StepFrequency="10" TickFrequency="50" TickPlacement="Outside"
-                                Grid.Column="1" Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <Slider Minimum="0" Maximum="500" StepFrequency="10"
+                                Style="{StaticResource TongaRuleSlider}"
+                                Grid.Column="1" Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" />
                         <NumberBox Grid.Column="2" Minimum="0" Maximum="500" SmallChange="1"
                                    Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
                     </Grid>
@@ -125,9 +127,9 @@
                                            VerticalAlignment="Center" TextWrapping="Wrap"
                                            ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
                                 <Slider Grid.Column="1" Minimum="0" Maximum="{x:Bind PercentMaximum}"
-                                        StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
+                                        StepFrequency="10" Style="{StaticResource TongaRuleSlider}"
                                         Value="{x:Bind PercentValue, Mode=TwoWay}"
-                                        VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
+                                        ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
                                 <NumberBox Grid.Column="2" Minimum="0" Maximum="{x:Bind PercentMaximum}"
                                            SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
                                            VerticalAlignment="Center" />

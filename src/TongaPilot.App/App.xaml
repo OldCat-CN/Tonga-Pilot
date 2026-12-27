@@ -37,6 +37,7 @@
             <SolidColorBrush x:Key="TongaSecondaryHoverBrush" Color="#0C2E3C" />
             <SolidColorBrush x:Key="TongaSecondaryPressedBrush" Color="#071923" />
             <SolidColorBrush x:Key="TongaSecondaryBorderBrush" Color="#659CB4" />
+            <SolidColorBrush x:Key="TongaRuleSliderTrackBrush" Color="#284653" />
             <SolidColorBrush x:Key="TongaDangerSurfaceBrush" Color="#2D0B12" />
             <SolidColorBrush x:Key="TongaDangerHoverBrush" Color="#54111C" />
             <SolidColorBrush x:Key="TongaDangerBorderBrush" Color="#FF6B7F" />
@@ -198,6 +199,28 @@
             <SolidColorBrush x:Key="SystemFillColorCriticalBrush" Color="#FF6377" />
             <SolidColorBrush x:Key="SystemFillColorSuccessBrush" Color="#5CF2C3" />
             <SolidColorBrush x:Key="SystemFillColorCautionBrush" Color="#FFCB7D" />
+            <!-- Shared HUD slider palette. Keep the WinUI thumb/track template but
+                 remove the default light-theme accent so the server-rules sliders
+                 match the bot controls and remain legible on the dark cards. -->
+            <SolidColorBrush x:Key="SliderTrackFill" Color="#284653" />
+            <SolidColorBrush x:Key="SliderTrackFillPointerOver" Color="#355B6D" />
+            <SolidColorBrush x:Key="SliderTrackFillPressed" Color="#355B6D" />
+            <SolidColorBrush x:Key="SliderTrackValueFill" Color="#17C7DC" />
+            <SolidColorBrush x:Key="SliderTrackValueFillPointerOver" Color="#2BDCEE" />
+            <SolidColorBrush x:Key="SliderTrackValueFillPressed" Color="#2BDCEE" />
+            <SolidColorBrush x:Key="SliderThumbBackground" Color="#D7FAFF" />
+            <SolidColorBrush x:Key="SliderThumbBackgroundPointerOver" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="SliderThumbBackgroundPressed" Color="#FFFFFF" />
+            <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="Transparent" />
+            <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="Transparent" />
+            <x:Double x:Key="SliderTrackThemeHeight">4</x:Double>
+            <x:Double x:Key="SliderHorizontalHeight">22</x:Double>
+            <x:Double x:Key="SliderPreContentMargin">0</x:Double>
+            <x:Double x:Key="SliderPostContentMargin">0</x:Double>
+            <x:Double x:Key="SliderHorizontalThumbWidth">20</x:Double>
+            <x:Double x:Key="SliderHorizontalThumbHeight">20</x:Double>
+            <x:Double x:Key="SliderInnerThumbWidth">12</x:Double>
+            <x:Double x:Key="SliderInnerThumbHeight">12</x:Double>
 
             <Style TargetType="ComboBoxItem" BasedOn="{StaticResource DefaultComboBoxItemStyle}">
                 <Setter Property="CornerRadius" Value="0" />
@@ -685,6 +708,17 @@
                 <Setter Property="HorizontalContentAlignment" Value="Left" />
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="Template" Value="{StaticResource TongaPlainButtonTemplate}" />
+            </Style>
+            <Style x:Key="TongaRuleSlider" TargetType="Slider">
+                <Setter Property="MinWidth" Value="0" />
+                <Setter Property="MinHeight" Value="0" />
+                <Setter Property="Height" Value="22" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="TickPlacement" Value="None" />
+                <Setter Property="IsThumbToolTipEnabled" Value="False" />
+                <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />
+                <Setter Property="Background" Value="{StaticResource TongaRuleSliderTrackBrush}" />
             </Style>
             <Style x:Key="TongaTopBarButton" TargetType="Button" BasedOn="{StaticResource TongaPlainButton}">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />

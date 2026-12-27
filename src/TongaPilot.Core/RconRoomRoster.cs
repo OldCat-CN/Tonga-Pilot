@@ -32,6 +32,8 @@ public sealed class RconRoomRoster
     private string? _currentLevel;
     private string? _currentMode;
 
+    public event EventHandler? Changed;
+
     public DateTimeOffset? LastUpdateUtc
     {
         get
@@ -73,13 +75,18 @@ public sealed class RconRoomRoster
 
     public void Clear()
     {
+        var changed = false;
         lock (_gate)
         {
+            changed = _players.Count > 0 || _lastUpdateUtc is not null ||
+                _currentLevel is not null || _currentMode is not null;
             _players.Clear();
             _lastUpdateUtc = null;
             _currentLevel = null;
             _currentMode = null;
         }
+        if (changed)
+            Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>
@@ -187,6 +194,8 @@ public sealed class RconRoomRoster
                 _lastUpdateUtc = DateTimeOffset.UtcNow;
         }
 
+        if (changed)
+            Changed?.Invoke(this, EventArgs.Empty);
         return changed;
     }
 

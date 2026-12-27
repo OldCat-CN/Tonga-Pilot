@@ -41,35 +41,54 @@
                                     <TextBlock Text="{x:Bind ViewModel.RoundsLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                                     <NumberBox Value="{x:Bind ViewModel.Rounds, Mode=TwoWay}" Minimum="1" Maximum="50" SmallChange="1" Width="130" />
                                 </StackPanel>
-                                <Button Content="{x:Bind ViewModel.AddLineLabel, Mode=OneWay}" Command="{x:Bind ViewModel.AddLineCommand}" VerticalAlignment="Bottom" />
-                            </StackPanel>
-                            <TextBox Text="{x:Bind ViewModel.RotationText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                     AcceptsReturn="True" TextWrapping="NoWrap" Height="250"
-                                     VerticalContentAlignment="Top"
-                                     FontFamily="Consolas" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Button Content="{x:Bind ViewModel.SendLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SendCommand}"
-                                        Style="{StaticResource AccentButtonStyle}" />
-                                <Button Content="{x:Bind ViewModel.ClearLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ClearCommand}" />
+                                <Button Content="{x:Bind ViewModel.JoinQueueLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinQueueCommand}"
+                                        Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom" />
+                                <Button Content="{x:Bind ViewModel.ClearQueueLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ClearQueueCommand}"
+                                        VerticalAlignment="Bottom" />
                             </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                         </StackPanel>
                     </controls:HudFrame>
                     <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
-                        <StackPanel Spacing="10">
-                            <TextBlock Text="{x:Bind ViewModel.PreviewTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                            <TextBlock Text="{x:Bind ViewModel.PreviewMessage, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
-                                       Visibility="{x:Bind ViewModel.HasPreviewMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <ItemsControl ItemsSource="{x:Bind ViewModel.PreviewItems, Mode=OneWay}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{x:Bind ViewModel.QueueTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                            <Grid ColumnSpacing="10" Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="112" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="112" Height="64" Background="{StaticResource TongaPanelSurfaceBrush}">
+                                    <Image Source="{x:Bind ViewModel.CurrentMapThumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                                    <TextBlock Text="{x:Bind ViewModel.CurrentMapLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                    <TextBlock Text="{x:Bind ViewModel.CurrentMapText, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind ViewModel.CurrentRoundText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                                </StackPanel>
+                            </Grid>
+                            <TextBlock Text="{x:Bind ViewModel.CurrentRoundLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" Visibility="Collapsed" />
+                            <TextBlock Text="{x:Bind ViewModel.QueueEmptyText, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       Visibility="{x:Bind ViewModel.HasQueueItems, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{x:Bind ViewModel.QueueItems, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="models:RotationPreviewItem">
-                                        <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Padding="12,8" Margin="0,0,0,6" Cut="6" ShowDecorations="False">
-                                            <StackPanel>
-                                                <TextBlock Text="{x:Bind Header}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
-                                                <TextBlock Text="{x:Bind Details}" Style="{StaticResource TongaCaption}" />
+                                    <DataTemplate x:DataType="models:RotationQueueItemViewModel">
+                                        <Grid ColumnSpacing="8" Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="76" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="36" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="76" Height="48" Background="{StaticResource TongaPanelSurfaceBrush}">
+                                                <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                            </Border>
+                                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                <TextBlock Text="{x:Bind Header, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
+                                                <TextBlock Text="{x:Bind Details, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                                             </StackPanel>
-                                        </controls:HudFrame>
+                                            <Button Grid.Column="2" Content="-" Width="32" Height="32" Padding="0" Command="{x:Bind RemoveCommand}"
+                                                    Style="{StaticResource TongaDangerButton}" VerticalAlignment="Center" />
+                                        </Grid>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

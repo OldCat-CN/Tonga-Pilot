@@ -13,13 +13,15 @@
                 </StackPanel>
                 <TextBlock Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}"
                            Visibility="{x:Bind ViewModel.ShowEmptyState, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                <Grid ColumnSpacing="20" Margin="0,16,0,0"
+                <Grid ColumnSpacing="20" RowSpacing="12" Margin="0,16,0,0"
                       Visibility="{x:Bind ViewModel.HasSession, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="54*" MinWidth="420" />
-                        <ColumnDefinition Width="46*" MinWidth="380" />
+                        <ColumnDefinition Width="50*" MinWidth="420" />
+                        <ColumnDefinition Width="50*" MinWidth="380" />
                     </Grid.ColumnDefinitions>
-                    <controls:HudFrame Style="{StaticResource TongaCard}">
+                    <StackPanel Grid.RowSpan="2" Spacing="12">
+                        <ContentControl x:Name="ParametersHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                        <controls:HudFrame Style="{StaticResource TongaCard}">
                         <StackPanel Spacing="10">
                             <TextBlock Text="{x:Bind ViewModel.Intro, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                             <Grid ColumnSpacing="8">
@@ -38,21 +40,26 @@
                             </StackPanel>
                             <ContentControl x:Name="HostEditorHost" />
                             <TextBlock Text="{x:Bind ViewModel.Note, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <Button Content="{x:Bind ViewModel.StartNextRoundLabel, Mode=OneWay}" Command="{x:Bind ViewModel.StartNextRoundCommand}"
-                                    Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Left" />
-                            <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8" HorizontalAlignment="Left">
-                                <Button Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveDefaultsCommand}" />
-                                <Button Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}" />
-                                <Button Content="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenServerSettingsCommand}" />
-                                <Button Content="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenConsoleCommand}" />
+                            <StackPanel Spacing="8">
+                                <Button Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}"
+                                        HorizontalAlignment="Stretch" Height="42" />
+                                <Button Content="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenServerSettingsCommand}"
+                                        HorizontalAlignment="Stretch" Height="42" />
                                 <Button Content="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenBotBehaviorCommand}"
-                                        IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}" />
-                            </controls:WrapPanel>
+                                        IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}" HorizontalAlignment="Stretch" Height="42" />
+                                <Button Content="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenConsoleCommand}"
+                                        HorizontalAlignment="Stretch" Height="42" />
+                                <Button Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveDefaultsCommand}"
+                                        HorizontalAlignment="Stretch" Height="42" />
+                                <Button Content="{x:Bind ViewModel.StartNextRoundLabel, Mode=OneWay}" Command="{x:Bind ViewModel.StartNextRoundCommand}"
+                                        Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="46" />
+                            </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                         </StackPanel>
                     </controls:HudFrame>
-                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
+                    </StackPanel>
+                    <controls:HudFrame Grid.Column="1" Grid.RowSpan="2" Style="{StaticResource TongaCard}">
                         <ContentControl x:Name="RosterHost" />
                     </controls:HudFrame>
                 </Grid>

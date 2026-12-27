@@ -1079,15 +1079,19 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         try
         {
-            Volatile.Write(ref _runtimeConsoleFeedback, null);
-            await rcon.SendAsync(RconCommands.ReturnToLobby(), _context.Lifetime);
-            await Task.Delay(250);
-            if (Volatile.Read(ref _runtimeConsoleFeedback) is { IsError: true })
+            for (var attempt = 0; attempt < 2; attempt++)
             {
                 Volatile.Write(ref _runtimeConsoleFeedback, null);
-                await rcon.SendAsync(RconCommands.ReturnToLobbyKeyValue(), _context.Lifetime);
+                await rcon.SendAsync(RconCommands.ReturnToLobby(), _context.Lifetime);
+                await Task.Delay(350, _context.Lifetime).ConfigureAwait(true);
+                if (Volatile.Read(ref _runtimeConsoleFeedback) is { IsError: true })
+                {
+                    Volatile.Write(ref _runtimeConsoleFeedback, null);
+                    await rcon.SendAsync(RconCommands.ReturnToLobbyKeyValue(), _context.Lifetime);
+                    await Task.Delay(350, _context.Lifetime).ConfigureAwait(true);
+                }
             }
-            _context.Log.Info("Requested BFV return to lobby.");
+            _context.Log.Info("Requested BFV return to lobby and repeated the command for confirmation.");
         }
         catch (Exception ex)
         {
@@ -1258,6 +1262,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         if (!granted)
         {
             _context.RoomSession.Clear();
+            _context.MapRotation.Reset();
             _context.JoinedRoom.Clear();
             _context.LanJoinedRoom.Clear();
             _context.RoomRoster.Clear();

@@ -39,11 +39,6 @@ public static class RconCommands
     private static string Flag(bool value) => value ? "1" : "0";
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
 
-    private static bool IsFirestormMode(string mode) =>
-        string.Equals(mode.Trim(), "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(mode.Trim(), "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
-        string.Equals(mode.Trim(), "DakarSolo0", StringComparison.OrdinalIgnoreCase);
-
     public static JsonObject Client(string ipAddress, int port, bool spectator, string? password)
     {
         if (string.IsNullOrWhiteSpace(ipAddress))
@@ -72,15 +67,13 @@ public static class RconCommands
         if (!BattlefieldModeCatalog.IsCompatible(settings.Level, settings.Mode))
             throw new ArgumentException("The level and game mode are incompatible.", nameof(settings));
 
-        var isFirestorm = IsFirestormMode(settings.Mode);
-
         return new JsonObject
         {
             ["command"] = "server",
             ["m_ServerName"] = settings.ServerName,
             ["m_Level"] = BattlefieldMapCatalog.ResolveSelection(settings.Level),
             ["m_Mode"] = BattlefieldModeCatalog.Find(settings.Mode)!.ModeId,
-            ["m_MaxClientCount"] = Number(isFirestorm ? 60 : settings.MaxPlayers),
+            ["m_MaxClientCount"] = Number(HostSettings.DefaultMaxPlayersForMode(settings.Mode)),
             ["m_TicketCountScale"] = Number(settings.TicketCountScale),
             ["m_RoundTimeLimit"] = Number(settings.RoundTimeLimit),
             ["m_IsSpectator"] = Flag(settings.IsSpectator),
@@ -96,7 +89,7 @@ public static class RconCommands
         if (string.IsNullOrWhiteSpace(settings.ServerName))
             throw new ArgumentException("A server name is required.");
 
-        var maxPlayers = IsFirestormMode(settings.Mode) ? 60 : settings.MaxPlayers;
+        var maxPlayers = HostSettings.DefaultMaxPlayersForMode(settings.Mode);
         return new JsonObject
         {
             ["command"] = "updateserver",

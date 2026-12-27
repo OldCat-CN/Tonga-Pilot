@@ -89,6 +89,10 @@ internal sealed class WinUiDialogService : IUserDialogService
         bool password = false, string initialValue = "") =>
         WithHostAsync<string?>(host => host.PromptAsync(title, message, placeholder, password, initialValue));
 
+    public Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,
+        IReadOnlyList<string> teamOptions, int initialCount = 1, int initialTeam = 0) =>
+        WithHostAsync(host => host.PromptBotActionAsync(title, message, primaryText, teamOptions, initialCount, initialTeam));
+
     public Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null) =>
         OnUiAsync<string?>(async () =>
         {

@@ -42,7 +42,7 @@ public static class BattlefieldModeCatalog
         Group("前哨", Mode("Outpost0", "前哨", "MP_Arras", "MP_Escaut", "MP_Escaut_US",
             "MP_Foxhunt", "MP_Crete", "MP_IwoJima", "MP_TropicIslands")),
         Group("前线",
-            Mode("FrontlinesMedium0", "前线", "MP_ArcticFjord", "MP_Arras", "MP_Devastation",
+            Mode("FrontlinesMedium0", "前线（中型）", "MP_ArcticFjord", "MP_Arras", "MP_Devastation",
                 "MP_Rotterdam", "MP_Escaut", "MP_Escaut_US", "MP_Foxhunt", "MP_Halfaya",
                 "MP_Crete", "MP_Kalamas", "MP_SandAndSea"),
             Mode("Frontlines0", "前线", "MP_Arras", "MP_Devastation", "MP_Kalamas")),

@@ -128,7 +128,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public string? SelectedPlayerName => _selectedPlayer?.Name;
     public string ResumeCommandLabel => T("开始下一回合");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string RotationLabel => T("地图轮换");
+    public string RotationLabel => T("游戏模式和地图");
     public string ServerSettingsLabel => T("服务器设置");
     public string BotBehaviorLabel => T("Bot 行为");
     public string ConsoleLabel => T("控制台");
@@ -345,19 +345,13 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     {
         if (!CanManageBots)
             return;
-        var countText = await _context.Dialogs.PromptAsync(T("新增 Bot"),
-            T("输入要新增的 Bot 数量（1–32）："), "1", initialValue: "1").ConfigureAwait(true);
-        if (!int.TryParse(countText?.Trim(), out var count) || count is < 1 or > 32)
+        var selection = await _context.Dialogs.PromptBotActionAsync(T("新增 Bot"),
+            T("新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。"),
+            T("新增 Bot"), new[] { T("均衡分配"), T("同盟国"), T("轴心国") }).ConfigureAwait(true);
+        if (selection is null)
             return;
-        var teamChoice = await _context.Dialogs.ChooseAsync(T("新增 Bot"),
-            T("选择新增 Bot 的分配队伍："), new[] { T("均衡分配"), T("同盟国"), T("轴心国") }).ConfigureAwait(true);
-        if (teamChoice is < 0 or > 2)
-            return;
-        if (!await _context.Dialogs.ConfirmAsync(T("新增 Bot"),
-                F("将请求新增 {0} 个 Bot（{1}）。继续？", count,
-                    teamChoice == 0 ? T("均衡分配") : teamChoice == 1 ? T("同盟国") : T("轴心国")),
-                T("新增 Bot"), T("取消")).ConfigureAwait(true))
-            return;
+        var count = selection.Count;
+        var teamChoice = selection.Team;
         await RunBotActionAsync("新增 Bot", async bridge =>
         {
             var added = await bridge.AddBotsAsync(count, teamChoice, _context.Lifetime).ConfigureAwait(true);
@@ -376,14 +370,13 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     {
         if (!CanManageBots)
             return;
-        var countText = await _context.Dialogs.PromptAsync(T("移除 Bot"),
-            T("输入要移除的 Bot 数量（1–32）："), "1", initialValue: "1").ConfigureAwait(true);
-        if (!int.TryParse(countText?.Trim(), out var count) || count is < 1 or > 32)
+        var selection = await _context.Dialogs.PromptBotActionAsync(T("移除 Bot"),
+            T("只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。"),
+            T("移除 Bot"), new[] { T("均衡分配"), T("同盟国"), T("轴心国") }).ConfigureAwait(true);
+        if (selection is null)
             return;
-        var teamChoice = await _context.Dialogs.ChooseAsync(T("移除 Bot"),
-            T("选择要移除 Bot 的队伍："), new[] { T("均衡分配"), T("同盟国"), T("轴心国") }).ConfigureAwait(true);
-        if (teamChoice is < 0 or > 2)
-            return;
+        var count = selection.Count;
+        var teamChoice = selection.Team;
         await RunBotActionAsync("移除 Bot", async bridge =>
         {
             var result = await bridge.RemoveBotsAsync(count, teamChoice, _context.Lifetime).ConfigureAwait(true);

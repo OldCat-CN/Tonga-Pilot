@@ -58,7 +58,37 @@
                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
 
         <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="2" Padding="0,0,4,0">
+            <StackPanel Spacing="0" Padding="0,0,4,0">
+                <StackPanel Spacing="8" Margin="0,0,0,0"
+                            Visibility="{x:Bind ViewModel.IsRulesCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <Grid ColumnSpacing="8" MinHeight="38">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="86" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.TicketCountLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                   VerticalAlignment="Center" />
+                        <Slider Minimum="0" Maximum="300" StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
+                                Grid.Column="1" Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <NumberBox Grid.Column="2" Minimum="0" Maximum="300" SmallChange="1"
+                                   Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </Grid>
+                    <Grid ColumnSpacing="8" MinHeight="38">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="170" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="86" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.RoundTimeLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                   VerticalAlignment="Center" />
+                        <Slider Minimum="0" Maximum="500" StepFrequency="10" TickFrequency="50" TickPlacement="Outside"
+                                Grid.Column="1" Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
+                        <NumberBox Grid.Column="2" Minimum="0" Maximum="500" SmallChange="1"
+                                   Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+
                 <ItemsControl ItemsSource="{x:Bind ViewModel.BooleanRules, Mode=OneWay}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -78,9 +108,14 @@
                 </ItemsControl>
 
                 <ItemsControl ItemsSource="{x:Bind ViewModel.PercentRules, Mode=OneWay}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:ServerRuleItem">
-                            <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
+                            <Grid ColumnSpacing="8" MinHeight="38">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="170" />
                                     <ColumnDefinition Width="*" />

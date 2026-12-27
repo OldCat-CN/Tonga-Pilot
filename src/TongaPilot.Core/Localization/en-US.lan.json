@@ -5,6 +5,7 @@
   "停止发现": "Stop Discovery",
   "停止局域网广播": "Stop LAN Broadcast",
   "创建局域网对战": "Create LAN Match",
+  "创建对战": "Create Match",
   "创建局域网对战会切换当前 BFV 会话，并在所选网卡上广播房间。\n\n名称: {0}\n网卡: {1}\n\n继续？": "Creating a LAN match switches the current BFV session and broadcasts the room on the selected adapter.\n\nName: {0}\nAdapter: {1}\n\nContinue?",
   "创建局域网对战前必须关闭使用代理。": "Turn off Use Proxy before creating a LAN match.",
   "创建局域网房间失败。": "Failed to create the LAN room.",

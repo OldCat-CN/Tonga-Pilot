@@ -7,6 +7,8 @@ public enum UserMessageKind
     Error
 }
 
+public sealed record BotActionSelection(int Count, int Team);
+
 /// <summary>
 /// Platform-neutral interaction boundary. The WinUI adapter implements these
 /// with serialized ContentDialogs, file/folder pickers and the clipboard; the
@@ -20,6 +22,8 @@ public interface IUserDialogService
     Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options);
     Task<string?> PromptAsync(string title, string message, string? placeholder = null,
         bool password = false, string initialValue = "");
+    Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,
+        IReadOnlyList<string> teamOptions, int initialCount = 1, int initialTeam = 0);
     Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null);
     Task<string?> PickFolderAsync(string title, string? initialPath = null);
     Task<bool> CopyTextAsync(string text);

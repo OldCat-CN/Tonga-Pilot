@@ -34,8 +34,6 @@ public sealed class HostSettingsViewModel : ObservableObject
     private IReadOnlyList<MapChoice> _modeChoices = Array.Empty<MapChoice>();
     private IReadOnlyList<MapChoice> _mapChoices = Array.Empty<MapChoice>();
     private IReadOnlyList<RefreshRateChoice> _refreshRateChoices = Array.Empty<RefreshRateChoice>();
-    private double _maxPlayersBeforeFirestorm = 64;
-    private bool _firestormSettingsApplied;
     private bool _updating;
 
     public HostSettingsViewModel(LauncherContext context)
@@ -87,12 +85,20 @@ public sealed class HostSettingsViewModel : ObservableObject
     public string ServerName
     {
         get => _serverName;
-        set => SetProperty(ref _serverName, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _serverName, value ?? string.Empty))
+                Invalidated?.Invoke(this, EventArgs.Empty);
+        }
     }
     public string ServerPassword
     {
         get => _serverPassword;
-        set => SetProperty(ref _serverPassword, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _serverPassword, value ?? string.Empty))
+                Invalidated?.Invoke(this, EventArgs.Empty);
+        }
     }
     public IReadOnlyList<MapChoice> GroupChoices { get => _groupChoices; private set => SetProperty(ref _groupChoices, value); }
     public IReadOnlyList<MapChoice> ModeChoices { get => _modeChoices; private set => SetProperty(ref _modeChoices, value); }
@@ -111,6 +117,7 @@ public sealed class HostSettingsViewModel : ObservableObject
             RebuildModes(0);
             OnPropertyChanged();
             OnPropertyChanged(nameof(ModeHint));
+            Invalidated?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -128,6 +135,7 @@ public sealed class HostSettingsViewModel : ObservableObject
             OnPropertyChanged(nameof(Mode));
             OnPropertyChanged(nameof(ModeHint));
             OnPropertyChanged(nameof(MapHint));
+            Invalidated?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -142,6 +150,7 @@ public sealed class HostSettingsViewModel : ObservableObject
             OnPropertyChanged();
             OnPropertyChanged(nameof(Level));
             OnPropertyChanged(nameof(MapHint));
+            Invalidated?.Invoke(this, EventArgs.Empty);
         }
     }
 
@@ -169,7 +178,10 @@ public sealed class HostSettingsViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _ticketCountScale, double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value), 0, 300)))
+            {
                 OnPropertyChanged(nameof(TicketCountText));
+                Invalidated?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
     public double RoundTimeLimit
@@ -178,7 +190,10 @@ public sealed class HostSettingsViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _roundTimeLimit, double.IsNaN(value) ? 100 : Math.Clamp(Math.Round(value), 0, 500)))
+            {
                 OnPropertyChanged(nameof(RoundTimeText));
+                Invalidated?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
     public int SelectedRefreshRateIndex
@@ -188,14 +203,39 @@ public sealed class HostSettingsViewModel : ObservableObject
         {
             if (value < 0 || value >= RefreshRateChoices.Count)
                 return;
-            SetProperty(ref _selectedRefreshRateIndex, value);
+            if (SetProperty(ref _selectedRefreshRateIndex, value))
+                Invalidated?.Invoke(this, EventArgs.Empty);
         }
     }
     public int TickRate => RefreshRateChoices.Count == 0 ? 60 :
         RefreshRateChoices[Math.Clamp(SelectedRefreshRateIndex, 0, RefreshRateChoices.Count - 1)].Value;
-    public bool DisablePreRound { get => _disablePreRound; set => SetProperty(ref _disablePreRound, value); }
-    public bool IsSpectator { get => _isSpectator; set => SetProperty(ref _isSpectator, value); }
-    public bool UseProxy { get => _useProxy; set => SetProperty(ref _useProxy, value); }
+    public bool DisablePreRound
+    {
+        get => _disablePreRound;
+        set
+        {
+            if (SetProperty(ref _disablePreRound, value))
+                Invalidated?.Invoke(this, EventArgs.Empty);
+        }
+    }
+    public bool IsSpectator
+    {
+        get => _isSpectator;
+        set
+        {
+            if (SetProperty(ref _isSpectator, value))
+                Invalidated?.Invoke(this, EventArgs.Empty);
+        }
+    }
+    public bool UseProxy
+    {
+        get => _useProxy;
+        set
+        {
+            if (SetProperty(ref _useProxy, value))
+                Invalidated?.Invoke(this, EventArgs.Empty);
+        }
+    }
     public bool UseProxyVisible { get => _useProxyVisible; set => SetProperty(ref _useProxyVisible, value); }
 
     public void SetUseProxyVisible(bool visible) => UseProxyVisible = visible;
@@ -206,8 +246,7 @@ public sealed class HostSettingsViewModel : ObservableObject
         _updating = true;
         try
         {
-            _firestormSettingsApplied = false;
-            _maxPlayers = Math.Clamp(host.MaxPlayers, 1, 256);
+            _maxPlayers = IsFirestormModeValue(host.Mode) ? 60 : 64;
             ServerName = host.ServerName;
             ServerPassword = host.ServerPassword;
             TicketCountScale = host.TicketCountScale;
@@ -271,7 +310,6 @@ public sealed class HostSettingsViewModel : ObservableObject
             OnPropertyChanged(nameof(PasswordLabel));
             OnPropertyChanged(nameof(ModeLabel));
             OnPropertyChanged(nameof(MapLabel));
-            OnPropertyChanged(nameof(MaxPlayersLabel));
             OnPropertyChanged(nameof(TicketCountLabel));
             OnPropertyChanged(nameof(RoundTimeLabel));
             OnPropertyChanged(nameof(RefreshRateLabel));
@@ -300,7 +338,7 @@ public sealed class HostSettingsViewModel : ObservableObject
             ServerPassword = ServerPassword,
             Level = Level,
             Mode = Mode,
-            MaxPlayers = IsFirestormMode ? 60 : (int)Math.Round(MaxPlayers),
+            MaxPlayers = IsFirestormMode ? 60 : 64,
             TicketCountScale = (int)Math.Round(TicketCountScale),
             RoundTimeLimit = (int)Math.Round(RoundTimeLimit),
             TickRate = TickRate,
@@ -417,17 +455,11 @@ public sealed class HostSettingsViewModel : ObservableObject
     {
         if (IsFirestormMode)
         {
-            if (!_firestormSettingsApplied)
-            {
-                _maxPlayersBeforeFirestorm = _maxPlayers;
-                _firestormSettingsApplied = true;
-            }
             _maxPlayers = 60;
         }
-        else if (_firestormSettingsApplied)
+        else
         {
-            _maxPlayers = Math.Clamp(_maxPlayersBeforeFirestorm, 1, 256);
-            _firestormSettingsApplied = false;
+            _maxPlayers = 64;
         }
         OnPropertyChanged(nameof(MaxPlayers));
         OnPropertyChanged(nameof(CanEditMaxPlayers));
@@ -441,6 +473,11 @@ public sealed class HostSettingsViewModel : ObservableObject
     private string SelectedMapOrDefault() =>
         MapChoices.Count == 0 ? string.Empty :
         MapChoices[Math.Clamp(_selectedMapIndex, 0, MapChoices.Count - 1)].Value ?? string.Empty;
+
+    private static bool IsFirestormModeValue(string? mode) =>
+        string.Equals(mode, "DakarSquad0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "DakarDuo0", StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(mode, "DakarSolo0", StringComparison.OrdinalIgnoreCase);
 
     private void RaiseSelectionProperties()
     {

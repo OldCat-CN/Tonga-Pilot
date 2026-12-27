@@ -34,6 +34,9 @@ internal static partial class Program
             Task.FromResult(ChoiceResult);
         public Task<string?> PromptAsync(string title, string message, string? placeholder = null, bool password = false, string initialValue = "") =>
             Task.FromResult(PromptResult);
+        public Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,
+            IReadOnlyList<string> teamOptions, int initialCount = 1, int initialTeam = 0) =>
+            Task.FromResult<BotActionSelection?>(new BotActionSelection(1, ChoiceResult));
         public Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null) =>
             Task.FromResult<string?>(null);
         public Task<string?> PickFolderAsync(string title, string? initialPath = null) => Task.FromResult<string?>(null);

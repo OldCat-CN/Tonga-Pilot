@@ -17,6 +17,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
         : base(context, PageIds.RoomConsole, "房间控制台")
     {
         Host = new HostSettingsViewModel(context);
+        Parameters = new RoomControlParameterViewModel(context, online: true);
         Roster = new PlayerRosterViewModel(context, () => Context.RoomSession.Current?.HostSettings.Level);
         StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => HasSession && !_busy, HandleError);
@@ -27,6 +28,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     }
 
     public HostSettingsViewModel Host { get; }
+    public RoomControlParameterViewModel Parameters { get; }
     public PlayerRosterViewModel Roster { get; }
     public AsyncRelayCommand StartNextRoundCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
@@ -87,6 +89,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             _loadedRevision = snapshot.Revision;
             Host.Bind(snapshot.HostSettings, snapshot.HostSettings.UseProxy, snapshot.HostSettings.Level,
                 snapshot.HostSettings.Mode);
+            Context.MapRotation.SyncCurrent(snapshot.HostSettings);
             SetStatus("主机模式：修改后请发送到运行中的房间。", RuntimeStatusSeverity.Neutral);
         }
         OnPropertyChanged(nameof(HasSession));
@@ -99,15 +102,18 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     {
         if (_busy || !HasSession)
             return;
-        var host = Host.Read(out var error);
-        if (error is not null)
+        var host = ReadCurrentHost(out var error);
+        if (host is null)
         {
             await Context.Dialogs.ShowMessageAsync(T("开始下一回合"), error, UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
+        ApplySavedServerValues(host);
+        Context.MapRotation.SyncCurrent(host);
         if (!await Context.Dialogs.ConfirmAsync(T("开始下一回合"),
                 T("将按当前设置重新载入地图并切换当前游戏会话。"), T("开始下一回合"), T("取消")).ConfigureAwait(true))
             return;
+        host = Context.MapRotation.NextHost(host);
         _busy = true;
         SetBusy();
         try
@@ -122,6 +128,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
                 return;
             Context.RoomSession.UpdateHosting(host);
             _loadedRevision = Context.RoomSession.Current?.Revision ?? _loadedRevision;
+            Host.Bind(host, host.UseProxy, host.Level, host.Mode);
             PersistSentLevelMode(host);
             Context.Log.Info($"Online room next-round command sent: mode={host.Mode}, level={host.Level}.");
             SetStatus(result.RulesConfirmed ? "已发送开始下一回合命令。" : "开图命令已发送，服务器规则回读未确认。",
@@ -159,6 +166,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
         }
         try
         {
+            ApplySavedServerValues(host);
             var room = LauncherRoomProfile.FromHostSettings(host);
             room.UseProxy = host.UseProxy;
             var rules = Context.ServerSettingsProfile.Clone();
@@ -198,6 +206,48 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             await NavigateRequested(pageId).ConfigureAwait(true);
     }
 
+    private void ApplySavedServerValues(HostSettings host)
+    {
+        var saved = Context.RoomSession.Current?.HostSettings ?? Context.RoomProfile.ToHostSettings(Context.ServerSettingsProfile);
+        host.TickRate = saved.TickRate;
+        host.DisablePreRound = saved.DisablePreRound;
+        host.IsSpectator = saved.IsSpectator;
+        host.UseProxy = saved.UseProxy;
+        HostSettingsRuleSync.ApplyRulesToHost(Context.ServerSettingsProfile, host);
+    }
+
+    private HostSettings? ReadCurrentHost(out string error)
+    {
+        var current = Context.RoomSession.Current?.HostSettings;
+        if (current is null)
+        {
+            error = T("在线房间已关闭。");
+            return null;
+        }
+        var host = new HostSettings
+        {
+            ServerName = Host.ServerName.Trim(),
+            ServerPassword = Host.ServerPassword,
+            Level = current.Level,
+            Mode = current.Mode,
+            MaxPlayers = current.MaxPlayers,
+            TicketCountScale = current.TicketCountScale,
+            RoundTimeLimit = current.RoundTimeLimit,
+            TickRate = current.TickRate,
+            DisablePreRound = current.DisablePreRound,
+            IsSpectator = current.IsSpectator,
+            UseProxy = current.UseProxy
+        };
+        if (string.IsNullOrWhiteSpace(host.ServerName))
+        {
+            error = T("请输入服务器名称。");
+            return null;
+        }
+        ApplySavedServerValues(host);
+        error = string.Empty;
+        return host;
+    }
+
     private void SetBusy()
     {
         OnPropertyChanged(nameof(IsBusy));
@@ -217,6 +267,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     protected override void RefreshLocalization()
     {
         Host.RefreshLocalization();
+        Parameters.RefreshLocalization();
         Roster.RaiseAllPropertiesChanged();
     }
 
@@ -228,6 +279,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        Parameters.Dispose();
         Roster.Dispose();
         base.Dispose();
     }

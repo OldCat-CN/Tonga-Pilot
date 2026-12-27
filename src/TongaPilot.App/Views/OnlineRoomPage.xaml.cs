@@ -10,7 +10,9 @@ public sealed partial class OnlineRoomPage : UserControl
     {
         ViewModel = viewModel;
         InitializeComponent();
-        HostEditorHost.Content = new HostSettingsEditor(viewModel.Host);
+        ParametersHost.Content = new RoomParameterCard(viewModel.Parameters);
+        HostEditorHost.Content = new HostSettingsEditor(viewModel.Host,
+            showRuntimeOptions: false, showIdentityOptions: false);
         RosterHost.Content = new PlayerRosterPanel(viewModel.Roster);
     }
 

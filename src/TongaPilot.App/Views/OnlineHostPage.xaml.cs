@@ -10,6 +10,7 @@ public sealed partial class OnlineHostPage : UserControl
     {
         ViewModel = viewModel;
         InitializeComponent();
+        ParametersHost.Content = new RoomParameterCard(new RoomControlParameterViewModel(viewModel.Host.Context, online: true, draftHost: viewModel.Host));
         HostEditorHost.Content = new HostSettingsEditor(viewModel.Host);
         RulesHost.Content = new ServerRulesPanel(viewModel.Rules);
     }

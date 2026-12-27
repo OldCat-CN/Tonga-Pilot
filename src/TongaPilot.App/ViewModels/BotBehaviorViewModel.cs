@@ -631,11 +631,30 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         foreach (var definition in BotBehaviorCatalog.All)
         {
             draft.Values[definition.Key] = definition.DefaultValue;
-            draft.Changed.Add(definition.Key);
+            if (DefaultDiffersFromCurrent(scope, definition))
+                draft.Changed.Add(definition.Key);
+            else
+                draft.Changed.Remove(definition.Key);
         }
         BuildParameters();
-        SetStatus("当前范围的 20 项参数已恢复默认草稿。点击保存并应用后保存。", RuntimeStatusSeverity.Info);
+        SetStatus(draft.Changed.Count == 0
+                ? "当前范围已是默认值，没有需要保存的修改。"
+                : "已恢复当前范围的默认草稿；需要保存的项已标为待保存。",
+            RuntimeStatusSeverity.Info);
         RaiseCommandStates();
+    }
+
+    private bool DefaultDiffersFromCurrent(string scope, BotBehaviorDefinition definition)
+    {
+        var team1 = _currentValues["team1"][definition.Key];
+        var team2 = _currentValues["team2"][definition.Key];
+        if (scope == "all")
+        {
+            if (!definition.ValuesEquivalent(team1, team2))
+                return true;
+            return !definition.ValuesEquivalent(team1, definition.DefaultValue);
+        }
+        return !definition.ValuesEquivalent(_currentValues[scope][definition.Key], definition.DefaultValue);
     }
 
     private void PersistInstanceDirectory()

@@ -406,5 +406,7 @@
   "拖动滑块只修改草稿；保存后会把双方统一到目标值": "Dragging edits only the draft; saving unifies both teams to the target.",
   "拖动滑块只修改草稿；保存后仅应用到同盟国": "Dragging edits only the draft; saving applies only to Allies.",
   "拖动滑块只修改草稿；保存后仅应用到轴心国": "Dragging edits only the draft; saving applies only to Axis.",
-  "已读取局内当前值。双方不一致的参数不显示当前值，切换范围可查看各队当前值。": "Current in-game values were read. Parameters that differ between the teams show no current value; switch the scope to see each team's value."
+  "已读取局内当前值。双方不一致的参数不显示当前值，切换范围可查看各队当前值。": "Current in-game values were read. Parameters that differ between the teams show no current value; switch the scope to see each team's value.",
+  "已恢复当前范围的默认草稿；需要保存的项已标为待保存。": "Default drafts are restored for this scope; only controls that need saving are marked Pending.",
+  "当前范围已是默认值，没有需要保存的修改。": "This scope already uses the default values; no changes need saving."
 }

@@ -1136,6 +1136,34 @@ public sealed partial class MainWindow : Window
                             }))
                             throw new InvalidOperationException(
                                 "Equal team overrides must show their common effective current value instead of the global value.");
+
+                        botViewModel.RestoreDefaultsCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var rows = botViewModel.StrategicParameters;
+                                return botViewModel.CurrentScope == "all" && botViewModel.PendingCount == 1 &&
+                                       rows.Count == 6 && rows[0].IsChanged && rows[0].DraftValueText == "50" &&
+                                       rows.Skip(1).All(row => !row.IsChanged) &&
+                                       botViewModel.StatusText.Contains("待保存", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException(
+                                "Restoring defaults must mark only values that differ from the current effective values as pending.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.PendingCount == 0 &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "50" &&
+                                !botViewModel.StrategicParameters[0].IsChanged))
+                            throw new InvalidOperationException("Saving restored defaults did not synchronize the current values.");
+                        botViewModel.RestoreDefaultsCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var rows = botViewModel.StrategicParameters;
+                                return botViewModel.CurrentScope == "all" && botViewModel.PendingCount == 0 &&
+                                       rows.All(row => !row.IsChanged) &&
+                                       botViewModel.StatusText.Contains("没有需要保存", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException(
+                                "Restoring defaults when every effective value already matches must leave no pending changes.");
                     }
                     finally
                     {

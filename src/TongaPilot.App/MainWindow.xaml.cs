@@ -888,6 +888,45 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
                 if (WantsDetail("styles"))
                     validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
+                if (WantsDetail("styles") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)
+                {
+                    if (featureRoot.FindName("ActionFooter") is not Border actionFooter ||
+                        actionFooter.Child is not Grid actionFooterGrid ||
+                        featureRoot.FindName("ActionStatusHost") is not StackPanel actionStatusHost ||
+                        featureRoot.FindName("ActionButtonsHost") is not Controls.WrapPanel actionButtonsHost ||
+                        featureRoot.FindName("ActionRotationButton") is not Button actionRotationButton ||
+                        featureRoot.FindName("ActionCreateButton") is not Button actionCreateButton ||
+                        !ReferenceEquals(actionStatusHost.Parent, actionFooterGrid) ||
+                        !ReferenceEquals(actionButtonsHost.Parent, actionFooterGrid) ||
+                        !ReferenceEquals(actionRotationButton.Parent, actionButtonsHost) ||
+                        !ReferenceEquals(actionCreateButton.Parent, actionButtonsHost) ||
+                        actionFooter.BorderThickness.Top <= 0 ||
+                        actionRotationButton.HorizontalAlignment == HorizontalAlignment.Stretch ||
+                        actionCreateButton.HorizontalAlignment == HorizontalAlignment.Stretch)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must use the separated action footer with natural-width buttons.");
+                    if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentStyle) ||
+                        !ReferenceEquals(actionCreateButton.Style, accentStyle) ||
+                        ReferenceEquals(actionRotationButton.Style, accentStyle))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page action footer must keep one primary Create action and one secondary rotation action.");
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            actionFooter.ActualWidth > 0 &&
+                            actionButtonsHost.ActualWidth > 0 &&
+                            actionRotationButton.ActualWidth > 0 &&
+                            actionCreateButton.ActualWidth > 0 &&
+                            Math.Abs(actionRotationButton.ActualHeight - actionCreateButton.ActualHeight) <= 0.5))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page action footer buttons did not realize on one row.");
+                    var statusRect = actionStatusHost.TransformToVisual(actionFooterGrid).TransformBounds(
+                        new Windows.Foundation.Rect(0, 0, actionStatusHost.ActualWidth, actionStatusHost.ActualHeight));
+                    var buttonsRect = actionButtonsHost.TransformToVisual(actionFooterGrid).TransformBounds(
+                        new Windows.Foundation.Rect(0, 0, actionButtonsHost.ActualWidth, actionButtonsHost.ActualHeight));
+                    var sameFooterRow = Grid.GetRow(actionStatusHost) == Grid.GetRow(actionButtonsHost);
+                    if (sameFooterRow ? buttonsRect.Left < statusRect.Right - 0.5 : buttonsRect.Top < statusRect.Bottom - 0.5)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page action footer status and buttons must not overlap.");
+                }
                 if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
                 {
                     var botViewModel = ViewModel.BotBehavior;

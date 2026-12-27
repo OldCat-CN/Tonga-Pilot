@@ -50,16 +50,36 @@
                                 </Grid>
                             </Grid>
                             <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <StackPanel Spacing="8">
-                                <Button Content="{x:Bind ViewModel.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}"
-                                        HorizontalAlignment="Stretch" Height="42" />
-                                <Button Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CreateCommand}"
-                                        Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="46" />
-                            </StackPanel>
-                            <TextBlock Text="{x:Bind ViewModel.RotationRequiredText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                       Visibility="{x:Bind ViewModel.ShowRotationRequired, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                            <Border x:Name="ActionFooter" Margin="0,2,0,0" Padding="0,12,0,0"
+                                    BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">
+                                <Grid x:Name="ActionFooterGrid" ColumnSpacing="16" RowSpacing="0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <StackPanel x:Name="ActionStatusHost" Grid.Row="0" Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.RotationRequiredText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="{x:Bind ViewModel.ShowRotationRequired, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                                   TextWrapping="Wrap" />
+                                    </StackPanel>
+                                    <controls:WrapPanel x:Name="ActionButtonsHost" Grid.Row="0" Grid.Column="1"
+                                                        HorizontalSpacing="8" VerticalSpacing="8" HorizontalAlignment="Right"
+                                                        VerticalAlignment="Center">
+                                        <Button x:Name="ActionRotationButton" Content="{x:Bind ViewModel.RotationLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.OpenRotationCommand}" MinWidth="150" Height="42" />
+                                        <Button x:Name="ActionCreateButton" Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.CreateCommand}" Style="{StaticResource AccentButtonStyle}"
+                                                MinWidth="180" Height="42" />
+                                    </controls:WrapPanel>
+                                </Grid>
+                            </Border>
                         </StackPanel>
                     </ScrollViewer>
                 </controls:HudFrame>

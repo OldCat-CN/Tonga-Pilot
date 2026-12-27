@@ -645,6 +645,7 @@ public sealed partial class MainWindow : Window
             MarkPhase("styles");
 
             var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help };
+            var validatedInputCount = 0;
             var requested = _launch.SmokePageIds.Count == 0
                 ? allowed
                 : _launch.SmokePageIds.Select(id => id.ToLowerInvariant()).ToArray();
@@ -697,6 +698,8 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"UI smoke test page '{id}' root is invalid.");
                 if (WantsDetail("styles") && (shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
+                if (WantsDetail("styles"))
+                    validatedInputCount += ValidateInputTextCentering(view, "shell page '" + id + "'");
                 if (id == PageIds.Settings && WantsDetail("settings-layout"))
                 {
                     if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
@@ -883,6 +886,8 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (WantsDetail("styles"))
+                    validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
                 if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
                 {
                     var botViewModel = ViewModel.BotBehavior;
@@ -1233,10 +1238,32 @@ public sealed partial class MainWindow : Window
                         onlineServersSmoke.PageItems.Remove(natProbeRow);
                     }
                 }
+                if (WantsDetail("styles") && page.PageId == PageIds.BotBehavior)
+                {
+                    var spawnProbeViewModel = ViewModel.BotBehavior;
+                    spawnProbeViewModel.GroupTabs[3].SelectCommand.Execute(null);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            spawnProbeViewModel.SelectedGroupIndex == 3 &&
+                            spawnProbeViewModel.VisibleParameters.Count(parameter => parameter.IsSeconds) > 0 &&
+                            FindVisualDescendants<TextBox>(featureView).Count(textBox =>
+                                textBox.ActualWidth > 0 && textBox.ActualHeight > 0) ==
+                            spawnProbeViewModel.VisibleParameters.Count(parameter => parameter.IsSeconds)))
+                        throw new InvalidOperationException(
+                            "The Bot behavior spawn category did not realize its compact seconds inputs.");
+                    validatedInputCount += ValidateInputTextCentering(featureView, "Bot behavior spawn category");
+                    spawnProbeViewModel.GroupTabs[0].SelectCommand.Execute(null);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            spawnProbeViewModel.SelectedGroupIndex == 0 &&
+                            FindVisualDescendants<TextBox>(featureView).All(textBox => textBox.ActualHeight <= 0)))
+                        throw new InvalidOperationException(
+                            "The Bot behavior smoke probe did not restore the first category after checking the compact inputs.");
+                }
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }
             _context.Log.Info($"UI smoke test constructed {featurePageCount} feature page views without unlocking or navigating to them.");
+            if (WantsDetail("styles") && validatedInputCount == 0)
+                throw new InvalidOperationException("The UI smoke input alignment check did not find any realized input controls.");
             MarkPhase("feature-views");
 
             if (WantsDetail("lan-mode") && ViewModel.Pages.OfType<LanHostViewModel>().FirstOrDefault() is { } hostSmoke)
@@ -1286,7 +1313,8 @@ public sealed partial class MainWindow : Window
                 : detailGroups.Count == 0 ? "none" : string.Join("+", detailGroups.OrderBy(group => group, StringComparer.Ordinal));
             _context.Log.Info(
                 $"UI smoke test passed (profile={(fullProfile ? "full" : "core")}, detail={detailLabel}, shell pages={requested.Length}): " +
-                $"WinUI 3 window, localization, theme and close flow checked; elapsed={smokeWatch.ElapsedMilliseconds}ms; " +
+                $"WinUI 3 window, localization, theme and close flow checked, input alignment controls={validatedInputCount}; " +
+                $"elapsed={smokeWatch.ElapsedMilliseconds}ms; " +
                 string.Join(", ", timings) + ".");
             Environment.ExitCode = 0;
         }
@@ -1548,6 +1576,89 @@ public sealed partial class MainWindow : Window
                 return nested;
         }
         return null;
+    }
+
+    private static int ValidateInputTextCentering(DependencyObject root, string scope)
+    {
+        var validated = 0;
+        var numberBoxInputs = new HashSet<TextBox>();
+        foreach (var numberBox in FindVisualDescendants<NumberBox>(root))
+        {
+            if (numberBox.ActualWidth <= 0 || numberBox.ActualHeight <= 0)
+                continue;
+            var input = FindVisualDescendant<TextBox>(numberBox);
+            if (input is null || input.ActualWidth <= 0 || input.ActualHeight <= 0)
+                throw new InvalidOperationException(
+                    $"UI smoke input alignment failed in {scope}: a NumberBox has no realized inner TextBox.");
+            numberBoxInputs.Add(input);
+            ValidateTextHostCenter(input, $"{scope} NumberBox");
+            validated++;
+        }
+
+        foreach (var textBox in FindVisualDescendants<TextBox>(root))
+        {
+            if (numberBoxInputs.Contains(textBox) || textBox.ActualWidth <= 0 || textBox.ActualHeight <= 0)
+                continue;
+            var expected = textBox.AcceptsReturn ? VerticalAlignment.Top : VerticalAlignment.Center;
+            var kind = textBox.AcceptsReturn ? "multiline TextBox" : "single-line TextBox";
+            if (textBox.VerticalContentAlignment != expected)
+                throw new InvalidOperationException(
+                    $"UI smoke input alignment failed in {scope}: {kind} VerticalContentAlignment is " +
+                    $"{textBox.VerticalContentAlignment}, expected {expected} (height={textBox.ActualHeight:0.##}, " +
+                    $"font={textBox.FontSize:0.###}, padding={textBox.Padding}).");
+            ValidateTextControlParts(textBox, expected, $"{scope} {kind}");
+            if (!textBox.AcceptsReturn)
+                ValidateTextHostCenter(textBox, $"{scope} {kind}");
+            validated++;
+        }
+
+        foreach (var passwordBox in FindVisualDescendants<PasswordBox>(root))
+        {
+            if (passwordBox.ActualWidth <= 0 || passwordBox.ActualHeight <= 0)
+                continue;
+            if (passwordBox.VerticalContentAlignment != VerticalAlignment.Center)
+                throw new InvalidOperationException(
+                    $"UI smoke input alignment failed in {scope}: PasswordBox VerticalContentAlignment is " +
+                    $"{passwordBox.VerticalContentAlignment}, expected Center.");
+            ValidateTextControlParts(passwordBox, VerticalAlignment.Center, $"{scope} PasswordBox");
+            ValidateTextHostCenter(passwordBox, $"{scope} PasswordBox");
+            validated++;
+        }
+        return validated;
+    }
+
+    private static void ValidateTextControlParts(Control control, VerticalAlignment expected, string scope)
+    {
+        var content = FindVisualDescendantByName<FrameworkElement>(control, "ContentElement");
+        if (content is null || content.VerticalAlignment != expected)
+            throw new InvalidOperationException(
+                $"UI smoke input alignment failed in {scope}: ContentElement VerticalAlignment is " +
+                $"{content?.VerticalAlignment.ToString() ?? "missing"}, expected {expected} " +
+                $"(height={control.ActualHeight:0.##}, padding={control.Padding}).");
+        var placeholder = FindVisualDescendantByName<FrameworkElement>(control, "PlaceholderTextContentPresenter");
+        if (placeholder is null || placeholder.VerticalAlignment != expected)
+            throw new InvalidOperationException(
+                $"UI smoke input alignment failed in {scope}: placeholder VerticalAlignment is " +
+                $"{placeholder?.VerticalAlignment.ToString() ?? "missing"}, expected {expected}.");
+    }
+
+    private static void ValidateTextHostCenter(Control control, string scope)
+    {
+        var presenter = FindVisualDescendantByName<FrameworkElement>(control, "ScrollContentPresenter");
+        if (presenter is null || presenter.ActualHeight <= 0)
+            throw new InvalidOperationException(
+                $"UI smoke input alignment failed in {scope}: the text line host was not realized.");
+        var top = presenter.TransformToVisual(control)
+            .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+        var centerDelta = top + presenter.ActualHeight / 2 - control.ActualHeight / 2;
+        // Allow for layout rounding; the assertion is about the text line host
+        // being centered, not about a particular pixel or control height.
+        var tolerance = Math.Max(1.0, presenter.ActualHeight * 0.1);
+        if (Math.Abs(centerDelta) > tolerance)
+            throw new InvalidOperationException(
+                $"UI smoke input alignment failed in {scope}: text line center is {centerDelta:0.###} DIP " +
+                $"from the input center (height={control.ActualHeight:0.##}, lineHeight={presenter.ActualHeight:0.##}, " +
+                $"font={control.FontSize:0.###}, padding={control.Padding}).");
     }
 
     private nint WindowSubclassProc(nint hWnd, uint message, nint wParam, nint lParam, nuint uIdSubclass, nint dwRefData)

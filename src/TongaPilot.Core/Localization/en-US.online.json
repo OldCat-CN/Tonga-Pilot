@@ -56,7 +56,6 @@
   "房间目录": "Room Directory",
   "关闭房间": "Close Room",
   "返回房间控制台": "Return to Room Console",
-  "返回启动页将关闭当前房间并结束房主控制。BFV 不会被关闭。继续？": "Returning to the start page closes the current room and ends host control. Battlefield V will not be closed. Continue?",
   "房间控制台只能在创建房间并开服后进入。": "The Room Console can only be entered after creating and hosting a room.",
   "当前没有正在主持的房间。": "There is no hosted room right now.",
   "房间控制台仅在创建房间并开服后可用。请先在“在线房间设置”创建在线对战。": "The Room Console is available only after creating and hosting a room. Create an online match in Online Match Setup first.",
@@ -81,7 +80,6 @@
   "南美洲": "South America",
   "非洲": "Africa",
   "中东": "Middle East",
-  "复制链接": "Copy Link",
   "参战": "Join Match",
   "观战": "Spectate",
   "退出房间": "Leave Room",
@@ -121,5 +119,7 @@
   "已向房间 #{0} 发送请求；连接结果请查看游戏或控制台。": "Request sent for room #{0}. Check the game or console for the connection result.",
   "在线 {0} 人 · 名单 {1} 人": "{0} online · {1} names provided",
   "未分队或旁观 {0} 人，{1}": "Unassigned or spectating ({0}) — {1}",
-  "已有其他房间的加入请求，请先退出。": "A join request for another room is active. Leave it first."
+  "已有其他房间的加入请求，请先退出。": "A join request for another room is active. Leave it first.",
+  "规则与玩家来自公共目录；—— 表示目录未提供": "Rules and players come from the public directory; — means the directory did not provide it.",
+  "禁用": "Disabled"
 }

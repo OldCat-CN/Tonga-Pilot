@@ -29,10 +29,9 @@
     in the console. The combined release history under docs\releases is for browsing and is
     not read by this script.
 
-    The manifest currently still publishes schemaVersion 1 for compatibility with older
-    launchers. Its legacy "notes" field mirrors the Simplified Chinese text and is pending
-    removal in Tonga-Pilot 1.5.0. Starting with 1.5.0 the manifest switches to schemaVersion 2
-    and contains only "notesI18n".
+    The manifest publishes schemaVersion 2 and carries only "notesI18n". The launcher still
+    accepts schemaVersion 1 for old manifests and caches, but this script no longer writes
+    the legacy "notes" field.
 
     GitHub Release pages cannot switch language per viewer, so the notes source file itself
     is the bilingual release description: Chinese first, then English. The launcher does not
@@ -385,7 +384,7 @@ if ($null -ne $notesFile) {
     }
 }
 else {
-    Write-Host '  WARNING: No update notes file found; notesI18n and legacy notes will be empty.' -ForegroundColor Yellow
+    Write-Host '  WARNING: No update notes file found; notesI18n will be empty.' -ForegroundColor Yellow
     Write-Host '           Pass -NotesPath or create docs\releases\v<version>.md.' -ForegroundColor Yellow
 }
 
@@ -431,9 +430,9 @@ foreach ($target in $targets) {
     Write-TongaPilotSuccess "Created $zipName ($($zipFile.Length) bytes, SHA-256 $zipHash)"
 }
 
-# Schema version 1 remains the published format until Tonga-Pilot 1.5.0.
-# TODO(Tonga-Pilot 1.5.0): switch to schemaVersion 2 and remove the legacy "notes" field.
-$manifestSchemaVersion = 1
+# Schema version 2 is the published format. Do not add the legacy "notes" field:
+# schema 2 forbids it, and current launchers read localized notes from notesI18n.
+$manifestSchemaVersion = 2
 $notesI18n = [ordered]@{
     'zh-CN' = $notesText
     'en-US' = $englishNotesText
@@ -444,7 +443,6 @@ $manifest = [ordered]@{
     version        = $version
     tag            = "v$version"
     runtimeSha256  = $runtime.Sha256
-    notes          = $notesText  # Pending removal in 1.5.0; schema v2 keeps only notesI18n.
     notesI18n      = $notesI18n
     assets         = @($assets)
 }
@@ -455,6 +453,27 @@ $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     $manifestPath,
     $manifestJson + [Environment]::NewLine,
     $utf8NoBom)
+
+# Package-time contract check: catch an accidental fallback to schema 1 or a
+# reintroduced legacy field before these assets can be uploaded.
+$writtenManifest = [System.IO.File]::ReadAllText($manifestPath, $utf8NoBom) | ConvertFrom-Json
+if ([int]$writtenManifest.schemaVersion -ne 2) {
+    throw 'Generated update manifest is not schemaVersion 2.'
+}
+if (@($writtenManifest.PSObject.Properties.Name) -contains 'notes') {
+    throw 'Generated schemaVersion 2 update manifest must not contain the legacy notes field.'
+}
+$notesI18nProperty = $writtenManifest.PSObject.Properties['notesI18n']
+if ($null -eq $notesI18nProperty -or $notesI18nProperty.Value -isnot [pscustomobject]) {
+    throw 'Generated update manifest is missing the notesI18n object.'
+}
+foreach ($languageCode in @('zh-CN', 'en-US')) {
+    $languageProperty = $notesI18nProperty.Value.PSObject.Properties[$languageCode]
+    if ($null -eq $languageProperty -or $languageProperty.Value -isnot [string]) {
+        throw "Generated update manifest notesI18n is missing the $languageCode string."
+    }
+}
+
 Write-TongaPilotSuccess 'Created update-manifest.json'
 
 $checksumEntries = @()

@@ -35,8 +35,12 @@ if (-not $SkipTests) {
 }
 
 if (-not $SkipUiSmoke) {
+    # Run every detail regression once per verification. The delivered Release
+    # build output is the preferred host; when only Debug is selected, use it.
+    $fullSmokeConfiguration = if ($configurations -contains 'Release') { 'Release' } else { $configurations[0] }
     foreach ($config in $configurations) {
-        Invoke-TongaPilotUiSmoke -Root $root -Configuration $config -TimeoutSeconds $timeoutSeconds
+        $smokeProfile = if ($config -eq $fullSmokeConfiguration) { 'Full' } else { 'Core' }
+        Invoke-TongaPilotUiSmoke -Root $root -Configuration $config -Profile $smokeProfile -TimeoutSeconds $timeoutSeconds
     }
 }
 
@@ -50,7 +54,7 @@ if (-not $SkipPublish) {
         if (-not $SkipUiSmoke) {
             $publishedExe = Join-Path $distDirectory 'TongaPilotLauncher.exe'
             try {
-                Invoke-TongaPilotUiSmokeFile -Executable $publishedExe -Label "Published $($target.Name)" -TimeoutSeconds $timeoutSeconds
+                Invoke-TongaPilotUiSmokeFile -Executable $publishedExe -Label "Published $($target.Name)" -Profile 'Core' -TimeoutSeconds $timeoutSeconds
             }
             finally {
                 Remove-TongaPilotRuntimeState -Directory $distDirectory

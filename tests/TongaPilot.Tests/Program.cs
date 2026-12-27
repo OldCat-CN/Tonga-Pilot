@@ -8,6 +8,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using TongaPilot.Application.Presentation;
 using TongaPilot.Core;
 
 namespace TongaPilot.Tests;
@@ -86,6 +87,7 @@ internal static partial class Program
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
         await RunAsync("launcher update manifest validation", LauncherUpdateManifestValidation);
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
+        await RunAsync("release notes markdown subset", ReleaseNotesMarkdownSubset);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
         await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
@@ -99,6 +101,7 @@ internal static partial class Program
         await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
         await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
+        await RunAsync("application return to launch closes tracked game and handles failures", ApplicationReturnToStartClosesGame);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
@@ -813,6 +816,18 @@ internal static partial class Program
                   LauncherLocalization.T("正在关闭游戏…") == "Closing the game..." &&
                   LauncherLocalization.T("无法关闭游戏") == "Could Not Close the Game",
                 "launcher exit confirmation text was not translated");
+            Check(LauncherLocalization.T("返回启动页并关闭游戏？") == "Return to Launch Page and Close Game?" &&
+                  LauncherLocalization.T("关闭游戏并返回") == "Close Game and Return" &&
+                  LauncherLocalization.T(
+                      "将关闭由本次启动器启动的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
+                      "游戏无响应时会被强制结束；当前房间和房主控制也会结束。\n\n" +
+                      "不会结束 Steam 或 EAAC 服务。") ==
+                  "This will close the Battlefield V instance launched by this launcher. Unsaved game progress may be lost.\n\n" +
+                  "If the game does not respond, it will be force-ended; the current room and host control will also end.\n\n" +
+                  "Steam and EAAC services will not be ended." &&
+                  LauncherLocalization.T("无法关闭 Battlefield V。启动器将保持在当前页面，请手动退出游戏后重试。") ==
+                  "Could not close Battlefield V. The launcher will stay on the current page; exit the game manually and try again.",
+                "return-to-launch close-game confirmation text was not translated");
             Check(LauncherLocalization.T("游戏已退出") == "The Game Exited" &&
                   LauncherLocalization.T("控制连接已断开") == "Control Connection Lost" &&
                   LauncherLocalization.T(
@@ -943,6 +958,18 @@ internal static partial class Program
         Check(ServerRefreshRate.GetDisplayHertz(-1) is null,
             "a negative refresh-rate value must not be displayed");
 
+        var greenNat = ServerNatPresentation.For(0);
+        Check(greenNat is { Bars: 3, Tone: ServerBadgeTone.Success } &&
+              ServerNatPresentation.For(1) == greenNat,
+            "NAT types 0/1 must render as three success bars");
+        Check(ServerNatPresentation.For(2) is { Bars: 2, Tone: ServerBadgeTone.Warning } &&
+              ServerNatPresentation.For(3) is { Bars: 1, Tone: ServerBadgeTone.Danger },
+            "NAT types 2/3 must render as two warning bars and one danger bar");
+        Check(ServerNatPresentation.For(-1) is null &&
+              ServerNatPresentation.For(4) is null &&
+              ServerNatPresentation.For(null) is null,
+            "an unknown NAT value must stay missing instead of being displayed as a number");
+
         Check(HostLatencyProbe.TryParseHost("112.0.145.195", out var key, out var address) &&
               key == "112.0.145.195" &&
               address is not null &&
@@ -969,6 +996,21 @@ internal static partial class Program
         Check(!LanWire.IsHex("ABCDEF01234G", 12), "a non-hex room id was accepted");
 
         var host = IPAddress.Parse("192.168.10.20");
+        var rules = ServerSettingsProfile.CreateDefault();
+        rules.SetBoolean(ServerSettingsCatalog.ByKey["GameSettings.EnableHUD"], false);
+        rules.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], 137);
+        var rulesToken = LanRoomRuleCodec.Encode(rules);
+        Check(LanRoomRuleCodec.TryDecode(rulesToken, out var decodedRules) && decodedRules is not null &&
+              ServerSettingsCatalog.All.All(definition =>
+                  decodedRules.GetRaw(definition) == rules.GetRaw(definition)),
+            "the compact LAN rule snapshot must round-trip all 49 launcher keys");
+        Check(rulesToken.Length == 24 && rulesToken.All(c => c is > (char)32 and < (char)127 && c != '|'),
+            "the LAN rule token must fit the ASCII offer field");
+        Check(!LanRoomRuleCodec.TryDecode(string.Empty, out _) &&
+              !LanRoomRuleCodec.TryDecode("not-a-snapshot", out _) &&
+              !LanRoomRuleCodec.TryDecode("AAAAAAAAAAAAAAAAAAAAAAAA", out _),
+            "an absent or malformed LAN rule snapshot must stay unknown");
+
         var presence = new LanRoomPresence(
             "Levels/MP/MP_Rotterdam/MP_Rotterdam",
             "Conquest0",
@@ -977,7 +1019,8 @@ internal static partial class Program
             144,
             PasswordRequired: true,
             PlayersKnown: true,
-            SpectatorAllowed: false);
+            SpectatorAllowed: false,
+            RulesToken: rulesToken);
         var room = new LanRoom(host, LanWire.NewRoomId(), "中文房间", LanWire.GamePort, presence);
         var query = LanWire.NewNonce();
         var challenge = LanWire.NewNonce();
@@ -985,6 +1028,8 @@ internal static partial class Program
         var bytes = Encoding.ASCII.GetBytes(offer);
         Check(LanWire.TryParse(bytes, bytes.Length, out var packet) && packet is not null,
             "a valid LL1 offer was rejected");
+        Check(offer.StartsWith("LL1|R|3|", StringComparison.Ordinal),
+            "the LAN offer version carrying rules must be LL1 v3");
         Check(packet?.Type == LanPacketType.Offer &&
               packet.Query == query &&
               packet.Challenge == challenge &&
@@ -1002,6 +1047,13 @@ internal static partial class Program
         var invalid = LanWire.Offer(query, challenge, room).Replace(room.Id, "XYZ");
         var invalidBytes = Encoding.ASCII.GetBytes(invalid);
         Check(!LanWire.TryParse(invalidBytes, invalidBytes.Length, out _), "a malformed room id was accepted");
+        var previousVersion = Encoding.ASCII.GetBytes(offer.Replace("LL1|R|3|", "LL1|R|2|"));
+        Check(!LanWire.TryParse(previousVersion, previousVersion.Length, out _),
+            "the previous LL1 v2 offer without a rule token must not be accepted");
+        var invalidRules = offer[..(offer.LastIndexOf('|') + 1)] + "AAAAAAAAAAAAAAAAAAAAAAAA";
+        var invalidRulesBytes = Encoding.ASCII.GetBytes(invalidRules);
+        Check(!LanWire.TryParse(invalidRulesBytes, invalidRulesBytes.Length, out _),
+            "an offer with a malformed rule snapshot must be rejected");
         var extraField = Encoding.ASCII.GetBytes(LanWire.Offer(query, challenge, room) + "|extra");
         Check(!LanWire.TryParse(extraField, extraField.Length, out _),
             "an offer with unexpected extra fields was accepted");
@@ -1507,12 +1559,21 @@ internal static partial class Program
             if (request.RequestUri!.AbsolutePath.EndsWith("/7"))
             {
                 return JsonResponse(
-                    "{\"data\":{\"id\":7,\"name\":\"Detail\",\"settings\":{" +
-                    "\"misc\":{\"hud\":true,\"friendly fire\":false,\"disable pre-round\":true}," +
-                    "\"scales\":{\"ticket count\":1,\"round time limit\":0,\"bullet damage\":1.5}," +
-                    "\"weapons\":{\"class gadgets\":true,\"smg\":false}," +
-                    "\"vehicles\":{\"land vehicles\":true}," +
-                    "\"kits\":{\"assault\":true}}," +
+                    "{\"data\":{\"id\":7,\"name\":\"Detail\"," +
+                    "\"rotation\":[{\"map\":\"Levels/MP/MP_Arras/MP_Arras\",\"mode\":\"Conquest0\"}]," +
+                    "\"modList\":[{\"name\":\"Test Mod\",\"version\":\"1\"}]," +
+                    "\"settings\":{" +
+                    "\"misc\":{\"hud\":true,\"friendly fire\":false,\"disable pre-round\":true," +
+                    "\"aim assist slowdown\":true,\"kill cam\":true,\"regenerate health\":true," +
+                    "\"nametags\":true,\"only squad leader spawn\":false,\"vehicle 3p camera\":true," +
+                    "\"reload full mags\":false}," +
+                    "\"scales\":{\"ticket count\":1,\"round time limit\":0,\"bullet damage\":1.5," +
+                    "\"respawn time\":1,\"vehicle respawn time\":1}," +
+                    "\"weapons\":{\"class gadgets\":true,\"explosives\":true,\"smg\":false," +
+                    "\"self-loading rifles\":true,\"lmg\":true,\"shotgun\":true," +
+                    "\"single-action rifles\":true,\"handgun\":true,\"melee\":true}," +
+                    "\"vehicles\":{\"land vehicles\":true,\"air vehicles\":true}," +
+                    "\"kits\":{\"scouts\":true,\"support\":true,\"assault\":true,\"medic\":true}}," +
                     "\"playerList\":[{\"name\":\"Alpha\",\"team\":1},{\"name\":\"Bravo\",\"team\":2}]}}");
             }
 
@@ -1523,6 +1584,11 @@ internal static partial class Program
                     "\"settings\":{\"misc\":{\"hud\":true}}," +
                     "\"playerList\":[{\"name\":\"NestedPlayer\",\"team\":2}]}}}");
             }
+            if (request.RequestUri!.AbsolutePath.EndsWith("/10"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":10,\"name\":\"Legacy\",\"rotation\":\"legacy rotation\",\"modList\":\"legacy mods\"}}");
+            }
 
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
@@ -1531,27 +1597,70 @@ internal static partial class Program
         var api = new TongaApiClient(http, new Uri("https://api.test/"));
         var server = await api.GetServerAsync(7);
         Check(server is not null && server.EffectiveSettings is not null, "public detail settings were not parsed");
+        Check(server!.Rotation.ValueKind == JsonValueKind.Array && server.ModList.ValueKind == JsonValueKind.Array,
+            "detail rotation/modList arrays must stay compatible with room parsing");
+        var legacyShape = await api.GetServerAsync(10);
+        Check(legacyShape?.Rotation.GetString() == "legacy rotation" && legacyShape.ModList.GetString() == "legacy mods",
+            "legacy string rotation/modList values must also remain accepted");
         Check(server!.EffectivePlayerList.Count == 2, "public player list was not parsed");
         Check(server.EffectivePlayerList[0].Name == "Alpha" && server.EffectivePlayerList[0].Team == 1,
             "player name/team was not retained");
 
         var settings = server.EffectiveSettings!;
-        var hud = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "hud");
+        var hud = ServerSettingsCatalog.ByKey["GameSettings.EnableHUD"];
         Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, hud, out var hudEnabled) && hudEnabled,
             "public HUD boolean must be read without runtime inversion");
-        var friendlyFire = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "friendly fire");
+        var friendlyFire = ServerSettingsCatalog.ByKey["GameSettings.EnableFriendlyFire"];
         Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, friendlyFire, out var friendlyEnabled) && !friendlyEnabled,
             "public boolean false value was lost");
-        var tickets = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "ticket count");
+        var tickets = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
         Check(PublicRoomSettingsCatalog.TryGetPercent(settings, tickets, out var ticketPercent) && ticketPercent == 100,
             "public factor scale was not converted to percent");
-        var damage = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "bullet damage");
+        var damage = ServerSettingsCatalog.ByKey["GameSettings.Generic_SetBulletDamageScale"];
         Check(PublicRoomSettingsCatalog.TryGetPercent(settings, damage, out var damagePercent) && damagePercent == 150,
             "fractional public scale was not rounded to percent");
         Check(settings.TryGetBoolean("misc", "disable pre-round", out var preRound) && preRound,
             "public disable pre-round field was not read");
-        Check(PublicRoomSettingsCatalog.All.Count == 31, "public room rule catalog count changed");
-        var roundTime = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "round time limit");
+        Check(PublicRoomSettingsCatalog.All.Count == 31, "confirmed public rule alias count changed");
+        Check(PublicRoomSettingsCatalog.All.All(binding =>
+                  binding.Definition.LegacyRuntimeKey == binding.GroupKey + "/" + binding.FieldKey &&
+                  ServerSettingsCatalog.ByKey.ContainsKey(binding.Definition.Key)),
+            "public bindings must reuse confirmed launcher aliases");
+        var gadgets = ServerSettingsCatalog.ByKey["GameSettings.Gadgets_EnableGadgets"];
+        var explosives = ServerSettingsCatalog.ByKey["GameSettings.Gadgets_EnableExplosives"];
+        Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, gadgets, out var gadgetsEnabled) && gadgetsEnabled &&
+              PublicRoomSettingsCatalog.TryGetBoolean(settings, explosives, out var explosivesEnabled) && explosivesEnabled,
+            "Tonga fields must map into the launcher's Gadgets group by setting semantics, not source group name");
+
+        var columns = RoomRulePresentation.ForPublicSettings(settings);
+        var rows = columns.Left.Concat(columns.Right).SelectMany(group => group.Rules).ToList();
+        Check(columns.Left.Count == 3 && columns.Right.Count == 3 &&
+              columns.Left.Concat(columns.Right).Select(group => group.Title)
+                  .SequenceEqual(new[] { "兵种", "配备", "其他", "规则", "载具", "武器" }),
+            "public projection must use the launcher BFV groups in display order");
+        Check(rows.Count == 49 && rows.Select(row => row.Key).SequenceEqual(ServerSettingsCatalog.All.Select(d => d.Key)),
+            "public projection must retain all 49 launcher keys");
+        Check(rows.Count(row => row.IsKnown) == 29,
+            "the sample directory response should populate the 29 available confirmed aliases");
+        Check(rows.Single(row => row.Key == hud.Key) is { Value: "启用", IsKnown: true } &&
+              rows.Single(row => row.Key == friendlyFire.Key) is { Value: "禁用", IsKnown: true },
+            "launcher keyed boolean values must be projected in launcher units");
+        Check(rows.Single(row => row.Key == tickets.Key) is { Value: "100%", IsKnown: true } &&
+              rows.Single(row => row.Key == damage.Key) is { Value: "150%", IsKnown: true },
+            "launcher keyed percentage values must be projected");
+        var missingRow = rows.Single(row => row.Key == "GameSettings.Generic_EnableAimAssistRotation");
+        Check(missingRow is { Value: "——", IsKnown: false },
+            "a launcher rule absent from Tonga must be shown as an em dash");
+        Check(rows.Single(row => row.Key == gadgets.Key).IsKnown &&
+              rows.Single(row => row.Key == explosives.Key).IsKnown &&
+              rows.Single(row => row.Key == "GameSettings.Generic_EnableAssaultRifles").Value == "——",
+            "mapped gadget values and unavailable BFV weapon rows must be distinguished");
+        var noDetail = RoomRulePresentation.ForPublicSettings(null);
+        Check(noDetail.Left.Concat(noDetail.Right).SelectMany(group => group.Rules)
+                  .All(row => row.Value == "——" && !row.IsKnown),
+            "without public detail every launcher rule must stay unknown");
+
+        var roundTime = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
         foreach (var percent in new[] { 0, 100, 300, 500 })
         {
             settings.Scales!["round time limit"] = percent;
@@ -1568,9 +1677,24 @@ internal static partial class Program
         Check(PublicRoomSettingsCatalog.TryGetPercent(settings, tickets, out var maximumTickets) && maximumTickets == 300,
             "ticket counts remain scale factors");
         settings.Weapons!["single-action rifles"] = false;
-        var boltAction = PublicRoomSettingsCatalog.All.Single(rule => rule.FieldKey == "single-action rifles");
+        var boltAction = ServerSettingsCatalog.ByKey["GameSettings.Generic_EnableSingleActionRifles"];
         Check(PublicRoomSettingsCatalog.TryGetBoolean(settings, boltAction, out var boltEnabled) && !boltEnabled,
             "published bolt-action rifle restrictions must be displayed");
+
+        var profile = ServerSettingsProfile.CreateDefault();
+        profile.SetBoolean(hud, false);
+        profile.SetPercent(tickets, 137);
+        var lanColumns = RoomRulePresentation.ForProfile(profile);
+        var lanRows = lanColumns.Left.Concat(lanColumns.Right).SelectMany(group => group.Rules).ToList();
+        Check(lanRows.Count == 49 && lanRows.All(row => row.IsKnown),
+            "a LAN rule snapshot must fill all 49 launcher rows directly by key");
+        Check(lanRows.Single(row => row.Key == hud.Key).Value == "禁用" &&
+              lanRows.Single(row => row.Key == tickets.Key).Value == "137%",
+            "LAN rules must use launcher values without Tonga key/unit translation");
+        var missingLan = RoomRulePresentation.ForProfile(null);
+        Check(missingLan.Left.Concat(missingLan.Right).SelectMany(group => group.Rules)
+                  .All(row => row.Value == "——" && !row.IsKnown),
+            "a missing LAN rule snapshot must display em dashes");
 
         var nested = await api.GetServerAsync(9);
         Check(nested is not null && nested.EffectiveSettings is not null && nested.EffectivePlayerList.Count == 1,

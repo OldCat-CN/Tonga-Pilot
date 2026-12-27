@@ -30,11 +30,10 @@ public sealed record LauncherReleaseNotes(string Text, string? Language, bool Is
 /// the version, update notes and matching release archive.
 /// </summary>
 /// <remarks>
+/// Published manifests use schema version 2 and carry only <c>notesI18n</c>.
 /// Schema version 1 carries the legacy <c>notes</c> field (Simplified Chinese)
-/// for older clients. It is pending removal in Tonga-Pilot 1.5.0, when
-/// published manifests switch to schema version 2 and carry only
-/// <c>notesI18n</c>. This version accepts both schema versions so clients can
-/// upgrade before the switch.
+/// and remains readable for older manifests and caches. This version accepts
+/// both schema versions.
 /// </remarks>
 public sealed record LauncherReleaseManifest(
     int SchemaVersion,
@@ -185,8 +184,8 @@ public sealed record LauncherReleaseManifest(
 
             var runtimeSha256 = ReadRequiredHash(root, "runtimeSha256");
 
-            // TODO(Tonga-Pilot 1.5.0): remove schemaVersion 1 support and the
-            // legacy "notes" field; schemaVersion 2 carries only "notesI18n".
+            // Schema version 1 remains readable for older manifests and caches.
+            // Published schema version 2 manifests carry only "notesI18n".
             string legacyNotes;
             if (schemaVersion == LegacySchemaVersion)
             {

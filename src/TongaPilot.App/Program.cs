@@ -72,6 +72,9 @@ internal static class Program
             IsSmokeTest = smoke.IsSmokeTest,
             SmokePageIds = smoke.PageIds,
             SmokeDpiTransition = smoke.DpiTransition,
+            SmokeProfile = smoke.Profile,
+            SmokeInvalidProfile = smoke.InvalidProfile,
+            SmokeDetailGroups = smoke.DetailGroups,
             SmokeDataRoot = smokeRoot,
             SingleInstance = guard
         };

@@ -222,6 +222,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             var directoryHost = default(LanDirectoryHost);
             var roomId = default(string);
             var created = false;
+            var broadcastRules = Context.ServerSettingsProfile.Clone();
             HostStartResult result;
             try
             {
@@ -229,8 +230,9 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 {
                     StopLanHostBroadcast(null);
                     roomId = LanWire.NewRoomId();
+                    broadcastRules = Context.ServerSettingsProfile.Clone();
                     directoryHost = new LanDirectoryHost(adapter, host.ServerName,
-                        presenceProvider: () => BuildPresence(host));
+                        presenceProvider: () => BuildPresence(host, broadcastRules));
                     _directoryHost = directoryHost;
                     _activeRoomId = roomId;
                     _activeAdapter = adapter;
@@ -265,7 +267,8 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             }
             var shareCode = _directoryHost.Room?.ShareCode ?? LanWire.FormatShareCode(adapter.Address, _activeRoomId);
             Context.LanSession.SetHosting(new LanRoomSnapshot(host, _activeRoomId, shareCode,
-                adapter.DisplayName, adapter.Address.ToString(), LanWire.GamePort),
+                adapter.DisplayName, adapter.Address.ToString(), LanWire.GamePort)
+                { Rules = broadcastRules },
                 closeRequest: () => StopLanHostBroadcast(null));
             StartLifecyclePolling();
             Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}.");
@@ -294,9 +297,10 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         }
     }
 
-    private LanRoomPresence BuildPresence(HostSettings initial)
+    private LanRoomPresence BuildPresence(HostSettings initial, ServerSettingsProfile initialRules)
     {
         var settings = Context.LanSession.Current?.Settings ?? initial;
+        var rules = Context.LanSession.Current?.Rules ?? initialRules;
         var level = Context.RoomRoster.CurrentLevel;
         if (string.IsNullOrWhiteSpace(level))
             level = settings.Level;
@@ -309,7 +313,8 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             ServerRefreshRate.NormalizeHostRefreshRate(settings.TickRate),
             !string.IsNullOrEmpty(settings.ServerPassword),
             Context.RoomRoster.LastUpdateUtc is not null,
-            settings.IsSpectator);
+            settings.IsSpectator,
+            LanRoomRuleCodec.Encode(rules));
     }
 
     private bool StopLanHostBroadcast(string? statusSource, params object?[] args)

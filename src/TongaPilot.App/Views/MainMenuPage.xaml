@@ -224,9 +224,9 @@
                                 </Grid>
 
                                 <StackPanel x:Name="OnlineActionsPanel" Margin="0,16,0,0" Spacing="10">
-                                    <Button x:Name="OnlineCreateButton" Style="{StaticResource TongaTheaterOnlinePrimaryButton}"
-                                            Command="{x:Bind ViewModel.CreateOnlineCommand}"
-                                            AutomationProperties.Name="{x:Bind ViewModel.CreateOnlineTitle, Mode=OneWay}">
+                                    <controls:TheaterActionButton x:Name="OnlineCreateButton" Style="{StaticResource TongaTheaterOnlinePrimaryButton}"
+                                                                  Command="{x:Bind ViewModel.CreateOnlineCommand}"
+                                                                  AutomationProperties.Name="{x:Bind ViewModel.CreateOnlineTitle, Mode=OneWay}">
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="34" />
@@ -251,11 +251,11 @@
                                                 <Path Data="M4,12 H19 M12.5,5.5 L19,12 L12.5,18.5" Stroke="{StaticResource TongaTheaterInkBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                             </Viewbox>
                                         </Grid>
-                                    </Button>
+                                    </controls:TheaterActionButton>
 
-                                    <Button x:Name="OnlineJoinButton" Style="{StaticResource TongaTheaterOnlineSecondaryButton}"
-                                            Command="{x:Bind ViewModel.JoinOnlineCommand}"
-                                            AutomationProperties.Name="{x:Bind ViewModel.JoinOnlineTitle, Mode=OneWay}">
+                                    <controls:TheaterActionButton x:Name="OnlineJoinButton" Style="{StaticResource TongaTheaterOnlineSecondaryButton}"
+                                                                  Command="{x:Bind ViewModel.JoinOnlineCommand}"
+                                                                  AutomationProperties.Name="{x:Bind ViewModel.JoinOnlineTitle, Mode=OneWay}">
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="34" />
@@ -280,7 +280,7 @@
                                                 <Path Data="M4,12 H19 M12.5,5.5 L19,12 L12.5,18.5" Stroke="{StaticResource TongaTheaterOnlineAccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                             </Viewbox>
                                         </Grid>
-                                    </Button>
+                                    </controls:TheaterActionButton>
                                 </StackPanel>
 
                                 <StackPanel x:Name="OnlineProfileBlock" Margin="0,20,0,0">
@@ -425,9 +425,9 @@
                                 </Grid>
 
                                 <StackPanel x:Name="LanActionsPanel" Margin="0,16,0,0" Spacing="10">
-                                    <Button x:Name="LanCreateButton" Style="{StaticResource TongaTheaterLanPrimaryButton}"
-                                            Command="{x:Bind ViewModel.CreateLanCommand}"
-                                            AutomationProperties.Name="{x:Bind ViewModel.CreateLanTitle, Mode=OneWay}">
+                                    <controls:TheaterActionButton x:Name="LanCreateButton" Style="{StaticResource TongaTheaterLanPrimaryButton}"
+                                                                  Command="{x:Bind ViewModel.CreateLanCommand}"
+                                                                  AutomationProperties.Name="{x:Bind ViewModel.CreateLanTitle, Mode=OneWay}">
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="34" />
@@ -453,11 +453,11 @@
                                                 <Path Data="M4,12 H19 M12.5,5.5 L19,12 L12.5,18.5" Stroke="{StaticResource TongaTheaterInkBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                             </Viewbox>
                                         </Grid>
-                                    </Button>
+                                    </controls:TheaterActionButton>
 
-                                    <Button x:Name="LanBrowseButton" Style="{StaticResource TongaTheaterLanSecondaryButton}"
-                                            Command="{x:Bind ViewModel.BrowseLanCommand}"
-                                            AutomationProperties.Name="{x:Bind ViewModel.BrowseLanTitle, Mode=OneWay}">
+                                    <controls:TheaterActionButton x:Name="LanBrowseButton" Style="{StaticResource TongaTheaterLanSecondaryButton}"
+                                                                  Command="{x:Bind ViewModel.BrowseLanCommand}"
+                                                                  AutomationProperties.Name="{x:Bind ViewModel.BrowseLanTitle, Mode=OneWay}">
                                         <Grid ColumnSpacing="12">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="34" />
@@ -482,7 +482,7 @@
                                                 <Path Data="M4,12 H19 M12.5,5.5 L19,12 L12.5,18.5" Stroke="{StaticResource TongaTheaterLanAccentBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" />
                                             </Viewbox>
                                         </Grid>
-                                    </Button>
+                                    </controls:TheaterActionButton>
                                 </StackPanel>
 
                                 <StackPanel x:Name="LanProfileBlock" Margin="0,20,0,0">

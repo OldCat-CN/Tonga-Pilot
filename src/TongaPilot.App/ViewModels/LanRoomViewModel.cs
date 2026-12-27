@@ -145,14 +145,16 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
                 await NavigateRequested(PageIds.LanRoom).ConfigureAwait(true);
             if (!Context.IsRconAuthenticated || Context.LanSession.Current is null)
                 return;
+            var sentRules = Context.ServerSettingsProfile.Clone();
             var result = await Context.Runtime.StartHostAsync(host, Context.ServerSettingsProfile, () =>
             {
+                sentRules = Context.ServerSettingsProfile.Clone();
                 LanRuntimeMode.ArmHost(Context.Paths, snapshot.RoomId, snapshot.GamePort, host.ServerName);
                 Context.RoomRoster.Clear();
             }).ConfigureAwait(true);
             if (!Context.IsRconAuthenticated || Context.LanSession.Current is null)
                 return;
-            Context.LanSession.UpdateHosting(host);
+            Context.LanSession.UpdateHosting(host, sentRules);
             _loadedRevision = Context.LanSession.Revision;
             PersistSentLevelMode(host);
             Context.Log.Info($"LAN room next-round command sent: mode={host.Mode}, level={host.Level}.");

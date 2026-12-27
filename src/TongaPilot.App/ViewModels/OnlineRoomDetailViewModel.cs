@@ -1,13 +1,13 @@
+using Microsoft.UI.Xaml.Media;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot.ViewModels;
 
-public sealed record PublicRuleRow(string Label, string Value);
-public sealed record PublicRuleGroup(string Title, IReadOnlyList<PublicRuleRow> Rules);
 public sealed record PublicPlayerRow(string Name);
 
 public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
@@ -24,9 +24,15 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     private string _detailStatusSource = string.Empty;
     private object?[] _detailStatusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _detailStatusSeverity = RuntimeStatusSeverity.Neutral;
-    private IReadOnlyList<PublicRuleGroup> _publicRuleGroups = Array.Empty<PublicRuleGroup>();
+    private RoomRuleColumns _ruleColumns = RoomRuleColumns.Empty;
+    private ImageSource? _mapThumbnail;
+    private string _thumbnailMap = string.Empty;
     private IReadOnlyList<PublicPlayerRow> _team1Players = Array.Empty<PublicPlayerRow>();
     private IReadOnlyList<PublicPlayerRow> _team2Players = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team1LeftPlayers = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team1RightPlayers = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team2LeftPlayers = Array.Empty<PublicPlayerRow>();
+    private IReadOnlyList<PublicPlayerRow> _team2RightPlayers = Array.Empty<PublicPlayerRow>();
     private string _otherPlayersText = string.Empty;
     private int _otherPlayerCount;
 
@@ -36,7 +42,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         JoinPlayerCommand = new AsyncRelayCommand(() => JoinAsync(spectator: false), () => CanJoin, HandleError);
         JoinSpectatorCommand = new AsyncRelayCommand(() => JoinAsync(spectator: true), () => CanJoin, HandleError);
         ExitRoomCommand = new AsyncRelayCommand(ExitAsync, () => CanExit, HandleError);
-        CopyLinkCommand = new AsyncRelayCommand(CopyLinkAsync, () => _server is not null && _server.Id > 0, HandleError);
         Context.JoinedRoom.Changed += OnJoinedChanged;
         Context.LanJoinedRoom.Changed += OnJoinedChanged;
     }
@@ -44,7 +49,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public AsyncRelayCommand JoinPlayerCommand { get; }
     public AsyncRelayCommand JoinSpectatorCommand { get; }
     public AsyncRelayCommand ExitRoomCommand { get; }
-    public AsyncRelayCommand CopyLinkCommand { get; }
 
     public bool HasServer => _server is not null;
     public bool Unavailable => _unavailable;
@@ -60,41 +64,48 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     {
         get
         {
-            var scale = _server?.EffectiveSettings?.Scales;
-            if (scale is not null && scale.TryGetValue("ticket count", out var factor) && double.IsFinite(factor))
-                return $"{Math.Round(factor * 100):0}%";
-            return T("目录未公开");
+            var definition = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey];
+            return PublicRoomSettingsCatalog.TryGetPercent(_server?.EffectiveSettings, definition, out var percent)
+                ? $"{percent}%"
+                : RoomRulePresentation.MissingValue;
         }
     }
     public string RoundTimeText
     {
         get
         {
-            var scale = _server?.EffectiveSettings?.Scales;
-            if (scale is not null && scale.TryGetValue("round time limit", out var factor) && double.IsFinite(factor))
-                return $"{Math.Round(factor):0}%";
-            return T("目录未公开");
+            var definition = ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey];
+            return PublicRoomSettingsCatalog.TryGetPercent(_server?.EffectiveSettings, definition, out var percent)
+                ? $"{percent}%"
+                : RoomRulePresentation.MissingValue;
         }
     }
     public string TickRateText => _server is null ? "—" :
         ServerRefreshRate.GetDisplayHertz(_server.TickRate) is int hz ? $"{hz} Hz" : "—";
-    public string DisablePreRoundText => _server?.EffectiveSettings?.Misc is { } misc &&
-        misc.TryGetValue("preround", out _) ? T("是") : T("目录未公开");
-    public string SpectatorSettingText => T("目录未公开");
+    public string DisablePreRoundText =>
+        _server?.EffectiveSettings is { } settings &&
+        settings.TryGetBoolean("misc", "disable pre-round", out var disabled)
+            ? T(disabled ? "是" : "否")
+            : RoomRulePresentation.MissingValue;
     public string ProxyText => _server is null ? "—" : _server.IsProxied ? T("是") : T("否");
     public string RegionText => _server is null ? "—" :
         ServerRegionCatalog.DisplayName(ServerRegionCatalog.ServerLocation(_server)) is { Length: > 0 } name ? name : "—";
     public string PublicRulesHeader => T("服务器规则");
-    public string PublicRulesHint => T("规则与玩家来自公共目录");
+    public string PublicRulesHint => T("规则与玩家来自公共目录；—— 表示目录未提供");
     public string PlayersHeader => T("玩家名单");
     public string PlayersSummary => _server is null ? string.Empty :
         F("在线 {0} 人 · 名单 {1} 人", _server.CurrentPlayers,
             _team1Players.Count + _team2Players.Count + _otherPlayerCount);
     public string Team1Title => MapFactions.FactionName(_server?.MapName, 1);
     public string Team2Title => MapFactions.FactionName(_server?.MapName, 2);
-    public IReadOnlyList<PublicRuleGroup> PublicRuleGroups => _publicRuleGroups;
+    public IReadOnlyList<RoomRuleGroup> LeftRuleGroups => _ruleColumns.Left;
+    public IReadOnlyList<RoomRuleGroup> RightRuleGroups => _ruleColumns.Right;
     public IReadOnlyList<PublicPlayerRow> Team1Players => _team1Players;
     public IReadOnlyList<PublicPlayerRow> Team2Players => _team2Players;
+    public IReadOnlyList<PublicPlayerRow> Team1LeftPlayers => _team1LeftPlayers;
+    public IReadOnlyList<PublicPlayerRow> Team1RightPlayers => _team1RightPlayers;
+    public IReadOnlyList<PublicPlayerRow> Team2LeftPlayers => _team2LeftPlayers;
+    public IReadOnlyList<PublicPlayerRow> Team2RightPlayers => _team2RightPlayers;
     public string OtherPlayersText => _otherPlayersText;
     public bool HasOtherPlayers => !string.IsNullOrEmpty(_otherPlayersText);
     public bool HasPlayerList => _team1Players.Count > 0 || _team2Players.Count > 0 || !string.IsNullOrEmpty(_otherPlayersText);
@@ -108,10 +119,25 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public string RoundTimeLabel => T("回合时间");
     public string TickRateLabel => T("刷新率");
     public string DisablePreRoundLabel => T("禁用准备阶段");
-    public string SpectatorLabel => T("主持者观战");
     public string ProxyLabel => T("使用代理");
     public string RegionLabel => T("地区");
-    public string CopyLinkLabel => T("复制链接");
+    public string MapPreviewName => _server is null || string.IsNullOrWhiteSpace(_server.MapName)
+        ? "—"
+        : MapCatalog.DisplayName(_server.MapName);
+    public string MapPreviewCode => _server is null ? string.Empty : MapCatalog.LastSegment(_server.MapName);
+    public ImageSource? MapThumbnail
+    {
+        get => _mapThumbnail;
+        private set
+        {
+            if (ReferenceEquals(_mapThumbnail, value))
+                return;
+            _mapThumbnail = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasMapThumbnail));
+        }
+    }
+    public bool HasMapThumbnail => _mapThumbnail is not null;
     public string JoinLabel => T("参战");
     public string SpectateLabel => T("观战");
     public string ExitLabel => T("退出房间");
@@ -193,6 +219,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         base.OnActivated();
         _active = true;
         LoadFromContext();
+        _ = UpdateMapThumbnailAsync(_server?.MapName);
         StartRefreshLoop();
         await RefreshDetailAsync().ConfigureAwait(true);
     }
@@ -222,6 +249,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
             _shownRoomId = 0;
             _unavailable = false;
             RebuildDisplays();
+            _ = UpdateMapThumbnailAsync(null);
             RaiseAllPropertiesChanged();
             RaiseCommandStates();
             return;
@@ -233,6 +261,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
             _server = current;
             _detailStatusSource = string.Empty;
             RebuildDisplays();
+            _ = UpdateMapThumbnailAsync(current.MapName);
             RaiseAllPropertiesChanged();
             RaiseCommandStates();
         }
@@ -267,6 +296,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
                 Context.OnlineDetail.Select(detail);
                 Context.JoinedRoom.RefreshDirectoryInfo(detail);
                 RebuildDisplays();
+                _ = UpdateMapThumbnailAsync(detail.MapName);
                 SetDetailStatus(string.Empty);
             }
             RaiseAllPropertiesChanged();
@@ -294,33 +324,18 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
 
     private void RebuildDisplays()
     {
-        var groups = new List<PublicRuleGroup>();
         var server = _server;
         var settings = server?.EffectiveSettings;
-        foreach (var groupInfo in ServerSettingsCatalog.Groups)
-        {
-            var rows = new List<PublicRuleRow>();
-            foreach (var definition in PublicRoomSettingsCatalog.InGroup(groupInfo.Group))
-            {
-                string value;
-                if (definition.Kind == PublicRoomRuleKind.Boolean)
-                    value = PublicRoomSettingsCatalog.TryGetBoolean(settings, definition, out var boolValue)
-                        ? (boolValue ? T("启用") : T("关闭"))
-                        : T("目录未公开");
-                else
-                    value = PublicRoomSettingsCatalog.TryGetPercent(settings, definition, out var percent)
-                        ? $"{percent}%"
-                        : T("目录未公开");
-                rows.Add(new PublicRuleRow(LauncherLocalization.T(definition.Label), value));
-            }
-            groups.Add(new PublicRuleGroup(LauncherLocalization.T(groupInfo.Label), rows));
-        }
-        _publicRuleGroups = groups;
+        _ruleColumns = RoomRulePresentation.ForPublicSettings(settings);
         var players = server?.EffectivePlayerList;
         if (players is null)
         {
             _team1Players = Array.Empty<PublicPlayerRow>();
             _team2Players = Array.Empty<PublicPlayerRow>();
+            _team1LeftPlayers = Array.Empty<PublicPlayerRow>();
+            _team1RightPlayers = Array.Empty<PublicPlayerRow>();
+            _team2LeftPlayers = Array.Empty<PublicPlayerRow>();
+            _team2RightPlayers = Array.Empty<PublicPlayerRow>();
             _otherPlayersText = string.Empty;
             _otherPlayerCount = 0;
         }
@@ -330,16 +345,59 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
                 .Select(player => new PublicPlayerRow(player.Name)).ToList();
             _team2Players = players.Where(player => player.Team == 2)
                 .Select(player => new PublicPlayerRow(player.Name)).ToList();
+            (_team1LeftPlayers, _team1RightPlayers) = SplitTeamColumns(_team1Players);
+            (_team2LeftPlayers, _team2RightPlayers) = SplitTeamColumns(_team2Players);
             var others = players.Where(player => player.Team != 1 && player.Team != 2)
                 .Select(player => player.Name).ToList();
             _otherPlayerCount = others.Count;
             _otherPlayersText = others.Count == 0 ? string.Empty : F("未分队或旁观 {0} 人，{1}", others.Count, string.Join("、", others));
         }
-        OnPropertyChanged(nameof(PublicRuleGroups));
+        OnPropertyChanged(nameof(LeftRuleGroups));
+        OnPropertyChanged(nameof(RightRuleGroups));
         OnPropertyChanged(nameof(Team1Players));
         OnPropertyChanged(nameof(Team2Players));
+        OnPropertyChanged(nameof(Team1LeftPlayers));
+        OnPropertyChanged(nameof(Team1RightPlayers));
+        OnPropertyChanged(nameof(Team2LeftPlayers));
+        OnPropertyChanged(nameof(Team2RightPlayers));
         OnPropertyChanged(nameof(OtherPlayersText));
         OnPropertyChanged(nameof(HasOtherPlayers));
+        OnPropertyChanged(nameof(HasPlayerList));
+        OnPropertyChanged(nameof(MapPreviewName));
+        OnPropertyChanged(nameof(MapPreviewCode));
+    }
+
+    private static (IReadOnlyList<PublicPlayerRow> Left, IReadOnlyList<PublicPlayerRow> Right)
+        SplitTeamColumns(IReadOnlyList<PublicPlayerRow> players)
+    {
+        var split = (players.Count + 1) / 2;
+        return (players.Take(split).ToArray(), players.Skip(split).ToArray());
+    }
+
+    private async Task UpdateMapThumbnailAsync(string? mapName)
+    {
+        var path = mapName ?? string.Empty;
+        if (string.Equals(_thumbnailMap, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        _thumbnailMap = path;
+        MapThumbnail = null;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        ImageSource? image = null;
+        try
+        {
+            image = await MapImageCache.GetAsync(path, 320).ConfigureAwait(true);
+        }
+        catch
+        {
+        }
+
+        if (!string.Equals(_thumbnailMap, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (image is null)
+            _thumbnailMap = string.Empty;
+        MapThumbnail = image;
     }
 
     private async Task JoinAsync(bool spectator)
@@ -389,21 +447,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         await RefreshDetailAsync().ConfigureAwait(true);
     }
 
-    private async Task CopyLinkAsync()
-    {
-        if (_server is null || _server.Id <= 0)
-            return;
-        try
-        {
-            await Context.Dialogs.CopyTextAsync(TongaUri.Format(_server.Id)).ConfigureAwait(true);
-            Context.Log.Info($"Copied the tonga:// link for room #{_server.Id}.");
-        }
-        catch (Exception ex)
-        {
-            Context.Log.Warn("Could not copy room link: " + ex.Message);
-        }
-    }
-
     private void OnJoinedChanged(object? sender, EventArgs e)
     {
         OnPropertyChanged(nameof(IsJoinedCurrent));
@@ -423,7 +466,6 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         JoinPlayerCommand.RaiseCanExecuteChanged();
         JoinSpectatorCommand.RaiseCanExecuteChanged();
         ExitRoomCommand.RaiseCanExecuteChanged();
-        CopyLinkCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanJoin));
         OnPropertyChanged(nameof(CanExit));
     }
@@ -490,9 +532,10 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(RoundTimeText));
         OnPropertyChanged(nameof(TickRateText));
         OnPropertyChanged(nameof(DisablePreRoundText));
-        OnPropertyChanged(nameof(SpectatorSettingText));
         OnPropertyChanged(nameof(ProxyText));
         OnPropertyChanged(nameof(RegionText));
+        OnPropertyChanged(nameof(MapPreviewName));
+        OnPropertyChanged(nameof(MapPreviewCode));
         OnPropertyChanged(nameof(PlayersSummary));
         OnPropertyChanged(nameof(Team1Title));
         OnPropertyChanged(nameof(Team2Title));

@@ -11,9 +11,13 @@ internal static partial class Program
 {
     private sealed class FakeDialogs : IUserDialogService
     {
+        public sealed record ConfirmRequest(string Title, string Message, string ConfirmText, string CancelText, bool Dangerous);
+
         public bool ConfirmResult { get; set; } = true;
         public int ChoiceResult { get; set; } = 0;
         public string? PromptResult { get; set; } = string.Empty;
+        public List<ConfirmRequest> ConfirmCalls { get; } = new();
+        public List<string> ProgressCalls { get; } = new();
         public List<string> Messages { get; } = new();
         public List<string> OpenedUrls { get; } = new();
         public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
@@ -21,8 +25,11 @@ internal static partial class Program
             Messages.Add(title + ": " + message);
             return Task.CompletedTask;
         }
-        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous = false) =>
-            Task.FromResult(ConfirmResult);
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous = false)
+        {
+            ConfirmCalls.Add(new ConfirmRequest(title, message, confirmText, cancelText, dangerous));
+            return Task.FromResult(ConfirmResult);
+        }
         public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options) =>
             Task.FromResult(ChoiceResult);
         public Task<string?> PromptAsync(string title, string message, string? placeholder = null, bool password = false, string initialValue = "") =>
@@ -37,7 +44,11 @@ internal static partial class Program
             return Task.CompletedTask;
         }
         public Task OpenPathAsync(string path) => Task.CompletedTask;
-        public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) => work();
+        public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work)
+        {
+            ProgressCalls.Add(title);
+            return work();
+        }
     }
 
     private sealed class TempApplication : IAsyncDisposable
@@ -313,9 +324,24 @@ internal static partial class Program
     private static async Task ApplicationLanCloseCleanup()
     {
         var session = new LanRoomSession();
+        var hud = ServerSettingsCatalog.ByKey["GameSettings.EnableHUD"];
+        var carriedRules = ServerSettingsProfile.CreateDefault();
+        carriedRules.SetBoolean(hud, false);
         var snapshot = new LanRoomSnapshot(new HostSettings { ServerName = "lan", Level = "Levels/MP/MP_Arras/MP_Arras" },
-            "abcdef123456", "LL1/203.0.113.9/abcdef123456", "NIC", "203.0.113.9", 25200);
+            "abcdef123456", "LL1/203.0.113.9/abcdef123456", "NIC", "203.0.113.9", 25200)
+            { Rules = carriedRules };
         session.SetHosting(snapshot, () => throw new InvalidOperationException("broadcast stop failed"));
+        Check(session.Current?.Rules.GetBoolean(hud) == false &&
+              !ReferenceEquals(session.Current.Rules, carriedRules),
+            "the LAN host session must retain its own sent rule snapshot");
+        carriedRules.SetBoolean(hud, true);
+        Check(session.Current?.Rules.GetBoolean(hud) == false,
+            "mutating the caller rule profile must not change the LAN host snapshot");
+        var updatedRules = ServerSettingsProfile.CreateDefault();
+        updatedRules.SetBoolean(hud, true);
+        session.UpdateHosting(new HostSettings { ServerName = "lan2", Level = "Levels/MP/MP_Arras/MP_Arras" }, updatedRules);
+        Check(session.Current?.Rules.GetBoolean(hud) == true && session.Current.Settings.ServerName == "lan2",
+            "updating a LAN room must replace its broadcast rule snapshot");
         var threw = false;
         try { session.RequestClose(); }
         catch (InvalidOperationException) { threw = true; }
@@ -324,6 +350,69 @@ internal static partial class Program
         session.SetHosting(snapshot, () => true);
         Check(session.RequestClose() && session.Current is null, "a normal LAN close must stop and clear the session");
         await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationReturnToStartClosesGame()
+    {
+        const string title = "返回启动页并关闭游戏？";
+        const string message =
+            "将关闭由本次启动器启动的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
+            "游戏无响应时会被强制结束；当前房间和房主控制也会结束。\n\n" +
+            "不会结束 Steam 或 EAAC 服务。";
+        const string failure = "无法关闭 Battlefield V。启动器将保持在当前页面，请手动退出游戏后重试。";
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+
+            var cancelledDialogs = new FakeDialogs { ConfirmResult = false };
+            var shutdownCalls = 0;
+            var cancelled = await ReturnToStartFlow.ConfirmAndCloseTrackedGameAsync(
+                cancelledDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.ClosedGracefully));
+                });
+            Check(!cancelled && shutdownCalls == 0 && cancelledDialogs.ProgressCalls.Count == 0,
+                "cancelling the return-to-start confirmation must not close the game or show progress");
+            Check(cancelledDialogs.ConfirmCalls.Count == 1 &&
+                  cancelledDialogs.ConfirmCalls[0] == new FakeDialogs.ConfirmRequest(
+                      title, message, "关闭游戏并返回", "取消", true),
+                "return-to-start must use the dangerous close-game confirmation copy");
+
+            var successDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            var closed = await ReturnToStartFlow.ConfirmAndCloseTrackedGameAsync(
+                successDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.Terminated));
+                });
+            Check(closed && shutdownCalls == 1 &&
+                  successDialogs.ProgressCalls.SequenceEqual(new[] { "正在关闭游戏…" }) &&
+                  successDialogs.Messages.Count == 0,
+                "a confirmed return-to-start must close the tracked game behind the progress dialog");
+
+            var failedDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            var failed = await ReturnToStartFlow.ConfirmAndCloseTrackedGameAsync(
+                failedDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.Failed, "denied"));
+                });
+            Check(!failed && shutdownCalls == 1 &&
+                  failedDialogs.ProgressCalls.SequenceEqual(new[] { "正在关闭游戏…" }) &&
+                  failedDialogs.Messages.SequenceEqual(new[] { "无法关闭游戏: " + failure }),
+                "a failed game close must stay on the current page and show the actionable warning");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
     }
 
     private static async Task ApplicationBotInstallActionLabel()
@@ -378,16 +467,26 @@ internal static partial class Program
                 "the language-switch test needs a cached manifest");
 
             using var update = new LauncherUpdateService(app.Context);
-            Check(update.NotesText == "中文说明" && update.FallbackNotice.Length == 0,
+            Check(update.NotesDocument.PlainText == "中文说明" && update.HasNotes &&
+                  update.FallbackNotice.Length == 0,
                 "cached release notes should start in the current Chinese UI language");
 
             app.Context.SetLanguage(LauncherLocalization.English);
-            Check(update.NotesText == "English notes" && update.FallbackNotice.Length == 0,
+            Check(update.NotesDocument.PlainText == "English notes" && update.FallbackNotice.Length == 0,
                 "switching to English should re-select cached localized notes without refetching");
 
             app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
-            Check(update.NotesText == "中文说明",
+            Check(update.NotesDocument.PlainText == "中文说明",
                 "switching back to Chinese should restore the cached Chinese notes");
+
+            await update.OpenNotesLinkAsync("javascript:alert(1)");
+            await update.OpenNotesLinkAsync("/relative/path");
+            Check(app.Dialogs.OpenedUrls.Count == 0,
+                "release-note links must reject non-HTTP and relative destinations");
+            await update.OpenNotesLinkAsync("https://example.com/release-notes?a=1");
+            Check(app.Dialogs.OpenedUrls.Count == 1 &&
+                  app.Dialogs.OpenedUrls[0] == "https://example.com/release-notes?a=1",
+                "a validated release-note link should open through the dialog service");
         }
         finally
         {

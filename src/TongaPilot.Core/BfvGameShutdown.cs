@@ -42,11 +42,12 @@ public interface IBfvShutdownProcess
 }
 
 /// <summary>
-/// Closes one launcher-tracked Battlefield V process before the launcher exits.
-/// Only the supplied process is eligible; this helper never enumerates or
-/// terminates Steam, EA, EAAC, or unrelated processes. A normal window close
-/// is attempted first, then the already confirmed BFV process is terminated
-/// if it has not exited before the short grace period ends.
+/// Closes one launcher-tracked Battlefield V process after the user explicitly
+/// confirms returning to the launch page or exiting the launcher. Only the
+/// supplied process is eligible; this helper never enumerates or terminates
+/// Steam, EA, EAAC, or unrelated processes. A normal window close is attempted
+/// first, then the already confirmed BFV process is terminated if it has not
+/// exited before the short grace period ends.
 /// </summary>
 public static class BfvGameShutdown
 {

@@ -6,6 +6,12 @@ param(
 
     [switch]$NoBuild,
 
+    [ValidateSet('Core', 'Full')]
+    [string]$Profile = 'Core',
+
+    [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode')]
+    [string[]]$Detail = @(),
+
     [ValidateRange(5, 300)]
     [int]$TimeoutSeconds = 30,
 
@@ -22,7 +28,7 @@ if (-not $NoBuild) {
 }
 
 foreach ($config in $Configuration) {
-    Invoke-TongaPilotUiSmoke -Root $root -Configuration $config -TimeoutSeconds $TimeoutSeconds
+    Invoke-TongaPilotUiSmoke -Root $root -Configuration $config -Profile $Profile -Detail $Detail -TimeoutSeconds $TimeoutSeconds
 }
 
 Write-TongaPilotStep 'UI smoke tests complete'

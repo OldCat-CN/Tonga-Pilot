@@ -79,7 +79,7 @@
             <!-- Bottom HUD status line: game / control / version / GitHub on the
                  left, Help and the single global language selector on the right. -->
             <Border x:Name="StatusFooter" Grid.Row="2" Background="Transparent" BorderBrush="#5200CEE8" BorderThickness="0,1,0,0"
-                    Padding="28,2,28,2" Margin="0,-6,0,6">
+                    Padding="28,2,28,2" Margin="0,0,0,6">
                 <Grid ColumnSpacing="10">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />

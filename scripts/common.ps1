@@ -467,6 +467,10 @@ function Invoke-TongaPilotUiSmokeFile {
         [Parameter(Mandatory = $true)]
         [string]$Executable,
         [string]$Label = '',
+        [ValidateSet('Core', 'Full')]
+        [string]$Profile = 'Core',
+        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode')]
+        [string[]]$Detail = @(),
         [int]$TimeoutSeconds = 30
     )
 
@@ -478,10 +482,24 @@ function Invoke-TongaPilotUiSmokeFile {
     if (-not [string]::IsNullOrWhiteSpace($Label)) {
         $prefix = "${Label}: "
     }
-    Write-TongaPilotStep "${prefix}UI smoke test"
+    $suite = $Profile.ToLowerInvariant()
+    $arguments = @('--ui-smoke-test', "--ui-smoke-profile=$suite")
+    if ($Detail.Count -gt 0) {
+        $detailText = ($Detail | ForEach-Object { $_.ToLowerInvariant() } | Select-Object -Unique) -join ','
+        $arguments += "--ui-smoke-detail=$detailText"
+        $suite = "$suite+$detailText"
+    }
+    Write-TongaPilotStep "${prefix}UI smoke test ($suite)"
 
-    Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments @('--ui-smoke-test') -TimeoutSeconds $TimeoutSeconds
-    Write-TongaPilotSuccess "${prefix}UI smoke test passed"
+    $watch = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        Invoke-TongaPilotUiSmokeCase -Executable $Executable -Arguments $arguments -TimeoutSeconds $TimeoutSeconds
+    }
+    finally {
+        $watch.Stop()
+        Write-Host ("  UI smoke elapsed: {0:N2} s" -f $watch.Elapsed.TotalSeconds)
+    }
+    Write-TongaPilotSuccess "${prefix}UI smoke test passed ($suite)"
 }
 
 function Invoke-TongaPilotUiSmoke {
@@ -491,11 +509,16 @@ function Invoke-TongaPilotUiSmoke {
         [string]$Root,
         [Parameter(Mandatory = $true)]
         [string]$Configuration,
+        [ValidateSet('Core', 'Full')]
+        [string]$Profile = 'Core',
+        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode')]
+        [string[]]$Detail = @(),
         [int]$TimeoutSeconds = 30
     )
 
     $launcherExe = Join-Path $Root "src\TongaPilot.App\bin\$Configuration\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe"
-    Invoke-TongaPilotUiSmokeFile -Executable $launcherExe -Label "Build output $Configuration" -TimeoutSeconds $TimeoutSeconds
+    Invoke-TongaPilotUiSmokeFile -Executable $launcherExe -Label "Build output $Configuration" `
+        -Profile $Profile -Detail $Detail -TimeoutSeconds $TimeoutSeconds
 }
 
 function Get-TongaPilotPublishTargets {

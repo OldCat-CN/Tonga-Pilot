@@ -585,6 +585,7 @@ public sealed partial class MainWindow : Window
                 notesCodeBackground is not SolidColorBrush)
                 throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
             if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
+                StatusFooter.Margin.Top != 0 ||
                 StatusFooter.Margin.Bottom < 6 ||
                 HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
                 LanguageCombo is not TongaPilot.Controls.HudComboBox ||
@@ -595,6 +596,12 @@ public sealed partial class MainWindow : Window
                 !ReferenceEquals(CmdBack.Style, topBarStyle) ||
                 ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
                 throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+            var footerTop = StatusFooter.TransformToVisual(Root)
+                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+            var pageHostBottom = PageHost.TransformToVisual(Root)
+                .TransformPoint(new Windows.Foundation.Point(0, PageHost.ActualHeight)).Y;
+            if (footerTop < pageHostBottom - 0.5)
+                throw new InvalidOperationException("The HUD status footer overlaps the PageHost viewport.");
             if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
                 throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
 

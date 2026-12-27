@@ -18,9 +18,13 @@
                 <ColumnDefinition Width="50*" MinWidth="420" />
                 <ColumnDefinition Width="50*" MinWidth="380" />
             </Grid.ColumnDefinitions>
-            <StackPanel Spacing="12">
+            <Grid RowSpacing="16">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
                 <ContentControl x:Name="ParametersHost" HorizontalContentAlignment="Stretch" />
-                <controls:HudFrame Style="{StaticResource TongaCard}" Padding="18,14,18,14" Margin="0">
+                <controls:HudFrame Grid.Row="1" Style="{StaticResource TongaCard}" Padding="18,14,18,14" Margin="0">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <StackPanel Spacing="10">
                             <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
@@ -59,7 +63,7 @@
                         </StackPanel>
                     </ScrollViewer>
                 </controls:HudFrame>
-            </StackPanel>
+            </Grid>
             <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}" Padding="14,12,14,12" Margin="0">
                 <ContentControl x:Name="RulesHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
             </controls:HudFrame>

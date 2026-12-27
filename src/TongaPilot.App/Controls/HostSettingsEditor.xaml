@@ -16,12 +16,16 @@
         </Grid.RowDefinitions>
 
         <TextBlock Text="{x:Bind ViewModel.ServerNameLabel, Mode=OneWay}"
+                   Visibility="{x:Bind ShowIdentityOptions, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
-        <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ServerName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+        <TextBox Grid.Column="1" Text="{x:Bind ViewModel.ServerName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                 Visibility="{x:Bind ShowIdentityOptions, Converter={StaticResource BoolToVisibility}}" />
 
         <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.PasswordLabel, Mode=OneWay}"
+                   Visibility="{x:Bind ShowIdentityOptions, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
-        <PasswordBox Grid.Row="1" Grid.Column="1" Password="{x:Bind ViewModel.ServerPassword, Mode=TwoWay}" />
+        <PasswordBox Grid.Row="1" Grid.Column="1" Password="{x:Bind ViewModel.ServerPassword, Mode=TwoWay}"
+                     Visibility="{x:Bind ShowIdentityOptions, Converter={StaticResource BoolToVisibility}}" />
 
         <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.RefreshRateLabel, Mode=OneWay}"
                    Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}"

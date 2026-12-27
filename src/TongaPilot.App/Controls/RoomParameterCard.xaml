@@ -2,7 +2,7 @@
     x:Class="TongaPilot.Controls.RoomParameterCard"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <controls:HudFrame xmlns:controls="using:TongaPilot.Controls" Style="{StaticResource TongaCard}" Padding="20,16,20,16"
+    <controls:HudFrame xmlns:controls="using:TongaPilot.Controls" Style="{StaticResource TongaCard}" Margin="0" Padding="20,16,20,16"
                        HorizontalAlignment="Stretch">
         <StackPanel Spacing="10">
             <Grid ColumnSpacing="10">

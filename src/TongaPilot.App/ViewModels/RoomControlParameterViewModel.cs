@@ -36,6 +36,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
         _draftHost = draftHost;
         _context.RoomSession.Changed += OnSessionChanged;
         _context.LanSession.Changed += OnSessionChanged;
+        _context.MapRotation.Changed += OnRotationChanged;
         _context.RoomRoster.Changed += OnRosterChanged;
         if (_draftHost is not null)
             _draftHost.Invalidated += OnDraftChanged;
@@ -76,12 +77,29 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
 
     public void Refresh()
     {
+        var activeHost = _online
+            ? _context.RoomSession.Current?.HostSettings
+            : _context.LanSession.Current?.Settings;
         var host = _draftHost?.Read(out _);
         if (host is null)
+            host = activeHost;
+        if (_draftHost is not null && activeHost is null)
         {
-            host = _online
-                ? _context.RoomSession.Current?.HostSettings
-                : _context.LanSession.Current?.Settings;
+            var queued = _context.MapRotation.Queue.FirstOrDefault();
+            host = host is null ? null : new HostSettings
+            {
+                ServerName = host.ServerName,
+                ServerPassword = host.ServerPassword,
+                Level = queued?.Level ?? string.Empty,
+                Mode = queued?.Mode ?? string.Empty,
+                MaxPlayers = queued is null ? 64 : HostSettings.DefaultMaxPlayersForMode(queued.Mode),
+                TicketCountScale = host.TicketCountScale,
+                RoundTimeLimit = host.RoundTimeLimit,
+                TickRate = host.TickRate,
+                DisablePreRound = host.DisablePreRound,
+                IsSpectator = host.IsSpectator,
+                UseProxy = host.UseProxy
+            };
         }
         if (host is null)
         {
@@ -100,10 +118,15 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
             return;
         }
 
+        var hasActiveRoom = activeHost is not null;
         _hasRoom = true;
         _roomName = string.IsNullOrWhiteSpace(host.ServerName) ? "—" : host.ServerName;
-        var level = _context.RoomRoster.CurrentLevel ?? host.Level;
-        var mode = _context.RoomRoster.CurrentMode ?? host.Mode;
+        var level = _draftHost is not null && !hasActiveRoom
+            ? host.Level
+            : _context.RoomRoster.CurrentLevel ?? host.Level;
+        var mode = _draftHost is not null && !hasActiveRoom
+            ? host.Mode
+            : _context.RoomRoster.CurrentMode ?? host.Mode;
         _mapPreviewName = string.IsNullOrWhiteSpace(level) ? T("房间未广播") : MapCatalog.DisplayName(level);
         _mapPreviewCode = string.IsNullOrWhiteSpace(level) ? string.Empty : MapCatalog.LastSegment(level);
         _modeText = string.IsNullOrWhiteSpace(mode)
@@ -151,6 +174,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
     }
 
     private void OnSessionChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
+    private void OnRotationChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
     private void OnRosterChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
     private void OnDraftChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
 
@@ -160,6 +184,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
     {
         _context.RoomSession.Changed -= OnSessionChanged;
         _context.LanSession.Changed -= OnSessionChanged;
+        _context.MapRotation.Changed -= OnRotationChanged;
         _context.RoomRoster.Changed -= OnRosterChanged;
         if (_draftHost is not null)
             _draftHost.Invalidated -= OnDraftChanged;

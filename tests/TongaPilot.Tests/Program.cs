@@ -880,14 +880,11 @@ internal static partial class Program
                       "缩略图、地图名和模式先按房间目标显示；运行时确认后标记为当前地图。") ==
                   "The thumbnail, map name and mode follow the room target first; they are marked as the current map after runtime confirmation.",
                 "room map preview loading-state text was not translated");
-            Check(LauncherLocalization.T("轮换路径") == "Rotation Path" &&
-                  LauncherLocalization.T("队列耗尽 / 为空时回环到当前地图") ==
-                  "The cycle returns to the current map when the queue is empty or exhausted" &&
-                  LauncherLocalization.T("下一个空位") == "Next empty slot" &&
+            Check(LauncherLocalization.T("下一个空位") == "Next empty slot" &&
                   LauncherLocalization.F("已排 {0} 张 · 可继续添加", 2) == "Queued: 2 · Add more" &&
                   LauncherLocalization.F("{0} 张地图", 2) == "2 map(s)" &&
                   LauncherLocalization.T("重复当前地图") == "Repeat Current Map",
-                "rotation path and empty-slot text was not translated");
+                "rotation summary and empty-slot text was not translated");
             Check(LauncherLocalization.F("首次发现 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
                   "First seen 09:08:07" &&
                   LauncherLocalization.T("首次延迟") == "First Ping",

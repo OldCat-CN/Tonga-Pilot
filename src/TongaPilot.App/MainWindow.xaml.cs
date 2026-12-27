@@ -998,8 +998,15 @@ public sealed partial class MainWindow : Window
                     if (featureView is not RotationPage rotationPage ||
                         featureRoot.FindName("RotationCardsGrid") is not Grid rotationCardsGrid ||
                         double.IsNaN(rotationCardsGrid.Height) || rotationCardsGrid.Height <= 0 ||
-                        featureRoot.FindName("PathPanel") is not Grid pathPanel ||
-                        featureRoot.FindName("PathNodesHost") is not ItemsControl pathNodesHost ||
+                        featureRoot.FindName("RotationDecoration") is not Grid rotationDecoration ||
+                        rotationDecoration.IsHitTestVisible ||
+                        rotationDecoration.Children.OfType<Viewbox>().SingleOrDefault()?.Child is not Canvas decorationCanvas ||
+                        !decorationCanvas.Children.OfType<TextBlock>().Any(text => text.Text == "ROTATION") ||
+                        featureRoot.FindName("PrimarySlotGrid") is not Grid primarySlotGrid ||
+                        primarySlotGrid.ColumnDefinitions.Count != 3 ||
+                        featureRoot.FindName("EditPrimaryButton") is not Button editPrimaryButton ||
+                        Grid.GetColumn(editPrimaryButton) != 2 ||
+                        editPrimaryButton.VerticalAlignment != VerticalAlignment.Center ||
                         featureRoot.FindName("QueueViewport") is not ScrollViewer queueViewport ||
                         double.IsNaN(queueViewport.Height) || queueViewport.Height <= 0 ||
                         queueViewport.Height >= rotationCardsGrid.Height ||
@@ -1007,21 +1014,18 @@ public sealed partial class MainWindow : Window
                         featureRoot.FindName("QueueItemsHost") is not ItemsControl queueItemsHost ||
                         featureRoot.FindName("EmptySlotsHost") is not ItemsControl emptySlotsHost)
                         throw new InvalidOperationException(
-                            "The rotation page must keep a fixed card height with a bounded, scrollable queue viewport and a rotation path panel.");
+                            "The rotation page must keep a fixed card height, bounded queue viewport, static decoration and a right-aligned primary edit action.");
                     var rotationCards = rotationCardsGrid.Children.OfType<Controls.HudFrame>().ToList();
                     var rotationQueue = rotationPage.ViewModel;
                     if (rotationCards.Count != 2 ||
                         rotationQueue.EmptyQueueSlots.Count + Math.Min(rotationQueue.QueueItems.Count, RotationViewModel.VisibleQueueSlots) !=
                         RotationViewModel.VisibleQueueSlots ||
-                        rotationQueue.PathNodes.Count != 1 + Math.Min(2, rotationQueue.QueueItems.Count) ||
-                        !ReferenceEquals(pathNodesHost.ItemsSource, rotationQueue.PathNodes) ||
                         !ReferenceEquals(queueItemsHost.ItemsSource, rotationQueue.QueueItems) ||
                         !ReferenceEquals(emptySlotsHost.ItemsSource, rotationQueue.EmptyQueueSlots) ||
-                        pathNodesHost.Items.Count != rotationQueue.PathNodes.Count ||
                         queueItemsHost.Items.Count != rotationQueue.QueueItems.Count ||
                         emptySlotsHost.Items.Count != rotationQueue.EmptyQueueSlots.Count)
                         throw new InvalidOperationException(
-                            "The rotation page must fill visible queue slots with non-queue placeholders and mirror the primary/queued maps in its path panel.");
+                            "The rotation page must fill visible queue slots with non-queue placeholders.");
                     if (!await WaitForSmokeConditionAsync(() =>
                             rotationCards.All(card => card.ActualHeight > 0) &&
                             rotationCards.All(card => Math.Abs(card.ActualHeight - rotationCardsGrid.Height) <= 1)))

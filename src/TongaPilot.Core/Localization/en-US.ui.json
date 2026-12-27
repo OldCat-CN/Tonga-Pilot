@@ -101,9 +101,7 @@
   "开局地图": "Starting Map",
   "{0} · {1} 回合 · 下一次“开始下一回合”生效": "{0} · {1} round(s) · applies on the next Start Next Round",
   "{0} · 第 {1} / {2} 回合 · 换边第 {3} / 2 局": "{0} · Round {1} / {2} · Side {3} / 2",
-  "{0} · {1} 回合 · 开房时使用": "{0} · {1} round(s) · used when creating a room",
   "修改后在下一次“开始下一回合”生效，不会立即重载运行中的地图。": "Changes apply on the next Start Next Round; the running map is not reloaded immediately.",
-  "开房时使用；不能删除，也不能为空。": "Used when creating a room; it cannot be removed or left empty.",
   "编辑中": "Editing",
   "待应用修改": "Pending Changes",
   "运行中": "Active",
@@ -140,12 +138,9 @@
   "队列为空 · 当前地图将循环": "Queue empty · Current map repeats",
   "已排 {0} 张 · 向下滚动查看全部": "Queued: {0} · Scroll to view all",
   "已排 {0} 张 · 可继续添加": "Queued: {0} · Add more",
-  "轮换路径": "Rotation Path",
-  "队列耗尽 / 为空时回环到当前地图": "The cycle returns to the current map when the queue is empty or exhausted",
   "当前周期": "Current Cycle",
   "后续队列": "Follow-up Queue",
   "队尾行为": "Queue End Behavior",
   "重复当前地图": "Repeat Current Map",
-  "{0} 张地图": "{0} map(s)",
-  "另有 {0} 项": "{0} more"
+  "{0} 张地图": "{0} map(s)"
 }

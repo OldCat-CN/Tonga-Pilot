@@ -23,8 +23,9 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
+                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
-                            <StackPanel Spacing="10">
+                            <StackPanel Grid.Row="0" Spacing="10">
                                 <TextBlock Text="{x:Bind ViewModel.AddQueueTitle, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
                                            Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
                                 <Border Padding="10,5"
@@ -96,122 +97,139 @@
                                 </Grid>
                             </StackPanel>
 
-                            <Grid x:Name="PathPanel" Grid.Row="1" Margin="0,10,0,0">
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="*" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <Grid ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{x:Bind ViewModel.PathTitle, Mode=OneWay}" FontSize="14" FontWeight="SemiBold"
-                                               VerticalAlignment="Center" />
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind ViewModel.PathOverflowText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                   Foreground="{StaticResource TongaWarningBrush}"
-                                                   Visibility="{x:Bind ViewModel.HasPathOverflow, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                        <TextBlock Text="// CYCLE PREVIEW" Style="{StaticResource TongaTechLabel}" FontSize="10.5" />
+                            <Grid x:Name="RotationDecoration" Grid.Row="1" Margin="0,8,0,0" MinHeight="160"
+                                  IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Viewbox HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Stretch="Uniform">
+                                    <Canvas Width="652" Height="260">
+                                        <TextBlock Canvas.Left="-4" Canvas.Top="130" Text="ROTATION"
+                                                   FontFamily="{StaticResource TongaDisplayFontFamily}"
+                                                   FontSize="108" FontWeight="Bold"
+                                                   Foreground="{StaticResource TongaAccentBrush}" Opacity="0.055" />
+
+                                        <Ellipse Canvas.Left="374" Canvas.Top="8" Width="232" Height="232"
+                                                 Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1"
+                                                 Opacity="0.10" />
+                                        <Ellipse Canvas.Left="394" Canvas.Top="28" Width="192" Height="192"
+                                                 Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1.15"
+                                                 Opacity="0.34" />
+                                        <Ellipse Canvas.Left="412" Canvas.Top="46" Width="156" Height="156"
+                                                 Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1"
+                                                 StrokeDashArray="2,7" Opacity="0.22" />
+                                        <Path Data="M 540.9 42.6 A 96 96 0 0 1 579 160"
+                                              Stroke="{StaticResource TongaAccentHoverBrush}" StrokeThickness="2.2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.72" />
+                                        <Path Data="M 535.1 208.8 A 96 96 0 0 1 486.7 219.9"
+                                              Stroke="{StaticResource TongaSuccessBrush}" StrokeThickness="1.8"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" Opacity="0.55" />
+
+                                        <Ellipse Canvas.Left="344" Canvas.Top="82" Width="292" Height="84"
+                                                 Stroke="{StaticResource TongaAccentHoverBrush}" StrokeThickness="1"
+                                                 Opacity="0.23" RenderTransformOrigin="0.5,0.5">
+                                            <Ellipse.RenderTransform>
+                                                <RotateTransform Angle="-22" />
+                                            </Ellipse.RenderTransform>
+                                        </Ellipse>
+                                        <Ellipse Canvas.Left="344" Canvas.Top="82" Width="292" Height="84"
+                                                 Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1"
+                                                 Opacity="0.13" RenderTransformOrigin="0.5,0.5">
+                                            <Ellipse.RenderTransform>
+                                                <RotateTransform Angle="43" />
+                                            </Ellipse.RenderTransform>
+                                        </Ellipse>
+                                        <Ellipse Canvas.Left="431" Canvas.Top="18" Width="118" Height="212"
+                                                 Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1"
+                                                 Opacity="0.15" RenderTransformOrigin="0.5,0.5">
+                                            <Ellipse.RenderTransform>
+                                                <RotateTransform Angle="21" />
+                                            </Ellipse.RenderTransform>
+                                        </Ellipse>
+
+                                        <Path Data="M 490 78 L 530 101 L 530 147 L 490 170 L 450 147 L 450 101 Z"
+                                              Stroke="#9AF7FF" StrokeThickness="1.1" Opacity="0.38" />
+                                        <Path Data="M 490 78 V 170 M 450 101 L 530 147 M 530 101 L 450 147"
+                                              Stroke="#9AF7FF" StrokeThickness="1" Opacity="0.15" />
+                                        <Path Data="M 490 101 L 510 112.5 L 510 135.5 L 490 147 L 470 135.5 L 470 112.5 Z"
+                                              Fill="#B3061722" Stroke="{StaticResource TongaAccentHoverBrush}"
+                                              StrokeThickness="1.15" Opacity="0.76" />
+                                        <Ellipse Canvas.Left="481" Canvas.Top="115" Width="18" Height="18"
+                                                 Stroke="{StaticResource TongaSuccessBrush}" StrokeThickness="1"
+                                                 Opacity="0.38" />
+                                        <Ellipse Canvas.Left="485.8" Canvas.Top="119.8" Width="8.4" Height="8.4"
+                                                 Fill="{StaticResource TongaSuccessBrush}" Opacity="0.9" />
+
+                                        <Path Data="M 490 12 V 21 M 490 227 V 236 M 378 124 H 387 M 593 124 H 602 M 418 52 L 424 58 M 556 190 L 562 196 M 418 196 L 424 190 M 556 58 L 562 52"
+                                              Stroke="{StaticResource TongaAccentHoverBrush}" StrokeThickness="1" Opacity="0.34" />
+
+                                        <Ellipse Canvas.Left="577" Canvas.Top="88" Width="6.2" Height="6.2"
+                                                 Fill="{StaticResource TongaSuccessBrush}" Opacity="0.8" />
+                                        <Ellipse Canvas.Left="395" Canvas.Top="93" Width="6" Height="6"
+                                                 Fill="{StaticResource TongaSuccessBrush}" Opacity="0.62" />
+                                        <Ellipse Canvas.Left="511" Canvas.Top="223" Width="4.8" Height="4.8"
+                                                 Fill="{StaticResource TongaSuccessBrush}" Opacity="0.55" />
+                                        <Ellipse Canvas.Left="615" Canvas.Top="103" Width="4" Height="4"
+                                                 Fill="{StaticResource TongaAccentBrush}" Opacity="0.62" />
+                                        <Ellipse Canvas.Left="361" Canvas.Top="110" Width="3.6" Height="3.6"
+                                                 Fill="{StaticResource TongaAccentBrush}" Opacity="0.48" />
+
+                                        <Path Data="M 28 30 H 205 M 28 39 H 150 M 28 48 H 108 M 28 222 H 132 M 28 230 H 88"
+                                              Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1" Opacity="0.12" />
+                                        <Path Data="M 612 36 H 638 V 62 M 620 30 H 638 V 48"
+                                              Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1" Opacity="0.22" />
+                                        <Rectangle Canvas.Left="28" Canvas.Top="67" Width="4" Height="4"
+                                                   Fill="{StaticResource TongaAccentBrush}" Opacity="0.24" />
+                                        <Rectangle Canvas.Left="38" Canvas.Top="67" Width="4" Height="4"
+                                                   Fill="{StaticResource TongaAccentBrush}" Opacity="0.24" />
+                                        <Rectangle Canvas.Left="48" Canvas.Top="67" Width="4" Height="4"
+                                                   Fill="{StaticResource TongaAccentBrush}" Opacity="0.24" />
+                                        <Rectangle Canvas.Left="58" Canvas.Top="67" Width="4" Height="4"
+                                                   Fill="{StaticResource TongaAccentBrush}" Opacity="0.24" />
+                                        <Path Data="M 181 186 L 224 143 H 253"
+                                              Stroke="{StaticResource TongaAccentBorderBrush}" StrokeThickness="1" Opacity="0.11" />
+                                        <Ellipse Canvas.Left="178.8" Canvas.Top="183.8" Width="4.4" Height="4.4"
+                                                 Fill="{StaticResource TongaSuccessBrush}" Opacity="0.44" />
+                                    </Canvas>
+                                </Viewbox>
+                            </Grid>
+
+                            <Grid Grid.Row="2" ColumnSpacing="8" Margin="0,6,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Background="{StaticResource TongaCardSoftBrush}"
+                                        BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="2,0,0,0"
+                                        Padding="9,6,9,7">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.StatsCycleLabel, Mode=OneWay}"
+                                                   Style="{StaticResource TongaCaption}" FontSize="11" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsCycleValue, Mode=OneWay}"
+                                                   Style="{StaticResource TongaBody}" FontSize="12.5" FontWeight="SemiBold"
+                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
-                                </Grid>
-
-                                <Border Grid.Row="1" Margin="0,6,0,0" Padding="12,8,12,8"
-                                        Background="{StaticResource TongaCardSoftBrush}"
-                                        BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="*" />
-                                            <RowDefinition Height="Auto" />
-                                        </Grid.RowDefinitions>
-                                        <ItemsControl x:Name="PathNodesHost" ItemsSource="{x:Bind ViewModel.PathNodes, Mode=OneWay}"
-                                                      HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="models:RotationPathNodeViewModel">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                        <controls:HudFrame Width="140" Height="56" Padding="8,6" Cut="6" Margin="0"
-                                                                           ShowDecorations="False"
-                                                                           Fill="{StaticResource TongaPanelSurfaceBrush}"
-                                                                           Stroke="{StaticResource TongaSeparatorBrush}">
-                                                            <StackPanel VerticalAlignment="Center" Spacing="3">
-                                                                <TextBlock Text="{x:Bind Label}" Style="{StaticResource TongaTechLabel}"
-                                                                           FontSize="9" />
-                                                                <TextBlock Text="{x:Bind MapName}" FontSize="12.5" FontWeight="SemiBold"
-                                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                                            </StackPanel>
-                                                        </controls:HudFrame>
-                                                        <Grid Width="13" Height="18" VerticalAlignment="Center"
-                                                              Visibility="{x:Bind ShowArrow, Converter={StaticResource BoolToVisibility}}">
-                                                            <Rectangle Height="1" VerticalAlignment="Center"
-                                                                       Fill="{StaticResource TongaSeparatorBrush}" />
-                                                            <Path Data="M 0 0 L 5 4 L 0 8 Z" Width="5" Height="8" Stretch="Fill"
-                                                                  HorizontalAlignment="Right" VerticalAlignment="Center"
-                                                                  Fill="{StaticResource TongaAccentBrush}" />
-                                                        </Grid>
-                                                    </StackPanel>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <Grid Grid.Row="1" Height="20" Margin="0,8,0,0">
-                                            <Rectangle Height="18" Margin="36,0,36,0" RadiusX="2" RadiusY="2"
-                                                       Fill="Transparent" Stroke="{StaticResource TongaSeparatorBrush}"
-                                                       StrokeThickness="1" StrokeDashArray="3,3" />
-                                            <Border HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                    Background="{StaticResource TongaCardBrush}" Padding="8,0">
-                                                <TextBlock Text="{x:Bind ViewModel.PathLoopHint, Mode=OneWay}"
-                                                           Style="{StaticResource TongaCaption}" FontSize="11.5"
-                                                           TextWrapping="NoWrap" />
-                                            </Border>
-                                        </Grid>
-                                    </Grid>
                                 </Border>
-
-                                <Grid Grid.Row="2" ColumnSpacing="8" Margin="0,8,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Border Background="{StaticResource TongaCardSoftBrush}"
-                                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="2,0,0,0"
-                                            Padding="9,6,9,7">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="{x:Bind ViewModel.PathCurrentCycleLabel, Mode=OneWay}"
-                                                       Style="{StaticResource TongaCaption}" FontSize="11" />
-                                            <TextBlock Text="{x:Bind ViewModel.PathCurrentCycleValue, Mode=OneWay}"
-                                                       Style="{StaticResource TongaBody}" FontSize="12.5" FontWeight="SemiBold"
-                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="1" Background="{StaticResource TongaCardSoftBrush}"
-                                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="2,0,0,0"
-                                            Padding="9,6,9,7">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="{x:Bind ViewModel.PathQueueLabel, Mode=OneWay}"
-                                                       Style="{StaticResource TongaCaption}" FontSize="11" />
-                                            <TextBlock Text="{x:Bind ViewModel.PathQueueValue, Mode=OneWay}"
-                                                       Style="{StaticResource TongaBody}" FontSize="12.5" FontWeight="SemiBold"
-                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </Border>
-                                    <Border Grid.Column="2" Background="{StaticResource TongaCardSoftBrush}"
-                                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="2,0,0,0"
-                                            Padding="9,6,9,7">
-                                        <StackPanel Spacing="2">
-                                            <TextBlock Text="{x:Bind ViewModel.PathTailLabel, Mode=OneWay}"
-                                                       Style="{StaticResource TongaCaption}" FontSize="11" />
-                                            <TextBlock Text="{x:Bind ViewModel.PathTailValue, Mode=OneWay}"
-                                                       Style="{StaticResource TongaBody}" FontSize="12.5" FontWeight="SemiBold"
-                                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                        </StackPanel>
-                                    </Border>
-                                </Grid>
+                                <Border Grid.Column="1" Background="{StaticResource TongaCardSoftBrush}"
+                                        BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="2,0,0,0"
+                                        Padding="9,6,9,7">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.StatsQueueLabel, Mode=OneWay}"
+                                                   Style="{StaticResource TongaCaption}" FontSize="11" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsQueueValue, Mode=OneWay}"
+                                                   Style="{StaticResource TongaBody}" FontSize="12.5" FontWeight="SemiBold"
+                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
+                                <Border Grid.Column="2" Background="{StaticResource TongaCardSoftBrush}"
+                                        BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="2,0,0,0"
+                                        Padding="9,6,9,7">
+                                    <StackPanel Spacing="2">
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTailLabel, Mode=OneWay}"
+                                                   Style="{StaticResource TongaCaption}" FontSize="11" />
+                                        <TextBlock Text="{x:Bind ViewModel.StatsTailValue, Mode=OneWay}"
+                                                   Style="{StaticResource TongaBody}" FontSize="12.5" FontWeight="SemiBold"
+                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Border>
                             </Grid>
                         </Grid>
                     </controls:HudFrame>
@@ -226,17 +244,18 @@
                             </Grid.RowDefinitions>
                             <TextBlock Grid.Row="0" Text="{x:Bind ViewModel.RotationTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
                             <controls:HudFrame x:Name="PrimarySlotCard" Grid.Row="1" Style="{StaticResource TongaCardSoft}"
-                                               Padding="14,12,14,12" Margin="0">
-                                <Grid ColumnSpacing="12">
+                                               Padding="14,12,14,12" Margin="0" MinHeight="132">
+                                <Grid x:Name="PrimarySlotGrid" ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="112" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
                                     </Grid.ColumnDefinitions>
-                                    <Border Width="112" Height="64" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                    <Border Width="112" Height="64" HorizontalAlignment="Left" VerticalAlignment="Center"
                                             Background="{StaticResource TongaPanelSurfaceBrush}">
                                         <Image Source="{x:Bind ViewModel.PrimaryMapThumbnail, Mode=OneWay}" Stretch="UniformToFill" />
                                     </Border>
-                                    <StackPanel Grid.Column="1" Spacing="3">
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
                                         <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="2" HorizontalAlignment="Left">
                                             <TextBlock Text="{x:Bind ViewModel.PrimaryLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                        VerticalAlignment="Center" />
@@ -249,13 +268,11 @@
                                         <TextBlock Text="{x:Bind ViewModel.PrimaryRoundText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                                    ToolTipService.ToolTip="{x:Bind ViewModel.PrimaryRoundText, Mode=OneWay}" />
-                                        <TextBlock Text="{x:Bind ViewModel.PrimaryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
-                                                   ToolTipService.ToolTip="{x:Bind ViewModel.PrimaryHint, Mode=OneWay}" />
-                                        <Button Content="{x:Bind ViewModel.EditPrimaryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.EditPrimaryCommand}"
-                                                HorizontalAlignment="Left" Margin="0,5,0,0"
-                                                Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
                                     </StackPanel>
+                                    <Button x:Name="EditPrimaryButton" Grid.Column="2"
+                                            Content="{x:Bind ViewModel.EditPrimaryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.EditPrimaryCommand}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
                                 </Grid>
                             </controls:HudFrame>
                             <Grid Grid.Row="2" ColumnSpacing="8">
@@ -310,31 +327,32 @@
                                         </ItemsControl.ItemsPanel>
                                         <ItemsControl.ItemTemplate>
                                             <DataTemplate x:DataType="models:RotationEmptyQueueSlotViewModel">
-                                                <Grid ColumnSpacing="8" Margin="0,0,0,6" Height="54" Padding="10,0,12,0"
-                                                      AutomationProperties.Name="{x:Bind Text}">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <Rectangle Grid.ColumnSpan="3" Opacity="0.7" Fill="{StaticResource TongaCardSoftBrush}"
+                                                <Grid Margin="0,0,0,6" Height="54" AutomationProperties.Name="{x:Bind Text}">
+                                                    <Rectangle Opacity="0.7" Fill="{StaticResource TongaCardSoftBrush}"
                                                                Stroke="{StaticResource TongaSeparatorBrush}" StrokeThickness="1"
                                                                StrokeDashArray="3,3" />
-                                                    <TextBlock Text="{x:Bind SlotNumber}" Style="{StaticResource TongaCaption}" FontSize="11"
-                                                               VerticalAlignment="Center" Opacity="0.72" />
-                                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                                        <Border Width="22" Height="22" BorderBrush="{StaticResource TongaSeparatorBrush}"
-                                                                BorderThickness="1" Background="{StaticResource TongaPanelSurfaceBrush}">
-                                                            <TextBlock Text="+" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                       Foreground="{StaticResource TongaTextMutedBrush}" />
-                                                        </Border>
-                                                        <TextBlock Text="{x:Bind Text}" Style="{StaticResource TongaSecondary}" FontSize="12"
-                                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                                                                   TextWrapping="NoWrap" Foreground="{StaticResource TongaTextMutedBrush}" />
-                                                    </StackPanel>
-                                                    <TextBlock Grid.Column="2" Text="EMPTY SLOT" Style="{StaticResource TongaTechLabel}"
-                                                               FontSize="9" Foreground="{StaticResource TongaTextMutedBrush}"
-                                                               Opacity="0.62" VerticalAlignment="Center" />
+                                                    <Grid Margin="10,0,12,0" ColumnSpacing="8">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{x:Bind SlotNumber}" Style="{StaticResource TongaCaption}" FontSize="11"
+                                                                   VerticalAlignment="Center" Opacity="0.72" />
+                                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                                            <Border Width="22" Height="22" BorderBrush="{StaticResource TongaSeparatorBrush}"
+                                                                    BorderThickness="1" Background="{StaticResource TongaPanelSurfaceBrush}">
+                                                                <TextBlock Text="+" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                           Foreground="{StaticResource TongaTextMutedBrush}" />
+                                                            </Border>
+                                                            <TextBlock Text="{x:Bind Text}" Style="{StaticResource TongaSecondary}" FontSize="12"
+                                                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                                                                       TextWrapping="NoWrap" Foreground="{StaticResource TongaTextMutedBrush}" />
+                                                        </StackPanel>
+                                                        <TextBlock Grid.Column="2" Text="EMPTY SLOT" Style="{StaticResource TongaTechLabel}"
+                                                                   FontSize="9" Foreground="{StaticResource TongaTextMutedBrush}"
+                                                                   Opacity="0.62" VerticalAlignment="Center" />
+                                                    </Grid>
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>

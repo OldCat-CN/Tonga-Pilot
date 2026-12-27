@@ -56,7 +56,6 @@
   "房间目录": "Room Directory",
   "关闭房间": "Close Room",
   "返回房间控制台": "Return to Room Console",
-  "返回启动页将关闭当前房间并结束房主控制。BFV 不会被关闭。继续？": "Returning to the start page closes the current room and ends host control. Battlefield V will not be closed. Continue?",
   "房间控制台只能在创建房间并开服后进入。": "The Room Console can only be entered after creating and hosting a room.",
   "当前没有正在主持的房间。": "There is no hosted room right now.",
   "房间控制台仅在创建房间并开服后可用。请先在“在线房间设置”创建在线对战。": "The Room Console is available only after creating and hosting a room. Create an online match in Online Match Setup first.",

@@ -22,7 +22,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Startup/` | 原生 Win32 lite 引导器：启动前检查可用 .NET、显示系统任务对话框，启动 `runtime\app\TongaPilotLauncher.exe` 并透传参数；普通启动交接后退出，`--ui-smoke-test` 与 `--apply-update` 等待子进程并回传退出码；仅由 lite 发布构建 |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（82 项 Core + 11 项应用层回归，共 93 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（82 项 Core + 12 项应用层回归，共 94 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为历史过程与验证记录 |
@@ -48,7 +48,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 启动器只是外壳，不能绕过启动流程、功能页门禁或本地 RCON 认证；不要在提交代码中保留绕过门禁的调试入口。
 - 功能页只有在“启动游戏”完成流程且本地控制连接认证成功后才可解锁；断开、返回启动页或退出时重新锁定并清理会话。
 - EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。
-- 不自动关闭 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
+- 不自动关闭 BFV；返回启动页与退出启动器一样，必须先经用户明确确认，才可关闭本次启动器跟踪的 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
 - 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态，也不迁移 TONGA 运行时数据；启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序和随附运行时，不修改用户数据、游戏目录、`%APPDATA%\TONGA` 或人机插件目录；禁止自动提权或单独下载运行时。
 - 不注册 `tonga://` 协议处理程序；它只作为房间链接解析。
 - 真实 BFV、EAAC、RCON 或双机局域网验证只能在用户明确要求后使用其本机环境进行；常规自动化必须保持离线、可重复。细节与不变量见 `docs/TONGA运行时接口与行为约束.md`、`docs/局域网运行时模式.md` 等文档。

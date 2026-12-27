@@ -1121,7 +1121,8 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
 
     /// <summary>
     /// Closes only the BFV process tracked by this launcher instance after the
-    /// user explicitly confirmed exiting. Never enumerates other processes.
+    /// user explicitly confirmed closing the game on exit or return to start.
+    /// Never enumerates other processes.
     /// </summary>
     public async Task<BfvShutdownResult> ShutdownTrackedGameAsync()
     {

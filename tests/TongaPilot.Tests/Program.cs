@@ -113,6 +113,7 @@ internal static partial class Program
         await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
         await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
+        await RunAsync("application return to launch closes tracked game and handles failures", ApplicationReturnToStartClosesGame);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
@@ -827,6 +828,18 @@ internal static partial class Program
                   LauncherLocalization.T("正在关闭游戏…") == "Closing the game..." &&
                   LauncherLocalization.T("无法关闭游戏") == "Could Not Close the Game",
                 "launcher exit confirmation text was not translated");
+            Check(LauncherLocalization.T("返回启动页并关闭游戏？") == "Return to Launch Page and Close Game?" &&
+                  LauncherLocalization.T("关闭游戏并返回") == "Close Game and Return" &&
+                  LauncherLocalization.T(
+                      "将关闭由本次启动器启动的 Battlefield V，未保存的游戏进度可能丢失。\n\n" +
+                      "游戏无响应时会被强制结束；当前房间和房主控制也会结束。\n\n" +
+                      "不会结束 Steam 或 EAAC 服务。") ==
+                  "This will close the Battlefield V instance launched by this launcher. Unsaved game progress may be lost.\n\n" +
+                  "If the game does not respond, it will be force-ended; the current room and host control will also end.\n\n" +
+                  "Steam and EAAC services will not be ended." &&
+                  LauncherLocalization.T("无法关闭 Battlefield V。启动器将保持在当前页面，请手动退出游戏后重试。") ==
+                  "Could not close Battlefield V. The launcher will stay on the current page; exit the game manually and try again.",
+                "return-to-launch close-game confirmation text was not translated");
             Check(LauncherLocalization.T("游戏已退出") == "The Game Exited" &&
                   LauncherLocalization.T("控制连接已断开") == "Control Connection Lost" &&
                   LauncherLocalization.T(

@@ -31,9 +31,18 @@ internal static partial class Program
             {
                 ("开始下一回合", "Start Next Round"),
                 ("载入当前配置", "Load Current Configuration"),
-                ("手动枪机卡宾枪", "Bolt Action Carbines")
+                ("手动枪机卡宾枪", "Bolt Action Carbines"),
+                ("已启用", "Enabled"),
+                ("已停用", "Disabled"),
+                ("没有未保存的修改", "No unsaved changes")
             })
                 Check(LauncherLocalization.T(pair.Item1) == pair.Item2, "updated English caption " + pair.Item1);
+            Check(LauncherLocalization.F("{0} 启用 / {1} 项", 13, 13) == "13 enabled / 13 items",
+                "server rules enabled summary English caption");
+            Check(LauncherLocalization.F("{0} 项待保存", 2) == "2 pending",
+                "server rules pending summary English caption");
+            Check(LauncherLocalization.F("{0} 启用 · {1} 停用 · {2} 项待保存", 46, 3, 0) ==
+                  "46 enabled · 3 disabled · 0 pending", "server rules page summary English caption");
         }
         finally
         {

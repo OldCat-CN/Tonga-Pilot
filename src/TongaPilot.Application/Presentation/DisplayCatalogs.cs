@@ -18,9 +18,12 @@ public static class MapCatalog
         if (string.IsNullOrWhiteSpace(levelPath))
             return string.Empty;
         var definition = BattlefieldMapCatalog.FindForDisplay(levelPath);
-        if (definition is not null)
-            return LauncherLocalization.T(definition.ChineseName);
-        return LastSegment(levelPath);
+        if (definition is null)
+            return LastSegment(levelPath);
+        var display = LauncherLocalization.T(definition.ChineseName);
+        return definition.InternalId.EndsWith("_US", StringComparison.OrdinalIgnoreCase)
+            ? display + " " + LauncherLocalization.T("（美军）")
+            : display;
     }
 
     public static string ModeDisplayName(string? modeId)
@@ -222,14 +225,22 @@ public static class MapChoices
     {
         if (groupIndex < 0 || groupIndex >= BattlefieldModeCatalog.Groups.Count)
             return Array.Empty<MapChoice>();
-        return BattlefieldModeCatalog.Groups[groupIndex].Modes
-            .Select(mode => new MapChoice(mode.ModeId, ModeLabel(mode)))
+        var group = BattlefieldModeCatalog.Groups[groupIndex];
+        var groupLabel = LauncherLocalization.T(group.ChineseName);
+        return group.Modes
+            .Select(mode =>
+            {
+                var label = ModeLabel(mode);
+                return new MapChoice(
+                    mode.ModeId,
+                    string.Equals(label, groupLabel, StringComparison.Ordinal) ? "——" : label);
+            })
             .ToList();
     }
 
     public static IReadOnlyList<MapChoice> MapsForMode(string? modeId) =>
         BattlefieldModeCatalog.MapsForMode(modeId)
-            .Select(map => new MapChoice(map.LevelPath, LauncherLocalization.T(map.ChineseName)))
+            .Select(map => new MapChoice(map.LevelPath, MapCatalog.DisplayName(map.LevelPath)))
             .ToList();
 
     public static int GroupIndexForMode(string? modeId)

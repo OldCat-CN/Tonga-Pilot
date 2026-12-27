@@ -23,56 +23,116 @@ public sealed class RotationQueueItemViewModel : ObservableObject
     public int Index { get; }
     public RelayCommand RemoveCommand { get; }
     public string Header => $"{Index + 1:00} · {MapCatalog.DisplayName(Entry.Level)}";
-    public string Details => $"{MapCatalog.ModeDisplayName(Entry.Mode)} · {Entry.NormalizedRounds} 回合";
+    public string Details => LauncherLocalization.F("{0} · {1} 回合",
+        MapCatalog.ModeDisplayName(Entry.Mode), Entry.NormalizedRounds);
     public ImageSource? Thumbnail { get => _thumbnail; set => SetProperty(ref _thumbnail, value); }
+}
+
+public sealed class RotationEmptyQueueSlotViewModel
+{
+    public RotationEmptyQueueSlotViewModel(int slot, bool isNext)
+    {
+        SlotNumber = slot.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        Text = LauncherLocalization.T(isNext ? "下一个空位" : "空位 · 可继续添加轮换地图");
+        IsNext = isNext;
+    }
+
+    public string SlotNumber { get; }
+    public string Text { get; }
+    public bool IsNext { get; }
 }
 
 public sealed class RotationViewModel : LocalizedViewModelBase
 {
+    public const int VisibleQueueSlots = 6;
     private double _rounds = 1;
     private IReadOnlyList<RotationQueueItemViewModel> _queueItems = Array.Empty<RotationQueueItemViewModel>();
-    private string _currentMapText = string.Empty;
-    private string _currentRoundText = string.Empty;
-    private ImageSource? _currentMapThumbnail;
-    private string _statusSource = "尚未加入游戏模式和地图队列。";
+    private IReadOnlyList<RotationEmptyQueueSlotViewModel> _emptyQueueSlots = Array.Empty<RotationEmptyQueueSlotViewModel>();
+    private string _primaryLabel = string.Empty;
+    private string _primaryMapText = string.Empty;
+    private string _primaryRoundText = string.Empty;
+    private string _primaryBadgeText = string.Empty;
+    private RuntimeStatusSeverity _primaryBadgeSeverity = RuntimeStatusSeverity.Neutral;
+    private ImageSource? _primaryMapThumbnail;
+    private string _statusSource = "主地图已自动载入。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
     private bool _busy;
+    private bool _isEditingPrimary;
     private CancellationTokenSource? _thumbnailCts;
 
     public RotationViewModel(LauncherContext context)
         : base(context, PageIds.Rotation, "游戏模式和地图")
     {
         Selector = new HostSettingsViewModel(context);
-        var activeHost = context.RoomSession.Current?.HostSettings ?? context.LanSession.Current?.Settings;
-        var initial = activeHost ?? context.RoomProfile.ToHostSettings(context.ServerSettingsProfile);
-        Selector.SelectModeAndMap(initial.Mode, initial.Level);
-        if (activeHost is not null)
-            Context.MapRotation.SyncCurrent(activeHost);
-        JoinQueueCommand = new AsyncRelayCommand(JoinQueueAsync, () => !_busy, HandleError);
-        ClearQueueCommand = new RelayCommand(ClearQueue);
+        var primary = Context.MapRotation.Snapshot.Current;
+        Selector.SelectModeAndMap(primary.Mode, primary.Level);
+        Rounds = primary.NormalizedRounds;
+        EditPrimaryCommand = new RelayCommand(BeginEditPrimary, () => !IsEditingPrimary);
+        SavePrimaryCommand = new AsyncRelayCommand(SavePrimaryAsync, () => IsEditingPrimary, HandleError);
+        CancelEditCommand = new RelayCommand(CancelEditPrimary, () => IsEditingPrimary);
+        JoinQueueCommand = new AsyncRelayCommand(JoinQueueAsync, () => !_busy && !IsEditingPrimary, HandleError);
+        ClearQueueCommand = new RelayCommand(ClearQueue, () => !IsEditingPrimary);
         Context.MapRotation.Changed += OnRotationChanged;
-        RefreshQueue();
+        Context.RoomSession.Changed += OnHostSessionChanged;
+        Context.LanSession.Changed += OnHostSessionChanged;
+        RefreshRotationView();
     }
 
     public HostSettingsViewModel Selector { get; }
+    public RelayCommand EditPrimaryCommand { get; }
+    public AsyncRelayCommand SavePrimaryCommand { get; }
+    public RelayCommand CancelEditCommand { get; }
     public AsyncRelayCommand JoinQueueCommand { get; }
     public RelayCommand ClearQueueCommand { get; }
-    public string Subtitle => T("选择地图与模式加入轮换队列。当前地图和回合显示在队列上方，开始下一回合会按队列顺序推进。");
+    public string Subtitle => T("主地图始终保留且可编辑；后续轮换可以留空，开始下一回合会按顺序推进。");
+    public string RotationTitle => T("轮换设置");
+    public string AddQueueTitle => T("添加后续轮换项");
     public string ModeLabel => T("游戏模式");
     public string MapLabel => T("地图");
     public string RoundsLabel => T("回合数");
-    public string JoinQueueLabel => T("加入队列");
-    public string ClearQueueLabel => T("清空队列");
-    public string QueueTitle => T("地图队列");
-    public string CurrentMapLabel => T("当前地图");
-    public string CurrentRoundLabel => T("当前回合");
-    public string QueueEmptyText => T("队列为空。当前地图结束后将重复当前地图和回合周期。");
-    public string CurrentMapText { get => _currentMapText; private set => SetProperty(ref _currentMapText, value); }
-    public string CurrentRoundText { get => _currentRoundText; private set => SetProperty(ref _currentRoundText, value); }
-    public ImageSource? CurrentMapThumbnail { get => _currentMapThumbnail; private set => SetProperty(ref _currentMapThumbnail, value); }
+    public string JoinQueueLabel => T("加入后续轮换");
+    public string ClearQueueLabel => T("清空后续队列");
+    public string EditPrimaryLabel => T("修改");
+    public string SavePrimaryLabel => T("保存修改");
+    public string CancelEditLabel => T("取消");
+    public string QueueTitle => T("后续轮换（可选）");
+    public string QueueSummaryText => _queueItems.Count == 0
+        ? T("队列为空 · 当前地图将循环")
+        : _queueItems.Count > VisibleQueueSlots
+            ? F("已排 {0} 张 · 向下滚动查看全部", _queueItems.Count)
+            : F("已排 {0} 张 · 可继续添加", _queueItems.Count);
+    public string StatsCycleLabel => T("当前周期");
+    public string StatsQueueLabel => T("后续队列");
+    public string StatsTailLabel => T("队尾行为");
+    public string StatsTailValue => T("重复当前地图");
+    public string StatsCycleValue => F("{0} · {1} 回合",
+        MapCatalog.ModeDisplayName(Context.MapRotation.Snapshot.Current.Mode),
+        Context.MapRotation.Snapshot.Current.NormalizedRounds);
+    public string StatsQueueValue => F("{0} 张地图", _queueItems.Count);
+    public string PrimaryLabel { get => _primaryLabel; private set => SetProperty(ref _primaryLabel, value); }
+    public string PrimaryMapText { get => _primaryMapText; private set => SetProperty(ref _primaryMapText, value); }
+    public string PrimaryRoundText { get => _primaryRoundText; private set => SetProperty(ref _primaryRoundText, value); }
+    public string PrimaryBadgeText { get => _primaryBadgeText; private set => SetProperty(ref _primaryBadgeText, value); }
+    public RuntimeStatusSeverity PrimaryBadgeSeverity { get => _primaryBadgeSeverity; private set => SetProperty(ref _primaryBadgeSeverity, value); }
+    public ImageSource? PrimaryMapThumbnail { get => _primaryMapThumbnail; private set => SetProperty(ref _primaryMapThumbnail, value); }
     public IReadOnlyList<RotationQueueItemViewModel> QueueItems { get => _queueItems; private set => SetProperty(ref _queueItems, value); }
+    public IReadOnlyList<RotationEmptyQueueSlotViewModel> EmptyQueueSlots { get => _emptyQueueSlots; private set => SetProperty(ref _emptyQueueSlots, value); }
     public bool HasQueueItems => _queueItems.Count > 0;
+    public bool HasActiveRoom => Context.RoomSession.Current is not null || Context.LanSession.Current is not null;
+    public string EditingTitle => HasActiveRoom ? T("正在编辑：当前地图") : T("正在编辑：开局地图");
+    public bool IsEditingPrimary
+    {
+        get => _isEditingPrimary;
+        private set
+        {
+            if (SetProperty(ref _isEditingPrimary, value))
+            {
+                OnPropertyChanged(nameof(EditingTitle));
+                RaiseInteractiveState();
+            }
+        }
+    }
     public double Rounds
     {
         get => _rounds;
@@ -86,14 +146,63 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     public override void OnActivated()
     {
         base.OnActivated();
-        RefreshQueue();
+        RefreshRotationView();
     }
 
     public override void OnDeactivated() => base.OnDeactivated();
 
+    private void BeginEditPrimary()
+    {
+        if (IsEditingPrimary)
+            return;
+        ReloadSelectorFromPrimary();
+        IsEditingPrimary = true;
+        RefreshRotationView();
+        SetStatus("正在编辑主地图；保存后才会替换轮换草稿。", RuntimeStatusSeverity.Neutral);
+    }
+
+    private async Task SavePrimaryAsync()
+    {
+        if (!IsEditingPrimary)
+            return;
+        var map = Selector.Level;
+        var mode = Selector.Mode;
+        if (string.IsNullOrWhiteSpace(map) || string.IsNullOrWhiteSpace(mode))
+        {
+            await Context.Dialogs.ShowMessageAsync(T("游戏模式和地图"), T("请先选择地图和游戏模式。"), UserMessageKind.Warning)
+                .ConfigureAwait(true);
+            return;
+        }
+        if (!BattlefieldModeCatalog.IsCompatible(map, mode))
+        {
+            await Context.Dialogs.ShowMessageAsync(T("游戏模式和地图"), T("所选地图不支持当前游戏模式。"), UserMessageKind.Warning)
+                .ConfigureAwait(true);
+            return;
+        }
+
+        var wasActiveRoom = HasActiveRoom;
+        Context.MapRotation.UpdateCurrent(new MapRotationEntry(map, mode, (int)Math.Round(Rounds)));
+        IsEditingPrimary = false;
+        RefreshRotationView();
+        SetStatus(wasActiveRoom
+                ? "已更新当前地图；将在下一次“开始下一回合”时生效。"
+                : "已更新开局地图；下一次创建对战时使用。",
+            RuntimeStatusSeverity.Success);
+    }
+
+    private void CancelEditPrimary()
+    {
+        if (!IsEditingPrimary)
+            return;
+        IsEditingPrimary = false;
+        ReloadSelectorFromPrimary();
+        RefreshRotationView();
+        SetStatus("已取消编辑主地图。", RuntimeStatusSeverity.Neutral);
+    }
+
     private async Task JoinQueueAsync()
     {
-        if (_busy)
+        if (_busy || IsEditingPrimary)
             return;
         var map = Selector.Level;
         var mode = Selector.Mode;
@@ -111,10 +220,10 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         }
 
         Context.MapRotation.Enqueue(new MapRotationEntry(map, mode, (int)Math.Round(Rounds)));
-        RefreshQueue();
-        SetStatus("已加入队列: {0}", RuntimeStatusSeverity.Success, MapCatalog.DisplayName(map));
+        RefreshRotationView();
+        SetStatus("已加入后续轮换: {0}", RuntimeStatusSeverity.Success, MapCatalog.DisplayName(map));
         _busy = true;
-        JoinQueueCommand.RaiseCanExecuteChanged();
+        RaiseInteractiveState();
         try
         {
             await SendQueueToRuntimeAsync().ConfigureAwait(true);
@@ -122,15 +231,17 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         finally
         {
             _busy = false;
-            JoinQueueCommand.RaiseCanExecuteChanged();
+            RaiseInteractiveState();
         }
     }
 
     private void ClearQueue()
     {
+        if (IsEditingPrimary)
+            return;
         Context.MapRotation.ClearQueue();
-        RefreshQueue();
-        SetStatus("已清空地图队列。", RuntimeStatusSeverity.Neutral);
+        RefreshRotationView();
+        SetStatus("已清空后续轮换。", RuntimeStatusSeverity.Neutral);
     }
 
     private async Task SendQueueToRuntimeAsync()
@@ -151,47 +262,86 @@ public sealed class RotationViewModel : LocalizedViewModelBase
 
     private void OnRotationChanged(object? sender, EventArgs args)
     {
-        Context.Dispatcher.Post(RefreshQueue);
+        Context.Dispatcher.Post(RefreshRotationView);
     }
 
-    private void RefreshQueue()
+    private void OnHostSessionChanged(object? sender, EventArgs args)
+    {
+        Context.Dispatcher.Post(RefreshRotationView);
+    }
+
+    private void RefreshRotationView()
     {
         var snapshot = Context.MapRotation.Snapshot;
-        if (snapshot is null)
-        {
-            CurrentMapText = T("尚未开始房间");
-            CurrentRoundText = T("尚未开始回合");
-            CurrentMapThumbnail = null;
-            var queuedItems = Context.MapRotation.Queue
-                .Select((entry, index) => new RotationQueueItemViewModel(entry, index, RemoveQueueItem))
-                .ToList();
-            QueueItems = queuedItems;
-            OnPropertyChanged(nameof(HasQueueItems));
-            LoadThumbnailsAsync(null, queuedItems);
-            return;
-        }
+        var primary = snapshot.Current;
+        var activeHost = Context.RoomSession.Current?.HostSettings ?? Context.LanSession.Current?.Settings;
+        var hasActiveRoom = activeHost is not null;
+        var pending = hasActiveRoom && !SameMap(primary, activeHost!.Level, activeHost.Mode);
+        var modeText = MapCatalog.ModeDisplayName(primary.Mode);
 
-        CurrentMapText = MapCatalog.DisplayName(snapshot.Current.Level);
-        CurrentRoundText = F("第 {0} / {1} 回合 · 换边第 {2} / 2 局",
-            snapshot.CurrentRound, snapshot.Current.NormalizedRounds, snapshot.CurrentMatch);
+        PrimaryLabel = hasActiveRoom ? T("当前地图") : T("开局地图");
+        PrimaryMapText = MapCatalog.DisplayName(primary.Level);
+        if (pending)
+        {
+            PrimaryRoundText = F("{0} · {1} 回合 · 下一次“开始下一回合”生效",
+                modeText, primary.NormalizedRounds);
+        }
+        else if (hasActiveRoom)
+        {
+            PrimaryRoundText = F("{0} · 第 {1} / {2} 回合 · 换边第 {3} / 2 局",
+                modeText, snapshot.CurrentRound, primary.NormalizedRounds, snapshot.CurrentMatch);
+        }
+        else
+        {
+            PrimaryRoundText = F("{0} · {1} 回合", modeText, primary.NormalizedRounds);
+        }
+        PrimaryBadgeText = IsEditingPrimary ? T("编辑中") : pending ? T("待应用修改") :
+            hasActiveRoom ? T("运行中") : T("自动载入");
+        PrimaryBadgeSeverity = IsEditingPrimary || pending ? RuntimeStatusSeverity.Warning :
+            hasActiveRoom ? RuntimeStatusSeverity.Success : RuntimeStatusSeverity.Neutral;
+        OnPropertyChanged(nameof(HasActiveRoom));
+        OnPropertyChanged(nameof(EditingTitle));
+
         var items = snapshot.Queue
             .Select((entry, index) => new RotationQueueItemViewModel(entry, index, RemoveQueueItem))
             .ToList();
         QueueItems = items;
+        EmptyQueueSlots = BuildEmptySlots(snapshot.Queue.Count);
         OnPropertyChanged(nameof(HasQueueItems));
-        LoadThumbnailsAsync(snapshot.Current.Level, items);
+        OnPropertyChanged(nameof(QueueSummaryText));
+        OnPropertyChanged(nameof(StatsCycleValue));
+        OnPropertyChanged(nameof(StatsQueueValue));
+        LoadThumbnailsAsync(primary.Level, items);
+    }
+
+    private static IReadOnlyList<RotationEmptyQueueSlotViewModel> BuildEmptySlots(int queueCount)
+    {
+        var firstEmpty = Math.Min(queueCount, VisibleQueueSlots);
+        if (firstEmpty >= VisibleQueueSlots)
+            return Array.Empty<RotationEmptyQueueSlotViewModel>();
+        var slots = new List<RotationEmptyQueueSlotViewModel>(VisibleQueueSlots - firstEmpty);
+        for (var slot = firstEmpty + 1; slot <= VisibleQueueSlots; slot++)
+            slots.Add(new RotationEmptyQueueSlotViewModel(slot, slot == firstEmpty + 1));
+        return slots;
+    }
+
+    private void ReloadSelectorFromPrimary()
+    {
+        var primary = Context.MapRotation.Snapshot.Current;
+        Selector.SelectModeAndMap(primary.Mode, primary.Level);
+        Rounds = primary.NormalizedRounds;
     }
 
     private void RemoveQueueItem(int index)
     {
         if (Context.MapRotation.RemoveAt(index))
         {
-            RefreshQueue();
-            SetStatus("已从队列移除地图。", RuntimeStatusSeverity.Neutral);
+            RefreshRotationView();
+            SetStatus("已从后续轮换移除地图。", RuntimeStatusSeverity.Neutral);
         }
     }
 
-    private async void LoadThumbnailsAsync(string? currentLevel, IReadOnlyList<RotationQueueItemViewModel> items)
+    private async void LoadThumbnailsAsync(string? primaryLevel, IReadOnlyList<RotationQueueItemViewModel> items)
     {
         try { _thumbnailCts?.Cancel(); } catch { }
         _thumbnailCts?.Dispose();
@@ -199,8 +349,10 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         var token = _thumbnailCts.Token;
         try
         {
-            if (!string.IsNullOrWhiteSpace(currentLevel))
-                CurrentMapThumbnail = await MapImageCache.GetAsync(currentLevel, 220).ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(primaryLevel))
+                PrimaryMapThumbnail = await MapImageCache.GetAsync(primaryLevel, 220).ConfigureAwait(true);
+            else
+                PrimaryMapThumbnail = null;
             foreach (var item in items)
             {
                 if (token.IsCancellationRequested)
@@ -228,18 +380,22 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     protected override void RefreshLocalization()
     {
         Selector.RefreshLocalization();
-        OnPropertyChanged(nameof(Subtitle));
-        OnPropertyChanged(nameof(ModeLabel));
-        OnPropertyChanged(nameof(MapLabel));
-        OnPropertyChanged(nameof(RoundsLabel));
-        OnPropertyChanged(nameof(JoinQueueLabel));
-        OnPropertyChanged(nameof(ClearQueueLabel));
-        OnPropertyChanged(nameof(QueueTitle));
-        OnPropertyChanged(nameof(CurrentMapLabel));
-        OnPropertyChanged(nameof(CurrentRoundLabel));
-        OnPropertyChanged(nameof(QueueEmptyText));
-        OnPropertyChanged(nameof(StatusText));
+        RefreshRotationView();
     }
+
+    private void RaiseInteractiveState()
+    {
+        OnPropertyChanged(nameof(IsBusy));
+        EditPrimaryCommand.RaiseCanExecuteChanged();
+        SavePrimaryCommand.RaiseCanExecuteChanged();
+        CancelEditCommand.RaiseCanExecuteChanged();
+        JoinQueueCommand.RaiseCanExecuteChanged();
+        ClearQueueCommand.RaiseCanExecuteChanged();
+    }
+
+    private static bool SameMap(MapRotationEntry entry, string? level, string? mode) =>
+        string.Equals(entry.Level, level, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(entry.Mode, mode, StringComparison.OrdinalIgnoreCase);
 
     private void HandleError(Exception ex)
     {
@@ -250,6 +406,8 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     public override void Dispose()
     {
         Context.MapRotation.Changed -= OnRotationChanged;
+        Context.RoomSession.Changed -= OnHostSessionChanged;
+        Context.LanSession.Changed -= OnHostSessionChanged;
         try { _thumbnailCts?.Cancel(); } catch { }
         _thumbnailCts?.Dispose();
         base.Dispose();

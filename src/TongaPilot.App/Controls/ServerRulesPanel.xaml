@@ -45,7 +45,7 @@
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
                 <DataTemplate x:DataType="models:ServerCategoryChoice">
-                    <RadioButton Content="{x:Bind Display}" GroupName="ServerRuleCategory"
+                    <RadioButton Content="{x:Bind Display}" Tag="{x:Bind CountText}" GroupName="ServerRuleCategory"
                                  Style="{StaticResource TongaRuleCategoryTab}"
                                  IsChecked="{x:Bind IsSelected, Mode=OneWay}"
                                  Click="OnCategoryClick" />
@@ -57,85 +57,88 @@
                    TextWrapping="Wrap" Margin="0,2,0,4"
                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
 
-        <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="0" Padding="0,0,4,0">
-                <StackPanel Spacing="8" Margin="0,0,0,0"
-                            Visibility="{x:Bind ViewModel.IsRulesCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                    <Grid ColumnSpacing="8" MinHeight="38">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="170" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="86" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{x:Bind ViewModel.TicketCountLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                   VerticalAlignment="Center" />
-                        <Slider Minimum="0" Maximum="300" StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
-                                Grid.Column="1" Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
-                        <NumberBox Grid.Column="2" Minimum="0" Maximum="300" SmallChange="1"
-                                   Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
-                    </Grid>
-                    <Grid ColumnSpacing="8" MinHeight="38">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="170" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="86" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{x:Bind ViewModel.RoundTimeLabel, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                   VerticalAlignment="Center" />
-                        <Slider Minimum="0" Maximum="500" StepFrequency="10" TickFrequency="50" TickPlacement="Outside"
-                                Grid.Column="1" Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
-                        <NumberBox Grid.Column="2" Minimum="0" Maximum="500" SmallChange="1"
-                                   Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
-                    </Grid>
-                </StackPanel>
-
-                <ItemsControl ItemsSource="{x:Bind ViewModel.BooleanRules, Mode=OneWay}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <controls:WrapPanel HorizontalSpacing="12" VerticalSpacing="2" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:ServerRuleItem">
-                            <CheckBox IsChecked="{x:Bind BoolValue, Mode=TwoWay}"
-                                      Width="250" HorizontalContentAlignment="Stretch"
-                                      ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}">
-                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap"
-                                           Foreground="{StaticResource TongaTextSecondaryBrush}" />
-                            </CheckBox>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-
-                <ItemsControl ItemsSource="{x:Bind ViewModel.PercentRules, Mode=OneWay}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Spacing="8" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="models:ServerRuleItem">
-                            <Grid ColumnSpacing="8" MinHeight="38">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="170" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="86" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                           VerticalAlignment="Center" TextWrapping="Wrap"
-                                           ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
-                                <Slider Grid.Column="1" Minimum="0" Maximum="{x:Bind PercentMaximum}"
-                                        StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
-                                        Value="{x:Bind PercentValue, Mode=TwoWay}"
-                                        VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
-                                <NumberBox Grid.Column="2" Minimum="0" Maximum="{x:Bind PercentMaximum}"
-                                           SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
+        <ScrollViewer x:Name="RulesScroller" Grid.Row="5"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="SectionItems" ItemsSource="{x:Bind ViewModel.Sections, Mode=OneWay}"
+                          HorizontalAlignment="Stretch" Margin="0,2,4,0">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:ServerRuleSection">
+                        <Border Margin="0,0,0,10" Padding="0,0,0,10"
+                                BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,0,0,1">
+                            <StackPanel Spacing="6">
+                                <Grid ColumnSpacing="8" Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind Index}" Style="{StaticResource TongaTechLabel}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Text="{x:Bind Title}" Style="{StaticResource TongaSectionTitle}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="{x:Bind EnabledText, Mode=OneWay}"
+                                               Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{x:Bind BooleanRules}"
+                                              Visibility="{x:Bind IsBoolean, Converter={StaticResource BoolToVisibility}}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <controls:WrapPanel HorizontalSpacing="12" VerticalSpacing="2" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:ServerRuleItem">
+                                            <CheckBox IsChecked="{x:Bind BoolValue, Mode=TwoWay}"
+                                                      Width="250" HorizontalContentAlignment="Stretch"
+                                                      ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}">
+                                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" TextWrapping="Wrap"
+                                                           Foreground="{StaticResource TongaTextSecondaryBrush}" />
+                                            </CheckBox>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <ItemsControl ItemsSource="{x:Bind PercentRules}"
+                                              Visibility="{x:Bind IsPercent, Converter={StaticResource BoolToVisibility}}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Spacing="8" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:ServerRuleItem">
+                                            <Grid ColumnSpacing="8" MinHeight="38">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="170" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="86" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                           VerticalAlignment="Center" TextWrapping="Wrap"
+                                                           ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
+                                                <Slider Grid.Column="1" Minimum="0" Maximum="{x:Bind PercentMaximum}"
+                                                        StepFrequency="10" Style="{StaticResource TongaRuleSlider}"
+                                                        Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                                        ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <NumberBox Width="64" Minimum="0" Maximum="{x:Bind PercentMaximum}"
+                                                               SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                                               VerticalAlignment="Center" />
+                                                    <TextBlock Text="%" Tag="PercentSuffix" FontSize="12"
+                                                               Foreground="{StaticResource TongaTextSecondaryBrush}"
+                                                               VerticalAlignment="Center" IsHitTestVisible="False"
+                                                               AutomationProperties.AccessibilityView="Raw" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </ScrollViewer>
     </Grid>
 </UserControl>

@@ -19,6 +19,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
         Host = new HostSettingsViewModel(context);
         Parameters = new RoomControlParameterViewModel(context, online: true);
         Roster = new PlayerRosterViewModel(context, () => Context.RoomSession.Current?.HostSettings.Level);
+        RotationQueue = new RoomRotationQueueViewModel(context);
         StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => HasSession && !_busy, HandleError);
         OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
@@ -30,6 +31,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     public HostSettingsViewModel Host { get; }
     public RoomControlParameterViewModel Parameters { get; }
     public PlayerRosterViewModel Roster { get; }
+    public RoomRotationQueueViewModel RotationQueue { get; }
     public AsyncRelayCommand StartNextRoundCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
     public AsyncRelayCommand OpenRotationCommand { get; }
@@ -40,7 +42,12 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     public bool HasSession => Context.RoomSession.Current is not null;
     public bool ShowEmptyState => !HasSession;
     public string EmptyText => T("房间控制台仅在创建房间并开服后可用。请先在“在线房间设置”创建在线对战。");
-    public string Note => T("房间参数和已保存的服务器规则将在“开始下一回合”时应用。");
+    public string Note => T("房间由本机启动器主持；房间参数和规则将在“开始下一回合”时应用。");
+    public string RoomToolsTitle => T("房间工具");
+    public string RoundActionsTitle => T("回合操作");
+    public string ServerSettingsHint => T("规则、兵力与回合");
+    public string BotBehaviorHint => T("行为参数与预设");
+    public string ConsoleHint => T("服务器指令与日志");
     public string StartNextRoundLabel => T("开始下一回合");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string StatusText => _statusSource.Length == 0 ? string.Empty :
@@ -89,7 +96,6 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             _loadedRevision = snapshot.Revision;
             Host.Bind(snapshot.HostSettings, snapshot.HostSettings.UseProxy, snapshot.HostSettings.Level,
                 snapshot.HostSettings.Mode);
-            Context.MapRotation.SyncCurrent(snapshot.HostSettings);
             SetStatus("主机模式：修改后请发送到运行中的房间。", RuntimeStatusSeverity.Neutral);
         }
         OnPropertyChanged(nameof(HasSession));
@@ -109,11 +115,11 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             return;
         }
         ApplySavedServerValues(host);
-        Context.MapRotation.SyncCurrent(host);
         if (!await Context.Dialogs.ConfirmAsync(T("开始下一回合"),
                 T("将按当前设置重新载入地图并切换当前游戏会话。"), T("开始下一回合"), T("取消")).ConfigureAwait(true))
             return;
-        host = Context.MapRotation.NextHost(host);
+        var rotationPlan = Context.MapRotation.PrepareNextHost(host);
+        host = rotationPlan.Host;
         _busy = true;
         SetBusy();
         try
@@ -127,6 +133,8 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             if (!Context.IsRconAuthenticated || Context.RoomSession.Current is null)
                 return;
             Context.RoomSession.UpdateHosting(host);
+            if (!Context.MapRotation.CommitNextHost(rotationPlan))
+                Context.Log.Warn("The map rotation changed while starting the next online round; the sent map was not committed to the rotation state.");
             _loadedRevision = Context.RoomSession.Current?.Revision ?? _loadedRevision;
             Host.Bind(host, host.UseProxy, host.Level, host.Mode);
             PersistSentLevelMode(host);
@@ -268,6 +276,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     {
         Host.RefreshLocalization();
         Parameters.RefreshLocalization();
+        RotationQueue.RefreshLocalization();
         Roster.RaiseAllPropertiesChanged();
     }
 
@@ -280,6 +289,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     public override void Dispose()
     {
         Parameters.Dispose();
+        RotationQueue.Dispose();
         Roster.Dispose();
         base.Dispose();
     }

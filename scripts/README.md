@@ -115,7 +115,7 @@
 对所选配置的 `TongaPilotLauncher.exe` 各运行一次 `--ui-smoke-test`，默认是轻量的 `core` 档：
 
 - `core`：测试进程先创建隔离的临时 `AppPaths`，等待真实 WinUI 3 主窗口与 XAML 布局就绪，随后依次显示启动页、设置页和帮助页，验证未解锁时的返回流程、语言即时切换、草稿保持、固定深色 HUD、正常关闭，并以不导航、不解锁的方式构造全部 13 个功能页视图检查 XAML 资源。等待使用条件轮询（单条件 2 秒超时），不再用固定的毫秒延时等布局或弹层；脚本会为每次运行打印 elapsed。
-- `--ui-smoke-profile=full`（脚本 `-Profile Full`）在 `core` 之上追加全部细节回归：HUD 样式/模板、底栏/标题栏/页面边距几何、设置页操作区等宽按钮、更新日志样张、语言下拉完整弹层闭环、主菜单双战区命名元素、游戏模式单/多变体占位、Bot 行为双栏对账布局与草稿保存。`--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout`（脚本 `-Detail`，可多选）只追加对应分组：`popup` 对应 `HudComboBox`/语言下拉，`styles` 对应 `App.xaml`/共享控件/底栏/标题栏/页面边距，`settings-layout` 对应设置页操作区，`release-notes` 对应 `ReleaseNotesView`/更新日志，`main-menu` 对应主菜单双战区，`lan-mode` 对应 `LanHostViewModel` 模式变体，`bot-layout` 对应 `BotBehaviorPage` 的两列对账板、分类页签、当前值/草稿行与滑块实体化、双方/单队独立值、两队不一致时隐藏当前值并保留统一目标草稿、恢复默认只标记与当前有效值不同的项、草稿/当前值分离及保存同步。该组不校验像素级行列对齐、固定尺寸、范围下拉宽度或默认窗口无滚动。改到共享资源或共享控件时建议直接跑 `Full`。
+- `--ui-smoke-profile=full`（脚本 `-Profile Full`）在 `core` 之上追加全部细节回归：HUD 样式/模板、底栏/标题栏/页面边距几何、设置页操作区等宽按钮、更新日志样张、语言下拉完整弹层闭环、主菜单双战区命名元素、游戏模式单/多变体占位、Bot 行为双栏对账布局与草稿保存。`--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout,server-rules`（脚本 `-Detail`，可多选）只追加对应分组：`popup` 对应 `HudComboBox`/语言下拉，`styles` 对应 `App.xaml`/共享控件/底栏/标题栏/页面边距、LAN 房间控制三列等宽工具卡结构，以及轮换页固定双卡、队列视口、空位绑定、静态装饰与主槽位按钮位置，`settings-layout` 对应设置页操作区，`release-notes` 对应 `ReleaseNotesView`/更新日志，`main-menu` 对应主菜单双战区，`lan-mode` 对应 `LanHostViewModel` 模式变体，`bot-layout` 对应 `BotBehaviorPage` 的两列对账板、分类页签、当前值/草稿行与滑块实体化、双方/单队独立值、两队不一致时隐藏当前值并保留统一目标草稿、恢复默认只标记与当前有效值不同的项、草稿/当前值分离及保存同步，`server-rules` 对应独立服务器设置页的三列等高分栏、49 项实体化、待保存汇总更新、回合时间滑块与数字框双向同步和宽度稳定检查。`bot-layout` 与 `server-rules` 不校验像素级行列对齐、固定尺寸、范围下拉宽度或默认窗口无滚动。改到共享资源或共享控件时建议直接跑 `Full`。
 - `--ui-smoke-page=start|settings|help`（与 `--ui-smoke-test` 一起使用）可以只检查指定外壳页（多个用逗号分隔）；默认检查全部三个外壳页。它只裁外壳页循环，不替代 `core`/`full` 档。
 - 冒烟模式不读取真实用户配置/游戏目录，不连接 BFV/RCON/LAN，跳过自动更新/Bot 插件联网检查和真实游戏扫描；成功的临时目录会被删除，失败时保留并把路径写入 `%TEMP%\TongaPilot.UiSmoke.last.txt`。`verify.ps1` 只在所选构建配置中的一个（有 Release 时用 Release）运行 `full`，其余构建配置和两个发布目录只运行 `core`。
 
@@ -126,7 +126,7 @@
 | `-Configuration` | 参与的配置，默认 Debug 和 Release |
 | `-NoBuild` | 跳过构建，直接使用已有输出 |
 | `-Profile` | `Core`（默认）或 `Full`；`Full` 追加全部细节回归 |
-| `-Detail` | 在 `core` 上只追加 `popup`、`styles`、`settings-layout`、`release-notes`、`main-menu`、`lan-mode`、`bot-layout` 中的一个或多个分组 |
+| `-Detail` | 在 `core` 上只追加 `popup`、`styles`、`settings-layout`、`release-notes`、`main-menu`、`lan-mode`、`bot-layout`、`server-rules` 中的一个或多个分组 |
 | `-TimeoutSeconds` | 单个冒烟用例的超时，默认 90 秒，范围 5–300 |
 | `-DotNetPath` | dotnet 可执行文件或命令名 |
 

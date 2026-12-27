@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TongaPilot.Application.Launcher;
@@ -888,6 +889,449 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
                 if (WantsDetail("styles"))
                     validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
+                if (WantsDetail("styles") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)
+                {
+                    if (featureRoot.FindName("ActionFooter") is not Border actionFooter ||
+                        actionFooter.Child is not Grid actionFooterGrid ||
+                        featureRoot.FindName("ActionStatusHost") is not StackPanel actionStatusHost ||
+                        featureRoot.FindName("ActionButtonsHost") is not Controls.WrapPanel actionButtonsHost ||
+                        featureRoot.FindName("ActionRotationButton") is not Button actionRotationButton ||
+                        featureRoot.FindName("ActionCreateButton") is not Button actionCreateButton ||
+                        !ReferenceEquals(actionStatusHost.Parent, actionFooterGrid) ||
+                        !ReferenceEquals(actionButtonsHost.Parent, actionFooterGrid) ||
+                        !ReferenceEquals(actionRotationButton.Parent, actionButtonsHost) ||
+                        !ReferenceEquals(actionCreateButton.Parent, actionButtonsHost) ||
+                        actionFooter.BorderThickness.Top <= 0 ||
+                        actionRotationButton.HorizontalAlignment == HorizontalAlignment.Stretch ||
+                        actionCreateButton.HorizontalAlignment == HorizontalAlignment.Stretch)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must use the separated action footer with natural-width buttons.");
+                    if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentStyle) ||
+                        !ReferenceEquals(actionCreateButton.Style, accentStyle) ||
+                        ReferenceEquals(actionRotationButton.Style, accentStyle))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page action footer must keep one primary Create action and one secondary rotation action.");
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            actionFooter.ActualWidth > 0 &&
+                            actionButtonsHost.ActualWidth > 0 &&
+                            actionRotationButton.ActualWidth > 0 &&
+                            actionCreateButton.ActualWidth > 0 &&
+                            Math.Abs(actionRotationButton.ActualHeight - actionCreateButton.ActualHeight) <= 0.5))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page action footer buttons did not realize on one row.");
+                    var statusRect = actionStatusHost.TransformToVisual(actionFooterGrid).TransformBounds(
+                        new Windows.Foundation.Rect(0, 0, actionStatusHost.ActualWidth, actionStatusHost.ActualHeight));
+                    var buttonsRect = actionButtonsHost.TransformToVisual(actionFooterGrid).TransformBounds(
+                        new Windows.Foundation.Rect(0, 0, actionButtonsHost.ActualWidth, actionButtonsHost.ActualHeight));
+                    var sameFooterRow = Grid.GetRow(actionStatusHost) == Grid.GetRow(actionButtonsHost);
+                    if (sameFooterRow ? buttonsRect.Left < statusRect.Right - 0.5 : buttonsRect.Top < statusRect.Bottom - 0.5)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page action footer status and buttons must not overlap.");
+                }
+                if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
+                {
+                    if (FindVisualDescendantByName<ContentControl>(featureView, "RosterHost") is not { } rosterHost ||
+                        rosterHost.Content is not Controls.PlayerRosterPanel rosterPanel ||
+                        rosterPanel.Content is not Grid rosterRoot)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page roster host does not contain the shared player roster panel.");
+                    var rosterSplit = rosterRoot.Children.OfType<Grid>()
+                        .FirstOrDefault(child => child.Name == "RosterSplitHost");
+                    var dockFrame = rosterRoot.Children.OfType<Controls.HudFrame>()
+                        .FirstOrDefault(child => child.Name == "PlayerDockFrame");
+                    if (rosterSplit is null || dockFrame is null ||
+                        rosterSplit.ColumnDefinitions.Count != 3 ||
+                        Math.Abs(rosterSplit.ColumnDefinitions[1].Width.Value - 32) > 0.5 ||
+                        Grid.GetRow(dockFrame) != 3)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must keep the center VS rail and bottom member dock.");
+                    var teamColumns = rosterSplit.Children.OfType<StackPanel>()
+                        .Where(child => Grid.GetRow(child) == 1)
+                        .OrderBy(child => Grid.GetColumn(child))
+                        .ToList();
+                    var teamLists = teamColumns
+                        .Select(column => column.Children.OfType<ListView>().SingleOrDefault())
+                        .ToList();
+                    if (teamColumns.Count != 2 || teamLists.Any(list => list is null) ||
+                        teamColumns.Any(column => column.Children.OfType<ListView>().Count() != 1) ||
+                        teamLists.Any(list => Math.Abs(list!.Height - 320) > 0.5))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must keep both team lists at the fixed roster height.");
+                }
+                if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
+                {
+                    if (featureRoot.FindName("ParametersHost") is not ContentControl parametersHost ||
+                        parametersHost.Content is not Controls.RoomParameterCard parameterCard ||
+                        parameterCard.Footer is not Controls.RoomRotationQueuePanel ||
+                        featureRoot.FindName("RoomToolsGrid") is not Grid roomToolsGrid ||
+                        roomToolsGrid.ColumnDefinitions.Count != 3 ||
+                        roomToolsGrid.ColumnDefinitions.Any(column => column.Width.GridUnitType != GridUnitType.Star) ||
+                        featureRoot.FindName("ServerSettingsToolButton") is not Button serverSettingsToolButton ||
+                        featureRoot.FindName("BotBehaviorToolButton") is not Button botBehaviorToolButton ||
+                        featureRoot.FindName("ConsoleToolButton") is not Button consoleToolButton ||
+                        featureRoot.FindName("ServerSettingsHintText") is not TextBlock serverSettingsHintText ||
+                        featureRoot.FindName("BotBehaviorHintText") is not TextBlock botBehaviorHintText ||
+                        featureRoot.FindName("ConsoleHintText") is not TextBlock consoleHintText ||
+                        !ReferenceEquals(serverSettingsToolButton.Parent, roomToolsGrid) ||
+                        !ReferenceEquals(botBehaviorToolButton.Parent, roomToolsGrid) ||
+                        !ReferenceEquals(consoleToolButton.Parent, roomToolsGrid) ||
+                        Grid.GetColumn(serverSettingsToolButton) != 0 ||
+                        Grid.GetColumn(botBehaviorToolButton) != 1 ||
+                        Grid.GetColumn(consoleToolButton) != 2 ||
+                        new[] { serverSettingsToolButton, botBehaviorToolButton, consoleToolButton }.Any(button =>
+                            button.HorizontalAlignment != HorizontalAlignment.Stretch) ||
+                        featureRoot.FindName("RoundActionsGrid") is not Grid roundActionsGrid ||
+                        featureRoot.FindName("SaveDefaultsButton") is not Button saveDefaultsButton ||
+                        featureRoot.FindName("RotationButton") is not Button rotationButton ||
+                        featureRoot.FindName("StartNextRoundButton") is not Button startNextRoundButton ||
+                        !ReferenceEquals(saveDefaultsButton.Parent, roundActionsGrid) ||
+                        !ReferenceEquals(rotationButton.Parent, roundActionsGrid) ||
+                        !ReferenceEquals(startNextRoundButton.Parent, roundActionsGrid) ||
+                        Grid.GetColumn(saveDefaultsButton) != 0 ||
+                        Grid.GetColumn(rotationButton) != 1 ||
+                        new[] { saveDefaultsButton, rotationButton, startNextRoundButton }.Any(button =>
+                            button.HorizontalAlignment != HorizontalAlignment.Stretch ||
+                            button.HorizontalContentAlignment != HorizontalAlignment.Left) ||
+                        Grid.GetColumn(startNextRoundButton) != 2)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} room control page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, stretch the three left-aligned round actions across equal columns, and keep Game Mode and Maps between the last two actions.");
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.Rotation)
+                {
+                    if (featureView is not RotationPage rotationPage ||
+                        featureRoot.FindName("RotationCardsGrid") is not Grid rotationCardsGrid ||
+                        double.IsNaN(rotationCardsGrid.Height) || rotationCardsGrid.Height <= 0 ||
+                        featureRoot.FindName("RotationDecoration") is not Grid rotationDecoration ||
+                        rotationDecoration.IsHitTestVisible ||
+                        rotationDecoration.Children.OfType<Viewbox>().SingleOrDefault()?.Child is not Canvas decorationCanvas ||
+                        !decorationCanvas.Children.OfType<TextBlock>().Any(text => text.Text == "ROTATION") ||
+                        featureRoot.FindName("PrimarySlotGrid") is not Grid primarySlotGrid ||
+                        primarySlotGrid.ColumnDefinitions.Count != 3 ||
+                        featureRoot.FindName("EditPrimaryButton") is not Button editPrimaryButton ||
+                        Grid.GetColumn(editPrimaryButton) != 2 ||
+                        editPrimaryButton.VerticalAlignment != VerticalAlignment.Center ||
+                        featureRoot.FindName("QueueViewport") is not ScrollViewer queueViewport ||
+                        double.IsNaN(queueViewport.Height) || queueViewport.Height <= 0 ||
+                        queueViewport.Height >= rotationCardsGrid.Height ||
+                        queueViewport.VerticalScrollBarVisibility != ScrollBarVisibility.Auto ||
+                        featureRoot.FindName("QueueItemsHost") is not ItemsControl queueItemsHost ||
+                        featureRoot.FindName("EmptySlotsHost") is not ItemsControl emptySlotsHost)
+                        throw new InvalidOperationException(
+                            "The rotation page must keep a fixed card height, bounded queue viewport, static decoration and a right-aligned primary edit action.");
+                    var rotationCards = rotationCardsGrid.Children.OfType<Controls.HudFrame>().ToList();
+                    var rotationQueue = rotationPage.ViewModel;
+                    if (rotationCards.Count != 2 ||
+                        rotationQueue.EmptyQueueSlots.Count + Math.Min(rotationQueue.QueueItems.Count, RotationViewModel.VisibleQueueSlots) !=
+                        RotationViewModel.VisibleQueueSlots ||
+                        !ReferenceEquals(queueItemsHost.ItemsSource, rotationQueue.QueueItems) ||
+                        !ReferenceEquals(emptySlotsHost.ItemsSource, rotationQueue.EmptyQueueSlots) ||
+                        queueItemsHost.Items.Count != rotationQueue.QueueItems.Count ||
+                        emptySlotsHost.Items.Count != rotationQueue.EmptyQueueSlots.Count)
+                        throw new InvalidOperationException(
+                            "The rotation page must fill visible queue slots with non-queue placeholders.");
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            rotationCards.All(card => card.ActualHeight > 0) &&
+                            rotationCards.All(card => Math.Abs(card.ActualHeight - rotationCardsGrid.Height) <= 1)))
+                        throw new InvalidOperationException(
+                            "The rotation page cards must stay at the same fixed height.");
+                }
+                if (WantsDetail("server-rules") && page.PageId == PageIds.ServerSettings)
+                {
+                    if (featureView is not ServerSettingsPage serverSettingsView)
+                        throw new InvalidOperationException(
+                            "The server settings page view has an unexpected concrete type.");
+                    var serverRules = serverSettingsView.ViewModel.Rules;
+                    var rulesBoard = serverSettingsView.RulesBoard;
+                    if (featureRoot.FindName("RulesBoardHost") is not ContentControl rulesBoardHost ||
+                        !ReferenceEquals(rulesBoardHost.Content, rulesBoard) ||
+                        featureRoot.FindName("RulesActionBar") is not Controls.HudFrame rulesActionBar ||
+                        featureRoot.FindName("RulesSaveButton") is not Button rulesSaveButton ||
+                        featureRoot.FindName("RulesLoadButton") is not Button rulesLoadButton ||
+                        featureRoot.FindName("RulesDefaultsButton") is not Button rulesDefaultsButton ||
+                        !ReferenceEquals(rulesSaveButton.Command, serverRules.SaveCommand) ||
+                        !ReferenceEquals(rulesLoadButton.Command, serverRules.LoadCommand) ||
+                        !ReferenceEquals(rulesDefaultsButton.Command, serverRules.RestoreDefaultsCommand))
+                        throw new InvalidOperationException(
+                            "The server settings page must use the shared rules board and the fixed action bar with bound commands.");
+                    if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(
+                            "AccentButtonStyle", out var serverRulesAccentStyle) ||
+                        !ReferenceEquals(rulesSaveButton.Style, serverRulesAccentStyle) ||
+                        ReferenceEquals(rulesLoadButton.Style, serverRulesAccentStyle) ||
+                        ReferenceEquals(rulesDefaultsButton.Style, serverRulesAccentStyle))
+                        throw new InvalidOperationException(
+                            "The server settings action bar must keep one primary Save action.");
+
+                    var boardGrid = rulesBoard.FindName("RulesBoard") as Grid;
+                    if (boardGrid is null || boardGrid.ColumnDefinitions.Count != 3)
+                        throw new InvalidOperationException(
+                            "The server rules board must use three equal-height rule columns.");
+
+                    var serverColumns = new[]
+                    {
+                        serverRules.RuleColumn1,
+                        serverRules.RuleColumn2,
+                        serverRules.RuleColumn3
+                    };
+                    var expectedServerColumns = new[]
+                    {
+                        (First: ServerSettingGroup.Weapons, Second: ServerSettingGroup.Classes, FirstCount: 13, SecondCount: 4, Total: 17),
+                        (First: ServerSettingGroup.Other, Second: ServerSettingGroup.Vehicles, FirstCount: 12, SecondCount: 5, Total: 17),
+                        (First: ServerSettingGroup.Gadgets, Second: ServerSettingGroup.Rules, FirstCount: 10, SecondCount: 5, Total: 15)
+                    };
+                    for (var columnIndex = 0; columnIndex < serverColumns.Length; columnIndex++)
+                    {
+                        var column = serverColumns[columnIndex];
+                        var expected = expectedServerColumns[columnIndex];
+                        if (column.First.Group != expected.First ||
+                            column.Second.Group != expected.Second ||
+                            column.First.TotalCount != expected.FirstCount ||
+                            column.Second.TotalCount != expected.SecondCount ||
+                            column.TotalCount != expected.Total)
+                            throw new InvalidOperationException(
+                                $"The server rules column {columnIndex + 1} does not contain the expected category layout.");
+                    }
+                    var allServerRules = serverColumns
+                        .SelectMany(column => column.First.Rules.Concat(column.Second.Rules))
+                        .ToList();
+                    if (allServerRules.Count != ServerSettingsCatalog.Supported.Count ||
+                        allServerRules.Select(item => item.Definition.Key).Distinct(StringComparer.Ordinal).Count() !=
+                        ServerSettingsCatalog.Supported.Count)
+                        throw new InvalidOperationException(
+                            "The server rules board must expose all 49 unique rules at once.");
+                    var booleanRuleCount = serverColumns
+                        .SelectMany(column => new[] { column.First, column.Second })
+                        .Where(section => section.IsBoolean)
+                        .Sum(section => section.TotalCount);
+                    var percentRuleCount = serverColumns
+                        .SelectMany(column => new[] { column.First, column.Second })
+                        .Where(section => section.IsPercent)
+                        .Sum(section => section.TotalCount);
+                    if (booleanRuleCount != 44 || percentRuleCount != 5)
+                        throw new InvalidOperationException(
+                            "The server rules board must keep 44 boolean rules and five percentage rules.");
+
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        {
+                            var columnViews = boardGrid.Children.OfType<ContentControl>().Take(3).ToList();
+                            if (columnViews.Count != 3 ||
+                                columnViews.Any(view => view.ActualWidth <= 0 || view.ActualHeight <= 0))
+                                return false;
+                            var heights = columnViews.Select(view => view.ActualHeight).ToList();
+                            return heights.Max() - heights.Min() <= 1.5 &&
+                                   FindVisualDescendants<CheckBox>(rulesBoard).Count(check => check.ActualHeight > 0) ==
+                                   booleanRuleCount &&
+                                   FindVisualDescendants<Slider>(rulesBoard).Count(slider => slider.ActualHeight > 0) ==
+                                   percentRuleCount &&
+                                   FindVisualDescendants<NumberBox>(rulesBoard).Count(box => box.ActualHeight > 0) ==
+                                   percentRuleCount &&
+                                   FindVisualDescendants<TextBlock>(rulesBoard).Count(label =>
+                                       label.ActualHeight > 0 &&
+                                       string.Equals(label.Tag as string, "PercentSuffix", StringComparison.Ordinal) &&
+                                       string.Equals(label.Text, "%", StringComparison.Ordinal)) == percentRuleCount;
+                        }))
+                        throw new InvalidOperationException(
+                            "The server rules board did not realize three equal-height columns with all rule controls.");
+
+                    var ruleColumnViews = boardGrid.Children.OfType<ContentControl>().Take(3).ToList();
+                    var ruleColumnHeights = ruleColumnViews.Select(view => view.ActualHeight).ToList();
+                    var ruleColumnWidths = ruleColumnViews.Select(view => view.ActualWidth).ToList();
+                    if (ruleColumnHeights.Max() - ruleColumnHeights.Min() > 1.5 ||
+                        ruleColumnWidths.Max() - ruleColumnWidths.Min() > 1.5 ||
+                        ruleColumnHeights.Min() < 180)
+                        throw new InvalidOperationException(
+                            "The server rules board columns are not equally sized and filled to the page.");
+
+                    var boolRule = serverColumns[0].First.BooleanRules[0];
+                    var originalBoolValue = boolRule.BoolValue;
+                    var originalPendingCount = serverRules.PendingRuleCount;
+                    var originalSummary = serverRules.SummaryText;
+                    try
+                    {
+                        boolRule.BoolValue = !originalBoolValue;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                boolRule.IsChanged &&
+                                serverRules.PendingRuleCount == originalPendingCount + 1 &&
+                                !string.Equals(serverRules.SummaryText, originalSummary, StringComparison.Ordinal)))
+                            throw new InvalidOperationException(
+                                "Changing a server rule must update its pending state and the board summary.");
+                    }
+                    finally
+                    {
+                        boolRule.BoolValue = originalBoolValue;
+                    }
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            !boolRule.IsChanged &&
+                            serverRules.PendingRuleCount == originalPendingCount))
+                        throw new InvalidOperationException(
+                            "Restoring a changed server rule must clear its pending state.");
+
+                    var roundRule = serverColumns[2].Second.PercentRules
+                        .First(item => item.Definition.Key == ServerSettingsCatalog.RoundTimeLimitKey);
+                    var roundSlider = FindVisualDescendants<Slider>(rulesBoard)
+                        .FirstOrDefault(slider =>
+                            slider.ActualHeight > 0 &&
+                            AutomationProperties.GetName(slider) == roundRule.Title);
+                    var roundNumberBox = FindVisualDescendants<NumberBox>(rulesBoard)
+                        .FirstOrDefault(box =>
+                            box.ActualHeight > 0 &&
+                            AutomationProperties.GetName(box) == roundRule.Title);
+                    if (roundSlider is null || roundNumberBox is null)
+                        throw new InvalidOperationException(
+                            "The round-time slider and number box were not realized in the server rules board.");
+                    if (roundSlider.TickPlacement != Microsoft.UI.Xaml.Controls.Primitives.TickPlacement.None)
+                        throw new InvalidOperationException(
+                            "The server-rules slider must not draw external tick chrome that can disturb its measured width.");
+                    var originalRoundValue = roundRule.PercentValue;
+                    var originalRoundChanged = roundRule.IsChanged;
+                    var originalSliderWidth = roundSlider.ActualWidth;
+                    try
+                    {
+                        roundRule.PercentValue = 275;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                roundRule.PercentValue == 275 &&
+                                Math.Abs(roundSlider.Value - 275) <= 0.01 &&
+                                Math.Abs(roundNumberBox.Value - 275) <= 0.01 &&
+                                Math.Abs(roundSlider.ActualWidth - originalSliderWidth) <= 1.0))
+                            throw new InvalidOperationException(
+                                "Updating the round-time value did not keep the slider and number box synchronized.");
+
+                        roundSlider.Value = 320;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                roundRule.PercentValue == 320 &&
+                                serverRules.RoundTimeLimit == 320 &&
+                                Math.Abs(roundNumberBox.Value - 320) <= 0.01 &&
+                                Math.Abs(roundSlider.ActualWidth - originalSliderWidth) <= 1.0))
+                            throw new InvalidOperationException(
+                                "Dragging the round-time slider did not update its number box, draft value or stable width.");
+
+                        roundNumberBox.Value = 175;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                roundRule.PercentValue == 175 &&
+                                serverRules.RoundTimeLimit == 175 &&
+                                Math.Abs(roundSlider.Value - 175) <= 0.01 &&
+                                Math.Abs(roundSlider.ActualWidth - originalSliderWidth) <= 1.0))
+                            throw new InvalidOperationException(
+                                "Editing the round-time number box did not update its slider or draft value.");
+                    }
+                    finally
+                    {
+                        roundRule.PercentValue = originalRoundValue;
+                    }
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            roundRule.PercentValue == originalRoundValue &&
+                            roundRule.IsChanged == originalRoundChanged &&
+                            Math.Abs(roundSlider.Value - originalRoundValue) <= 0.01 &&
+                            Math.Abs(roundNumberBox.Value - originalRoundValue) <= 0.01 &&
+                            Math.Abs(roundSlider.ActualWidth - originalSliderWidth) <= 1.0))
+                        throw new InvalidOperationException(
+                            "Restoring the round-time value did not leave the slider, number box and draft synchronized.");
+
+                    var compactRules = new ServerRulesViewModel(_context, compact: true);
+                    try
+                    {
+                        var changedProperties = new List<string?>();
+                        PropertyChangedEventHandler handler = (_, args) => changedProperties.Add(args.PropertyName);
+                        compactRules.PropertyChanged += handler;
+                        var originalCompactRound = compactRules.RoundTimeLimit;
+                        compactRules.RoundTimeLimit = originalCompactRound == 200 ? 210 : 200;
+                        if (!changedProperties.Contains(nameof(compactRules.RoundTimeLimit)) ||
+                            !changedProperties.Contains(nameof(compactRules.RoundTimeText)) ||
+                            !changedProperties.Contains(nameof(compactRules.DirtyText)))
+                            throw new InvalidOperationException(
+                                "The compact server-rules value setter must notify both value bindings and its text binding.");
+                        compactRules.RoundTimeLimit = originalCompactRound;
+                        compactRules.PropertyChanged -= handler;
+                    }
+                    finally
+                    {
+                        compactRules.Dispose();
+                    }
+                }
+                if (WantsDetail("server-rules") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)
+                {
+                    var compactRules = page.PageId == PageIds.OnlineSetup
+                        ? ViewModel.Pages.OfType<OnlineHostViewModel>().First().Rules
+                        : ViewModel.Pages.OfType<LanHostViewModel>().First().Rules;
+                    if (featureRoot.FindName("RulesHost") is not ContentControl rulesHost ||
+                        rulesHost.Content is not Controls.ServerRulesPanel compactRulesPanel ||
+                        !ReferenceEquals(compactRulesPanel.ViewModel, compactRules) ||
+                        compactRulesPanel.FindName("CategoryItems") is not ItemsControl categoryItems ||
+                        compactRulesPanel.FindName("SectionItems") is not ItemsControl sectionItems ||
+                        compactRulesPanel.FindName("RulesScroller") is not ScrollViewer rulesScroller ||
+                        !ReferenceEquals(rulesScroller.Content, sectionItems))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} page must host the embedded server rules panel with jump tabs and the grouped rule list.");
+
+                    var expectedSections = new[]
+                    {
+                        (Group: ServerSettingGroup.Classes, Count: 4),
+                        (Group: ServerSettingGroup.Gadgets, Count: 10),
+                        (Group: ServerSettingGroup.Other, Count: 12),
+                        (Group: ServerSettingGroup.Rules, Count: 5),
+                        (Group: ServerSettingGroup.Vehicles, Count: 5),
+                        (Group: ServerSettingGroup.Weapons, Count: 13)
+                    };
+                    if (compactRules.Sections.Count != expectedSections.Length ||
+                        compactRules.Categories.Count != expectedSections.Length ||
+                        compactRules.Sections.Zip(expectedSections).Any(pair =>
+                            pair.First.Group != pair.Second.Group ||
+                            pair.First.TotalCount != pair.Second.Count) ||
+                        compactRules.Categories.Zip(expectedSections).Any(pair =>
+                            pair.First.Group != pair.Second.Group ||
+                            pair.First.ItemCount != pair.Second.Count ||
+                            !string.Equals(pair.First.CountText, pair.Second.Count.ToString(), StringComparison.Ordinal)))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} embedded server rules panel must expose all six categories with their rule counts.");
+
+                    var sectionRules = compactRules.Sections.SelectMany(section => section.Rules).ToList();
+                    if (sectionRules.Count != 49 ||
+                        sectionRules.Select(item => item.Definition.Key).Distinct(StringComparer.Ordinal).Count() != 49 ||
+                        sectionRules.Count(item => item.IsBoolean) != 44 ||
+                        sectionRules.Count(item => item.IsPercent) != 5)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} embedded server rules panel must expose all 49 unique rules.");
+
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        {
+                            var categoryTabs = FindVisualDescendants<RadioButton>(categoryItems)
+                                .Where(tab => tab.ActualHeight > 0)
+                                .ToList();
+                            return categoryItems.Items.Count == expectedSections.Length &&
+                                   sectionItems.Items.Count == expectedSections.Length &&
+                                   categoryTabs.Count == expectedSections.Length &&
+                                   categoryTabs.All(tab => tab.Tag is string) &&
+                                   FindVisualDescendants<CheckBox>(sectionItems).Count(check => check.ActualHeight > 0) == 44 &&
+                                   FindVisualDescendants<Slider>(sectionItems).Count(slider => slider.ActualHeight > 0) == 5 &&
+                                   FindVisualDescendants<NumberBox>(sectionItems).Count(box => box.ActualHeight > 0) == 5 &&
+                                   FindVisualDescendants<TextBlock>(sectionItems).Count(label =>
+                                       label.ActualHeight > 0 &&
+                                       string.Equals(label.Tag as string, "PercentSuffix", StringComparison.Ordinal) &&
+                                       string.Equals(label.Text, "%", StringComparison.Ordinal)) == 5;
+                        }))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} embedded server rules panel did not realize all six sections and 49 rule controls.");
+
+                    var sectionsBeforeJump = compactRules.Sections;
+                    compactRules.SelectedCategoryIndex = expectedSections.Length - 1;
+                    if (!ReferenceEquals(compactRules.Sections, sectionsBeforeJump) ||
+                        compactRules.SelectedGroup != ServerSettingGroup.Weapons)
+                        throw new InvalidOperationException(
+                            $"Jumping between categories on {page.PageId} must keep the full grouped rule list intact.");
+                    compactRulesPanel.ScrollToSection(ServerSettingGroup.Weapons, animate: false);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        {
+                            if (rulesScroller.VerticalOffset <= 0 ||
+                                sectionItems.ContainerFromItem(compactRules.Sections[^1]) is not FrameworkElement weaponSection)
+                                return false;
+                            var top = weaponSection.TransformToVisual(rulesScroller)
+                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            return top >= -2 && top <= rulesScroller.ViewportHeight;
+                        }))
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} category jump did not scroll the final rule section into view.");
+                    compactRules.SelectedCategoryIndex = 0;
+                    compactRulesPanel.ScrollToSection(ServerSettingGroup.Classes, animate: false);
+                }
                 if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
                 {
                     var botViewModel = ViewModel.BotBehavior;

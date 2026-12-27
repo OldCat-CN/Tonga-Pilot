@@ -273,6 +273,23 @@ internal static partial class Program
                     "wrapped modes and maps must remain compatible");
             }
         }
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            var conquestModes = MapChoices.ModesForGroup(MapChoices.GroupIndexForMode("Conquest0"));
+            Check(conquestModes.Count == 1 && conquestModes[0].Value == "Conquest0" &&
+                  conquestModes[0].Display == "——",
+                "a mode whose localized name repeats its group must display the de-duplicated dash");
+            var frontlinesModes = MapChoices.ModesForGroup(MapChoices.GroupIndexForMode("FrontlinesMedium0"));
+            Check(frontlinesModes.Any(choice => choice.Value == "Frontlines0" && choice.Display == "——") &&
+                  frontlinesModes.Any(choice => choice.Value == "FrontlinesMedium0" && choice.Display == "前线（中型）"),
+                "same-name mode de-duplication must preserve every internal mode value");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
         var firestormModes = new[] { "DakarSolo0", "DakarDuo0", "DakarSquad0" };
         Check(firestormModes.All(mode => BattlefieldModeCatalog.IsSelectableMode(mode)),
             "Firestorm internal mode ids must remain selectable");
@@ -298,6 +315,44 @@ internal static partial class Program
             "map thumbnail aliases must reduce the 24 selectable maps to the 21 embedded assets");
         Check(MapCatalog.ThumbnailAssetName("Levels/MP/MP_Unknown/MP_Unknown") == "MP_Unknown.jpg",
             "an unknown map must keep its own thumbnail key without guessing by display name");
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationMapDisplayNames()
+    {
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(MapCatalog.DisplayName("Levels/MP/MP_Escaut/MP_Escaut") == "扭曲钢铁" &&
+                  MapCatalog.DisplayName("Live/FactionSwap/MP_Escaut_US/MP_Escaut_US") == "扭曲钢铁 （美军）" &&
+                  MapCatalog.DisplayName("MP_Escaut_US") == "扭曲钢铁 （美军）",
+                "US faction-swap levels must be distinguished by the localized US suffix");
+            Check(MapCatalog.DisplayName("Season1/Levels/MP/MP_Hannut/MP_Hannut") == "战车风暴" &&
+                  MapCatalog.DisplayName("Live/FactionSwap/MP_Hannut_US/MP_Hannut_US") == "战车风暴 （美军）",
+                "Panzerstorm's US variant must carry the US suffix");
+            Check(MapCatalog.DisplayName("Levels/MP/MP_Arras/MP_Arras") == "阿拉斯" &&
+                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras") == "阿拉斯",
+                "map variants other than the US swap must keep their current bare display name");
+            var conquestMaps = MapChoices.MapsForMode("Conquest0");
+            Check(conquestMaps.Count(choice => choice.Display == "扭曲钢铁") == 1 &&
+                  conquestMaps.Count(choice => choice.Display == "扭曲钢铁 （美军）") == 1 &&
+                  conquestMaps.Count(choice => choice.Display == "战车风暴") == 1 &&
+                  conquestMaps.Count(choice => choice.Display == "战车风暴 （美军）") == 1,
+                "map choices must expose distinct US variant labels for duplicated map titles");
+            Check(MapChoices.MapsForMode("FinalStand0").Count(choice => choice.Display == "阿拉斯") == 2,
+                "Grand Operations Arras must keep sharing the bare display name");
+
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(MapCatalog.DisplayName("MP_Escaut_US") == "Twisted Steel (US)" &&
+                  MapCatalog.DisplayName("MP_Hannut_US") == "Panzerstorm (US)" &&
+                  MapCatalog.DisplayName("MP_Escaut") == "Twisted Steel",
+                "the US variant suffix must use the English localization");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
         await Task.CompletedTask;
     }
 

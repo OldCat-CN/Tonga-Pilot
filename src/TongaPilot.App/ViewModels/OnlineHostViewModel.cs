@@ -1,5 +1,6 @@
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Presentation;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
 
@@ -18,7 +19,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         Host = new HostSettingsViewModel(context);
         Rules = new ServerRulesViewModel(context, compact: true);
-        CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy && HasRotationQueue, HandleError);
+        CreateCommand = new AsyncRelayCommand(CreateAsync, () => !_busy, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => !_busy, HandleError);
         OpenRotationCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Rotation));
         Context.MapRotation.Changed += OnRotationChanged;
@@ -37,11 +38,18 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string RotationLabel => T("游戏模式和地图");
     public string Hint => T("创建会切换当前 BFV 会话。开服后的更新和重启操作位于房间控制页。");
-    public string RotationRequiredText => T("请先设置游戏模式和地图");
+    public string RotationReadyText
+    {
+        get
+        {
+            var current = Context.MapRotation.Snapshot.Current;
+            return F("开局地图: {0} · {1} · {2} 回合 · 后续轮换 {3} 项",
+                MapCatalog.DisplayName(current.Level), MapCatalog.ModeDisplayName(current.Mode),
+                current.NormalizedRounds, Context.MapRotation.Queue.Count);
+        }
+    }
     public bool SaveAsDefault { get => _saveAsDefault; set => SetProperty(ref _saveAsDefault, value); }
     public bool IsBusy => _busy;
-    public bool HasRotationQueue => Context.MapRotation.Queue.Count > 0;
-    public bool ShowRotationRequired => !HasRotationQueue;
     public string StatusText => _statusSource.Length == 0 ? string.Empty :
         _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
     public bool HasStatus => _statusSource.Length > 0;
@@ -87,22 +95,13 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         if (_busy)
             return;
-        if (!HasRotationQueue)
-        {
-            SetStatus("请先设置游戏模式和地图", RuntimeStatusSeverity.Warning);
-            return;
-        }
         var host = Host.Read(out var error);
         if (error is not null)
         {
             await Context.Dialogs.ShowMessageAsync(T("主机启动"), error, UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
-        if (!Context.MapRotation.TryPeekInitialHost(host, out host))
-        {
-            SetStatus("请先设置游戏模式和地图", RuntimeStatusSeverity.Warning);
-            return;
-        }
+        host = Context.MapRotation.BuildInitialHost(host);
         if (!await Context.Dialogs.ConfirmAsync(T("启动在线对战"),
                 T("将使用当前设置创建房间，并切换当前游戏会话。"), T("创建在线对战"), T("取消")).ConfigureAwait(true))
             return;
@@ -121,7 +120,6 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
             if (!Context.IsRconAuthenticated)
                 return;
             Context.RoomSession.SetHosting(host);
-            Context.MapRotation.CommitInitialHost();
             Context.Log.Info($"Online room created: mode={host.Mode}, level={host.Level}, maxPlayers={host.MaxPlayers}.");
             if (!result.RulesConfirmed)
             {
@@ -161,6 +159,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
             await Context.Dialogs.ShowMessageAsync(T("主机启动"), error, UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
+        host = Context.MapRotation.BuildInitialHost(host);
         SaveProfiles(host, showStatus: true);
     }
 
@@ -202,8 +201,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     {
         Context.Dispatcher.Post(() =>
         {
-            OnPropertyChanged(nameof(HasRotationQueue));
-            OnPropertyChanged(nameof(ShowRotationRequired));
+            OnPropertyChanged(nameof(RotationReadyText));
             CreateCommand.RaiseCanExecuteChanged();
         });
     }

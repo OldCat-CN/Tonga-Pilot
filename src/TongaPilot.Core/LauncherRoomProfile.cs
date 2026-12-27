@@ -27,10 +27,15 @@ public sealed class LauncherRoomProfile
     public bool IsSpectator { get; set; }
     public bool UseProxy { get; set; }
 
-    public static LauncherRoomProfile CreateDefault() => new()
+    public static LauncherRoomProfile CreateDefault()
     {
-        ServerName = CreateDefaultServerName()
-    };
+        var profile = new LauncherRoomProfile
+        {
+            ServerName = CreateDefaultServerName()
+        };
+        profile.Normalize();
+        return profile;
+    }
 
     /// <summary>
     /// Generated default for a new/blank room profile: TongaPilot plus four
@@ -46,14 +51,15 @@ public sealed class LauncherRoomProfile
     public HostSettings ToHostSettings(ServerSettingsProfile rules, string password = "")
     {
         ArgumentNullException.ThrowIfNull(rules);
+        var rotation = ResolveDefaultRotation();
 
         var host = new HostSettings
         {
             ServerName = ServerName ?? string.Empty,
             ServerPassword = password ?? string.Empty,
-            Level = Level ?? string.Empty,
-            Mode = string.IsNullOrWhiteSpace(Mode) ? "Conquest0" : Mode,
-            MaxPlayers = HostSettings.DefaultMaxPlayersForMode(Mode),
+            Level = rotation.Level,
+            Mode = rotation.Mode,
+            MaxPlayers = HostSettings.DefaultMaxPlayersForMode(rotation.Mode),
             TickRate = TickRate,
             DisablePreRound = DisablePreRound,
             IsSpectator = IsSpectator,
@@ -102,12 +108,32 @@ public sealed class LauncherRoomProfile
         };
     }
 
+    /// <summary>
+    /// Resolves the persisted room default into the one mandatory rotation
+    /// slot. An empty, removed or incompatible legacy value falls back to the
+    /// first compatible map of the current mode, or to Conquest's first map.
+    /// </summary>
+    public MapRotationEntry ResolveDefaultRotation()
+    {
+        var mode = BattlefieldModeCatalog.Find(Mode)?.ModeId ?? "Conquest0";
+        var level = BattlefieldModeCatalog.ResolveMap(mode, Level);
+        if (level is null)
+        {
+            mode = "Conquest0";
+            level = BattlefieldModeCatalog.ResolveMap(mode, null);
+        }
+        if (level is null)
+            throw new InvalidOperationException("The battlefield mode catalog has no selectable map.");
+        return new MapRotationEntry(level, mode, 1);
+    }
+
     public void Normalize()
     {
         ServerName ??= string.Empty;
-        Level ??= string.Empty;
-        Mode = string.IsNullOrWhiteSpace(Mode) ? "Conquest0" : Mode;
-        MaxPlayers = HostSettings.DefaultMaxPlayersForMode(Mode);
+        var rotation = ResolveDefaultRotation();
+        Level = rotation.Level;
+        Mode = rotation.Mode;
+        MaxPlayers = HostSettings.DefaultMaxPlayersForMode(rotation.Mode);
         if (SchemaVersion < 2)
         {
             // The old launcher default was 1. Upgrade only that untouched

@@ -2,136 +2,251 @@
     x:Class="TongaPilot.Controls.PlayerRosterPanel"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:TongaPilot.Controls"
     xmlns:models="using:TongaPilot.ViewModels">
     <UserControl.Resources>
         <Style x:Key="RosterListItem" TargetType="ListViewItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="MinHeight" Value="28" />
-            <Setter Property="Padding" Value="4,1" />
+            <Setter Property="MinHeight" Value="30" />
+            <Setter Property="Padding" Value="6,1" />
+        </Style>
+        <Style x:Key="RosterColumnLabel" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+            <Setter Property="FontSize" Value="12.4" />
+            <Setter Property="Foreground" Value="{StaticResource TongaTextMutedBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+        </Style>
+        <Style x:Key="RosterNameText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="14" />
+            <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
+            <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+        <Style x:Key="RosterStatText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource TongaMonoFontFamily}" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{StaticResource TongaTextSecondaryBrush}" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
         </Style>
     </UserControl.Resources>
-    <StackPanel x:Name="PlayerRosterPanelRoot" Spacing="8">
-        <Grid ColumnSpacing="8">
+
+    <Grid x:Name="PlayerRosterPanelRoot" RowSpacing="0"
+          HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <StackPanel Grid.Row="0" Spacing="4">
+            <Grid ColumnSpacing="8">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.SectionTitle, Mode=OneWay}"
+                           Style="{StaticResource TongaSectionTitle}" FontSize="18"
+                           VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.CountText, Mode=OneWay}"
+                           Style="{StaticResource TongaSecondary}" FontSize="13.5"
+                           VerticalAlignment="Center" />
+            </Grid>
+            <TextBlock Text="{x:Bind ViewModel.HintText, Mode=OneWay}"
+                       Style="{StaticResource TongaSecondary}" FontSize="13.2" />
+        </StackPanel>
+
+        <Grid x:Name="RosterSplitHost" Grid.Row="1" Margin="0,10,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBlock Text="{x:Bind ViewModel.SectionTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" VerticalAlignment="Center" />
-            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.CountText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
-        </Grid>
-        <TextBlock Text="{x:Bind ViewModel.HintText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-        <Grid ColumnSpacing="16">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="32" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <StackPanel Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="{x:Bind ViewModel.Team1Title, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind ViewModel.Team1CountText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
-                </StackPanel>
-                <Grid ColumnSpacing="4">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+            </Grid.RowDefinitions>
+
+            <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{x:Bind ViewModel.Team1Title, Mode=OneWay}"
+                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="{x:Bind ViewModel.Team1CountText, Mode=OneWay}"
+                           Style="{StaticResource TongaSecondary}" FontSize="13.5"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="{x:Bind ViewModel.Team2Title, Mode=OneWay}"
+                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                <TextBlock Text="{x:Bind ViewModel.Team2CountText, Mode=OneWay}"
+                           Style="{StaticResource TongaSecondary}" FontSize="13.5"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <Border Grid.RowSpan="3" Grid.Column="1" Width="1"
+                    HorizontalAlignment="Center" Opacity="0.58"
+                    Background="{StaticResource TongaSeparatorBrush}" />
+            <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Width="32" Height="32"
+                  HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border Background="{StaticResource TongaCardSoftBrush}"
+                        BorderBrush="{StaticResource TongaCardBorderBrush}" BorderThickness="1"
+                        RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform>
+                        <RotateTransform Angle="45" />
+                    </Border.RenderTransform>
+                </Border>
+                <TextBlock Text="VS" FontFamily="{StaticResource TongaDisplayFontFamily}"
+                           FontSize="10.5" FontWeight="Bold"
+                           Foreground="{StaticResource TongaTextSecondaryBrush}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+            </Grid>
+
+            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
+                <Grid ColumnSpacing="6" Margin="6,0,6,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="44" />
-                        <ColumnDefinition Width="44" />
-                        <ColumnDefinition Width="54" />
+                        <ColumnDefinition Width="42" />
+                        <ColumnDefinition Width="42" />
+                        <ColumnDefinition Width="52" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                    <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
                 </Grid>
-                <ListView x:Name="Team1List" ItemsSource="{x:Bind ViewModel.Team1Players, Mode=OneWay}"
-                          SelectionMode="Single" MaxHeight="260" MinHeight="64"
+                <ListView x:Name="Team1List"
+                          ItemsSource="{x:Bind ViewModel.Team1Players}"
+                          SelectionMode="Single" Height="320" HorizontalAlignment="Stretch"
                           ItemContainerStyle="{StaticResource RosterListItem}"
                           SelectionChanged="OnListSelectionChanged">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:PlayerRow">
-                            <Grid ColumnSpacing="4">
+                            <Grid ColumnSpacing="6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="44" />
-                                    <ColumnDefinition Width="44" />
-                                    <ColumnDefinition Width="54" />
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="52" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" />
+                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
             </StackPanel>
-            <StackPanel Grid.Column="1" Spacing="4">
-                <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="{x:Bind ViewModel.Team2Title, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind ViewModel.Team2CountText, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
-                </StackPanel>
-                <Grid ColumnSpacing="4">
+
+            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="4">
+                <Grid ColumnSpacing="6" Margin="6,0,6,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="44" />
-                        <ColumnDefinition Width="44" />
-                        <ColumnDefinition Width="54" />
+                        <ColumnDefinition Width="42" />
+                        <ColumnDefinition Width="42" />
+                        <ColumnDefinition Width="52" />
                     </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                    <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" />
+                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
                 </Grid>
-                <ListView x:Name="Team2List" ItemsSource="{x:Bind ViewModel.Team2Players, Mode=OneWay}"
-                          SelectionMode="Single" MaxHeight="260" MinHeight="64"
+                <ListView x:Name="Team2List"
+                          ItemsSource="{x:Bind ViewModel.Team2Players}"
+                          SelectionMode="Single" Height="320" HorizontalAlignment="Stretch"
                           ItemContainerStyle="{StaticResource RosterListItem}"
                           SelectionChanged="OnListSelectionChanged">
                     <ListView.ItemTemplate>
                         <DataTemplate x:DataType="models:PlayerRow">
-                            <Grid ColumnSpacing="4">
+                            <Grid ColumnSpacing="6">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="44" />
-                                    <ColumnDefinition Width="44" />
-                                    <ColumnDefinition Width="54" />
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="42" />
+                                    <ColumnDefinition Width="52" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Name}" TextTrimming="CharacterEllipsis" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" />
+                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                                <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
                             </Grid>
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
             </StackPanel>
         </Grid>
-        <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasUnassigned, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-            <TextBlock Text="{x:Bind ViewModel.UnassignedTitle, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-            <ListView x:Name="UnassignedList" ItemsSource="{x:Bind ViewModel.UnassignedPlayers, Mode=OneWay}"
-                      SelectionMode="Single" MaxHeight="120" ItemContainerStyle="{StaticResource RosterListItem}"
+
+        <StackPanel Grid.Row="2" Spacing="4" Margin="0,10,0,0"
+                    Visibility="{x:Bind ViewModel.HasUnassigned, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="{x:Bind ViewModel.UnassignedTitle, Mode=OneWay}"
+                       Style="{StaticResource TongaSecondary}" FontSize="12.5" />
+            <ListView x:Name="UnassignedList"
+                      ItemsSource="{x:Bind ViewModel.UnassignedPlayers}"
+                      SelectionMode="Single" MaxHeight="96" HorizontalAlignment="Stretch"
+                      ItemContainerStyle="{StaticResource RosterListItem}"
                       SelectionChanged="OnListSelectionChanged">
                 <ListView.ItemTemplate>
                     <DataTemplate x:DataType="models:PlayerRow">
-                        <TextBlock Text="{x:Bind Name}" />
+                        <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
                     </DataTemplate>
                 </ListView.ItemTemplate>
             </ListView>
         </StackPanel>
-        <Grid ColumnSpacing="8">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-            <TextBox Text="{x:Bind ViewModel.KickReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                     PlaceholderText="{x:Bind ViewModel.KickReasonPlaceholder, Mode=OneWay}" />
-            <Button Grid.Column="1" Content="{x:Bind ViewModel.SwitchTeamLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SwitchTeamCommand}" />
-            <Button Grid.Column="2" Content="{x:Bind ViewModel.KickLabel, Mode=OneWay}" Command="{x:Bind ViewModel.KickPlayerCommand}" />
-        </Grid>
-        <StackPanel Orientation="Horizontal" Spacing="8">
-            <Button Content="{x:Bind ViewModel.AddBotsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.AddBotsCommand}" />
-            <Button Content="{x:Bind ViewModel.RemoveBotsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.RemoveBotsCommand}" />
-        </StackPanel>
-        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                   Visibility="{x:Bind ViewModel.HasStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-    </StackPanel>
+
+        <controls:HudFrame x:Name="PlayerDockFrame" Grid.Row="3" Style="{StaticResource TongaCardSoft}"
+                           Padding="14,12,14,11" Margin="0,12,0,0" Cut="12" ShowDecorations="False">
+            <StackPanel Spacing="8">
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Text="{x:Bind ViewModel.MemberActionsTitle, Mode=OneWay}"
+                               FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    <Border Grid.Column="1" Background="{StaticResource TongaPanelSurfaceBrush}"
+                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1"
+                            Padding="8,4" VerticalAlignment="Center"
+                            Visibility="{x:Bind ViewModel.HasSelectedPlayer, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="{x:Bind ViewModel.SelectedPlayerText, Mode=OneWay}"
+                                   Style="{StaticResource TongaSecondary}" FontSize="12.5"
+                                   MaxWidth="190" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" />
+                    </Border>
+                </Grid>
+                <Grid ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Text="{x:Bind ViewModel.KickReason, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             PlaceholderText="{x:Bind ViewModel.KickReasonPlaceholder, Mode=OneWay}"
+                             Height="40" VerticalAlignment="Center" />
+                    <Button Grid.Column="1" Content="{x:Bind ViewModel.SwitchTeamLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SwitchTeamCommand}"
+                            Height="40" Padding="12,0" VerticalAlignment="Center" />
+                    <Button Grid.Column="2" Content="{x:Bind ViewModel.KickLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.KickPlayerCommand}"
+                            Style="{StaticResource TongaDangerButton}"
+                            Height="40" Padding="12,0" VerticalAlignment="Center" />
+                </Grid>
+                <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="6">
+                    <TextBlock Text="BOT" Style="{StaticResource TongaTechLabel}"
+                               FontSize="10.5" VerticalAlignment="Center" Margin="0,0,3,0" />
+                    <Button Content="{x:Bind ViewModel.AddBotsLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.AddBotsCommand}"
+                            Height="38" Padding="12,0" />
+                    <Button Content="{x:Bind ViewModel.RemoveBotsLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.RemoveBotsCommand}"
+                            Height="38" Padding="12,0" />
+                </controls:WrapPanel>
+                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                           Style="{StaticResource TongaSecondary}" FontSize="12.5" TextWrapping="Wrap"
+                           Visibility="{x:Bind ViewModel.HasStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </controls:HudFrame>
+    </Grid>
 </UserControl>

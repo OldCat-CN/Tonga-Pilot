@@ -469,7 +469,7 @@ function Invoke-TongaPilotUiSmokeFile {
         [string]$Label = '',
         [ValidateSet('Core', 'Full')]
         [string]$Profile = 'Core',
-        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout')]
+        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout', 'server-rules')]
         [string[]]$Detail = @(),
         [int]$TimeoutSeconds = 90
     )
@@ -511,7 +511,7 @@ function Invoke-TongaPilotUiSmoke {
         [string]$Configuration,
         [ValidateSet('Core', 'Full')]
         [string]$Profile = 'Core',
-        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout')]
+        [ValidateSet('popup', 'styles', 'settings-layout', 'release-notes', 'main-menu', 'lan-mode', 'bot-layout', 'server-rules')]
         [string[]]$Detail = @(),
         [int]$TimeoutSeconds = 90
     )

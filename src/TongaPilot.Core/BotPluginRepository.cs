@@ -20,10 +20,6 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
 
     public string RefsUrl => Url + ".git/info/refs?service=git-upload-pack";
 
-    public string ManifestUrl => Host == "github.com"
-        ? "https://raw.githubusercontent.com/" + Path + "/" + Branch + "/plugin.json"
-        : Url + "/-/raw/" + Branch + "/plugin.json";
-
     public string ArchiveUrl(string? commit) => commit is null
         ? Host == "github.com"
             ? Url + "/archive/refs/heads/" + Branch + ".zip"

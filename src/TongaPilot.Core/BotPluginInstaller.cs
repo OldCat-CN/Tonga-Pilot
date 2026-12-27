@@ -27,7 +27,6 @@ public sealed record BotPluginTargetInspection(
     bool PluginStructureValid,
     bool LauncherBridgePresent,
     bool SupportsCountRemoval,
-    string? PluginVersion,
     BotPluginInstallIdentity? InstallIdentity)
 {
     public bool IsInstalled => PluginDirectoryExists && PluginStructureValid && BotEnabled;
@@ -102,7 +101,6 @@ public static class BotPluginInstaller
         var init = Path.Combine(plugin, "Server", "init.lua");
         var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
         var structureValid = false;
-        string? pluginVersion = null;
         if (pluginExists)
         {
             RejectReparsePoints(plugin);
@@ -114,13 +112,6 @@ public static class BotPluginInstaller
                     structureValid = document.RootElement.ValueKind == JsonValueKind.Object &&
                         document.RootElement.TryGetProperty("Name", out var name) &&
                         string.Equals(name.GetString(), "Tonga-Bots", StringComparison.OrdinalIgnoreCase);
-                    if (document.RootElement.TryGetProperty("Version", out var version) &&
-                        version.ValueKind == JsonValueKind.String)
-                    {
-                        var value = version.GetString()?.Trim();
-                        if (!string.IsNullOrWhiteSpace(value) && value.Length <= 64)
-                            pluginVersion = value;
-                    }
                 }
                 catch (JsonException) { }
             }
@@ -131,7 +122,7 @@ public static class BotPluginInstaller
             identity = ReadInstallIdentity(plugin);
 
         return new(instance, Directory.Exists(plugins), modListExists, botEnabled,
-            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), pluginVersion, identity);
+            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), identity);
     }
 
     public static BotPluginInstallResult Install(

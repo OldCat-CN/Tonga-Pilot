@@ -129,9 +129,9 @@ internal static partial class Program
         using var client = new HttpClient(new RepositoryRefHandler(commit, requests));
         var updater = new BotPluginUpdater(client, repositoryUrl: "https://github.com/TestFork/Tonga-Bots");
         var check = await updater.CheckForUpdateAsync();
-        Check(check.Commit == commit && check.Version == "0.1.1" && check.Source == "GitHub" && requests.Count == 2 &&
+        Check(check.Commit == commit && check.Source == "GitHub" && requests.Count == 1 &&
               requests[0] == "https://github.com/TestFork/Tonga-Bots.git/info/refs?service=git-upload-pack",
-            "custom GitHub repository reads the commit and plugin version from one update source");
+            "custom GitHub repository is the only update source");
     }
 
     private sealed class RepositoryRefHandler(string commit, List<string> requests) : HttpMessageHandler
@@ -140,13 +140,6 @@ internal static partial class Program
             CancellationToken cancellationToken)
         {
             requests.Add(request.RequestUri?.ToString() ?? string.Empty);
-            if (request.RequestUri?.AbsolutePath.EndsWith("/plugin.json", StringComparison.OrdinalIgnoreCase) == true)
-            {
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent("{\"Version\":\"0.1.1\"}", Encoding.UTF8, "application/json")
-                });
-            }
             var line = commit + " refs/heads/main\n";
             var body = "001e# service=git-upload-pack\n0000" + (line.Length + 4).ToString("x4") + line;
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)

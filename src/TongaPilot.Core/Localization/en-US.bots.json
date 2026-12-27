@@ -397,5 +397,14 @@
   "只读": "Read-only",
   "拖动滑块只修改草稿，保存后才会生效": "Dragging edits the draft only; save to apply it.",
   "草稿已更新，尚未保存。": "Draft updated; not saved yet.",
-  "实时": "Live"
+  "实时": "Live",
+  "双方不一致": "Teams differ",
+  "本队独立": "Team-specific",
+  "统一为": "Unify to",
+  "保存后双方 → {0}": "After save, both → {0}",
+  "双方当前值不同，保存后按右侧目标统一": "Teams differ; saving unifies both to the right-hand target.",
+  "拖动滑块只修改草稿；保存后会把双方统一到目标值": "Dragging edits only the draft; saving unifies both teams to the target.",
+  "拖动滑块只修改草稿；保存后仅应用到同盟国": "Dragging edits only the draft; saving applies only to Allies.",
+  "拖动滑块只修改草稿；保存后仅应用到轴心国": "Dragging edits only the draft; saving applies only to Axis.",
+  "已读取局内当前值。双方不一致的参数不显示当前值，切换范围可查看各队当前值。": "Current in-game values were read. Parameters that differ between the teams show no current value; switch the scope to see each team's value."
 }

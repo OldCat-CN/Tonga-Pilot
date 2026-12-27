@@ -49,13 +49,15 @@ public sealed class BotParameterViewModel : ObservableObject
     private bool _secondsValid = true;
 
     public BotParameterViewModel(BotBehaviorDefinition definition, string currentValue, string value, bool isChanged,
-        Action<BotParameterViewModel> edited)
+        bool isMixed, bool isTeamIndependent, Action<BotParameterViewModel> edited)
     {
         Definition = definition;
         _edited = edited;
         _currentValue = currentValue;
         _value = value;
         _isChanged = isChanged;
+        IsMixed = isMixed;
+        IsTeamIndependent = isTeamIndependent;
         _secondsText = value;
         _sliderValue = definition.ToPosition(value);
     }
@@ -65,17 +67,25 @@ public sealed class BotParameterViewModel : ObservableObject
     public string Description => T(Definition.Description);
     public string Value => _value;
     public string CurrentValue => _currentValue;
-    public string CurrentValueText => Definition.DisplayCompact(_currentValue);
+    public bool IsMixed { get; }
+    public bool IsTeamIndependent { get; }
+    public string CurrentValueText => IsMixed ? "—" : Definition.DisplayCompact(_currentValue);
+    public string CurrentValueNote => IsMixed ? T("双方不一致") : IsTeamIndependent ? T("本队独立") : string.Empty;
+    public bool HasCurrentValueNote => IsMixed || IsTeamIndependent;
     public double CurrentValueFontSize => Definition.IsOrder ? 16 : 26;
     public double DraftValueFontSize => Definition.IsOrder ? 16 : 26;
     public string ValueText => Definition.Display(_value);
     public string DraftValueText => Definition.DisplayCompact(_value);
-    public string EffectText => T(Definition.GetEffectSource(_currentValue, _value));
+    public string EffectText => IsMixed
+        ? T("双方当前值不同，保存后按右侧目标统一")
+        : T(Definition.GetEffectSource(_currentValue, _value));
     public string CurrentValueLabel => T("当前值");
     public string DraftValueLabel => T("调整后");
     public string PendingLabel => T("待保存");
-    public string AfterSaveText => F("保存后 → {0}", DraftValueText);
-    public string DraftStateLabel => IsChanged ? PendingLabel : DraftValueLabel;
+    public string AfterSaveText => IsMixed
+        ? F("保存后双方 → {0}", DraftValueText)
+        : F("保存后 → {0}", DraftValueText);
+    public string DraftStateLabel => IsChanged ? PendingLabel : IsMixed ? T("统一为") : DraftValueLabel;
     public string DefaultText => F("默认 {0}", Definition.Display(Definition.DefaultValue));
     public string SecondsLabel => T("秒");
     public string SecondsPlaceholder => T("精确秒数");
@@ -90,7 +100,7 @@ public sealed class BotParameterViewModel : ObservableObject
     {
         get
         {
-            if (!Definition.IsPlainPercent ||
+            if (IsMixed || !Definition.IsPlainPercent ||
                 !int.TryParse(_currentValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var current) ||
                 !int.TryParse(_value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var draft))
                 return string.Empty;
@@ -161,10 +171,10 @@ public sealed class BotParameterViewModel : ObservableObject
 
     public bool IsValid => !Definition.IsSeconds || _secondsValid && Definition.IsValid(_value);
 
-    public void AcceptSnapshot(string value, bool clearChanged)
+    public void AcceptSnapshot(string value, bool clearChanged, bool preserveChanged = false)
     {
         _value = value;
-        IsChanged = !clearChanged && !Definition.ValuesEquivalent(_currentValue, value);
+        IsChanged = !clearChanged && (preserveChanged || !Definition.ValuesEquivalent(_currentValue, value));
         _sliderValue = Definition.ToPosition(value);
         _secondsText = value;
         _secondsValid = true;
@@ -184,6 +194,8 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(DraftValueLabel));
         OnPropertyChanged(nameof(PendingLabel));
         OnPropertyChanged(nameof(CurrentValueText));
+        OnPropertyChanged(nameof(CurrentValueNote));
+        OnPropertyChanged(nameof(HasCurrentValueNote));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(DraftValueText));
         OnPropertyChanged(nameof(AfterSaveText));
@@ -276,7 +288,14 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string CurrentLiveTag => T("实时");
     public string DraftPaneTitle => T("调整");
     public string DraftPaneTag => T("草稿");
-    public string DraftPaneNote => T("拖动滑块只修改草稿，保存后才会生效");
+    public string DraftPaneNote => CurrentScope switch
+    {
+        "team1" => T("拖动滑块只修改草稿；保存后仅应用到同盟国"),
+        "team2" => T("拖动滑块只修改草稿；保存后仅应用到轴心国"),
+        "all" when VisibleParameters.Any(item => item.IsMixed) =>
+            T("拖动滑块只修改草稿；保存后会把双方统一到目标值"),
+        _ => T("拖动滑块只修改草稿，保存后才会生效")
+    };
     public string DraftHintText => T("当前值在保存前保持不变");
     public string PendingSummary => F("{0} 项待保存", PendingCount);
     public string CurrentSourceText => !Hosting
@@ -320,9 +339,11 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             _selectedScopeIndex = value;
             BuildParameters();
             OnPropertyChanged();
+            OnPropertyChanged(nameof(ScopeComboWidth));
         }
     }
     public string CurrentScope => ScopeChoices.Count == 0 ? "all" : ScopeChoices[Math.Clamp(_selectedScopeIndex, 0, ScopeChoices.Count - 1)].Scope;
+    public double ScopeComboWidth => CurrentScope == "all" ? 120 : 200;
     public int PendingCount => _editor.Get(CurrentScope).Changed.Count;
     public bool HasPendingChanges => PendingCount > 0;
     public bool Hosting => Context.IsRconAuthenticated && (Context.RoomSession.Current is not null || Context.LanSession.Current is not null);
@@ -411,6 +432,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             _ => StrategicParameters
         };
         OnPropertyChanged(nameof(SelectedGroupIndex));
+        OnPropertyChanged(nameof(DraftPaneNote));
     }
 
     private void BuildParameters()
@@ -421,13 +443,39 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             var scope = CurrentScope;
             var draft = _editor.Get(scope);
             var current = _currentValues[scope];
+            var team1 = _currentValues["team1"];
+            var team2 = _currentValues["team2"];
+            var all = _currentValues["all"];
             var items = BotBehaviorCatalog.All.Select(definition =>
             {
                 if (!draft.Values.TryGetValue(definition.Key, out var value))
                     value = definition.DefaultValue;
                 var currentValue = current.TryGetValue(definition.Key, out var confirmed) ? confirmed : definition.DefaultValue;
+                var isMixed = false;
+                var isTeamIndependent = false;
+                if (scope == "all")
+                {
+                    var team1Value = team1.TryGetValue(definition.Key, out var first) ? first : definition.DefaultValue;
+                    var team2Value = team2.TryGetValue(definition.Key, out var second) ? second : definition.DefaultValue;
+                    isMixed = !definition.ValuesEquivalent(team1Value, team2Value);
+                    if (isMixed)
+                    {
+                        currentValue = all.TryGetValue(definition.Key, out var global) ? global : definition.DefaultValue;
+                    }
+                    else
+                    {
+                        currentValue = team1Value;
+                        if (!draft.Changed.Contains(definition.Key))
+                            value = team1Value;
+                    }
+                }
+                else
+                {
+                    var globalValue = all.TryGetValue(definition.Key, out var global) ? global : definition.DefaultValue;
+                    isTeamIndependent = !definition.ValuesEquivalent(currentValue, globalValue);
+                }
                 return new BotParameterViewModel(definition, currentValue, value,
-                    draft.Changed.Contains(definition.Key), OnParameterEdited);
+                    draft.Changed.Contains(definition.Key), isMixed, isTeamIndependent, OnParameterEdited);
             }).ToList();
             StrategicParameters = items.Where(item => item.Definition.Group == "战略与协同").ToList();
             CombatParameters = items.Where(item => item.Definition.Group == "战斗与生存").ToList();
@@ -464,11 +512,11 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         }
         var value = item.Definition.IsSeconds ? item.SecondsText.Trim() : item.Value;
         draft.Values[item.Definition.Key] = value;
-        if (item.MatchesCurrent)
-            draft.Changed.Remove(item.Definition.Key);
-        else
-            draft.Changed.Add(item.Definition.Key);
-        item.AcceptSnapshot(value, clearChanged: false);
+                if (!item.IsMixed && item.MatchesCurrent)
+                    draft.Changed.Remove(item.Definition.Key);
+                else
+                    draft.Changed.Add(item.Definition.Key);
+                item.AcceptSnapshot(value, clearChanged: false, preserveChanged: item.IsMixed);
         SetStatus("草稿已更新，尚未保存。", RuntimeStatusSeverity.Info);
         OnPropertyChanged(nameof(PendingCount));
         OnPropertyChanged(nameof(PendingSummary));
@@ -554,7 +602,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             SetCurrentValuesFromSnapshot(snapshot);
             _hasLiveSnapshot = true;
             BuildParameters();
-            SetStatus("已读取局内当前值。“双方”显示全局值；切换队伍可查看该队的独立覆盖。",
+            SetStatus("已读取局内当前值。双方不一致的参数不显示当前值，切换范围可查看各队当前值。",
                 RuntimeStatusSeverity.Success);
         }, "正在读取局内当前值...").ConfigureAwait(true);
     }

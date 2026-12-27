@@ -57,6 +57,8 @@
                                     FalseBrush="{StaticResource TongaAccentBrush}" />
         <local:BoolToBrushConverter x:Key="BotPendingTextBrush" TrueBrush="{StaticResource TongaWarningBrush}"
                                     FalseBrush="{StaticResource TongaTextMutedBrush}" />
+        <local:BoolToBrushConverter x:Key="BotCurrentValueBrush" TrueBrush="{StaticResource TongaTextMutedBrush}"
+                                    FalseBrush="{StaticResource TongaTextPrimaryBrush}" />
 
         <DataTemplate x:Key="BotGroupTabTemplate" x:DataType="models:BotGroupTabViewModel">
             <Button Command="{x:Bind SelectCommand}" Height="32" MinHeight="0" Padding="12,0,12,0"
@@ -100,8 +102,12 @@
                         <StackPanel Grid.Column="1" VerticalAlignment="Center">
                             <TextBlock Text="{x:Bind CurrentValueText, Mode=OneWay}" HorizontalAlignment="Right"
                                        FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="{x:Bind CurrentValueFontSize, Mode=OneWay}"
-                                       FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{x:Bind IsMixed, Mode=OneWay, Converter={StaticResource BotCurrentValueBrush}}"
                                        TextWrapping="NoWrap" />
+                            <TextBlock Text="{x:Bind CurrentValueNote, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,1,0,0"
+                                       FontSize="11" LineHeight="14" FontWeight="SemiBold" Foreground="{StaticResource BotPillTextBrush}"
+                                       Visibility="{x:Bind HasCurrentValueNote, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                             <TextBlock Text="{x:Bind AfterSaveText, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,1,0,0"
                                        FontSize="11.5" LineHeight="14" Foreground="{StaticResource TongaWarningBrush}"
                                        Visibility="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
@@ -244,7 +250,8 @@
                             <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind ViewModel.ScopeLabel, Mode=OneWay}" FontSize="13" LineHeight="18"
                                            Foreground="{StaticResource TongaTextSecondaryBrush}" VerticalAlignment="Center" />
-                                <controls:HudComboBox x:Name="BotScopeCombo" Width="120" Height="33" MinHeight="0" FontSize="14"
+                                <controls:HudComboBox x:Name="BotScopeCombo" Width="{x:Bind ViewModel.ScopeComboWidth, Mode=OneWay}"
+                                                      Height="33" MinHeight="0" FontSize="14"
                                                       ItemsSource="{x:Bind ViewModel.ScopeChoices, Mode=OneWay}"
                                                       SelectedIndex="{x:Bind ViewModel.SelectedScopeIndex, Mode=TwoWay}"
                                                       DisplayMemberPath="Display" VerticalAlignment="Center" />

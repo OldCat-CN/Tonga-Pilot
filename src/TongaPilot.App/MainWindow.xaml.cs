@@ -1028,6 +1028,112 @@ public sealed partial class MainWindow : Window
                             }))
                             throw new InvalidOperationException(
                                 "Saving the Bot behavior profile without a room must synchronize current values after success.");
+
+                        botViewModel.SelectedScopeIndex = 1;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team1" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "72" &&
+                                Math.Abs(botScopeCombo.Width - 200) < 0.01))
+                            throw new InvalidOperationException("The Bot behavior team scope did not open with its own current value.");
+                        var allyAttack = botViewModel.StrategicParameters[0];
+                        allyAttack.SliderValue = 90;
+                        if (!botViewModel.CanApplyNow || allyAttack.CurrentValueText != "72")
+                            throw new InvalidOperationException("A team-only Bot behavior edit must keep the current value until save.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "team1" && botViewModel.PendingCount == 0 &&
+                                       saved.CurrentValueText == "90" && saved.DraftValueText == "90" &&
+                                       saved.IsTeamIndependent && !saved.IsMixed &&
+                                       botViewModel.DraftPaneNote.Contains("同盟国", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException("Saving an Allied-only Bot behavior value did not mark the team-specific current value.");
+                        botViewModel.SelectedScopeIndex = 2;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team2" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "72" &&
+                                Math.Abs(botScopeCombo.Width - 200) < 0.01))
+                            throw new InvalidOperationException("The other Bot behavior team scope must keep its own current value.");
+                        botViewModel.StrategicParameters[0].SliderValue = 60;
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "team2" && botViewModel.PendingCount == 0 &&
+                                       saved.CurrentValueText == "60" && saved.IsTeamIndependent &&
+                                       botViewModel.DraftPaneNote.Contains("轴心国", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException("Saving an Axis-only Bot behavior value did not keep the team scopes independent.");
+                        botViewModel.SelectedScopeIndex = 0;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var item = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "all" && item.IsMixed &&
+                                       Math.Abs(botScopeCombo.Width - 120) < 0.01 &&
+                                       item.CurrentValueText == "—" && item.CurrentValueNote == "双方不一致" &&
+                                       item.HasCurrentValueNote && item.DraftStateLabel == "统一为" &&
+                                       item.DraftValueText == "72" && item.DeltaText.Length == 0 && !item.IsChanged &&
+                                       botViewModel.PendingCount == 0 &&
+                                       botViewModel.DraftPaneNote.Contains("双方统一", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException(
+                                "The both-teams scope must hide an inconsistent current value while keeping the target draft editable.");
+                        var mixedAttack = botViewModel.StrategicParameters[0];
+                        mixedAttack.SliderValue = 75;
+                        if (!mixedAttack.IsChanged || mixedAttack.CurrentValueText != "—" ||
+                            mixedAttack.DraftValueText != "75" || mixedAttack.DeltaText.Length != 0 ||
+                            mixedAttack.AfterSaveText != "保存后双方 → 75" || botViewModel.PendingCount != 1)
+                            throw new InvalidOperationException(
+                                "Adjusting a mixed Bot behavior target must stay pending without revealing a shared current value or delta.");
+                        mixedAttack.SliderValue = 72;
+                        if (!mixedAttack.IsChanged || botViewModel.PendingCount != 1 ||
+                            mixedAttack.CurrentValueText != "—" || mixedAttack.DraftValueText != "72")
+                            throw new InvalidOperationException(
+                                "A mixed target must remain pending when it returns to the original all-teams draft baseline.");
+                        mixedAttack.SliderValue = 75;
+                        if (!botViewModel.CanApplyNow)
+                            throw new InvalidOperationException("A mixed both-teams target must be applicable.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "all" && botViewModel.PendingCount == 0 &&
+                                       !saved.IsMixed && !saved.IsChanged && saved.CurrentValueText == "75" &&
+                                       saved.DraftValueText == "75" && !saved.HasCurrentValueNote &&
+                                       saved.DraftStateLabel == "调整后";
+                            }))
+                            throw new InvalidOperationException(
+                                "Saving a mixed both-teams target must reveal the new shared current value only after success.");
+                        botViewModel.SelectedScopeIndex = 1;
+                        await WaitForSmokeConditionAsync(() => botViewModel.CurrentScope == "team1");
+                        botViewModel.StrategicParameters[0].SliderValue = 80;
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team1" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "80" &&
+                                botViewModel.PendingCount == 0))
+                            throw new InvalidOperationException("Could not set the first team to the common override value.");
+                        botViewModel.SelectedScopeIndex = 2;
+                        await WaitForSmokeConditionAsync(() => botViewModel.CurrentScope == "team2");
+                        botViewModel.StrategicParameters[0].SliderValue = 80;
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team2" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "80" &&
+                                botViewModel.PendingCount == 0))
+                            throw new InvalidOperationException("Could not set the second team to the common override value.");
+                        botViewModel.SelectedScopeIndex = 0;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var common = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "all" && common.CurrentValueText == "80" &&
+                                       common.DraftValueText == "80" && Math.Abs(common.SliderValue - 80) < 0.01 &&
+                                       !common.IsMixed && !common.IsTeamIndependent && !common.IsChanged &&
+                                       botViewModel.PendingCount == 0;
+                            }))
+                            throw new InvalidOperationException(
+                                "Equal team overrides must show their common effective current value instead of the global value.");
                     }
                     finally
                     {

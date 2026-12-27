@@ -79,7 +79,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu to open a confirmation. After you choose “Close Game and Return”, the launcher closes the Battlefield V instance launched by this launcher (force-ending it if it does not respond) and returns to the launch page once it exits, without ending Steam or EAAC services. If the game cannot be closed, the launcher stays on the current page and shows a warning. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
 
 > [!TIP]
-> **LAN mode tip**: The host and all players must use the same version of Tonga-Pilot and the bundled `Tonga.dll` that supports LAN mode and ships with the launcher. Only the same private IPv4 subnet is supported; allow Private network access when Windows Firewall first prompts. The game still requires EA/Steam sign-in.
+> **LAN mode tip**: Tonga-Pilot 1.5.0 upgrades LAN LL1 to v3, which is incompatible with the old v2 used by 1.4.0. Hosts using 1.5.0 cannot discover or join older hosts, and older hosts or players cannot discover or join a 1.5.0 room. The host and all players need to use the same version of Tonga-Pilot and the bundled `Tonga.dll` that supports LAN mode. Only the same private IPv4 subnet is supported; allow Private network access when Windows Firewall first prompts. The game still requires EA/Steam sign-in.
 
 ---
 

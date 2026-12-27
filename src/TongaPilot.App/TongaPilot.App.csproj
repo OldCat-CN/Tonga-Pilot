@@ -13,6 +13,7 @@
     <WindowsSdkPackageVersion>10.0.19041.38</WindowsSdkPackageVersion>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>TongaPilotLauncher</AssemblyName>
     <RootNamespace>TongaPilot</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>

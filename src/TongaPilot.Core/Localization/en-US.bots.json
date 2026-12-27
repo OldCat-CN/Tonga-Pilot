@@ -396,5 +396,6 @@
   "草稿": "Draft",
   "只读": "Read-only",
   "拖动滑块只修改草稿，保存后才会生效": "Dragging edits the draft only; save to apply it.",
-  "草稿已更新，尚未保存。": "Draft updated; not saved yet."
+  "草稿已更新，尚未保存。": "Draft updated; not saved yet.",
+  "实时": "Live"
 }

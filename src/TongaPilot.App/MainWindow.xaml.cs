@@ -885,9 +885,25 @@ public sealed partial class MainWindow : Window
                         featureRoot.FindName("DraftRows") is not ItemsControl draftRows ||
                         featureRoot.FindName("BotGroupTabs") is not ItemsControl groupTabs ||
                         featureRoot.FindName("PageScroller") is not ScrollViewer botScroller ||
-                        featureRoot.FindName("PageContent") is not Grid botContent)
+                        featureRoot.FindName("PageContent") is not Grid botContent ||
+                        featureRoot.FindName("BotContextBar") is not Controls.HudFrame botContextBar ||
+                        featureRoot.FindName("InstanceDirectoryText") is not TextBlock instanceDirectoryText ||
+                        featureRoot.FindName("BotContextDivider") is not Border botContextDivider ||
+                        featureRoot.FindName("BotScopeCombo") is not Controls.HudComboBox botScopeCombo)
                         throw new InvalidOperationException(
-                            "The Bot behavior page must use the two-pane comparison board with category tabs.");
+                            "The Bot behavior page must use the two-pane comparison board with category tabs and the inline read-only context bar.");
+
+                    if (Math.Abs(botContextBar.Height - 58) > 0.01 ||
+                        Math.Abs(botContextBar.Padding.Left - 22) > 0.01 ||
+                        Math.Abs(botContextBar.Padding.Right - 22) > 0.01 ||
+                        instanceDirectoryText.FontSize < 14 ||
+                        instanceDirectoryText.TextTrimming != TextTrimming.CharacterEllipsis ||
+                        botContextDivider.ActualWidth < 0.5 ||
+                        Math.Abs(botScopeCombo.Width - 120) > 0.01 ||
+                        botScopeCombo.FontSize < 14 ||
+                        botViewModel.CurrentLiveTag != "实时")
+                        throw new InvalidOperationException(
+                            "The Bot behavior context bar must show a read-only inline directory, one divider, and a compact scope selector without shrinking the new label typography.");
 
                     if (botViewModel.GroupTabs.Count != 4 || groupTabs.Items.Count != 4 ||
                         botViewModel.StrategicParameters.Count != 6 || botViewModel.CombatParameters.Count != 5 ||

@@ -42,7 +42,6 @@ public sealed class BotParameterViewModel : ObservableObject
 {
     private readonly Action<BotParameterViewModel> _edited;
     private readonly string _currentValue;
-    private readonly bool _isLiveCurrent;
     private string _value;
     private double _sliderValue;
     private string _secondsText;
@@ -50,12 +49,11 @@ public sealed class BotParameterViewModel : ObservableObject
     private bool _secondsValid = true;
 
     public BotParameterViewModel(BotBehaviorDefinition definition, string currentValue, string value, bool isChanged,
-        bool isLiveCurrent, Action<BotParameterViewModel> edited)
+        Action<BotParameterViewModel> edited)
     {
         Definition = definition;
         _edited = edited;
         _currentValue = currentValue;
-        _isLiveCurrent = isLiveCurrent;
         _value = value;
         _isChanged = isChanged;
         _secondsText = value;
@@ -76,7 +74,6 @@ public sealed class BotParameterViewModel : ObservableObject
     public string CurrentValueLabel => T("当前值");
     public string DraftValueLabel => T("调整后");
     public string PendingLabel => T("待保存");
-    public string CurrentStateLabel => T(_isLiveCurrent ? "当前生效" : "已保存值");
     public string AfterSaveText => F("保存后 → {0}", DraftValueText);
     public string DraftStateLabel => IsChanged ? PendingLabel : DraftValueLabel;
     public string DefaultText => F("默认 {0}", Definition.Display(Definition.DefaultValue));
@@ -187,7 +184,6 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(DraftValueLabel));
         OnPropertyChanged(nameof(PendingLabel));
         OnPropertyChanged(nameof(CurrentValueText));
-        OnPropertyChanged(nameof(CurrentStateLabel));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(DraftValueText));
         OnPropertyChanged(nameof(AfterSaveText));
@@ -204,7 +200,6 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentValueText));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(DraftValueText));
-        OnPropertyChanged(nameof(CurrentStateLabel));
         OnPropertyChanged(nameof(AfterSaveText));
         OnPropertyChanged(nameof(DraftStateLabel));
         OnPropertyChanged(nameof(EffectText));
@@ -256,7 +251,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         ReadCommand = new AsyncRelayCommand(ReadAsync, CanRead, HandleError);
         RestoreDefaultsCommand = new RelayCommand(RestoreDefaults, () => !_busy);
         DiscardCommand = new RelayCommand(DiscardChanges, () => !_busy && PendingCount > 0);
-        ChooseDirectoryCommand = new AsyncRelayCommand(ChooseDirectoryAsync, () => !_busy, HandleError);
         _editor.Load(Context.BotBehaviorProfile);
         SetCurrentValuesFromProfile();
         GroupTabs = BotBehaviorCatalog.All.GroupBy(definition => definition.Group)
@@ -270,10 +264,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public AsyncRelayCommand ReadCommand { get; }
     public RelayCommand RestoreDefaultsCommand { get; }
     public RelayCommand DiscardCommand { get; }
-    public AsyncRelayCommand ChooseDirectoryCommand { get; }
     public string OverviewLabel => F("全部 {0} 项 · {1} 类同屏", BotBehaviorCatalog.All.Count, 4);
     public string InstanceLabel => T("服务器实例目录");
-    public string ChooseDirectoryLabel => T("选择目录");
     public string ScopeLabel => T("调整范围");
     public string ApplyLabel => T("保存并应用");
     public string ReadLabel => T("读取局内当前值");
@@ -281,7 +273,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string DiscardLabel => T("放弃更改");
     public string CurrentSourceLabel => T("当前值来源");
     public string CurrentPaneTitle => T("当前值");
-    public string CurrentReadOnlyTag => T("只读");
+    public string CurrentLiveTag => T("实时");
     public string DraftPaneTitle => T("调整");
     public string DraftPaneTag => T("草稿");
     public string DraftPaneNote => T("拖动滑块只修改草稿，保存后才会生效");
@@ -298,7 +290,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string CombatCountText => F("{0} 项", CombatParameters.Count);
     public string SupportCountText => F("{0} 项", SupportParameters.Count);
     public string SpawnCountText => F("{0} 项", SpawnParameters.Count);
-    public string InstanceTooltip => T("选择 bfv.exe 所在目录；使用独立服务器实例时，选择该实例目录。插件位于此目录的 plugins 文件夹内。");
     public IReadOnlyList<BotScopeChoice> ScopeChoices { get => _scopeChoices; private set => SetProperty(ref _scopeChoices, value); }
     public IReadOnlyList<BotGroupTabViewModel> GroupTabs { get => _groupTabs; private set => SetProperty(ref _groupTabs, value); }
     public IReadOnlyList<BotParameterViewModel> VisibleParameters { get => _visibleParameters; private set => SetProperty(ref _visibleParameters, value); }
@@ -436,7 +427,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
                     value = definition.DefaultValue;
                 var currentValue = current.TryGetValue(definition.Key, out var confirmed) ? confirmed : definition.DefaultValue;
                 return new BotParameterViewModel(definition, currentValue, value,
-                    draft.Changed.Contains(definition.Key), Hosting && _hasLiveSnapshot, OnParameterEdited);
+                    draft.Changed.Contains(definition.Key), OnParameterEdited);
             }).ToList();
             StrategicParameters = items.Where(item => item.Definition.Group == "战略与协同").ToList();
             CombatParameters = items.Where(item => item.Definition.Group == "战斗与生存").ToList();
@@ -596,19 +587,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         }
         BuildParameters();
         SetStatus("当前范围的 20 项参数已恢复默认草稿。点击保存并应用后保存。", RuntimeStatusSeverity.Info);
-        RaiseCommandStates();
-    }
-
-    private async Task ChooseDirectoryAsync()
-    {
-        if (_busy)
-            return;
-        var picked = await Context.Dialogs.PickFolderAsync(T("选择 BFV 游戏目录或服务器实例目录"),
-            string.IsNullOrWhiteSpace(InstanceDirectory) ? null : InstanceDirectory).ConfigureAwait(true);
-        if (string.IsNullOrWhiteSpace(picked))
-            return;
-        InstanceDirectory = Path.GetFullPath(picked);
-        PersistInstanceDirectory();
         RaiseCommandStates();
     }
 
@@ -794,7 +772,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         ReadCommand.RaiseCanExecuteChanged();
         RestoreDefaultsCommand.RaiseCanExecuteChanged();
         DiscardCommand.RaiseCanExecuteChanged();
-        ChooseDirectoryCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanApplyNow));
         OnPropertyChanged(nameof(CanReadNow));
         OnPropertyChanged(nameof(ShowReadCurrentButton));
@@ -838,7 +815,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             item.RefreshLocalization();
         OnPropertyChanged(nameof(OverviewLabel));
         OnPropertyChanged(nameof(InstanceLabel));
-        OnPropertyChanged(nameof(ChooseDirectoryLabel));
         OnPropertyChanged(nameof(ScopeLabel));
         OnPropertyChanged(nameof(ApplyLabel));
         OnPropertyChanged(nameof(ReadLabel));
@@ -846,7 +822,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(DiscardLabel));
         OnPropertyChanged(nameof(CurrentSourceLabel));
         OnPropertyChanged(nameof(CurrentPaneTitle));
-        OnPropertyChanged(nameof(CurrentReadOnlyTag));
+        OnPropertyChanged(nameof(CurrentLiveTag));
         OnPropertyChanged(nameof(DraftPaneTitle));
         OnPropertyChanged(nameof(DraftPaneTag));
         OnPropertyChanged(nameof(DraftPaneNote));
@@ -861,7 +837,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(CombatCountText));
         OnPropertyChanged(nameof(SupportCountText));
         OnPropertyChanged(nameof(SpawnCountText));
-        OnPropertyChanged(nameof(InstanceTooltip));
         OnPropertyChanged(nameof(FeatureUnavailableText));
         OnPropertyChanged(nameof(StatusText));
     }

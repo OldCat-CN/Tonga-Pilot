@@ -22,8 +22,8 @@ public sealed partial class BotBehaviorPage : UserControl
     private void QueueContentHeightUpdate() => DispatcherQueue.TryEnqueue(UpdateContentHeight);
 
     /// <summary>
-    /// The four groups must fill the visible page at normal window sizes without
-    /// forcing a scroll. ScrollViewer measures with infinite height, so mirror
+    /// The comparison board must fill the visible page at normal window sizes
+    /// without forcing a scroll. ScrollViewer measures with infinite height, so mirror
     /// its viewport height into MinHeight after layout; taller content still wins
     /// and scrolls at small window sizes or with enlarged text.
     /// </summary>

@@ -128,7 +128,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public string? SelectedPlayerName => _selectedPlayer?.Name;
     public string ResumeCommandLabel => T("开始下一回合");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string RotationLabel => T("地图轮换");
+    public string RotationLabel => T("游戏模式和地图");
     public string ServerSettingsLabel => T("服务器设置");
     public string BotBehaviorLabel => T("Bot 行为");
     public string ConsoleLabel => T("控制台");

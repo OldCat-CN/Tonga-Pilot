@@ -13,7 +13,7 @@ public sealed record BotPluginUpdateResult(
     string WorkingDirectory);
 
 public sealed record BotPluginUpdateCheck(string Commit, string Source,
-    string? Repository = null)
+    string? Repository = null, string? Version = null)
 {
     public bool HasUpdateFor(string? installedCommit) =>
         !string.IsNullOrWhiteSpace(installedCommit) &&
@@ -89,7 +89,8 @@ public sealed class BotPluginUpdater
             try
             {
                 var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                return new(commit, source.Name, _repository.Url);
+                var pluginVersion = await TryReadPluginVersionAsync(source, attempt.Token).ConfigureAwait(false);
+                return new(commit, source.Name, _repository.Url, pluginVersion);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -259,6 +260,47 @@ public sealed class BotPluginUpdater
         if (!match.Success)
             throw new InvalidDataException("The upstream Git ref response did not contain the main branch commit.");
         return match.Groups[1].Value.ToLowerInvariant();
+    }
+
+    private async Task<string?> TryReadPluginVersionAsync(Source source, CancellationToken token)
+    {
+        try
+        {
+            using var request = CreateRequest(source.Repository.ManifestUrl);
+            using var response = await _client.SendAsync(request,
+                HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength is > 64 * 1024)
+                return null;
+            var json = await response.Content.ReadAsStringAsync(token).ConfigureAwait(false);
+            if (json.Length > 64 * 1024)
+                return null;
+            using var document = System.Text.Json.JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object ||
+                !document.RootElement.TryGetProperty("Version", out var version) ||
+                version.ValueKind != System.Text.Json.JsonValueKind.String)
+            {
+                return null;
+            }
+            var value = version.GetString()?.Trim();
+            return string.IsNullOrWhiteSpace(value) || value.Length > 64 ? null : value;
+        }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (InvalidDataException)
+        {
+            return null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     private static async Task ExtractPluginAsync(byte[] archive, string destination, CancellationToken token)

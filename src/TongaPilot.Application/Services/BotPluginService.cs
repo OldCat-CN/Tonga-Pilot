@@ -63,6 +63,8 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             {
                 if (_inspection.IsInstalled)
                 {
+                    if (!string.IsNullOrWhiteSpace(_inspection.PluginVersion))
+                        return _inspection.PluginVersion!;
                     var commit = _inspection.InstallIdentity?.UpstreamCommit;
                     return string.IsNullOrWhiteSpace(commit) ? T("提交未知") : ShortCommit(commit);
                 }
@@ -77,6 +79,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     }
 
     public string LatestValueText =>
+        !string.IsNullOrWhiteSpace(_latestCheck?.Version) ? _latestCheck!.Version! :
         string.IsNullOrWhiteSpace(_latestCheck?.Commit) ? "—" : ShortCommit(_latestCheck!.Commit);
 
     public bool ShowsLatestUpdateArrow
@@ -90,19 +93,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         }
     }
 
-    public string PrimaryActionLabel
-    {
-        get
-        {
-            if (IsActionableUpdateOrInstall())
-            {
-                if (_inspection is { IsInstalled: true })
-                    return T("一键更新");
-                return T("一键安装");
-            }
-            return T("检查更新");
-        }
-    }
+    public string PrimaryActionLabel => T("检查更新");
 
     public bool CanUninstall =>
         !IsBusy && (_inspection is not null && (_inspection.PluginDirectoryExists || _inspection.BotEnabled) ||
@@ -213,10 +204,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     {
         if (IsBusy)
             return;
-        if (IsActionableUpdateOrInstall())
-            await InstallOrUpdateAsync().ConfigureAwait(true);
-        else
-            await CheckAsync(manual: true).ConfigureAwait(true);
+        await CheckAsync(manual: true).ConfigureAwait(true);
     }
 
     public async Task InstallAsync()
@@ -224,15 +212,6 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         if (IsBusy)
             return;
         await InstallOrUpdateAsync().ConfigureAwait(true);
-    }
-
-    private bool IsActionableUpdateOrInstall()
-    {
-        if (_checkState != BotPluginCheckState.Succeeded || _inspection is null || _latestCheck is null)
-            return false;
-        if (!_inspection.IsInstalled)
-            return true;
-        return _latestCheck.HasUpdateFor(_inspection.InstallIdentity?.UpstreamCommit);
     }
 
     private async Task InstallOrUpdateAsync()
@@ -322,6 +301,8 @@ public sealed class BotPluginService : ObservableObject, IDisposable
                 _context.Log.Warn("Bot plugin installed but its final inspection failed: " + ex.Message);
                 _inspectFailed = true;
             }
+            if (_latestCheck is not null && !string.IsNullOrWhiteSpace(_inspection?.PluginVersion))
+                _latestCheck = _latestCheck with { Version = _inspection.PluginVersion };
             _targetMissing = false;
             _successSource = wasInstalled ? "更新完成" : "安装完成";
             SetOverride(_successSource, Array.Empty<object?>(), RuntimeStatusSeverity.Success);

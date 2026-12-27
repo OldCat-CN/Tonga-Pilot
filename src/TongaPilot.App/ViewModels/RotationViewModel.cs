@@ -34,14 +34,14 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     private string _currentMapText = string.Empty;
     private string _currentRoundText = string.Empty;
     private ImageSource? _currentMapThumbnail;
-    private string _statusSource = "尚未加入地图轮换队列。";
+    private string _statusSource = "尚未加入游戏模式和地图队列。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
     private bool _busy;
     private CancellationTokenSource? _thumbnailCts;
 
     public RotationViewModel(LauncherContext context)
-        : base(context, PageIds.Rotation, "地图轮换")
+        : base(context, PageIds.Rotation, "游戏模式和地图")
     {
         Selector = new HostSettingsViewModel(context);
         var initial = context.RoomSession.Current?.HostSettings ??
@@ -99,13 +99,13 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         var mode = Selector.Mode;
         if (string.IsNullOrWhiteSpace(map) || string.IsNullOrWhiteSpace(mode))
         {
-            await Context.Dialogs.ShowMessageAsync(T("地图轮换"), T("请先选择地图和游戏模式。"), UserMessageKind.Warning)
+            await Context.Dialogs.ShowMessageAsync(T("游戏模式和地图"), T("请先选择地图和游戏模式。"), UserMessageKind.Warning)
                 .ConfigureAwait(true);
             return;
         }
         if (!BattlefieldModeCatalog.IsCompatible(map, mode))
         {
-            await Context.Dialogs.ShowMessageAsync(T("地图轮换"), T("所选地图不支持当前游戏模式。"), UserMessageKind.Warning)
+            await Context.Dialogs.ShowMessageAsync(T("游戏模式和地图"), T("所选地图不支持当前游戏模式。"), UserMessageKind.Warning)
                 .ConfigureAwait(true);
             return;
         }
@@ -232,7 +232,7 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     private void HandleError(Exception ex)
     {
         Context.Log.Error("Rotation command failed: " + ex.Message);
-        _ = Context.Dialogs.ShowMessageAsync(T("地图轮换"), T("操作失败，请稍后重试。"), UserMessageKind.Error);
+        _ = Context.Dialogs.ShowMessageAsync(T("游戏模式和地图"), T("操作失败，请稍后重试。"), UserMessageKind.Error);
     }
 
     public override void Dispose()

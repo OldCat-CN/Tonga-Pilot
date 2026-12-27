@@ -34,7 +34,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     public string CreateLabel => T("创建对战");
     public string SaveAsDefaultLabel => T("创建前保存为房间默认设置");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string RotationLabel => T("地图轮换");
+    public string RotationLabel => T("游戏模式和地图");
     public string Hint => T("创建会切换当前 BFV 会话。开服后的更新和重启操作位于房间控制页。");
     public bool SaveAsDefault { get => _saveAsDefault; set => SetProperty(ref _saveAsDefault, value); }
     public bool IsBusy => _busy;

@@ -15,6 +15,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
 {
     private readonly LauncherContext _context;
     private readonly bool _online;
+    private readonly HostSettingsViewModel? _draftHost;
     private CancellationTokenSource? _thumbnailCts;
     private string _thumbnailMap = string.Empty;
     private ImageSource? _mapThumbnail;
@@ -28,18 +29,23 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
     private string _tickRateText = "—";
     private string _passwordText = "—";
 
-    public RoomControlParameterViewModel(LauncherContext context, bool online)
+    public RoomControlParameterViewModel(LauncherContext context, bool online, HostSettingsViewModel? draftHost = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _online = online;
+        _draftHost = draftHost;
         _context.RoomSession.Changed += OnSessionChanged;
         _context.LanSession.Changed += OnSessionChanged;
         _context.RoomRoster.Changed += OnRosterChanged;
+        if (_draftHost is not null)
+            _draftHost.Invalidated += OnDraftChanged;
         Refresh();
     }
 
     public string ParametersTitle => T("房间参数");
-    public string ParametersSource => _online ? T("当前在线房间") : T("当前局域网房间");
+    public string ParametersSource => _draftHost is not null
+        ? T("当前房间设置")
+        : _online ? T("当前在线房间") : T("当前局域网房间");
     public string PlayersLabel => T("玩家");
     public string MaxPlayersLabel => T("最大玩家数");
     public string TickRateLabel => T("刷新率");
@@ -70,9 +76,13 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
 
     public void Refresh()
     {
-        var host = _online
-            ? _context.RoomSession.Current?.HostSettings
-            : _context.LanSession.Current?.Settings;
+        var host = _draftHost?.Read(out _);
+        if (host is null)
+        {
+            host = _online
+                ? _context.RoomSession.Current?.HostSettings
+                : _context.LanSession.Current?.Settings;
+        }
         if (host is null)
         {
             _hasRoom = false;
@@ -100,7 +110,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
             ? T("房间未广播")
             : $"{MapCatalog.ModeDisplayName(mode)} · {mode}";
         var maxPlayers = HostSettings.DefaultMaxPlayersForMode(mode);
-        var observedPlayers = Math.Max(1, _context.RoomRoster.Count);
+        var observedPlayers = _draftHost is null ? Math.Max(0, _context.RoomRoster.Count) : 0;
         _playersText = $"{Math.Min(observedPlayers, maxPlayers)}/{maxPlayers}";
         _maxPlayersText = maxPlayers.ToString();
         _tickRateText = ServerRefreshRate.GetDisplayHertz(host.TickRate) is int hz ? $"{hz} Hz" : T("房间未广播");
@@ -142,6 +152,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
 
     private void OnSessionChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
     private void OnRosterChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
+    private void OnDraftChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
 
     private static string T(string source) => LauncherLocalization.T(source);
 
@@ -150,6 +161,8 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
         _context.RoomSession.Changed -= OnSessionChanged;
         _context.LanSession.Changed -= OnSessionChanged;
         _context.RoomRoster.Changed -= OnRosterChanged;
+        if (_draftHost is not null)
+            _draftHost.Invalidated -= OnDraftChanged;
         try { _thumbnailCts?.Cancel(); } catch { }
         _thumbnailCts?.Dispose();
         _thumbnailCts = null;

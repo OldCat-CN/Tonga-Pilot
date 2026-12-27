@@ -55,7 +55,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string Subtitle => T("设置房间参数和局域网网卡后创建局域网对战。");
     public string AdapterLabel => T("局域网网卡");
     public string RefreshAdaptersLabel => T("刷新网卡");
-    public string CreateLabel => T("创建局域网对战");
+    public string CreateLabel => T("创建对战");
     public string RotationLabel => T("地图轮换");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string Hint => T("仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");

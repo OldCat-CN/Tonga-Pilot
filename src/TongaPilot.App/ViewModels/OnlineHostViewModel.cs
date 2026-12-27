@@ -31,7 +31,7 @@ public sealed class OnlineHostViewModel : LocalizedViewModelBase
     public AsyncRelayCommand OpenRotationCommand { get; }
     public Func<string, Task>? NavigateRequested { get; set; }
     public string Subtitle => T("设置房间参数后创建在线对战。");
-    public string CreateLabel => T("创建在线对战");
+    public string CreateLabel => T("创建对战");
     public string SaveAsDefaultLabel => T("创建前保存为房间默认设置");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public string RotationLabel => T("地图轮换");

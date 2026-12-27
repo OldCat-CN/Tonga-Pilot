@@ -16,8 +16,8 @@
                 <Grid ColumnSpacing="20" RowSpacing="12" Margin="0,16,0,0"
                       Visibility="{x:Bind ViewModel.HasSession, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="54*" MinWidth="420" />
-                        <ColumnDefinition Width="46*" MinWidth="380" />
+                        <ColumnDefinition Width="50*" MinWidth="420" />
+                        <ColumnDefinition Width="50*" MinWidth="380" />
                     </Grid.ColumnDefinitions>
                     <StackPanel Grid.RowSpan="2" Spacing="12">
                         <ContentControl x:Name="ParametersHost" />
@@ -42,17 +42,17 @@
                             <TextBlock Text="{x:Bind ViewModel.Note, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                             <StackPanel Spacing="8">
                                 <Button Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRotationCommand}"
-                                        HorizontalAlignment="Stretch" Height="40" />
+                                        HorizontalAlignment="Stretch" Height="42" />
                                 <Button Content="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenServerSettingsCommand}"
-                                        HorizontalAlignment="Stretch" Height="40" />
+                                        HorizontalAlignment="Stretch" Height="42" />
                                 <Button Content="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenBotBehaviorCommand}"
-                                        IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}" HorizontalAlignment="Stretch" Height="40" />
+                                        IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}" HorizontalAlignment="Stretch" Height="42" />
                                 <Button Content="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenConsoleCommand}"
-                                        HorizontalAlignment="Stretch" Height="40" />
+                                        HorizontalAlignment="Stretch" Height="42" />
                                 <Button Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveDefaultsCommand}"
-                                        HorizontalAlignment="Stretch" Height="40" />
+                                        HorizontalAlignment="Stretch" Height="42" />
                                 <Button Content="{x:Bind ViewModel.StartNextRoundLabel, Mode=OneWay}" Command="{x:Bind ViewModel.StartNextRoundCommand}"
-                                        Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="42" />
+                                        Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch" Height="46" />
                             </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />

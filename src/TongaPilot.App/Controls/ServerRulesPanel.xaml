@@ -58,10 +58,10 @@
                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
 
         <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Spacing="2" Padding="0,0,4,0">
-                <StackPanel Spacing="0" Margin="0,0,0,0"
+            <StackPanel Spacing="0" Padding="0,0,4,0">
+                <StackPanel Spacing="8" Margin="0,0,0,0"
                             Visibility="{x:Bind ViewModel.IsRulesCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                    <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
+                    <Grid ColumnSpacing="8" MinHeight="38">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170" />
                             <ColumnDefinition Width="*" />
@@ -74,7 +74,7 @@
                         <NumberBox Grid.Column="2" Minimum="0" Maximum="300" SmallChange="1"
                                    Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
                     </Grid>
-                    <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
+                    <Grid ColumnSpacing="8" MinHeight="38">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170" />
                             <ColumnDefinition Width="*" />
@@ -87,24 +87,6 @@
                         <NumberBox Grid.Column="2" Minimum="0" Maximum="500" SmallChange="1"
                                    Value="{x:Bind ViewModel.RoundTimeLimit, Mode=TwoWay}" VerticalAlignment="Center" />
                     </Grid>
-                </StackPanel>
-
-                <StackPanel Spacing="4" Margin="0,0,0,8"
-                            Visibility="{x:Bind ViewModel.IsOtherCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="{x:Bind ViewModel.RefreshRateLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                    <controls:HudComboBox ItemsSource="{x:Bind ViewModel.RefreshRateChoices, Mode=OneWay}"
-                                          SelectedIndex="{x:Bind ViewModel.SelectedRefreshRateIndex, Mode=TwoWay}"
-                                          DisplayMemberPath="Display" Width="180" HorizontalAlignment="Left" />
-                    <TextBlock Text="{x:Bind ViewModel.FlagsLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" Margin="0,4,0,0" />
-                    <controls:WrapPanel HorizontalSpacing="14" VerticalSpacing="0">
-                        <CheckBox Content="{x:Bind ViewModel.DisablePreRoundLabel, Mode=OneWay}"
-                                  IsChecked="{x:Bind ViewModel.DisablePreRound, Mode=TwoWay}" />
-                        <CheckBox Content="{x:Bind ViewModel.SpectatorLabel, Mode=OneWay}"
-                                  IsChecked="{x:Bind ViewModel.IsSpectator, Mode=TwoWay}" />
-                        <CheckBox Content="{x:Bind ViewModel.UseProxyLabel, Mode=OneWay}"
-                                  IsChecked="{x:Bind ViewModel.UseProxy, Mode=TwoWay}"
-                                  Visibility="{x:Bind ViewModel.UseProxyVisible, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                    </controls:WrapPanel>
                 </StackPanel>
 
                 <ItemsControl ItemsSource="{x:Bind ViewModel.BooleanRules, Mode=OneWay}">
@@ -126,9 +108,14 @@
                 </ItemsControl>
 
                 <ItemsControl ItemsSource="{x:Bind ViewModel.PercentRules, Mode=OneWay}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Spacing="8" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
                         <DataTemplate x:DataType="models:ServerRuleItem">
-                            <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
+                            <Grid ColumnSpacing="8" MinHeight="38">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="170" />
                                     <ColumnDefinition Width="*" />

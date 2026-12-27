@@ -225,8 +225,16 @@ public static class MapChoices
     {
         if (groupIndex < 0 || groupIndex >= BattlefieldModeCatalog.Groups.Count)
             return Array.Empty<MapChoice>();
-        return BattlefieldModeCatalog.Groups[groupIndex].Modes
-            .Select(mode => new MapChoice(mode.ModeId, ModeLabel(mode)))
+        var group = BattlefieldModeCatalog.Groups[groupIndex];
+        var groupLabel = LauncherLocalization.T(group.ChineseName);
+        return group.Modes
+            .Select(mode =>
+            {
+                var label = ModeLabel(mode);
+                return new MapChoice(
+                    mode.ModeId,
+                    string.Equals(label, groupLabel, StringComparison.Ordinal) ? "——" : label);
+            })
             .ToList();
     }
 

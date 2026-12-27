@@ -273,6 +273,23 @@ internal static partial class Program
                     "wrapped modes and maps must remain compatible");
             }
         }
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            var conquestModes = MapChoices.ModesForGroup(MapChoices.GroupIndexForMode("Conquest0"));
+            Check(conquestModes.Count == 1 && conquestModes[0].Value == "Conquest0" &&
+                  conquestModes[0].Display == "——",
+                "a mode whose localized name repeats its group must display the de-duplicated dash");
+            var frontlinesModes = MapChoices.ModesForGroup(MapChoices.GroupIndexForMode("FrontlinesMedium0"));
+            Check(frontlinesModes.Any(choice => choice.Value == "Frontlines0" && choice.Display == "——") &&
+                  frontlinesModes.Any(choice => choice.Value == "FrontlinesMedium0" && choice.Display == "前线（中型）"),
+                "same-name mode de-duplication must preserve every internal mode value");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
         var firestormModes = new[] { "DakarSolo0", "DakarDuo0", "DakarSquad0" };
         Check(firestormModes.All(mode => BattlefieldModeCatalog.IsSelectableMode(mode)),
             "Firestorm internal mode ids must remain selectable");

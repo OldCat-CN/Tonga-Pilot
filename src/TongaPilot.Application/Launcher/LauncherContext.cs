@@ -49,6 +49,7 @@ public sealed class LauncherContext : IAsyncDisposable
             settings.TongaDllPath = runtimeDll;
         ServerSettingsProfile = LoadServerSettingsProfile();
         RoomProfile = LoadRoomProfile();
+        MapRotation = new MapRotationState(RoomProfile.ResolveDefaultRotation());
         BotBehaviorProfile = BotBehaviorProfile.Load(paths.BotBehaviorProfilePath);
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
@@ -75,7 +76,7 @@ public sealed class LauncherContext : IAsyncDisposable
     public JoinedRoomSession JoinedRoom { get; } = new();
     public LanJoinedRoomSession LanJoinedRoom { get; } = new();
     public LanRoomSession LanSession { get; } = new();
-    public MapRotationState MapRotation { get; } = new();
+    public MapRotationState MapRotation { get; }
     public RconRoomRoster RoomRoster { get; } = new();
     public OnlineRoomDetailContext OnlineDetail { get; } = new();
     public LanRoomDetailContext LanDetail { get; } = new();
@@ -109,6 +110,10 @@ public sealed class LauncherContext : IAsyncDisposable
         LauncherRoomProfileStore.Save(Paths.RoomProfilePath, profile);
         RoomProfile = profile;
     }
+
+    /// <summary>Resets the session rotation to the saved room default plus an empty follow-up queue.</summary>
+    public void ResetMapRotationToDefault() =>
+        MapRotation.Reset(RoomProfile.ResolveDefaultRotation());
 
     public void SaveServerSettingsProfile(ServerSettingsProfile profile)
     {
@@ -185,7 +190,7 @@ public sealed class LauncherContext : IAsyncDisposable
     {
         await TryReturnGameToLobbyAsync();
         RoomSession.Clear();
-        MapRotation.Reset();
+        ResetMapRotationToDefault();
         RoomRoster.Clear();
     }
 
@@ -193,7 +198,7 @@ public sealed class LauncherContext : IAsyncDisposable
     {
         await TryReturnGameToLobbyAsync();
         LanSession.RequestClose();
-        MapRotation.Reset();
+        ResetMapRotationToDefault();
         RoomRoster.Clear();
     }
 
@@ -204,7 +209,7 @@ public sealed class LauncherContext : IAsyncDisposable
         LanJoinedRoom.Clear();
         if (LanSession.Current is not null)
             LanSession.RequestClose();
-        MapRotation.Reset();
+        ResetMapRotationToDefault();
         RoomRoster.Clear();
     }
 

@@ -89,7 +89,6 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             _loadedRevision = snapshot.Revision;
             Host.Bind(snapshot.HostSettings, snapshot.HostSettings.UseProxy, snapshot.HostSettings.Level,
                 snapshot.HostSettings.Mode);
-            Context.MapRotation.SyncCurrent(snapshot.HostSettings);
             SetStatus("主机模式：修改后请发送到运行中的房间。", RuntimeStatusSeverity.Neutral);
         }
         OnPropertyChanged(nameof(HasSession));
@@ -109,11 +108,11 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             return;
         }
         ApplySavedServerValues(host);
-        Context.MapRotation.SyncCurrent(host);
         if (!await Context.Dialogs.ConfirmAsync(T("开始下一回合"),
                 T("将按当前设置重新载入地图并切换当前游戏会话。"), T("开始下一回合"), T("取消")).ConfigureAwait(true))
             return;
-        host = Context.MapRotation.NextHost(host);
+        var rotationPlan = Context.MapRotation.PrepareNextHost(host);
+        host = rotationPlan.Host;
         _busy = true;
         SetBusy();
         try
@@ -127,6 +126,8 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
             if (!Context.IsRconAuthenticated || Context.RoomSession.Current is null)
                 return;
             Context.RoomSession.UpdateHosting(host);
+            if (!Context.MapRotation.CommitNextHost(rotationPlan))
+                Context.Log.Warn("The map rotation changed while starting the next online round; the sent map was not committed to the rotation state.");
             _loadedRevision = Context.RoomSession.Current?.Revision ?? _loadedRevision;
             Host.Bind(host, host.UseProxy, host.Level, host.Mode);
             PersistSentLevelMode(host);

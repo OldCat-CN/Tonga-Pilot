@@ -19,56 +19,114 @@
                         <ColumnDefinition Width="44*" MinWidth="340" />
                     </Grid.ColumnDefinitions>
                     <controls:HudFrame Style="{StaticResource TongaCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="{x:Bind ViewModel.ModeLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                            <Grid ColumnSpacing="8">
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="{x:Bind ViewModel.AddQueueTitle, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                            <Border Padding="10,5"
+                                    Background="{StaticResource TongaCardSoftBrush}"
+                                    BorderBrush="{StaticResource TongaWarningBrush}"
+                                    BorderThickness="2,0,0,0"
+                                    Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{x:Bind ViewModel.EditingTitle, Mode=OneWay}"
+                                           Foreground="{StaticResource TongaWarningBrush}"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                            </Border>
+                            <Grid ColumnSpacing="12" RowSpacing="6">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="96" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Selector.GroupChoices, Mode=OneWay}"
-                                                      SelectedIndex="{x:Bind ViewModel.Selector.SelectedGroupIndex, Mode=TwoWay}" DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
-                                <controls:HudComboBox Grid.Column="1" ItemsSource="{x:Bind ViewModel.Selector.ModeChoices, Mode=OneWay}"
-                                                      SelectedIndex="{x:Bind ViewModel.Selector.SelectedModeIndex, Mode=TwoWay}" DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="{x:Bind ViewModel.ModeLabel, Mode=OneWay}"
+                                           Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <Grid Grid.Row="0" Grid.Column="1" ColumnSpacing="8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Selector.GroupChoices, Mode=OneWay}"
+                                                          SelectedIndex="{x:Bind ViewModel.Selector.SelectedGroupIndex, Mode=TwoWay}"
+                                                          DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                                    <controls:HudComboBox Grid.Column="1" ItemsSource="{x:Bind ViewModel.Selector.ModeChoices, Mode=OneWay}"
+                                                          SelectedIndex="{x:Bind ViewModel.Selector.SelectedModeIndex, Mode=TwoWay}"
+                                                          DisplayMemberPath="Display" HorizontalAlignment="Stretch"
+                                                          ToolTipService.ToolTip="{x:Bind ViewModel.Selector.ModeHint, Mode=OneWay}" />
+                                </Grid>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Bind ViewModel.Selector.ModeHint, Mode=OneWay}"
+                                           Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="{x:Bind ViewModel.MapLabel, Mode=OneWay}"
+                                           Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <controls:HudComboBox Grid.Row="2" Grid.Column="1" ItemsSource="{x:Bind ViewModel.Selector.MapChoices, Mode=OneWay}"
+                                                      SelectedIndex="{x:Bind ViewModel.Selector.SelectedMapIndex, Mode=TwoWay}"
+                                                      DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
+                                <TextBlock Grid.Row="3" Grid.Column="1" Text="{x:Bind ViewModel.Selector.MapHint, Mode=OneWay}"
+                                           Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="4" Grid.Column="0" Text="{x:Bind ViewModel.RoundsLabel, Mode=OneWay}"
+                                           Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                                <NumberBox Grid.Row="4" Grid.Column="1" Value="{x:Bind ViewModel.Rounds, Mode=TwoWay}"
+                                           Minimum="1" Maximum="50" SmallChange="1" Width="130" HorizontalAlignment="Left" />
+                                <controls:WrapPanel Grid.Row="5" Grid.Column="1" HorizontalSpacing="8" VerticalSpacing="8"
+                                                    Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
+                                    <Button Content="{x:Bind ViewModel.JoinQueueLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinQueueCommand}"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                    <Button Content="{x:Bind ViewModel.ClearQueueLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ClearQueueCommand}" />
+                                </controls:WrapPanel>
+                                <controls:WrapPanel Grid.Row="5" Grid.Column="1" HorizontalSpacing="8" VerticalSpacing="8"
+                                                    Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                    <Button Content="{x:Bind ViewModel.SavePrimaryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SavePrimaryCommand}"
+                                            Style="{StaticResource AccentButtonStyle}" />
+                                    <Button Content="{x:Bind ViewModel.CancelEditLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CancelEditCommand}" />
+                                </controls:WrapPanel>
+                                <TextBlock Grid.Row="6" Grid.ColumnSpan="2" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                                           Style="{StaticResource TongaBody}" TextWrapping="Wrap"
+                                           Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                             </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.Selector.ModeHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <TextBlock Text="{x:Bind ViewModel.MapLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                            <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Selector.MapChoices, Mode=OneWay}"
-                                                  SelectedIndex="{x:Bind ViewModel.Selector.SelectedMapIndex, Mode=TwoWay}" DisplayMemberPath="Display" HorizontalAlignment="Stretch" />
-                            <TextBlock Text="{x:Bind ViewModel.Selector.MapHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <StackPanel Orientation="Horizontal" Spacing="8">
-                                <StackPanel>
-                                    <TextBlock Text="{x:Bind ViewModel.RoundsLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                                    <NumberBox Value="{x:Bind ViewModel.Rounds, Mode=TwoWay}" Minimum="1" Maximum="50" SmallChange="1" Width="130" />
-                                </StackPanel>
-                                <Button Content="{x:Bind ViewModel.JoinQueueLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinQueueCommand}"
-                                        Style="{StaticResource AccentButtonStyle}" VerticalAlignment="Bottom" />
-                                <Button Content="{x:Bind ViewModel.ClearQueueLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ClearQueueCommand}"
-                                        VerticalAlignment="Bottom" />
-                            </StackPanel>
-                            <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                         </StackPanel>
                     </controls:HudFrame>
                     <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}">
-                        <StackPanel Spacing="8">
-                            <TextBlock Text="{x:Bind ViewModel.QueueTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                            <Grid ColumnSpacing="10" Margin="0,0,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="112" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Border Width="112" Height="64" Background="{StaticResource TongaPanelSurfaceBrush}">
-                                    <Image Source="{x:Bind ViewModel.CurrentMapThumbnail, Mode=OneWay}" Stretch="UniformToFill" />
-                                </Border>
-                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                    <TextBlock Text="{x:Bind ViewModel.CurrentMapLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                    <TextBlock Text="{x:Bind ViewModel.CurrentMapText, Mode=OneWay}" Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
-                                    <TextBlock Text="{x:Bind ViewModel.CurrentRoundText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                                </StackPanel>
-                            </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.CurrentRoundLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" Visibility="Collapsed" />
+                        <StackPanel Spacing="10">
+                            <TextBlock Text="{x:Bind ViewModel.RotationTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                            <controls:HudFrame Style="{StaticResource TongaCardSoft}" Padding="14,12,14,12" Margin="0">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="112" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width="112" Height="64" HorizontalAlignment="Left" VerticalAlignment="Top"
+                                            Background="{StaticResource TongaPanelSurfaceBrush}">
+                                        <Image Source="{x:Bind ViewModel.PrimaryMapThumbnail, Mode=OneWay}" Stretch="UniformToFill" />
+                                    </Border>
+                                    <StackPanel Grid.Column="1" Spacing="3">
+                                        <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="2" HorizontalAlignment="Left">
+                                            <TextBlock Text="{x:Bind ViewModel.PrimaryLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                       VerticalAlignment="Center" />
+                                            <TextBlock Text="{x:Bind ViewModel.PrimaryBadgeText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                       VerticalAlignment="Center"
+                                                       Foreground="{x:Bind ViewModel.PrimaryBadgeSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                        </controls:WrapPanel>
+                                        <TextBlock Text="{x:Bind ViewModel.PrimaryMapText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind ViewModel.PrimaryRoundText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock Text="{x:Bind ViewModel.PrimaryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                   TextWrapping="Wrap" Margin="0,4,0,0" />
+                                        <Button Content="{x:Bind ViewModel.EditPrimaryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.EditPrimaryCommand}"
+                                                HorizontalAlignment="Left" Margin="0,5,0,0"
+                                                Visibility="{x:Bind ViewModel.IsEditingPrimary, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                                    </StackPanel>
+                                </Grid>
+                            </controls:HudFrame>
+                            <TextBlock Text="{x:Bind ViewModel.QueueTitle, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                             <TextBlock Text="{x:Bind ViewModel.QueueEmptyText, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       TextWrapping="Wrap"
                                        Visibility="{x:Bind ViewModel.HasQueueItems, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
                             <ItemsControl ItemsSource="{x:Bind ViewModel.QueueItems, Mode=OneWay}">
                                 <ItemsControl.ItemTemplate>

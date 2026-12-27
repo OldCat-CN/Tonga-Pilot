@@ -110,7 +110,6 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         {
             _loadedRevision = Context.LanSession.Revision;
             Host.Bind(snapshot.Settings, false, snapshot.Settings.Level, snapshot.Settings.Mode);
-            Context.MapRotation.SyncCurrent(snapshot.Settings);
             SetStatus("已加载局域网房间。", RuntimeStatusSeverity.Neutral);
         }
         OnPropertyChanged(nameof(HasSession));
@@ -133,14 +132,14 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             return;
         }
         ApplySavedServerValues(host);
-        Context.MapRotation.SyncCurrent(host);
         var snapshot = Context.LanSession.Current;
         if (snapshot is null)
             return;
         if (!await Context.Dialogs.ConfirmAsync(T("开始下一回合"),
                 T("将按当前设置重新载入地图并切换当前游戏会话。"), T("开始下一回合"), T("取消")).ConfigureAwait(true))
             return;
-        host = Context.MapRotation.NextHost(host);
+        var rotationPlan = Context.MapRotation.PrepareNextHost(host);
+        host = rotationPlan.Host;
         _busy = true;
         SetBusy();
         try
@@ -161,6 +160,8 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             if (!Context.IsRconAuthenticated || Context.LanSession.Current is null)
                 return;
             Context.LanSession.UpdateHosting(host, sentRules);
+            if (!Context.MapRotation.CommitNextHost(rotationPlan))
+                Context.Log.Warn("The map rotation changed while starting the next LAN round; the sent map was not committed to the rotation state.");
             _loadedRevision = Context.LanSession.Revision;
             Host.Bind(host, false, host.Level, host.Mode);
             PersistSentLevelMode(host);

@@ -2454,54 +2454,131 @@ internal static partial class Program
               HostSettings.DefaultMaxPlayersForMode("DakarSquad0") == 60,
             "room max-player defaults must be 64 except for Firestorm");
 
+        const string arras = "Levels/MP/MP_Arras/MP_Arras";
+        const string rotterdam = "Levels/MP/MP_Rotterdam/MP_Rotterdam";
+        const string hamada = "Levels/MP/MP_Halfaya/MP_Halfaya";
         var host = new HostSettings
         {
             ServerName = "Queue Test",
-            Level = "Levels/MP/MP_Arras/MP_Arras",
+            Level = arras,
             Mode = "Conquest0"
         };
-        var state = new MapRotationState();
-        Check(state.Snapshot is null && state.Queue.Count == 0,
-            "a new rotation state must start without a current map or queued map");
-        state.Enqueue(new MapRotationEntry(host.Level, host.Mode, 2));
-        Check(state.TryPeekInitialHost(host, out var initialHost) &&
-              initialHost.Level == host.Level && initialHost.Mode == host.Mode &&
-              state.Snapshot is null && state.Queue.Count == 1,
-            "the first queued map must be previewable without committing it");
-        Check(state.CommitInitialHost() && state.Snapshot?.Current.Level == host.Level &&
-              state.Snapshot.Queue.Count == 0,
-            "the first queued map was not promoted to the active map");
-        state.Reset();
-        Check(state.Snapshot is null && state.Queue.Count == 0,
-            "reset must clear the active map and queue");
-        state.SyncCurrent(host);
-        state.Enqueue(new MapRotationEntry("Levels/MP/MP_Rotterdam/MP_Rotterdam", "Conquest0", 2));
-        Check(state.Snapshot?.Queue.Count == 1, "rotation queue did not accept an entry");
+        var state = new MapRotationState(new MapRotationEntry(arras, "Conquest0", 2));
+        var opening = state.Snapshot;
+        Check(opening.Current.Level == arras && opening.Current.NormalizedRounds == 2 &&
+              opening.CurrentRound == 1 && opening.CurrentMatch == 1 && opening.Queue.Count == 0,
+            "a new rotation state must start with a non-empty primary map and an empty queue");
+        state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 2));
+        Check(state.Queue.Count == 1 && state.Snapshot.Current.Level == arras,
+            "queueing a follow-up map must not replace the primary map");
+        var initialHost = state.BuildInitialHost(host);
+        Check(initialHost.Level == arras && initialHost.Mode == "Conquest0" &&
+              state.Queue.Count == 1 && state.Snapshot.Current.Level == arras,
+            "building the opening host must use the primary map without popping the queue");
 
-        var openingSwap = state.NextHost(host);
-        Check(openingSwap.Level == host.Level && state.Snapshot?.CurrentMatch == 2,
-            "the current map did not receive its side-swap match");
-        var first = state.NextHost(openingSwap);
-        Check(first.Level.EndsWith("MP_Rotterdam", StringComparison.Ordinal) &&
-              state.Snapshot?.CurrentRound == 1 && state.Snapshot?.CurrentMatch == 1 &&
-              state.Snapshot?.Queue.Count == 0,
-            "next round did not consume the first queued map");
-        var second = state.NextHost(first);
-        Check(second.Level == first.Level && state.Snapshot?.CurrentRound == 1 &&
-              state.Snapshot?.CurrentMatch == 2,
-            "a full round did not keep the same map for the side-swap match");
-        var third = state.NextHost(second);
-        Check(third.Level == first.Level && state.Snapshot?.CurrentRound == 2 &&
-              state.Snapshot?.CurrentMatch == 1,
-            "the next configured round did not stay on the same map");
-        var fourth = state.NextHost(third);
-        Check(fourth.Level == first.Level && state.Snapshot?.CurrentRound == 2 &&
-              state.Snapshot?.CurrentMatch == 2,
-            "the second side-swap match did not stay on the same map");
-        var repeated = state.NextHost(fourth);
-        Check(repeated.Level == first.Level && state.Snapshot?.CurrentRound == 1 &&
-              state.Snapshot?.CurrentMatch == 1,
-            "an exhausted queue did not repeat the current map cycle");
+        var rejected = false;
+        try { state.Enqueue(new MapRotationEntry(arras, "DakarSquad0", 1)); }
+        catch (ArgumentException) { rejected = true; }
+        Check(rejected && state.Queue.Count == 1,
+            "an incompatible follow-up map must be rejected without changing the queue");
+        rejected = false;
+        try { state.UpdateCurrent(new MapRotationEntry(string.Empty, "Conquest0", 1)); }
+        catch (ArgumentException) { rejected = true; }
+        Check(rejected, "an empty primary map edit must be rejected");
+
+        var matchPlan = state.PrepareNextHost(initialHost);
+        Check(matchPlan.Host.Level == arras && matchPlan.Next.CurrentMatch == 2 &&
+              matchPlan.Next.CurrentRound == 1 && matchPlan.Next.Queue.Count == 1 &&
+              state.Snapshot.CurrentMatch == 1 && state.Queue.Count == 1,
+            "preparing the next host must advance only the plan");
+        Check(state.CommitNextHost(matchPlan) && state.Snapshot.CurrentMatch == 2,
+            "committing the plan must advance the primary match");
+        var roundPlan = state.PrepareNextHost(matchPlan.Host);
+        Check(roundPlan.Host.Level == arras && roundPlan.Next.CurrentRound == 2 &&
+              roundPlan.Next.CurrentMatch == 1,
+            "completing both side-swap matches must advance the configured round");
+        Check(state.CommitNextHost(roundPlan), "the round plan was not committed");
+        var lastRoundPlan = state.PrepareNextHost(roundPlan.Host);
+        Check(lastRoundPlan.Next.Current.Level == arras &&
+              lastRoundPlan.Next.CurrentRound == 2 && lastRoundPlan.Next.CurrentMatch == 2,
+            "the last configured round must still receive its side-swap match");
+        Check(state.CommitNextHost(lastRoundPlan), "the last-round plan was not committed");
+        var promotedPlan = state.PrepareNextHost(lastRoundPlan.Host);
+        Check(promotedPlan.Host.Level == rotterdam && promotedPlan.Next.Current.Level == rotterdam &&
+              promotedPlan.Next.CurrentRound == 1 && promotedPlan.Next.CurrentMatch == 1 &&
+              promotedPlan.Next.Queue.Count == 0,
+            "completing the primary cycle must promote the queue head into an equally valid primary slot");
+        Check(state.CommitNextHost(promotedPlan), "the promoted map plan was not committed");
+        var promotedSwap = state.PrepareNextHost(promotedPlan.Host);
+        Check(promotedSwap.Host.Level == rotterdam && promotedSwap.Next.CurrentMatch == 2,
+            "the promoted map must keep its own side-swap round");
+        Check(state.CommitNextHost(promotedSwap), "the promoted map swap was not committed");
+        var promotedRound = state.PrepareNextHost(promotedSwap.Host);
+        Check(promotedRound.Next.CurrentRound == 2 && promotedRound.Next.CurrentMatch == 1 &&
+              promotedRound.Host.Level == rotterdam,
+            "a promoted map must keep its configured round count");
+        Check(state.CommitNextHost(promotedRound), "the promoted map round was not committed");
+        var promotedLast = state.PrepareNextHost(promotedRound.Host);
+        Check(promotedLast.Next.CurrentRound == 2 && promotedLast.Next.CurrentMatch == 2,
+            "a promoted map must complete its last configured round");
+        Check(state.CommitNextHost(promotedLast), "the promoted map's last round was not committed");
+        var looped = state.PrepareNextHost(promotedLast.Host);
+        Check(looped.Host.Level == rotterdam && looped.Next.Current.Level == rotterdam &&
+              looped.Next.CurrentRound == 1 && looped.Next.CurrentMatch == 1 &&
+              looped.Next.Queue.Count == 0,
+            "an exhausted follow-up queue must repeat the current primary map cycle");
+        Check(state.CommitNextHost(looped), "the repeated primary plan was not committed");
+
+        state.Reset(new MapRotationEntry(arras, "Conquest0", 2));
+        state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 2));
+        var actualHost = state.BuildInitialHost(host);
+        var actualSwap = state.PrepareNextHost(actualHost);
+        Check(state.CommitNextHost(actualSwap), "the pre-edit side-swap plan was not committed");
+        Check(state.UpdateCurrent(new MapRotationEntry(rotterdam, "Conquest0", 2)) &&
+              state.Snapshot.Current.Level == rotterdam &&
+              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1 &&
+              state.Snapshot.Queue.Count == 1,
+            "editing the primary map must start its cycle at round 1 without touching the queue");
+        var pendingEditPlan = state.PrepareNextHost(actualSwap.Host);
+        Check(pendingEditPlan.Host.Level == rotterdam &&
+              pendingEditPlan.Next.Current.Level == rotterdam &&
+              pendingEditPlan.Next.CurrentRound == 1 && pendingEditPlan.Next.CurrentMatch == 1 &&
+              pendingEditPlan.Next.Queue.Count == 1 &&
+              state.Snapshot.CurrentMatch == 1,
+            "a pending primary edit must be sent before the cycle advances again");
+        Check(state.CommitNextHost(pendingEditPlan), "the pending primary edit plan was not committed");
+        var stalePlan = state.PrepareNextHost(pendingEditPlan.Host);
+        Check(state.UpdateCurrent(new MapRotationEntry(rotterdam, "Conquest0", 3)),
+            "a round-only primary edit should update the working state");
+        Check(!state.CommitNextHost(stalePlan) &&
+              state.Snapshot.Current.NormalizedRounds == 3 && state.Snapshot.CurrentMatch == 1,
+            "a stale plan must not overwrite a later primary edit");
+
+        state.Reset(new MapRotationEntry(arras, "Conquest0", 3));
+        var roundsHost = state.BuildInitialHost(host);
+        for (var i = 0; i < 4; i++)
+        {
+            var plan = state.PrepareNextHost(roundsHost);
+            Check(state.CommitNextHost(plan), "the round-progress plan was not committed");
+            roundsHost = plan.Host;
+        }
+        Check(state.Snapshot.CurrentRound == 3 && state.Snapshot.CurrentMatch == 1,
+            "the fixture must reach round 3 before testing round-count edits");
+        Check(state.UpdateCurrent(new MapRotationEntry(arras, "Conquest0", 2)) &&
+              state.Snapshot.CurrentRound == 2 && state.Snapshot.CurrentMatch == 1,
+            "changing only rounds must preserve progress and clamp it to the new total");
+        Check(state.UpdateCurrent(new MapRotationEntry(arras, "Conquest0", 1)) &&
+              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+            "a lower round total must clamp the current round");
+        state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 1));
+        state.ClearQueue();
+        Check(state.Queue.Count == 0 && state.Snapshot.Current.Level == arras &&
+              state.Snapshot.Current.Mode == "Conquest0",
+            "clearing the follow-up queue must keep the primary map");
+        state.Reset(new MapRotationEntry(hamada, "Conquest0", 1));
+        Check(state.Snapshot.Current.Level == hamada && state.Snapshot.Queue.Count == 0 &&
+              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+            "resetting to a saved primary must clear the queue and progress");
         return Task.CompletedTask;
     }
 
@@ -2512,6 +2589,27 @@ internal static partial class Program
               defaults.ServerName.StartsWith("TongaPilot", StringComparison.Ordinal) &&
               defaults.ServerName[10..].All(char.IsAsciiDigit),
             "the default room name must be TongaPilot plus four digits");
+        var defaultRotation = defaults.ResolveDefaultRotation();
+        Check(defaults.Level.Length > 0 && defaults.Mode == "Conquest0" &&
+              BattlefieldModeCatalog.IsCompatible(defaults.Level, defaults.Mode) &&
+              defaultRotation.Level == defaults.Level && defaultRotation.Mode == defaults.Mode &&
+              defaultRotation.NormalizedRounds == 1,
+            "a new room default must carry a compatible primary map, not an empty level");
+        var blankPrimary = new LauncherRoomProfile { Level = string.Empty, Mode = "Conquest0" };
+        blankPrimary.Normalize();
+        var conquestFallback = BattlefieldModeCatalog.ResolveMap("Conquest0", null);
+        Check(conquestFallback is not null && blankPrimary.Level == conquestFallback &&
+              BattlefieldModeCatalog.IsCompatible(blankPrimary.Level, blankPrimary.Mode),
+            "a legacy room default with an empty level must resolve to a compatible fallback map");
+        var invalidPrimary = new LauncherRoomProfile
+        {
+            Level = "Levels/MP/MP_Arras/MP_Arras",
+            Mode = "RemovedMode"
+        };
+        invalidPrimary.Normalize();
+        Check(invalidPrimary.Mode == "Conquest0" &&
+              BattlefieldModeCatalog.IsCompatible(invalidPrimary.Level, invalidPrimary.Mode),
+            "a removed mode in a room default must resolve to a compatible primary map");
         Check(new HostSettings().DisablePreRound,
             "the default host settings must enable DisablePreRound");
         Check(defaults.TickRate == 60 && new HostSettings().TickRate == 60,

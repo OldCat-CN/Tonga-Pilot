@@ -62,9 +62,8 @@
                                         <RowDefinition Height="Auto" />
                                     </Grid.RowDefinitions>
                                     <StackPanel x:Name="ActionStatusHost" Grid.Row="0" Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind ViewModel.RotationRequiredText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                   TextWrapping="Wrap"
-                                                   Visibility="{x:Bind ViewModel.ShowRotationRequired, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                        <TextBlock Text="{x:Bind ViewModel.RotationReadyText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                   TextWrapping="Wrap" />
                                         <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                                    TextWrapping="Wrap" />

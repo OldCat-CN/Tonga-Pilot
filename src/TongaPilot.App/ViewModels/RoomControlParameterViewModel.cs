@@ -85,14 +85,14 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
             host = activeHost;
         if (_draftHost is not null && activeHost is null)
         {
-            var queued = _context.MapRotation.Queue.FirstOrDefault();
+            var primary = _context.MapRotation.Snapshot.Current;
             host = host is null ? null : new HostSettings
             {
                 ServerName = host.ServerName,
                 ServerPassword = host.ServerPassword,
-                Level = queued?.Level ?? string.Empty,
-                Mode = queued?.Mode ?? string.Empty,
-                MaxPlayers = queued is null ? 64 : HostSettings.DefaultMaxPlayersForMode(queued.Mode),
+                Level = primary.Level,
+                Mode = primary.Mode,
+                MaxPlayers = HostSettings.DefaultMaxPlayersForMode(primary.Mode),
                 TicketCountScale = host.TicketCountScale,
                 RoundTimeLimit = host.RoundTimeLimit,
                 TickRate = host.TickRate,

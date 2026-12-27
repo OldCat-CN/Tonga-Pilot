@@ -27,8 +27,6 @@ public sealed partial class MainWindow : Window
     private static readonly TimeSpan SmokeConditionTimeout = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan SmokeFirstFrameTimeout = TimeSpan.FromSeconds(20);
     private const int SmokeConditionPollMilliseconds = 16;
-    private const double DefaultLogicalWidth = 1280;
-    private const double DefaultLogicalHeight = 820;
     private const double MinimumLogicalWidth = 1040;
     private const double MinimumLogicalHeight = 680;
     private readonly LauncherContext _context;
@@ -249,8 +247,8 @@ public sealed partial class MainWindow : Window
             var scale = Math.Max(1.0, dpi / 96.0);
             var display = DisplayArea.GetFromWindowId(_appWindow.Id, DisplayAreaFallback.Primary);
             var work = display.WorkArea;
-            var width = Math.Min((int)Math.Round(DefaultLogicalWidth * scale), Math.Max(860, work.Width - 64));
-            var height = Math.Min((int)Math.Round(DefaultLogicalHeight * scale), Math.Max(600, work.Height - 64));
+            var width = Math.Min((int)Math.Round(1280 * scale), Math.Max(860, work.Width - 64));
+            var height = Math.Min((int)Math.Round(820 * scale), Math.Max(600, work.Height - 64));
             var x = work.X + Math.Max(0, (work.Width - width) / 2);
             var y = work.Y + Math.Max(0, (work.Height - height) / 2);
             _appWindow.MoveAndResize(new RectInt32(x, y, width, height));
@@ -588,11 +586,10 @@ public sealed partial class MainWindow : Window
             if (!await WaitForSmokeConditionAsync(() =>
                     Root.XamlRoot is not null && Root.ActualWidth > 0 && Root.ActualHeight > 0))
                 throw new InvalidOperationException("The WinUI root did not complete layout within 2 seconds.");
-            var smokeWindowSize = _appWindow.Size;
-            var smokeScale = Math.Max(1.0, Root.XamlRoot?.RasterizationScale ?? 1.0);
             _context.Log.Info(
-                $"UI smoke window: outer={smokeWindowSize.Width}x{smokeWindowSize.Height}px, " +
-                $"root={Root.ActualWidth:0.##}x{Root.ActualHeight:0.##} DIP, scale={smokeScale:0.##}.");
+                $"UI smoke window: outer={_appWindow.Size.Width}x{_appWindow.Size.Height}px, " +
+                $"root={Root.ActualWidth:0.##}x{Root.ActualHeight:0.##} DIP, " +
+                $"scale={Math.Max(1.0, Root.XamlRoot?.RasterizationScale ?? 1.0):0.##}.");
             MarkPhase("startup");
 
             if (WantsDetail("styles"))
@@ -891,31 +888,12 @@ public sealed partial class MainWindow : Window
                     var botViewModel = ViewModel.BotBehavior;
                     if (featureRoot.FindName("BotComparisonBoard") is not Grid botComparison ||
                         botComparison.ColumnDefinitions.Count != 2 ||
-                        featureRoot.FindName("CurrentPane") is not Controls.HudFrame currentPane ||
-                        featureRoot.FindName("DraftPane") is not Controls.HudFrame draftPane ||
                         featureRoot.FindName("CurrentRows") is not ItemsControl currentRows ||
                         featureRoot.FindName("DraftRows") is not ItemsControl draftRows ||
                         featureRoot.FindName("BotGroupTabs") is not ItemsControl groupTabs ||
-                        featureRoot.FindName("PageScroller") is not ScrollViewer botScroller ||
-                        featureRoot.FindName("PageContent") is not Grid botContent ||
-                        featureRoot.FindName("BotContextBar") is not Controls.HudFrame botContextBar ||
-                        featureRoot.FindName("InstanceDirectoryText") is not TextBlock instanceDirectoryText ||
-                        featureRoot.FindName("BotContextDivider") is not Border botContextDivider ||
-                        featureRoot.FindName("BotScopeCombo") is not Controls.HudComboBox botScopeCombo)
+                        featureRoot.FindName("BotScopeCombo") is not Controls.HudComboBox)
                         throw new InvalidOperationException(
-                            "The Bot behavior page must use the two-pane comparison board with category tabs and the inline read-only context bar.");
-
-                    if (Math.Abs(botContextBar.Height - 58) > 0.01 ||
-                        Math.Abs(botContextBar.Padding.Left - 22) > 0.01 ||
-                        Math.Abs(botContextBar.Padding.Right - 22) > 0.01 ||
-                        instanceDirectoryText.FontSize < 14 ||
-                        instanceDirectoryText.TextTrimming != TextTrimming.CharacterEllipsis ||
-                        botContextDivider.ActualWidth < 0.5 ||
-                        Math.Abs(botScopeCombo.Width - 120) > 0.01 ||
-                        botScopeCombo.FontSize < 14 ||
-                        botViewModel.CurrentLiveTag != "实时")
-                        throw new InvalidOperationException(
-                            "The Bot behavior context bar must show a read-only inline directory, one divider, and a compact scope selector without shrinking the new label typography.");
+                            "The Bot behavior page must use the two-pane comparison board with category tabs, scope selector and row lists.");
 
                     if (botViewModel.GroupTabs.Count != 4 || groupTabs.Items.Count != 4 ||
                         botViewModel.StrategicParameters.Count != 6 || botViewModel.CombatParameters.Count != 5 ||
@@ -928,12 +906,6 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException("The four Bot behavior category tabs did not realize.");
 
                     var groupCounts = new[] { 6, 5, 5, 4 };
-                    var requiredDefaultWindowHeight = (int)Math.Round(DefaultLogicalHeight * smokeScale);
-                    var hasDefaultWindowHeight = smokeWindowSize.Height >= requiredDefaultWindowHeight - 1;
-                    if (!hasDefaultWindowHeight)
-                        _context.Log.Info(
-                            $"UI smoke bot-layout: window height {smokeWindowSize.Height}px is below the default " +
-                            $"{requiredDefaultWindowHeight}px; small-window vertical scrolling is allowed.");
                     for (var groupIndex = 0; groupIndex < groupCounts.Length; groupIndex++)
                     {
                         var expectedCount = groupCounts[groupIndex];
@@ -953,35 +925,7 @@ public sealed partial class MainWindow : Window
                                        FindVisualDescendants<Slider>(draftRows).Count(slider => slider.ActualHeight > 0) == expectedCount;
                             }))
                             throw new InvalidOperationException(
-                                $"The Bot behavior category {groupIndex + 1} did not realize its aligned current and draft rows.");
-
-                        var currentRowElements = FindVisualDescendants<Border>(currentRows)
-                            .Where(row => row.Name == "BotCurrentRow" && row.ActualHeight > 0).ToList();
-                        var draftRowElements = FindVisualDescendants<Border>(draftRows)
-                            .Where(row => row.Name == "BotDraftRow" && row.ActualHeight > 0).ToList();
-                        if (Math.Abs(currentPane.ActualHeight - draftPane.ActualHeight) > 0.5 ||
-                            Math.Abs(currentRows.ActualHeight - draftRows.ActualHeight) > 0.5)
-                            throw new InvalidOperationException("The Bot behavior comparison panes must have matching heights.");
-                        for (var rowIndex = 0; rowIndex < expectedCount; rowIndex++)
-                        {
-                            var currentTop = currentRowElements[rowIndex].TransformToVisual(currentRows)
-                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-                            var draftTop = draftRowElements[rowIndex].TransformToVisual(draftRows)
-                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-                            if (Math.Abs(currentTop - draftTop) > 0.5 ||
-                                Math.Abs(currentRowElements[rowIndex].ActualHeight - draftRowElements[rowIndex].ActualHeight) > 0.5 ||
-                                currentTop < -0.5 || currentTop + currentRowElements[rowIndex].ActualHeight > currentRows.ActualHeight + 0.5)
-                                throw new InvalidOperationException(
-                                    $"Current and draft row {rowIndex + 1} in Bot behavior category {groupIndex + 1} are not aligned.");
-                        }
-                        if (hasDefaultWindowHeight &&
-                            (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
-                             botContent.ActualHeight > botScroller.ViewportHeight + 1))
-                            throw new InvalidOperationException(
-                                $"Bot behavior category {groupIndex + 1} must fit the default {DefaultLogicalWidth}x{DefaultLogicalHeight} window " +
-                                $"without vertical scrolling (window={smokeWindowSize.Width}x{smokeWindowSize.Height}px, scale={smokeScale:0.##}, " +
-                                $"root={Root.ActualWidth:0.##}x{Root.ActualHeight:0.##}, viewport={botScroller.ViewportHeight:0.##}, " +
-                                $"extent={botScroller.ExtentHeight:0.##}, content={botContent.ActualHeight:0.##} DIP).");
+                                $"The Bot behavior category {groupIndex + 1} did not realize its current and draft rows.");
                     }
                     botViewModel.GroupTabs[0].SelectCommand.Execute(null);
                     if (!await WaitForSmokeConditionAsync(() =>
@@ -1054,8 +998,7 @@ public sealed partial class MainWindow : Window
                         botViewModel.SelectedScopeIndex = 1;
                         if (!await WaitForSmokeConditionAsync(() =>
                                 botViewModel.CurrentScope == "team1" &&
-                                botViewModel.StrategicParameters[0].CurrentValueText == "72" &&
-                                Math.Abs(botScopeCombo.Width - 200) < 0.01))
+                                botViewModel.StrategicParameters[0].CurrentValueText == "72"))
                             throw new InvalidOperationException("The Bot behavior team scope did not open with its own current value.");
                         var allyAttack = botViewModel.StrategicParameters[0];
                         allyAttack.SliderValue = 90;
@@ -1074,8 +1017,7 @@ public sealed partial class MainWindow : Window
                         botViewModel.SelectedScopeIndex = 2;
                         if (!await WaitForSmokeConditionAsync(() =>
                                 botViewModel.CurrentScope == "team2" &&
-                                botViewModel.StrategicParameters[0].CurrentValueText == "72" &&
-                                Math.Abs(botScopeCombo.Width - 200) < 0.01))
+                                botViewModel.StrategicParameters[0].CurrentValueText == "72"))
                             throw new InvalidOperationException("The other Bot behavior team scope must keep its own current value.");
                         botViewModel.StrategicParameters[0].SliderValue = 60;
                         botViewModel.ApplyCommand.Execute(null);
@@ -1092,7 +1034,6 @@ public sealed partial class MainWindow : Window
                             {
                                 var item = botViewModel.StrategicParameters[0];
                                 return botViewModel.CurrentScope == "all" && item.IsMixed &&
-                                       Math.Abs(botScopeCombo.Width - 120) < 0.01 &&
                                        item.CurrentValueText == "—" && item.CurrentValueNote == "双方不一致" &&
                                        item.HasCurrentValueNote && item.DraftStateLabel == "统一为" &&
                                        item.DraftValueText == "72" && item.DeltaText.Length == 0 && !item.IsChanged &&

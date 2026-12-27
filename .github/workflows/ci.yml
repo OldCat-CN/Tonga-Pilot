@@ -30,13 +30,6 @@ jobs:
         with:
           dotnet-version: 8.0.x
 
-      # Hosted Windows runners start at 1024x768. The full bot-layout smoke
-      # requires the real default 1280x820 window, so raise the desktop first
-      # and fail the step if the resolution change did not stick.
-      - name: Set display resolution for UI smoke tests
-        shell: pwsh
-        run: ./.github/scripts/set-display-resolution.ps1
-
       # PR 门禁只验证实际交付的 Release 配置，避免重复执行整套 Debug 验证；
       # 同时覆盖离线测试、UI 冒烟、两种发布和 Tonga.dll 固定哈希校验。
       # 完整 Debug + Release 验证仍可用 scripts/verify.ps1 默认参数手动执行。

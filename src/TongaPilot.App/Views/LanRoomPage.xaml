@@ -23,178 +23,201 @@
                         <ContentControl x:Name="ParametersHost" HorizontalContentAlignment="Stretch"
                                         VerticalContentAlignment="Stretch" />
 
-                        <controls:HudFrame Style="{StaticResource TongaCard}" Padding="18,16,18,16" Margin="0">
-                            <StackPanel Spacing="10">
-                                <TextBlock Text="{x:Bind ViewModel.Intro, Mode=OneWay}"
-                                           Style="{StaticResource TongaBody}" FontSize="14" />
+                        <controls:HudFrame x:Name="HostControlCard" Style="{StaticResource TongaCard}"
+                                           Padding="18,12,18,12" Margin="0" MinHeight="332">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
 
-                                <Border Padding="12,10" Background="{StaticResource TongaCardSoftBrush}"
-                                        BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
-                                    <StackPanel Spacing="8">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Text="{x:Bind ViewModel.ShareCodeLabel, Mode=OneWay}"
-                                                       Style="{StaticResource TongaSecondary}" FontSize="13"
-                                                       VerticalAlignment="Center" />
-                                            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.ShareCodeText, Mode=OneWay}"
-                                                       Style="{StaticResource TongaBody}" FontSize="14"
-                                                       IsTextSelectionEnabled="True" VerticalAlignment="Center" />
-                                            <Button Grid.Column="2" Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}"
-                                                    Command="{x:Bind ViewModel.CopyShareCodeCommand}"
-                                                    Height="34" Padding="12,0" />
-                                        </Grid>
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{x:Bind ViewModel.AdapterCaption, Mode=OneWay}"
-                                                       Style="{StaticResource TongaSecondary}" FontSize="13" />
-                                            <TextBlock Text="{x:Bind ViewModel.AdapterText, Mode=OneWay}"
-                                                       Style="{StaticResource TongaSecondary}" FontSize="13"
-                                                       IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                <StackPanel Spacing="8">
+                                    <TextBlock Text="{x:Bind ViewModel.Intro, Mode=OneWay}"
+                                               Style="{StaticResource TongaBody}" FontSize="13" TextWrapping="Wrap" />
+
+                                    <Border Padding="10,8" Background="{StaticResource TongaCardSoftBrush}"
+                                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
+                                        <StackPanel Spacing="6">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{x:Bind ViewModel.ShareCodeLabel, Mode=OneWay}"
+                                                           Style="{StaticResource TongaSecondary}" FontSize="13"
+                                                           VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.ShareCodeText, Mode=OneWay}"
+                                                           Style="{StaticResource TongaBody}" FontSize="13.5"
+                                                           IsTextSelectionEnabled="True" VerticalAlignment="Center"
+                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                <Button Grid.Column="2" Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}"
+                                                        Command="{x:Bind ViewModel.CopyShareCodeCommand}"
+                                                        Height="32" Padding="12,0" />
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{x:Bind ViewModel.AdapterCaption, Mode=OneWay}"
+                                                           Style="{StaticResource TongaSecondary}" FontSize="13" />
+                                                <TextBlock Text="{x:Bind ViewModel.AdapterText, Mode=OneWay}"
+                                                           Style="{StaticResource TongaSecondary}" FontSize="13"
+                                                           IsTextSelectionEnabled="True" TextWrapping="Wrap" />
+                                            </StackPanel>
                                         </StackPanel>
+                                    </Border>
+
+                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
+                                        <TextBlock Text="{x:Bind ViewModel.RoomToolsTitle, Mode=OneWay}"
+                                                   FontSize="15.5" FontWeight="SemiBold" />
+                                        <TextBlock Text="ROOM TOOLS" Style="{StaticResource TongaTechLabel}"
+                                                   FontSize="10.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <Grid x:Name="RoomToolsGrid" ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Button x:Name="ServerSettingsToolButton" Grid.Column="0"
+                                                MinWidth="0" Height="52" Padding="8,0"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                AutomationProperties.Name="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.OpenServerSettingsCommand}">
+                                            <Grid ColumnSpacing="7">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <controls:HudFrame Width="28" Height="28" Cut="4" Padding="0"
+                                                                   ShowDecorations="False"
+                                                                   Fill="{StaticResource TongaPanelSurfaceBrush}"
+                                                                   Stroke="{StaticResource TongaSeparatorBrush}">
+                                                    <FontIcon Glyph="&#xE713;" FontSize="14"
+                                                              Foreground="{StaticResource TongaAccentBrush}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </controls:HudFrame>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                    <TextBlock Text="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}"
+                                                               FontSize="13.5" FontWeight="SemiBold" TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="ServerSettingsHintText" Text="{x:Bind ViewModel.ServerSettingsHint, Mode=OneWay}"
+                                                               Style="{StaticResource TongaCompactHint}" FontSize="11"
+                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="9.5"
+                                                          Foreground="{StaticResource TongaAccentBrush}" Opacity="0.7"
+                                                          VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                        <Button x:Name="BotBehaviorToolButton" Grid.Column="1"
+                                                MinWidth="0" Height="52" Padding="8,0"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                AutomationProperties.Name="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.OpenBotBehaviorCommand}"
+                                                IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}">
+                                            <Grid ColumnSpacing="7">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <controls:HudFrame Width="28" Height="28" Cut="4" Padding="0"
+                                                                   ShowDecorations="False"
+                                                                   Fill="{StaticResource TongaPanelSurfaceBrush}"
+                                                                   Stroke="{StaticResource TongaSeparatorBrush}">
+                                                    <FontIcon Glyph="&#xE99A;" FontSize="14"
+                                                              Foreground="{StaticResource TongaAccentBrush}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </controls:HudFrame>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                    <TextBlock Text="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}"
+                                                               FontSize="13.5" FontWeight="SemiBold" TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="BotBehaviorHintText" Text="{x:Bind ViewModel.BotBehaviorHint, Mode=OneWay}"
+                                                               Style="{StaticResource TongaCompactHint}" FontSize="11"
+                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="9.5"
+                                                          Foreground="{StaticResource TongaAccentBrush}" Opacity="0.7"
+                                                          VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                        <Button x:Name="ConsoleToolButton" Grid.Column="2"
+                                                MinWidth="0" Height="52" Padding="8,0"
+                                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                                                AutomationProperties.Name="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.OpenConsoleCommand}">
+                                            <Grid ColumnSpacing="7">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="28" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <controls:HudFrame Width="28" Height="28" Cut="4" Padding="0"
+                                                                   ShowDecorations="False"
+                                                                   Fill="{StaticResource TongaPanelSurfaceBrush}"
+                                                                   Stroke="{StaticResource TongaSeparatorBrush}">
+                                                    <FontIcon Glyph="&#xE756;" FontSize="14"
+                                                              Foreground="{StaticResource TongaAccentBrush}"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </controls:HudFrame>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                                                    <TextBlock Text="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}"
+                                                               FontSize="13.5" FontWeight="SemiBold" TextWrapping="NoWrap"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock x:Name="ConsoleHintText" Text="{x:Bind ViewModel.ConsoleHint, Mode=OneWay}"
+                                                               Style="{StaticResource TongaCompactHint}" FontSize="11"
+                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+                                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="9.5"
+                                                          Foreground="{StaticResource TongaAccentBrush}" Opacity="0.7"
+                                                          VerticalAlignment="Center" />
+                                            </Grid>
+                                        </Button>
+                                    </Grid>
+                                </StackPanel>
+
+                                <Border Grid.Row="2" Margin="0,4,0,0" Padding="0,8,0,0"
+                                        BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">
+                                    <StackPanel Spacing="6">
+                                        <StackPanel Orientation="Horizontal" Spacing="8">
+                                            <TextBlock Text="{x:Bind ViewModel.RoundActionsTitle, Mode=OneWay}"
+                                                       FontSize="15.5" FontWeight="SemiBold" />
+                                            <TextBlock Text="ROUND ACTIONS" Style="{StaticResource TongaTechLabel}"
+                                                       FontSize="10.5" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Grid x:Name="RoundActionsGrid" ColumnSpacing="10" RowSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition x:Name="RoundActionColumn0" Width="*" />
+                                                <ColumnDefinition x:Name="RoundActionColumn1" Width="*" />
+                                                <ColumnDefinition x:Name="RoundActionColumn2" Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <Button x:Name="SaveDefaultsButton" Grid.Row="0" Grid.Column="0"
+                                                    Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}"
+                                                    Command="{x:Bind ViewModel.SaveDefaultsCommand}"
+                                                    Height="46" Padding="10,0" />
+                                            <Button x:Name="RotationButton" Grid.Row="0" Grid.Column="1"
+                                                    Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}"
+                                                    Command="{x:Bind ViewModel.OpenRotationCommand}"
+                                                    Height="46" Padding="10,0" />
+                                            <Button x:Name="StartNextRoundButton" Grid.Row="0" Grid.Column="2"
+                                                    Content="{x:Bind ViewModel.StartNextRoundLabel, Mode=OneWay}"
+                                                    Command="{x:Bind ViewModel.StartNextRoundCommand}"
+                                                    Style="{StaticResource AccentButtonStyle}"
+                                                    Height="46" Padding="10,0" />
+                                        </Grid>
+                                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
+                                                   Style="{StaticResource TongaSecondary}" FontSize="13"
+                                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                                   TextWrapping="Wrap" />
                                     </StackPanel>
                                 </Border>
-
-                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                    <TextBlock Text="{x:Bind ViewModel.RoomToolsTitle, Mode=OneWay}"
-                                               FontSize="15.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="ROOM TOOLS" Style="{StaticResource TongaTechLabel}"
-                                               FontSize="10.5" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="8">
-                                    <Button x:Name="ServerSettingsButton" Width="230" Height="84" Padding="12,0"
-                                            HorizontalContentAlignment="Stretch"
-                                            Command="{x:Bind ViewModel.OpenServerSettingsCommand}">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="32" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <controls:HudFrame Width="32" Height="32" Cut="4" Padding="0"
-                                                               ShowDecorations="False"
-                                                               Fill="{StaticResource TongaPanelSurfaceBrush}"
-                                                               Stroke="{StaticResource TongaSeparatorBrush}">
-                                                <FontIcon Glyph="&#xE713;" FontSize="16"
-                                                          Foreground="{StaticResource TongaAccentBrush}"
-                                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </controls:HudFrame>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                                <TextBlock Text="{x:Bind ViewModel.Roster.ServerSettingsLabel, Mode=OneWay}"
-                                                           FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" />
-                                                <TextBlock Text="{x:Bind ViewModel.ServerSettingsHint, Mode=OneWay}"
-                                                           Style="{StaticResource TongaCompactHint}" FontSize="12"
-                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="10.5"
-                                                      Foreground="{StaticResource TongaAccentBrush}" Opacity="0.7"
-                                                      VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Button>
-                                    <Button x:Name="BotBehaviorButton" Width="230" Height="84" Padding="12,0"
-                                            HorizontalContentAlignment="Stretch"
-                                            Command="{x:Bind ViewModel.OpenBotBehaviorCommand}"
-                                            IsEnabled="{x:Bind ViewModel.Roster.CanOpenBotBehavior, Mode=OneWay}">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="32" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <controls:HudFrame Width="32" Height="32" Cut="4" Padding="0"
-                                                               ShowDecorations="False"
-                                                               Fill="{StaticResource TongaPanelSurfaceBrush}"
-                                                               Stroke="{StaticResource TongaSeparatorBrush}">
-                                                <FontIcon Glyph="&#xE99A;" FontSize="16"
-                                                          Foreground="{StaticResource TongaAccentBrush}"
-                                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </controls:HudFrame>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                                <TextBlock Text="{x:Bind ViewModel.Roster.BotBehaviorLabel, Mode=OneWay}"
-                                                           FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" />
-                                                <TextBlock Text="{x:Bind ViewModel.BotBehaviorHint, Mode=OneWay}"
-                                                           Style="{StaticResource TongaCompactHint}" FontSize="12"
-                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="10.5"
-                                                      Foreground="{StaticResource TongaAccentBrush}" Opacity="0.7"
-                                                      VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Button>
-                                    <Button x:Name="ConsoleButton" Width="230" Height="84" Padding="12,0"
-                                            HorizontalContentAlignment="Stretch"
-                                            Command="{x:Bind ViewModel.OpenConsoleCommand}">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="32" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <controls:HudFrame Width="32" Height="32" Cut="4" Padding="0"
-                                                               ShowDecorations="False"
-                                                               Fill="{StaticResource TongaPanelSurfaceBrush}"
-                                                               Stroke="{StaticResource TongaSeparatorBrush}">
-                                                <FontIcon Glyph="&#xE756;" FontSize="16"
-                                                          Foreground="{StaticResource TongaAccentBrush}"
-                                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                            </controls:HudFrame>
-                                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                                                <TextBlock Text="{x:Bind ViewModel.Roster.ConsoleLabel, Mode=OneWay}"
-                                                           FontSize="15" FontWeight="SemiBold" TextWrapping="NoWrap" />
-                                                <TextBlock Text="{x:Bind ViewModel.ConsoleHint, Mode=OneWay}"
-                                                           Style="{StaticResource TongaCompactHint}" FontSize="12"
-                                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                            </StackPanel>
-                                            <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="10.5"
-                                                      Foreground="{StaticResource TongaAccentBrush}" Opacity="0.7"
-                                                      VerticalAlignment="Center" />
-                                        </Grid>
-                                    </Button>
-                                </controls:WrapPanel>
-
-                                <Border Padding="10,7" Background="{StaticResource TongaCardSoftBrush}"
-                                        BorderBrush="{StaticResource TongaAccentBorderBrush}" BorderThickness="2,0,0,0">
-                                    <TextBlock Text="{x:Bind ViewModel.Note, Mode=OneWay}"
-                                               Style="{StaticResource TongaSecondary}" FontSize="12.8" TextWrapping="Wrap" />
-                                </Border>
-
-                                <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,2,0,0">
-                                    <TextBlock Text="{x:Bind ViewModel.RoundActionsTitle, Mode=OneWay}"
-                                               FontSize="15.5" FontWeight="SemiBold" />
-                                    <TextBlock Text="ROUND ACTIONS" Style="{StaticResource TongaTechLabel}"
-                                               FontSize="10.5" VerticalAlignment="Center" />
-                                </StackPanel>
-                                <Grid x:Name="RoundActionsGrid" ColumnSpacing="10" RowSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition x:Name="RoundActionColumn0" Width="*" />
-                                        <ColumnDefinition x:Name="RoundActionColumn1" Width="*" />
-                                        <ColumnDefinition x:Name="RoundActionColumn2" Width="*" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <Button x:Name="SaveDefaultsButton" Grid.Row="0" Grid.Column="0"
-                                            Content="{x:Bind ViewModel.SaveDefaultsLabel, Mode=OneWay}"
-                                            Command="{x:Bind ViewModel.SaveDefaultsCommand}"
-                                            Height="50" Padding="10,0" />
-                                    <Button x:Name="RotationButton" Grid.Row="0" Grid.Column="1"
-                                            Content="{x:Bind ViewModel.Roster.RotationLabel, Mode=OneWay}"
-                                            Command="{x:Bind ViewModel.OpenRotationCommand}"
-                                            Height="50" Padding="10,0" />
-                                    <Button x:Name="StartNextRoundButton" Grid.Row="0" Grid.Column="2"
-                                            Content="{x:Bind ViewModel.StartNextRoundLabel, Mode=OneWay}"
-                                            Command="{x:Bind ViewModel.StartNextRoundCommand}"
-                                            Style="{StaticResource AccentButtonStyle}"
-                                            Height="52" Padding="10,0" />
-                                </Grid>
-                                <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}"
-                                           Style="{StaticResource TongaSecondary}" FontSize="13"
-                                           Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
+                            </Grid>
                         </controls:HudFrame>
                     </StackPanel>
 

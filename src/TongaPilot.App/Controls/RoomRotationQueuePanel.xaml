@@ -32,16 +32,16 @@
                 </ItemsControl.ItemsPanel>
                 <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="models:RotationPreviewItemViewModel">
-                        <controls:HudFrame Width="174" Height="86" Padding="7" Cut="8" Margin="0"
+                        <controls:HudFrame Width="174" Height="78" Padding="6" Cut="8" Margin="0"
                                            ShowDecorations="False"
                                            Fill="{StaticResource TongaPanelSurfaceBrush}"
                                            Stroke="{StaticResource TongaSeparatorBrush}">
-                            <Grid ColumnSpacing="8">
+                            <Grid ColumnSpacing="7">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="66" />
+                                    <ColumnDefinition Width="58" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
-                                <Grid Width="66" Height="58" HorizontalAlignment="Left" VerticalAlignment="Center">
+                                <Grid Width="58" Height="56" HorizontalAlignment="Left" VerticalAlignment="Center">
                                     <Border Background="#040E16" />
                                     <Image Source="{x:Bind Thumbnail, Mode=OneWay}" Stretch="UniformToFill"
                                            AutomationProperties.Name="{x:Bind MapName, Mode=OneWay}" />

@@ -49,8 +49,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public string ShareCodeLabel => T("查房码");
     public string AdapterCaption => T("局域网网卡");
     public string CopyShareCodeLabel => T("复制查房码");
-    public string Intro => T("房间由本机启动器主持。关闭房间会停止局域网广播、断开当前对局并让 BFV 返回大厅，但不会关闭 BFV。");
-    public string Note => T("房间参数和已保存的服务器规则将在“开始下一回合”时应用。");
+    public string Intro => T("房间由本机启动器主持；关闭会停止局域网广播并让 BFV 返回大厅，不关闭 BFV。房间参数和规则将在“开始下一回合”时应用。");
     public string RoomToolsTitle => T("房间工具");
     public string RoundActionsTitle => T("回合操作");
     public string ServerSettingsHint => T("规则、兵力与回合");

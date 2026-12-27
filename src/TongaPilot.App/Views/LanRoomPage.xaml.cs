@@ -7,8 +7,10 @@ namespace TongaPilot.Views;
 
 public sealed partial class LanRoomPage : UserControl
 {
-    private const double CompactRoundActionsThreshold = 640;
+    private const double CompactRoundActionsThreshold = 550;
+    private const double ToolHintVisibilityThreshold = 500;
     private bool? _compactRoundActions;
+    private bool? _showToolHints;
 
     public LanRoomPage(LanRoomViewModel viewModel)
     {
@@ -20,15 +22,36 @@ public sealed partial class LanRoomPage : UserControl
         RosterHost.Content = new PlayerRosterPanel(viewModel.Roster);
         Loaded += OnPageLoaded;
         RoundActionsGrid.SizeChanged += OnRoundActionsSizeChanged;
+        RoomToolsGrid.SizeChanged += OnRoomToolsSizeChanged;
     }
 
     public LanRoomViewModel ViewModel { get; }
 
-    private void OnPageLoaded(object sender, RoutedEventArgs e) =>
+    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
         ApplyRoundActionsLayout(RoundActionsGrid.ActualWidth);
+        ApplyToolHintVisibility(RoomToolsGrid.ActualWidth);
+    }
 
     private void OnRoundActionsSizeChanged(object sender, SizeChangedEventArgs e) =>
         ApplyRoundActionsLayout(e.NewSize.Width);
+
+    private void OnRoomToolsSizeChanged(object sender, SizeChangedEventArgs e) =>
+        ApplyToolHintVisibility(e.NewSize.Width);
+
+    private void ApplyToolHintVisibility(double width)
+    {
+        if (width <= 0)
+            return;
+        var show = width >= ToolHintVisibilityThreshold;
+        if (_showToolHints == show)
+            return;
+        _showToolHints = show;
+        var visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        ServerSettingsHintText.Visibility = visibility;
+        BotBehaviorHintText.Visibility = visibility;
+        ConsoleHintText.Visibility = visibility;
+    }
 
     /// <summary>
     /// Keeps the three room commands on one row when the card is wide enough.

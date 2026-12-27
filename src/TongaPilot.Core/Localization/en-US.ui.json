@@ -131,5 +131,21 @@
   "待轮换 {0} 张": "{0} map(s) pending",
   "后续轮换为空，当前地图周期结束后会重复当前地图。": "The follow-up rotation is empty; the current map repeats when its cycle ends.",
   "成员操作": "Member Actions",
-  "已选择 {0}": "Selected: {0}"
+  "已选择 {0}": "Selected: {0}",
+  "游戏加载中": "Game Loading",
+  "开局预览": "Starting Map Preview",
+  "缩略图、地图名和模式先按房间目标显示；运行时确认后标记为当前地图。": "The thumbnail, map name and mode follow the room target first; they are marked as the current map after runtime confirmation.",
+  "下一个空位": "Next empty slot",
+  "空位 · 可继续添加轮换地图": "Empty slot · Add more maps",
+  "队列为空 · 当前地图将循环": "Queue empty · Current map repeats",
+  "已排 {0} 张 · 向下滚动查看全部": "Queued: {0} · Scroll to view all",
+  "已排 {0} 张 · 可继续添加": "Queued: {0} · Add more",
+  "轮换路径": "Rotation Path",
+  "队列耗尽 / 为空时回环到当前地图": "The cycle returns to the current map when the queue is empty or exhausted",
+  "当前周期": "Current Cycle",
+  "后续队列": "Follow-up Queue",
+  "队尾行为": "Queue End Behavior",
+  "重复当前地图": "Repeat Current Map",
+  "{0} 张地图": "{0} map(s)",
+  "另有 {0} 项": "{0} more"
 }

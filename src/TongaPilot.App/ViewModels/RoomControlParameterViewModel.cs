@@ -20,6 +20,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
     private string _thumbnailMap = string.Empty;
     private ImageSource? _mapThumbnail;
     private bool _hasRoom;
+    private RoomMapPreviewPhase _mapPhase = RoomMapPreviewPhase.Preview;
     private string _roomName = "—";
     private string _mapPreviewName = "—";
     private string _mapPreviewCode = string.Empty;
@@ -60,6 +61,21 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
     public string TickRateText => _tickRateText;
     public string PasswordText => _passwordText;
     public bool HasRoom => _hasRoom;
+    public bool IsMapLoading => _mapPhase == RoomMapPreviewPhase.Loading;
+    public bool IsMapConfirmed => _mapPhase == RoomMapPreviewPhase.Current;
+    public string MapStateText => _mapPhase switch
+    {
+        RoomMapPreviewPhase.Loading => T("游戏加载中"),
+        RoomMapPreviewPhase.Current => T("当前地图"),
+        _ => T("开局预览")
+    };
+    public RuntimeStatusSeverity MapStateSeverity => _mapPhase switch
+    {
+        RoomMapPreviewPhase.Loading => RuntimeStatusSeverity.Warning,
+        RoomMapPreviewPhase.Current => RuntimeStatusSeverity.Success,
+        _ => RuntimeStatusSeverity.Neutral
+    };
+    public string MapStateHint => T("缩略图、地图名和模式先按房间目标显示；运行时确认后标记为当前地图。");
     public ImageSource? MapThumbnail
     {
         get => _mapThumbnail;
@@ -112,6 +128,7 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
             _maxPlayersText = "—";
             _tickRateText = "—";
             _passwordText = "—";
+            _mapPhase = RoomMapPreviewPhase.Preview;
             _thumbnailMap = string.Empty;
             MapThumbnail = null;
             RaiseAllPropertiesChanged();
@@ -121,12 +138,10 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
         var hasActiveRoom = activeHost is not null;
         _hasRoom = true;
         _roomName = string.IsNullOrWhiteSpace(host.ServerName) ? "—" : host.ServerName;
-        var level = _draftHost is not null && !hasActiveRoom
-            ? host.Level
-            : _context.RoomRoster.CurrentLevel ?? host.Level;
-        var mode = _draftHost is not null && !hasActiveRoom
-            ? host.Mode
-            : _context.RoomRoster.CurrentMode ?? host.Mode;
+        var preview = RoomMapPreview.Resolve(host, hasActiveRoom, _context.RoomRoster.CurrentLevel);
+        _mapPhase = preview.Phase;
+        var level = preview.Level;
+        var mode = preview.Mode;
         _mapPreviewName = string.IsNullOrWhiteSpace(level) ? T("房间未广播") : MapCatalog.DisplayName(level);
         _mapPreviewCode = string.IsNullOrWhiteSpace(level) ? string.Empty : MapCatalog.LastSegment(level);
         _modeText = string.IsNullOrWhiteSpace(mode)
@@ -151,6 +166,8 @@ public sealed class RoomControlParameterViewModel : ObservableObject, IDisposabl
         _thumbnailCts?.Dispose();
         _thumbnailCts = CancellationTokenSource.CreateLinkedTokenSource(_context.Lifetime);
         var token = _thumbnailCts.Token;
+        if (!string.Equals(_thumbnailMap, map, StringComparison.OrdinalIgnoreCase))
+            MapThumbnail = null;
         _thumbnailMap = map;
         if (string.IsNullOrWhiteSpace(map))
         {

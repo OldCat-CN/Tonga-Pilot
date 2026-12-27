@@ -963,6 +963,23 @@ public sealed partial class MainWindow : Window
                     if (featureRoot.FindName("ParametersHost") is not ContentControl parametersHost ||
                         parametersHost.Content is not Controls.RoomParameterCard parameterCard ||
                         parameterCard.Footer is not Controls.RoomRotationQueuePanel ||
+                        featureRoot.FindName("RoomToolsGrid") is not Grid roomToolsGrid ||
+                        roomToolsGrid.ColumnDefinitions.Count != 3 ||
+                        roomToolsGrid.ColumnDefinitions.Any(column => column.Width.GridUnitType != GridUnitType.Star) ||
+                        featureRoot.FindName("ServerSettingsToolButton") is not Button serverSettingsToolButton ||
+                        featureRoot.FindName("BotBehaviorToolButton") is not Button botBehaviorToolButton ||
+                        featureRoot.FindName("ConsoleToolButton") is not Button consoleToolButton ||
+                        featureRoot.FindName("ServerSettingsHintText") is not TextBlock serverSettingsHintText ||
+                        featureRoot.FindName("BotBehaviorHintText") is not TextBlock botBehaviorHintText ||
+                        featureRoot.FindName("ConsoleHintText") is not TextBlock consoleHintText ||
+                        !ReferenceEquals(serverSettingsToolButton.Parent, roomToolsGrid) ||
+                        !ReferenceEquals(botBehaviorToolButton.Parent, roomToolsGrid) ||
+                        !ReferenceEquals(consoleToolButton.Parent, roomToolsGrid) ||
+                        Grid.GetColumn(serverSettingsToolButton) != 0 ||
+                        Grid.GetColumn(botBehaviorToolButton) != 1 ||
+                        Grid.GetColumn(consoleToolButton) != 2 ||
+                        new[] { serverSettingsToolButton, botBehaviorToolButton, consoleToolButton }.Any(button =>
+                            button.HorizontalAlignment != HorizontalAlignment.Stretch) ||
                         featureRoot.FindName("RoundActionsGrid") is not Grid roundActionsGrid ||
                         featureRoot.FindName("SaveDefaultsButton") is not Button saveDefaultsButton ||
                         featureRoot.FindName("RotationButton") is not Button rotationButton ||
@@ -974,7 +991,42 @@ public sealed partial class MainWindow : Window
                         Grid.GetColumn(rotationButton) != 1 ||
                         Grid.GetColumn(startNextRoundButton) != 2)
                         throw new InvalidOperationException(
-                            "The LAN room page must embed the rotation queue in the parameter card and keep Game Mode and Maps between the two round actions.");
+                            "The LAN room page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, and keep Game Mode and Maps between the two round actions.");
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.Rotation)
+                {
+                    if (featureView is not RotationPage rotationPage ||
+                        featureRoot.FindName("RotationCardsGrid") is not Grid rotationCardsGrid ||
+                        double.IsNaN(rotationCardsGrid.Height) || rotationCardsGrid.Height <= 0 ||
+                        featureRoot.FindName("PathPanel") is not Grid pathPanel ||
+                        featureRoot.FindName("PathNodesHost") is not ItemsControl pathNodesHost ||
+                        featureRoot.FindName("QueueViewport") is not ScrollViewer queueViewport ||
+                        double.IsNaN(queueViewport.Height) || queueViewport.Height <= 0 ||
+                        queueViewport.Height >= rotationCardsGrid.Height ||
+                        queueViewport.VerticalScrollBarVisibility != ScrollBarVisibility.Auto ||
+                        featureRoot.FindName("QueueItemsHost") is not ItemsControl queueItemsHost ||
+                        featureRoot.FindName("EmptySlotsHost") is not ItemsControl emptySlotsHost)
+                        throw new InvalidOperationException(
+                            "The rotation page must keep a fixed card height with a bounded, scrollable queue viewport and a rotation path panel.");
+                    var rotationCards = rotationCardsGrid.Children.OfType<Controls.HudFrame>().ToList();
+                    var rotationQueue = rotationPage.ViewModel;
+                    if (rotationCards.Count != 2 ||
+                        rotationQueue.EmptyQueueSlots.Count + Math.Min(rotationQueue.QueueItems.Count, RotationViewModel.VisibleQueueSlots) !=
+                        RotationViewModel.VisibleQueueSlots ||
+                        rotationQueue.PathNodes.Count != 1 + Math.Min(2, rotationQueue.QueueItems.Count) ||
+                        !ReferenceEquals(pathNodesHost.ItemsSource, rotationQueue.PathNodes) ||
+                        !ReferenceEquals(queueItemsHost.ItemsSource, rotationQueue.QueueItems) ||
+                        !ReferenceEquals(emptySlotsHost.ItemsSource, rotationQueue.EmptyQueueSlots) ||
+                        pathNodesHost.Items.Count != rotationQueue.PathNodes.Count ||
+                        queueItemsHost.Items.Count != rotationQueue.QueueItems.Count ||
+                        emptySlotsHost.Items.Count != rotationQueue.EmptyQueueSlots.Count)
+                        throw new InvalidOperationException(
+                            "The rotation page must fill visible queue slots with non-queue placeholders and mirror the primary/queued maps in its path panel.");
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            rotationCards.All(card => card.ActualHeight > 0) &&
+                            rotationCards.All(card => Math.Abs(card.ActualHeight - rotationCardsGrid.Height) <= 1)))
+                        throw new InvalidOperationException(
+                            "The rotation page cards must stay at the same fixed height.");
                 }
                 if (WantsDetail("server-rules") && page.PageId == PageIds.ServerSettings)
                 {

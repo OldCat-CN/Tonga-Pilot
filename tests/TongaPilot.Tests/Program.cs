@@ -80,6 +80,7 @@ internal static partial class Program
         await RunAsync("Battlefield V map catalog and backend paths", BattlefieldMapCatalogTests);
         await RunAsync("map rotation text normalization", RotationTextParsing);
         await RunAsync("map rotation queue state", MapRotationStateTests);
+        await RunAsync("room map preview follows committed target while loading", RoomMapPreviewResolutionTests);
         await RunAsync("observable collection reconciliation preserves bound items", ObservableCollectionReconcilerTests);
         await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
         await RunAsync("Bot behavior launcher restart marker", BotBehaviorLaunchSessionTests);
@@ -873,6 +874,20 @@ internal static partial class Program
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
+            Check(LauncherLocalization.T("游戏加载中") == "Game Loading" &&
+                  LauncherLocalization.T("开局预览") == "Starting Map Preview" &&
+                  LauncherLocalization.T(
+                      "缩略图、地图名和模式先按房间目标显示；运行时确认后标记为当前地图。") ==
+                  "The thumbnail, map name and mode follow the room target first; they are marked as the current map after runtime confirmation.",
+                "room map preview loading-state text was not translated");
+            Check(LauncherLocalization.T("轮换路径") == "Rotation Path" &&
+                  LauncherLocalization.T("队列耗尽 / 为空时回环到当前地图") ==
+                  "The cycle returns to the current map when the queue is empty or exhausted" &&
+                  LauncherLocalization.T("下一个空位") == "Next empty slot" &&
+                  LauncherLocalization.F("已排 {0} 张 · 可继续添加", 2) == "Queued: 2 · Add more" &&
+                  LauncherLocalization.F("{0} 张地图", 2) == "2 map(s)" &&
+                  LauncherLocalization.T("重复当前地图") == "Repeat Current Map",
+                "rotation path and empty-slot text was not translated");
             Check(LauncherLocalization.F("首次发现 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
                   "First seen 09:08:07" &&
                   LauncherLocalization.T("首次延迟") == "First Ping",
@@ -903,6 +918,10 @@ internal static partial class Program
                 "LAN English overlay was not loaded");
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
                 "LAN room control English text was not loaded");
+            Check(LauncherLocalization.T(
+                      "房间由本机启动器主持；关闭会停止局域网广播并让 BFV 返回大厅，不关闭 BFV。房间参数和规则将在“开始下一回合”时应用。") ==
+                  "This launcher hosts the room. Closing it stops the LAN broadcast and returns Battlefield V to the lobby without closing Battlefield V. Room options and rules apply on Start Next Round.",
+                "LAN room control compact introduction was not translated");
             Check(LauncherLocalization.T("局域网房间详情") == "LAN Room Details" &&
                   LauncherLocalization.T("查看详情") == "View Details" &&
                   LauncherLocalization.T("房间未广播") == "Not Broadcast" &&

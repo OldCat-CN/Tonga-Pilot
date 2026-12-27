@@ -28,10 +28,46 @@ public sealed class RotationQueueItemViewModel : ObservableObject
     public ImageSource? Thumbnail { get => _thumbnail; set => SetProperty(ref _thumbnail, value); }
 }
 
+public sealed class RotationEmptyQueueSlotViewModel
+{
+    public RotationEmptyQueueSlotViewModel(int slot, bool isNext)
+    {
+        SlotNumber = slot.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+        Text = LauncherLocalization.T(isNext ? "下一个空位" : "空位 · 可继续添加轮换地图");
+        IsNext = isNext;
+    }
+
+    public string SlotNumber { get; }
+    public string Text { get; }
+    public bool IsNext { get; }
+}
+
+public sealed class RotationPathNodeViewModel
+{
+    public RotationPathNodeViewModel(MapRotationEntry entry, bool isCurrent, bool showArrow, int queueIndex)
+    {
+        Entry = entry;
+        IsCurrent = isCurrent;
+        ShowArrow = showArrow;
+        Label = isCurrent ? "NOW" : $"QUEUE {queueIndex:00}";
+        MapName = MapCatalog.DisplayName(entry.Level);
+    }
+
+    public MapRotationEntry Entry { get; }
+    public bool IsCurrent { get; }
+    public bool ShowArrow { get; }
+    public string Label { get; }
+    public string MapName { get; }
+}
+
 public sealed class RotationViewModel : LocalizedViewModelBase
 {
+    public const int VisibleQueueSlots = 6;
+    private const int VisiblePathQueueNodes = 2;
     private double _rounds = 1;
     private IReadOnlyList<RotationQueueItemViewModel> _queueItems = Array.Empty<RotationQueueItemViewModel>();
+    private IReadOnlyList<RotationEmptyQueueSlotViewModel> _emptyQueueSlots = Array.Empty<RotationEmptyQueueSlotViewModel>();
+    private IReadOnlyList<RotationPathNodeViewModel> _pathNodes = Array.Empty<RotationPathNodeViewModel>();
     private string _primaryLabel = string.Empty;
     private string _primaryMapText = string.Empty;
     private string _primaryRoundText = string.Empty;
@@ -82,7 +118,25 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     public string SavePrimaryLabel => T("保存修改");
     public string CancelEditLabel => T("取消");
     public string QueueTitle => T("后续轮换（可选）");
-    public string QueueEmptyText => T("后续轮换为空。当前地图周期结束后会重复当前地图和回合周期，不会阻塞创建房间。");
+    public string QueueSummaryText => _queueItems.Count == 0
+        ? T("队列为空 · 当前地图将循环")
+        : _queueItems.Count > VisibleQueueSlots
+            ? F("已排 {0} 张 · 向下滚动查看全部", _queueItems.Count)
+            : F("已排 {0} 张 · 可继续添加", _queueItems.Count);
+    public string PathTitle => T("轮换路径");
+    public string PathLoopHint => T("队列耗尽 / 为空时回环到当前地图");
+    public string PathCurrentCycleLabel => T("当前周期");
+    public string PathQueueLabel => T("后续队列");
+    public string PathTailLabel => T("队尾行为");
+    public string PathTailValue => T("重复当前地图");
+    public string PathCurrentCycleValue => F("{0} · {1} 回合",
+        MapCatalog.ModeDisplayName(Context.MapRotation.Snapshot.Current.Mode),
+        Context.MapRotation.Snapshot.Current.NormalizedRounds);
+    public string PathQueueValue => F("{0} 张地图", _queueItems.Count);
+    public string PathOverflowText => _queueItems.Count > VisiblePathQueueNodes
+        ? F("另有 {0} 项", _queueItems.Count - VisiblePathQueueNodes)
+        : string.Empty;
+    public bool HasPathOverflow => _queueItems.Count > VisiblePathQueueNodes;
     public string PrimaryLabel { get => _primaryLabel; private set => SetProperty(ref _primaryLabel, value); }
     public string PrimaryMapText { get => _primaryMapText; private set => SetProperty(ref _primaryMapText, value); }
     public string PrimaryRoundText { get => _primaryRoundText; private set => SetProperty(ref _primaryRoundText, value); }
@@ -91,6 +145,8 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     public RuntimeStatusSeverity PrimaryBadgeSeverity { get => _primaryBadgeSeverity; private set => SetProperty(ref _primaryBadgeSeverity, value); }
     public ImageSource? PrimaryMapThumbnail { get => _primaryMapThumbnail; private set => SetProperty(ref _primaryMapThumbnail, value); }
     public IReadOnlyList<RotationQueueItemViewModel> QueueItems { get => _queueItems; private set => SetProperty(ref _queueItems, value); }
+    public IReadOnlyList<RotationEmptyQueueSlotViewModel> EmptyQueueSlots { get => _emptyQueueSlots; private set => SetProperty(ref _emptyQueueSlots, value); }
+    public IReadOnlyList<RotationPathNodeViewModel> PathNodes { get => _pathNodes; private set => SetProperty(ref _pathNodes, value); }
     public bool HasQueueItems => _queueItems.Count > 0;
     public bool HasActiveRoom => Context.RoomSession.Current is not null || Context.LanSession.Current is not null;
     public string EditingTitle => HasActiveRoom ? T("正在编辑：当前地图") : T("正在编辑：开局地图");
@@ -282,8 +338,44 @@ public sealed class RotationViewModel : LocalizedViewModelBase
             .Select((entry, index) => new RotationQueueItemViewModel(entry, index, RemoveQueueItem))
             .ToList();
         QueueItems = items;
+        EmptyQueueSlots = BuildEmptySlots(snapshot.Queue.Count);
+        PathNodes = BuildPathNodes(snapshot);
         OnPropertyChanged(nameof(HasQueueItems));
+        OnPropertyChanged(nameof(QueueSummaryText));
+        OnPropertyChanged(nameof(HasPathOverflow));
+        OnPropertyChanged(nameof(PathOverflowText));
+        OnPropertyChanged(nameof(PathCurrentCycleValue));
+        OnPropertyChanged(nameof(PathQueueValue));
         LoadThumbnailsAsync(primary.Level, items);
+    }
+
+    private static IReadOnlyList<RotationEmptyQueueSlotViewModel> BuildEmptySlots(int queueCount)
+    {
+        var firstEmpty = Math.Min(queueCount, VisibleQueueSlots);
+        if (firstEmpty >= VisibleQueueSlots)
+            return Array.Empty<RotationEmptyQueueSlotViewModel>();
+        var slots = new List<RotationEmptyQueueSlotViewModel>(VisibleQueueSlots - firstEmpty);
+        for (var slot = firstEmpty + 1; slot <= VisibleQueueSlots; slot++)
+            slots.Add(new RotationEmptyQueueSlotViewModel(slot, slot == firstEmpty + 1));
+        return slots;
+    }
+
+    private static IReadOnlyList<RotationPathNodeViewModel> BuildPathNodes(MapRotationSnapshot snapshot)
+    {
+        var visibleQueue = Math.Min(VisiblePathQueueNodes, snapshot.Queue.Count);
+        var nodes = new List<RotationPathNodeViewModel>(visibleQueue + 1)
+        {
+            new(snapshot.Current, isCurrent: true, showArrow: snapshot.Queue.Count > 0, queueIndex: 0)
+        };
+        for (var index = 0; index < visibleQueue; index++)
+        {
+            nodes.Add(new RotationPathNodeViewModel(
+                snapshot.Queue[index],
+                isCurrent: false,
+                showArrow: index < visibleQueue - 1 || snapshot.Queue.Count > VisiblePathQueueNodes,
+                queueIndex: index + 1));
+        }
+        return nodes;
     }
 
     private void ReloadSelectorFromPrimary()

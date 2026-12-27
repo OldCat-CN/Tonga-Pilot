@@ -759,6 +759,8 @@ public sealed partial class MainWindow : Window
                         PageHost.Children.Remove(notesProbe);
                     }
                 }
+                if (id == PageIds.Start && WantsDetail("styles"))
+                    await ValidateLaunchHoverAsync(shellRoot);
             }
             MarkPhase("shell-pages");
 
@@ -874,6 +876,301 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
+                {
+                    var botViewModel = ViewModel.BotBehavior;
+                    if (featureRoot.FindName("BotComparisonBoard") is not Grid botComparison ||
+                        botComparison.ColumnDefinitions.Count != 2 ||
+                        featureRoot.FindName("CurrentPane") is not Controls.HudFrame currentPane ||
+                        featureRoot.FindName("DraftPane") is not Controls.HudFrame draftPane ||
+                        featureRoot.FindName("CurrentRows") is not ItemsControl currentRows ||
+                        featureRoot.FindName("DraftRows") is not ItemsControl draftRows ||
+                        featureRoot.FindName("BotGroupTabs") is not ItemsControl groupTabs ||
+                        featureRoot.FindName("PageScroller") is not ScrollViewer botScroller ||
+                        featureRoot.FindName("PageContent") is not Grid botContent ||
+                        featureRoot.FindName("BotContextBar") is not Controls.HudFrame botContextBar ||
+                        featureRoot.FindName("InstanceDirectoryText") is not TextBlock instanceDirectoryText ||
+                        featureRoot.FindName("BotContextDivider") is not Border botContextDivider ||
+                        featureRoot.FindName("BotScopeCombo") is not Controls.HudComboBox botScopeCombo)
+                        throw new InvalidOperationException(
+                            "The Bot behavior page must use the two-pane comparison board with category tabs and the inline read-only context bar.");
+
+                    if (Math.Abs(botContextBar.Height - 58) > 0.01 ||
+                        Math.Abs(botContextBar.Padding.Left - 22) > 0.01 ||
+                        Math.Abs(botContextBar.Padding.Right - 22) > 0.01 ||
+                        instanceDirectoryText.FontSize < 14 ||
+                        instanceDirectoryText.TextTrimming != TextTrimming.CharacterEllipsis ||
+                        botContextDivider.ActualWidth < 0.5 ||
+                        Math.Abs(botScopeCombo.Width - 120) > 0.01 ||
+                        botScopeCombo.FontSize < 14 ||
+                        botViewModel.CurrentLiveTag != "实时")
+                        throw new InvalidOperationException(
+                            "The Bot behavior context bar must show a read-only inline directory, one divider, and a compact scope selector without shrinking the new label typography.");
+
+                    if (botViewModel.GroupTabs.Count != 4 || groupTabs.Items.Count != 4 ||
+                        botViewModel.StrategicParameters.Count != 6 || botViewModel.CombatParameters.Count != 5 ||
+                        botViewModel.SupportParameters.Count != 5 || botViewModel.SpawnParameters.Count != 4 ||
+                        !botViewModel.GroupTabs[0].IsSelected || botViewModel.SelectedGroupIndex != 0)
+                        throw new InvalidOperationException(
+                            "The Bot behavior page must start on the 6-control category with four category tabs and all 20 controls available.");
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        FindVisualDescendants<Button>(groupTabs).Count(button => button.ActualWidth > 0) == 4))
+                        throw new InvalidOperationException("The four Bot behavior category tabs did not realize.");
+
+                    var groupCounts = new[] { 6, 5, 5, 4 };
+                    for (var groupIndex = 0; groupIndex < groupCounts.Length; groupIndex++)
+                    {
+                        var expectedCount = groupCounts[groupIndex];
+                        botViewModel.GroupTabs[groupIndex].SelectCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var currentRowsNow = FindVisualDescendants<Border>(currentRows)
+                                    .Where(row => row.Name == "BotCurrentRow" && row.ActualHeight > 0).ToList();
+                                var draftRowsNow = FindVisualDescendants<Border>(draftRows)
+                                    .Where(row => row.Name == "BotDraftRow" && row.ActualHeight > 0).ToList();
+                                return botViewModel.SelectedGroupIndex == groupIndex &&
+                                       botViewModel.GroupTabs.Count(tab => tab.IsSelected) == 1 &&
+                                       botViewModel.GroupTabs[groupIndex].IsSelected &&
+                                       currentRows.Items.Count == expectedCount && draftRows.Items.Count == expectedCount &&
+                                       botViewModel.VisibleParameters.Count == expectedCount &&
+                                       currentRowsNow.Count == expectedCount && draftRowsNow.Count == expectedCount &&
+                                       FindVisualDescendants<Slider>(draftRows).Count(slider => slider.ActualHeight > 0) == expectedCount;
+                            }))
+                            throw new InvalidOperationException(
+                                $"The Bot behavior category {groupIndex + 1} did not realize its aligned current and draft rows.");
+
+                        var currentRowElements = FindVisualDescendants<Border>(currentRows)
+                            .Where(row => row.Name == "BotCurrentRow" && row.ActualHeight > 0).ToList();
+                        var draftRowElements = FindVisualDescendants<Border>(draftRows)
+                            .Where(row => row.Name == "BotDraftRow" && row.ActualHeight > 0).ToList();
+                        if (Math.Abs(currentPane.ActualHeight - draftPane.ActualHeight) > 0.5 ||
+                            Math.Abs(currentRows.ActualHeight - draftRows.ActualHeight) > 0.5)
+                            throw new InvalidOperationException("The Bot behavior comparison panes must have matching heights.");
+                        for (var rowIndex = 0; rowIndex < expectedCount; rowIndex++)
+                        {
+                            var currentTop = currentRowElements[rowIndex].TransformToVisual(currentRows)
+                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            var draftTop = draftRowElements[rowIndex].TransformToVisual(draftRows)
+                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            if (Math.Abs(currentTop - draftTop) > 0.5 ||
+                                Math.Abs(currentRowElements[rowIndex].ActualHeight - draftRowElements[rowIndex].ActualHeight) > 0.5 ||
+                                currentTop < -0.5 || currentTop + currentRowElements[rowIndex].ActualHeight > currentRows.ActualHeight + 0.5)
+                                throw new InvalidOperationException(
+                                    $"Current and draft row {rowIndex + 1} in Bot behavior category {groupIndex + 1} are not aligned.");
+                        }
+                        if (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
+                            botContent.ActualHeight > botScroller.ViewportHeight + 1)
+                            throw new InvalidOperationException(
+                                $"Bot behavior category {groupIndex + 1} must fit the default window without vertical scrolling.");
+                    }
+                    botViewModel.GroupTabs[0].SelectCommand.Execute(null);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        botViewModel.SelectedGroupIndex == 0 && currentRows.Items.Count == 6 && draftRows.Items.Count == 6))
+                        throw new InvalidOperationException("The Bot behavior category tabs did not switch back to the first category.");
+
+                    var firstBotParameter = botViewModel.StrategicParameters[0];
+                    if (firstBotParameter.CurrentValueText != "50" || firstBotParameter.DraftValueText != "50" ||
+                        firstBotParameter.IsChanged)
+                        throw new InvalidOperationException("The Bot behavior board must start with matching current and draft values.");
+                    try
+                    {
+                        firstBotParameter.SliderValue = 72;
+                        if (firstBotParameter.CurrentValueText != "50" ||
+                            firstBotParameter.DraftValueText != "72" ||
+                            firstBotParameter.DeltaText != "+22" ||
+                            !firstBotParameter.IsChanged ||
+                            !firstBotParameter.EffectText.Contains("提高后", StringComparison.Ordinal) ||
+                            botViewModel.PendingCount != 1 || !botViewModel.HasPendingChanges)
+                            throw new InvalidOperationException(
+                                "Adjusting a Bot behavior slider must only change the draft and show its pending delta.");
+                        firstBotParameter.SliderValue = 50;
+                        if (firstBotParameter.IsChanged || botViewModel.HasPendingChanges || botViewModel.PendingCount != 0)
+                            throw new InvalidOperationException(
+                                "Returning a Bot behavior slider to its current value must clear the pending state.");
+                        firstBotParameter.SliderValue = 72;
+                        botViewModel.DiscardCommand.Execute(null);
+                        firstBotParameter = botViewModel.StrategicParameters[0];
+                        if (firstBotParameter.CurrentValueText != "50" ||
+                            firstBotParameter.DraftValueText != "50" ||
+                            firstBotParameter.IsChanged || botViewModel.PendingCount != 0)
+                            throw new InvalidOperationException(
+                                "Discard changes must restore the draft from the read-only current value.");
+                    }
+                    finally
+                    {
+                        if (botViewModel.HasPendingChanges)
+                            botViewModel.DiscardCommand.Execute(null);
+                    }
+
+                    var originalBotDirectory = botViewModel.InstanceDirectory;
+                    var botProbeRoot = Path.Combine(Path.GetTempPath(),
+                        "TongaPilot.BotLayoutSmoke." + Guid.NewGuid().ToString("N"));
+                    var botProbeServer = Path.Combine(botProbeRoot, "plugins", "Tonga-Bots", "Server");
+                    Directory.CreateDirectory(botProbeServer);
+                    File.WriteAllText(Path.Combine(botProbeServer, "Behavior.lua"), "return {}");
+                    File.WriteAllText(Path.Combine(botProbeServer, "LauncherBridge.lua"), "return {}");
+                    try
+                    {
+                        botViewModel.InstanceDirectory = botProbeRoot;
+                        firstBotParameter = botViewModel.StrategicParameters[0];
+                        firstBotParameter.SliderValue = 72;
+                        if (!botViewModel.CanApplyNow || !botViewModel.ApplyCommand.CanExecute(null) ||
+                            firstBotParameter.CurrentValueText != "50" ||
+                            firstBotParameter.DraftValueText != "72")
+                            throw new InvalidOperationException(
+                                "A pending Bot behavior edit must leave the current value unchanged before Save and apply.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.PendingCount == 0 &&
+                                       saved.CurrentValueText == "72" &&
+                                       saved.DraftValueText == "72" &&
+                                       !saved.IsChanged;
+                            }))
+                            throw new InvalidOperationException(
+                                "Saving the Bot behavior profile without a room must synchronize current values after success.");
+
+                        botViewModel.SelectedScopeIndex = 1;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team1" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "72" &&
+                                Math.Abs(botScopeCombo.Width - 200) < 0.01))
+                            throw new InvalidOperationException("The Bot behavior team scope did not open with its own current value.");
+                        var allyAttack = botViewModel.StrategicParameters[0];
+                        allyAttack.SliderValue = 90;
+                        if (!botViewModel.CanApplyNow || allyAttack.CurrentValueText != "72")
+                            throw new InvalidOperationException("A team-only Bot behavior edit must keep the current value until save.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "team1" && botViewModel.PendingCount == 0 &&
+                                       saved.CurrentValueText == "90" && saved.DraftValueText == "90" &&
+                                       saved.IsTeamIndependent && !saved.IsMixed &&
+                                       botViewModel.DraftPaneNote.Contains("同盟国", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException("Saving an Allied-only Bot behavior value did not mark the team-specific current value.");
+                        botViewModel.SelectedScopeIndex = 2;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team2" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "72" &&
+                                Math.Abs(botScopeCombo.Width - 200) < 0.01))
+                            throw new InvalidOperationException("The other Bot behavior team scope must keep its own current value.");
+                        botViewModel.StrategicParameters[0].SliderValue = 60;
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "team2" && botViewModel.PendingCount == 0 &&
+                                       saved.CurrentValueText == "60" && saved.IsTeamIndependent &&
+                                       botViewModel.DraftPaneNote.Contains("轴心国", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException("Saving an Axis-only Bot behavior value did not keep the team scopes independent.");
+                        botViewModel.SelectedScopeIndex = 0;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var item = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "all" && item.IsMixed &&
+                                       Math.Abs(botScopeCombo.Width - 120) < 0.01 &&
+                                       item.CurrentValueText == "—" && item.CurrentValueNote == "双方不一致" &&
+                                       item.HasCurrentValueNote && item.DraftStateLabel == "统一为" &&
+                                       item.DraftValueText == "72" && item.DeltaText.Length == 0 && !item.IsChanged &&
+                                       botViewModel.PendingCount == 0 &&
+                                       botViewModel.DraftPaneNote.Contains("双方统一", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException(
+                                "The both-teams scope must hide an inconsistent current value while keeping the target draft editable.");
+                        var mixedAttack = botViewModel.StrategicParameters[0];
+                        mixedAttack.SliderValue = 75;
+                        if (!mixedAttack.IsChanged || mixedAttack.CurrentValueText != "—" ||
+                            mixedAttack.DraftValueText != "75" || mixedAttack.DeltaText.Length != 0 ||
+                            mixedAttack.AfterSaveText != "保存后双方 → 75" || botViewModel.PendingCount != 1)
+                            throw new InvalidOperationException(
+                                "Adjusting a mixed Bot behavior target must stay pending without revealing a shared current value or delta.");
+                        mixedAttack.SliderValue = 72;
+                        if (!mixedAttack.IsChanged || botViewModel.PendingCount != 1 ||
+                            mixedAttack.CurrentValueText != "—" || mixedAttack.DraftValueText != "72")
+                            throw new InvalidOperationException(
+                                "A mixed target must remain pending when it returns to the original all-teams draft baseline.");
+                        mixedAttack.SliderValue = 75;
+                        if (!botViewModel.CanApplyNow)
+                            throw new InvalidOperationException("A mixed both-teams target must be applicable.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var saved = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "all" && botViewModel.PendingCount == 0 &&
+                                       !saved.IsMixed && !saved.IsChanged && saved.CurrentValueText == "75" &&
+                                       saved.DraftValueText == "75" && !saved.HasCurrentValueNote &&
+                                       saved.DraftStateLabel == "调整后";
+                            }))
+                            throw new InvalidOperationException(
+                                "Saving a mixed both-teams target must reveal the new shared current value only after success.");
+                        botViewModel.SelectedScopeIndex = 1;
+                        await WaitForSmokeConditionAsync(() => botViewModel.CurrentScope == "team1");
+                        botViewModel.StrategicParameters[0].SliderValue = 80;
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team1" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "80" &&
+                                botViewModel.PendingCount == 0))
+                            throw new InvalidOperationException("Could not set the first team to the common override value.");
+                        botViewModel.SelectedScopeIndex = 2;
+                        await WaitForSmokeConditionAsync(() => botViewModel.CurrentScope == "team2");
+                        botViewModel.StrategicParameters[0].SliderValue = 80;
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.CurrentScope == "team2" &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "80" &&
+                                botViewModel.PendingCount == 0))
+                            throw new InvalidOperationException("Could not set the second team to the common override value.");
+                        botViewModel.SelectedScopeIndex = 0;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var common = botViewModel.StrategicParameters[0];
+                                return botViewModel.CurrentScope == "all" && common.CurrentValueText == "80" &&
+                                       common.DraftValueText == "80" && Math.Abs(common.SliderValue - 80) < 0.01 &&
+                                       !common.IsMixed && !common.IsTeamIndependent && !common.IsChanged &&
+                                       botViewModel.PendingCount == 0;
+                            }))
+                            throw new InvalidOperationException(
+                                "Equal team overrides must show their common effective current value instead of the global value.");
+
+                        botViewModel.RestoreDefaultsCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var rows = botViewModel.StrategicParameters;
+                                return botViewModel.CurrentScope == "all" && botViewModel.PendingCount == 1 &&
+                                       rows.Count == 6 && rows[0].IsChanged && rows[0].DraftValueText == "50" &&
+                                       rows.Skip(1).All(row => !row.IsChanged) &&
+                                       botViewModel.StatusText.Contains("待保存", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException(
+                                "Restoring defaults must mark only values that differ from the current effective values as pending.");
+                        botViewModel.ApplyCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                botViewModel.PendingCount == 0 &&
+                                botViewModel.StrategicParameters[0].CurrentValueText == "50" &&
+                                !botViewModel.StrategicParameters[0].IsChanged))
+                            throw new InvalidOperationException("Saving restored defaults did not synchronize the current values.");
+                        botViewModel.RestoreDefaultsCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                var rows = botViewModel.StrategicParameters;
+                                return botViewModel.CurrentScope == "all" && botViewModel.PendingCount == 0 &&
+                                       rows.All(row => !row.IsChanged) &&
+                                       botViewModel.StatusText.Contains("没有需要保存", StringComparison.Ordinal);
+                            }))
+                            throw new InvalidOperationException(
+                                "Restoring defaults when every effective value already matches must leave no pending changes.");
+                    }
+                    finally
+                    {
+                        botViewModel.InstanceDirectory = originalBotDirectory;
+                        try { Directory.Delete(botProbeRoot, recursive: true); } catch { }
+                    }
+                }
                 if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu)
                 {
                     if (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
@@ -1044,6 +1341,185 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async Task ValidateLaunchHoverAsync(Grid startRoot)
+    {
+        if (startRoot.FindName("LaunchFrame") is not Grid launchFrame ||
+            startRoot.FindName("LaunchMainButton") is not Controls.LaunchSegmentButton launchMain ||
+            startRoot.FindName("LaunchMenuButton") is not Controls.LaunchSegmentButton launchMenu)
+            throw new InvalidOperationException(
+                "The start page must expose a grid-hosted split launch button with two LaunchSegmentButton parts.");
+        if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPlainButton", out var plainButtonResource) ||
+            plainButtonResource is not Style plainButtonStyle)
+            throw new InvalidOperationException("The borderless TongaPlainButton style is missing.");
+        if (ReferenceEquals(launchMain.Style, plainButtonStyle) ||
+            ReferenceEquals(launchMenu.Style, plainButtonStyle))
+            throw new InvalidOperationException(
+                "The launch split button must not use the borderless, stateless TongaPlainButton template.");
+
+        var resources = Microsoft.UI.Xaml.Application.Current.Resources;
+        if (resources["TongaPrimaryHoverBrush"] is not Brush hoverBackground ||
+            resources["TongaAccentHoverBrush"] is not Brush accentHover ||
+            resources["TongaTextPrimaryBrush"] is not Brush textPrimary ||
+            resources["TongaDisabledTextBrush"] is not Brush disabledText)
+            throw new InvalidOperationException("The launch hover or disabled brushes are missing.");
+        if (!ReferenceEquals(launchMain.HoverBackground, hoverBackground) ||
+            !ReferenceEquals(launchMain.HoverBorderBrush, accentHover) ||
+            !ReferenceEquals(launchMenu.HoverBackground, hoverBackground) ||
+            !ReferenceEquals(launchMenu.HoverBorderBrush, accentHover))
+            throw new InvalidOperationException(
+                "The two launch segments must use the primary hover background with white main text and an accent arrow.");
+        if (launchMain.CutTopLeft != 11 || launchMain.CutBottomRight != 0 ||
+            launchMain.NormalOutlinedEdges != (Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Bottom | Controls.HudSegmentEdges.Left) ||
+            launchMenu.CutTopLeft != 0 || launchMenu.CutBottomRight != 11 ||
+            launchMenu.NormalOutlinedEdges != (Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Right | Controls.HudSegmentEdges.Bottom))
+            throw new InvalidOperationException(
+                "The launch split button lost its per-segment chamfer or its open inner edge.");
+
+        static bool BrushesEqual(Brush? actual, Brush? expected) =>
+            ReferenceEquals(actual, expected) ||
+            actual is SolidColorBrush actualSolid && expected is SolidColorBrush expectedSolid &&
+            actualSolid.Color == expectedSolid.Color;
+
+        async Task<(Controls.HudSegmentFrame Normal, Controls.HudSegmentFrame Hover, Controls.HudSegmentFrame Pressed,
+            Controls.HudSegmentFrame Disabled, ContentPresenter Presenter)> RealizeLaunchSegmentAsync(
+            Controls.LaunchSegmentButton button, string label, Controls.HudSegmentEdges expectedEdges)
+        {
+            Controls.HudSegmentFrame? normal = null;
+            Controls.HudSegmentFrame? hover = null;
+            Controls.HudSegmentFrame? pressed = null;
+            Controls.HudSegmentFrame? disabled = null;
+            ContentPresenter? presenter = null;
+            if (!await WaitForSmokeConditionAsync(() =>
+                {
+                    normal = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "NormalFace");
+                    hover = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "HoverFace");
+                    pressed = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "PressedFace");
+                    disabled = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "DisabledFace");
+                    presenter = FindVisualDescendantByName<ContentPresenter>(button, "SegmentPresenter");
+                    return normal is not null && hover is not null && pressed is not null && disabled is not null &&
+                           presenter is not null && normal.ActualWidth > 0 && normal.ActualHeight > 0;
+                }))
+                throw new InvalidOperationException($"The {label} launch segment did not realize its state faces.");
+            if (normal is null || hover is null || pressed is null || disabled is null || presenter is null)
+                throw new InvalidOperationException($"The {label} launch segment has incomplete state faces.");
+
+            var origin = normal.TransformToVisual(button).TransformPoint(new Windows.Foundation.Point(0, 0));
+            if (Math.Abs(normal.ActualWidth - button.ActualWidth) > 0.5 ||
+                Math.Abs(normal.ActualHeight - button.ActualHeight) > 0.5 ||
+                Math.Abs(origin.X) > 0.5 || Math.Abs(origin.Y) > 0.5 ||
+                !BrushesEqual(normal.Fill, button.Background) || !BrushesEqual(normal.Stroke, button.BorderBrush) ||
+                !BrushesEqual(hover.Fill, button.HoverBackground) ||
+                !BrushesEqual(hover.Stroke, button.HoverBorderBrush) ||
+                normal.OutlinedEdges != expectedEdges || hover.OutlinedEdges != Controls.HudSegmentEdges.All ||
+                pressed.OutlinedEdges != Controls.HudSegmentEdges.All ||
+                disabled.OutlinedEdges != Controls.HudSegmentEdges.All ||
+                normal.CutTopLeft != button.CutTopLeft || hover.CutTopLeft != button.CutTopLeft ||
+                normal.CutBottomRight != button.CutBottomRight || hover.CutBottomRight != button.CutBottomRight ||
+                Math.Abs(hover.StrokeThickness - 1.5) > 0.001)
+                throw new InvalidOperationException(
+                    $"The {label} launch segment does not paint its whole hit region with its own chamfered face.");
+
+            return (normal, hover, pressed, disabled, presenter);
+        }
+
+        var originalMainEnabled = launchMain.IsEnabled;
+        var originalMenuEnabled = launchMenu.IsEnabled;
+        try
+        {
+            // Keep state assertions independent of any in-flight startup check.
+            launchMain.IsEnabled = true;
+            launchMenu.IsEnabled = true;
+            if (!await WaitForSmokeConditionAsync(() =>
+                    launchFrame.ActualWidth >= 249.5 && launchFrame.ActualHeight > 53.5 &&
+                    Math.Abs(launchMenu.ActualWidth - 46) <= 0.5 &&
+                    Math.Abs(launchMain.ActualWidth + launchMenu.ActualWidth + 1 - launchFrame.ActualWidth) <= 1 &&
+                    launchMain.ActualHeight > 53.5 && launchMenu.ActualHeight > 53.5))
+                throw new InvalidOperationException(
+                    "The split launch button must keep a 203-DIP main region, 1-DIP divider and 46-DIP arrow region at 54 DIP high.");
+
+            var mainFaces = await RealizeLaunchSegmentAsync(
+                launchMain, "main", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Bottom | Controls.HudSegmentEdges.Left);
+            var menuFaces = await RealizeLaunchSegmentAsync(
+                launchMenu, "launch-method", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Right | Controls.HudSegmentEdges.Bottom);
+            var segmentRoot = FindVisualDescendantByName<Grid>(launchMain, "LaunchSegmentRoot");
+            if (segmentRoot is null ||
+                !VisualStateManager.GetVisualStateGroups(segmentRoot).OfType<VisualStateGroup>()
+                    .Where(group => group.Name == "CommonStates")
+                    .SelectMany(group => group.Transitions)
+                    .Any(transition => transition.GeneratedDuration == TimeSpan.FromMilliseconds(140)))
+                throw new InvalidOperationException(
+                    "The launch segment state faces must use the 140ms HUD hover transition.");
+
+            if (!VisualStateManager.GoToState(launchMain, "Normal", false) ||
+                !VisualStateManager.GoToState(launchMenu, "Normal", false) ||
+                !await WaitForSmokeConditionAsync(() =>
+                    mainFaces.Normal.Opacity >= 0.99 && menuFaces.Normal.Opacity >= 0.99))
+                throw new InvalidOperationException("The launch split button did not return to its normal faces.");
+
+            var stateChecks = new (Controls.LaunchSegmentButton Button, string Label, Brush ExpectedHoverForeground,
+                Controls.HudSegmentFrame OtherNormal, Controls.HudSegmentFrame Normal, Controls.HudSegmentFrame Hover,
+                Controls.HudSegmentFrame Pressed, Controls.HudSegmentFrame Disabled, ContentPresenter Presenter)[]
+            {
+                (launchMain, "launch action", textPrimary, menuFaces.Normal, mainFaces.Normal, mainFaces.Hover,
+                    mainFaces.Pressed, mainFaces.Disabled, mainFaces.Presenter),
+                (launchMenu, "launch-method arrow", accentHover, mainFaces.Normal, menuFaces.Normal, menuFaces.Hover,
+                    menuFaces.Pressed, menuFaces.Disabled, menuFaces.Presenter),
+            };
+            foreach (var check in stateChecks)
+            {
+                if (!VisualStateManager.GoToState(check.Button, "Normal", false) ||
+                    !await WaitForSmokeConditionAsync(() =>
+                        check.Normal.Opacity >= 0.99 && check.Hover.Opacity <= 0.01 &&
+                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity <= 0.01))
+                    throw new InvalidOperationException($"{check.Label} did not restore its normal launch face.");
+
+                if (!VisualStateManager.GoToState(check.Button, "PointerOver", false) ||
+                    !await WaitForSmokeConditionAsync(() =>
+                        check.Normal.Opacity <= 0.01 && check.Hover.Opacity >= 0.99 &&
+                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity <= 0.01 &&
+                        check.OtherNormal.Opacity >= 0.99 &&
+                        BrushesEqual(check.Presenter.Foreground, check.ExpectedHoverForeground)))
+                    throw new InvalidOperationException(
+                        $"{check.Label} must light only its own full chamfered region on PointerOver " +
+                        $"(normal={check.Normal.Opacity:0.##}, hover={check.Hover.Opacity:0.##}, pressed={check.Pressed.Opacity:0.##}, " +
+                        $"disabled={check.Disabled.Opacity:0.##}, other={check.OtherNormal.Opacity:0.##}, " +
+                        $"foreground={check.Presenter.Foreground}, expected={check.ExpectedHoverForeground}).");
+
+                if (!VisualStateManager.GoToState(check.Button, "Pressed", false) ||
+                    !await WaitForSmokeConditionAsync(() =>
+                        check.Normal.Opacity <= 0.01 && check.Hover.Opacity <= 0.01 &&
+                        check.Pressed.Opacity >= 0.99 && check.Disabled.Opacity <= 0.01))
+                    throw new InvalidOperationException($"{check.Label} did not show its distinct pressed face.");
+
+                if (!VisualStateManager.GoToState(check.Button, "Disabled", false) ||
+                    !await WaitForSmokeConditionAsync(() =>
+                        check.Normal.Opacity <= 0.01 && check.Hover.Opacity <= 0.01 &&
+                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity >= 0.99 &&
+                        BrushesEqual(check.Presenter.Foreground, disabledText)))
+                    throw new InvalidOperationException($"{check.Label} did not show its disabled face.");
+
+                if (!VisualStateManager.GoToState(check.Button, "Normal", false) ||
+                    !await WaitForSmokeConditionAsync(() =>
+                        check.Normal.Opacity >= 0.99 && check.Hover.Opacity <= 0.01 &&
+                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity <= 0.01 &&
+                        BrushesEqual(check.Presenter.Foreground, check.Button.Foreground)))
+                    throw new InvalidOperationException($"{check.Label} did not clear its state faces.");
+            }
+
+            launchMenu.IsEnabled = false;
+            if (!await WaitForSmokeConditionAsync(() => menuFaces.Disabled.Opacity >= 0.99))
+                throw new InvalidOperationException("A disabled launch-method arrow must not keep its hoverable face.");
+            launchMenu.IsEnabled = true;
+            if (!await WaitForSmokeConditionAsync(() => menuFaces.Normal.Opacity >= 0.99))
+                throw new InvalidOperationException("The launch-method arrow did not recover from its disabled face.");
+        }
+        finally
+        {
+            launchMain.IsEnabled = originalMainEnabled;
+            launchMenu.IsEnabled = originalMenuEnabled;
+        }
+    }
+
     private static async Task<bool> WaitForSmokeConditionAsync(Func<bool> condition)
     {
         var watch = Stopwatch.StartNew();
@@ -1086,6 +1562,18 @@ public sealed partial class MainWindow : Window
                 return nested;
         }
         return null;
+    }
+
+    private static IEnumerable<T> FindVisualDescendants<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, index);
+            if (child is T match)
+                yield return match;
+            foreach (var nested in FindVisualDescendants<T>(child))
+                yield return nested;
+        }
     }
 
     private static T? FindVisualDescendantByName<T>(DependencyObject parent, string name) where T : FrameworkElement

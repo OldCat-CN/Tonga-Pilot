@@ -9,6 +9,8 @@ public sealed class BotBehaviorSnapshot
     public BotBehaviorSnapshot(Dictionary<string, string> values) => _values = values;
     public string Value(string scope, string key) => _values[(scope == "all" ? "global" : scope) + "." + key];
     public bool HasDifferentTeams(string key) => Value("team1", key) != Value("all", key) || Value("team2", key) != Value("all", key);
+    public bool TeamsDiffer(string key) =>
+        !BotBehaviorCatalog.Get(key).ValuesEquivalent(Value("team1", key), Value("team2", key));
 }
 
 public sealed record BotControlBot(int Id, int TeamId, string Name);

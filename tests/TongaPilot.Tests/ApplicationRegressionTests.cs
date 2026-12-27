@@ -301,6 +301,44 @@ internal static partial class Program
         await Task.CompletedTask;
     }
 
+    private static async Task ApplicationMapDisplayNames()
+    {
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(MapCatalog.DisplayName("Levels/MP/MP_Escaut/MP_Escaut") == "扭曲钢铁" &&
+                  MapCatalog.DisplayName("Live/FactionSwap/MP_Escaut_US/MP_Escaut_US") == "扭曲钢铁 （美军）" &&
+                  MapCatalog.DisplayName("MP_Escaut_US") == "扭曲钢铁 （美军）",
+                "US faction-swap levels must be distinguished by the localized US suffix");
+            Check(MapCatalog.DisplayName("Season1/Levels/MP/MP_Hannut/MP_Hannut") == "战车风暴" &&
+                  MapCatalog.DisplayName("Live/FactionSwap/MP_Hannut_US/MP_Hannut_US") == "战车风暴 （美军）",
+                "Panzerstorm's US variant must carry the US suffix");
+            Check(MapCatalog.DisplayName("Levels/MP/MP_Arras/MP_Arras") == "阿拉斯" &&
+                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras") == "阿拉斯",
+                "map variants other than the US swap must keep their current bare display name");
+            var conquestMaps = MapChoices.MapsForMode("Conquest0");
+            Check(conquestMaps.Count(choice => choice.Display == "扭曲钢铁") == 1 &&
+                  conquestMaps.Count(choice => choice.Display == "扭曲钢铁 （美军）") == 1 &&
+                  conquestMaps.Count(choice => choice.Display == "战车风暴") == 1 &&
+                  conquestMaps.Count(choice => choice.Display == "战车风暴 （美军）") == 1,
+                "map choices must expose distinct US variant labels for duplicated map titles");
+            Check(MapChoices.MapsForMode("FinalStand0").Count(choice => choice.Display == "阿拉斯") == 2,
+                "Grand Operations Arras must keep sharing the bare display name");
+
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(MapCatalog.DisplayName("MP_Escaut_US") == "Twisted Steel (US)" &&
+                  MapCatalog.DisplayName("MP_Hannut_US") == "Panzerstorm (US)" &&
+                  MapCatalog.DisplayName("MP_Escaut") == "Twisted Steel",
+                "the US variant suffix must use the English localization");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
+        await Task.CompletedTask;
+    }
+
     private static async Task ApplicationUpdateFilePolicy()
     {
         Check(LauncherUpdatePackage.IsUserManagedPath("settings.json") &&

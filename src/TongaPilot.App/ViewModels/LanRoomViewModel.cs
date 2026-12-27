@@ -18,6 +18,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     {
         Host = new HostSettingsViewModel(context);
         Host.SetUseProxyVisible(false);
+        Parameters = new RoomControlParameterViewModel(context, online: false);
         Roster = new PlayerRosterViewModel(context,
             () => Context.RoomRoster.CurrentLevel ?? Context.LanSession.Current?.Settings.Level);
         StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
@@ -30,6 +31,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     }
 
     public HostSettingsViewModel Host { get; }
+    public RoomControlParameterViewModel Parameters { get; }
     public PlayerRosterViewModel Roster { get; }
     public AsyncRelayCommand StartNextRoundCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
@@ -316,6 +318,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     protected override void RefreshLocalization()
     {
         Host.RefreshLocalization();
+        Parameters.RefreshLocalization();
         Roster.RaiseAllPropertiesChanged();
     }
 
@@ -327,6 +330,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        Parameters.Dispose();
         Roster.Dispose();
         base.Dispose();
     }

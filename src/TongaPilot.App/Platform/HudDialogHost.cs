@@ -129,6 +129,52 @@ internal sealed class HudDialogHost : Grid
         return input is PasswordBox passwordBox ? passwordBox.Password : ((TextBox)input).Text;
     }
 
+    public async Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,
+        IReadOnlyList<string> teamOptions, int initialCount, int initialTeam)
+    {
+        if (teamOptions.Count == 0)
+            return null;
+
+        var countBox = new NumberBox
+        {
+            Minimum = 1,
+            Maximum = 32,
+            SmallChange = 1,
+            Value = Math.Clamp(initialCount, 1, 32),
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+            Width = 128,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var teamBox = new HudComboBox
+        {
+            ItemsSource = teamOptions,
+            SelectedIndex = Math.Clamp(initialTeam, 0, teamOptions.Count - 1),
+            Width = 250,
+            HorizontalAlignment = HorizontalAlignment.Left
+        };
+        var form = new Grid { ColumnSpacing = 12, RowSpacing = 10 };
+        form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+        form.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        form.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        form.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        AddBotField(form, LauncherLocalization.T("数量"), countBox, 0);
+        AddBotField(form, LauncherLocalization.T("目标队伍"), teamBox, 1);
+
+        var buttons = new[]
+        {
+            new ButtonSpec(primaryText, HudDialogChoice.Primary, true, false),
+            new ButtonSpec(LauncherLocalization.T("取消"), HudDialogChoice.Close, false, false)
+        };
+        var result = await PresentAsync(title, message, 450, buttons, defaultIndex: 0,
+            "TongaAccentBrush", allowClose: true, extra: form, secondaryMessage: true,
+            maxMessageHeight: 160, focusControl: countBox);
+        if (result != HudDialogChoice.Primary || double.IsNaN(countBox.Value))
+            return null;
+        var count = (int)Math.Round(Math.Clamp(countBox.Value, 1, 32));
+        var team = Math.Clamp(teamBox.SelectedIndex, 0, teamOptions.Count - 1);
+        return new BotActionSelection(count, team);
+    }
+
     public async Task<T> RunProgressAsync<T>(string title, string message, Func<Task<T>> work)
     {
         var showTask = PresentAsync(title, message, 360, Array.Empty<ButtonSpec>(), defaultIndex: -1,
@@ -381,6 +427,23 @@ internal sealed class HudDialogHost : Grid
             e.Handled = true;
             Complete(HudDialogChoice.Close);
         }
+    }
+
+    private static void AddBotField(Grid form, string label, Control control, int row)
+    {
+        var labelBlock = new TextBlock
+        {
+            Text = label,
+            FontFamily = new FontFamily("Microsoft YaHei UI"),
+            FontSize = 13.3,
+            Foreground = Brush("TongaTextSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetRow(labelBlock, row);
+        form.Children.Add(labelBlock);
+        Grid.SetRow(control, row);
+        Grid.SetColumn(control, 1);
+        form.Children.Add(control);
     }
 
     private void Complete(HudDialogChoice choice)

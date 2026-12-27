@@ -1,0 +1,157 @@
+using Microsoft.UI.Xaml.Media;
+using TongaPilot.Application.Launcher;
+using TongaPilot.Application.Mvvm;
+using TongaPilot.Application.Presentation;
+using TongaPilot.Core;
+using TongaPilot.Platform;
+
+namespace TongaPilot.ViewModels;
+
+/// <summary>
+/// Live room information shown above the host controls. It reads the active
+/// host session and the runtime roster instead of the editable host draft.
+/// </summary>
+public sealed class RoomControlParameterViewModel : ObservableObject, IDisposable
+{
+    private readonly LauncherContext _context;
+    private readonly bool _online;
+    private CancellationTokenSource? _thumbnailCts;
+    private string _thumbnailMap = string.Empty;
+    private ImageSource? _mapThumbnail;
+    private bool _hasRoom;
+    private string _roomName = "—";
+    private string _mapPreviewName = "—";
+    private string _mapPreviewCode = string.Empty;
+    private string _modeText = "—";
+    private string _playersText = "—";
+    private string _maxPlayersText = "—";
+    private string _tickRateText = "—";
+    private string _passwordText = "—";
+
+    public RoomControlParameterViewModel(LauncherContext context, bool online)
+    {
+        _context = context ?? throw new ArgumentNullException(nameof(context));
+        _online = online;
+        _context.RoomSession.Changed += OnSessionChanged;
+        _context.LanSession.Changed += OnSessionChanged;
+        _context.RoomRoster.Changed += OnRosterChanged;
+        Refresh();
+    }
+
+    public string ParametersTitle => T("房间参数");
+    public string ParametersSource => _online ? T("当前在线房间") : T("当前局域网房间");
+    public string PlayersLabel => T("玩家");
+    public string MaxPlayersLabel => T("最大玩家数");
+    public string TickRateLabel => T("刷新率");
+    public string PasswordLabel => T("房间密码");
+    public string MapPreviewName => _mapPreviewName;
+    public string MapPreviewCode => _mapPreviewCode;
+    public string RoomName => _roomName;
+    public string ModeText => _modeText;
+    public string PlayersText => _playersText;
+    public string MaxPlayersText => _maxPlayersText;
+    public string TickRateText => _tickRateText;
+    public string PasswordText => _passwordText;
+    public bool HasRoom => _hasRoom;
+    public ImageSource? MapThumbnail
+    {
+        get => _mapThumbnail;
+        private set
+        {
+            if (ReferenceEquals(_mapThumbnail, value))
+                return;
+            _mapThumbnail = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasMapThumbnail));
+        }
+    }
+
+    public bool HasMapThumbnail => _mapThumbnail is not null;
+
+    public void Refresh()
+    {
+        var host = _online
+            ? _context.RoomSession.Current?.HostSettings
+            : _context.LanSession.Current?.Settings;
+        if (host is null)
+        {
+            _hasRoom = false;
+            _roomName = "—";
+            _mapPreviewName = "—";
+            _mapPreviewCode = string.Empty;
+            _modeText = "—";
+            _playersText = "—";
+            _maxPlayersText = "—";
+            _tickRateText = "—";
+            _passwordText = "—";
+            _thumbnailMap = string.Empty;
+            MapThumbnail = null;
+            RaiseAllPropertiesChanged();
+            return;
+        }
+
+        _hasRoom = true;
+        _roomName = string.IsNullOrWhiteSpace(host.ServerName) ? "—" : host.ServerName;
+        var level = _context.RoomRoster.CurrentLevel ?? host.Level;
+        var mode = _context.RoomRoster.CurrentMode ?? host.Mode;
+        _mapPreviewName = string.IsNullOrWhiteSpace(level) ? T("房间未广播") : MapCatalog.DisplayName(level);
+        _mapPreviewCode = string.IsNullOrWhiteSpace(level) ? string.Empty : MapCatalog.LastSegment(level);
+        _modeText = string.IsNullOrWhiteSpace(mode)
+            ? T("房间未广播")
+            : $"{MapCatalog.ModeDisplayName(mode)} · {mode}";
+        var maxPlayers = HostSettings.DefaultMaxPlayersForMode(mode);
+        var observedPlayers = Math.Max(1, _context.RoomRoster.Count);
+        _playersText = $"{Math.Min(observedPlayers, maxPlayers)}/{maxPlayers}";
+        _maxPlayersText = maxPlayers.ToString();
+        _tickRateText = ServerRefreshRate.GetDisplayHertz(host.TickRate) is int hz ? $"{hz} Hz" : T("房间未广播");
+        _passwordText = string.IsNullOrWhiteSpace(host.ServerPassword) ? T("无密码") : T("有密码");
+        RaiseAllPropertiesChanged();
+        LoadThumbnailAsync(level);
+    }
+
+    public void RefreshLocalization() => RaiseAllPropertiesChanged();
+
+    private async void LoadThumbnailAsync(string? level)
+    {
+        var map = level?.Trim() ?? string.Empty;
+        try { _thumbnailCts?.Cancel(); } catch { }
+        _thumbnailCts?.Dispose();
+        _thumbnailCts = CancellationTokenSource.CreateLinkedTokenSource(_context.Lifetime);
+        var token = _thumbnailCts.Token;
+        _thumbnailMap = map;
+        if (string.IsNullOrWhiteSpace(map))
+        {
+            MapThumbnail = null;
+            return;
+        }
+        try
+        {
+            var image = await MapImageCache.GetAsync(map, 320).ConfigureAwait(true);
+            if (!token.IsCancellationRequested && string.Equals(_thumbnailMap, map, StringComparison.OrdinalIgnoreCase))
+                MapThumbnail = image;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch
+        {
+            if (!token.IsCancellationRequested)
+                MapThumbnail = null;
+        }
+    }
+
+    private void OnSessionChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
+    private void OnRosterChanged(object? sender, EventArgs args) => _context.Dispatcher.Post(Refresh);
+
+    private static string T(string source) => LauncherLocalization.T(source);
+
+    public void Dispose()
+    {
+        _context.RoomSession.Changed -= OnSessionChanged;
+        _context.LanSession.Changed -= OnSessionChanged;
+        _context.RoomRoster.Changed -= OnRosterChanged;
+        try { _thumbnailCts?.Cancel(); } catch { }
+        _thumbnailCts?.Dispose();
+        _thumbnailCts = null;
+    }
+}

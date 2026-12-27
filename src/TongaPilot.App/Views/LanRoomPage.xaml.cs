@@ -10,6 +10,7 @@ public sealed partial class LanRoomPage : UserControl
     {
         ViewModel = viewModel;
         InitializeComponent();
+        ParametersHost.Content = new RoomParameterCard(viewModel.Parameters);
         HostEditorHost.Content = new HostSettingsEditor(viewModel.Host);
         RosterHost.Content = new PlayerRosterPanel(viewModel.Roster);
     }

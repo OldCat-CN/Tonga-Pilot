@@ -17,6 +17,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
         : base(context, PageIds.RoomConsole, "房间控制台")
     {
         Host = new HostSettingsViewModel(context);
+        Parameters = new RoomControlParameterViewModel(context, online: true);
         Roster = new PlayerRosterViewModel(context, () => Context.RoomSession.Current?.HostSettings.Level);
         StartNextRoundCommand = new AsyncRelayCommand(StartNextRoundAsync, () => HasSession && !_busy, HandleError);
         SaveDefaultsCommand = new AsyncRelayCommand(SaveDefaultsAsync, () => HasSession && !_busy, HandleError);
@@ -27,6 +28,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     }
 
     public HostSettingsViewModel Host { get; }
+    public RoomControlParameterViewModel Parameters { get; }
     public PlayerRosterViewModel Roster { get; }
     public AsyncRelayCommand StartNextRoundCommand { get; }
     public AsyncRelayCommand SaveDefaultsCommand { get; }
@@ -265,6 +267,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     protected override void RefreshLocalization()
     {
         Host.RefreshLocalization();
+        Parameters.RefreshLocalization();
         Roster.RaiseAllPropertiesChanged();
     }
 
@@ -276,6 +279,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        Parameters.Dispose();
         Roster.Dispose();
         base.Dispose();
     }

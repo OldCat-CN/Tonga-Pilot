@@ -1233,6 +1233,8 @@ internal static partial class Program
     private static Task RconRoomRosterParsing()
     {
         var roster = new RconRoomRoster();
+        var changedEvents = 0;
+        roster.Changed += (_, _) => changedEvents++;
         Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0,
             "a new room roster must start empty");
 
@@ -1247,6 +1249,7 @@ internal static partial class Program
             ["m_Latency"] = "28"
         });
         Check(roster.Apply(stats), "the first playerstats push must add a player");
+        Check(changedEvents == 1, "a changed roster push must raise one change event");
         Check(roster.LastUpdateUtc is not null, "playerstats did not mark roster data as observed");
         var alice = roster.Snapshot().Single();
         Check(alice.Name == "Alice" && alice.TeamId is null && alice.Kills == "7" &&
@@ -1335,6 +1338,7 @@ internal static partial class Program
         Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0 &&
               roster.CurrentLevel is null && roster.CurrentMode is null,
             "clearing the roster left state behind");
+        Check(changedEvents > 1, "clearing a populated roster must raise a change event");
         return Task.CompletedTask;
     }
 

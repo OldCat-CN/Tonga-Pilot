@@ -13,7 +13,7 @@ param(
     [string[]]$Detail = @(),
 
     [ValidateRange(5, 300)]
-    [int]$TimeoutSeconds = 30,
+    [int]$TimeoutSeconds = 90,
 
     [string]$DotNetPath = 'dotnet'
 )

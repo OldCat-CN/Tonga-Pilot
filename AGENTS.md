@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件供在本仓库工作的 AI/人类协作者使用。开始修改前，请先阅读 `README.md` 和 `docs/` 下与改动相关的设计文档；历史过程与验证记录在 `docs/development/`，玩家向发布说明在 `docs/releases/`。
+本文件供在本仓库工作的 AI/人类协作者使用。开始修改前，请先阅读 `README.md` 和 `docs/` 下与改动相关的设计文档；历史开发资料与最新开发版本的摘要记录在 `docs/development/`，玩家向发布说明在 `docs/releases/`。
 
 ## 项目定位
 
@@ -25,7 +25,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（66 项 Core + 12 项应用层回归，共 78 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
-| `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为历史过程与验证记录 |
+| `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |
 | `dist/` | 本地发布产物，不入库，不要手工修改 |
 
 ## 通用开发规则
@@ -41,7 +41,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 版本号只从程序集元数据读取，不要在界面、User-Agent 或日志中硬编码。
 - 日志和错误中不得出现密码、令牌、完整认证帧、完整 RCON 负载或用户目录内容；`rcon_pass` 等秘密不得写入日志、异常、提交或文档。
 - 不提交 `dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
-- 行为、协议、配置、UI 流程或测试范围改变时，同步更新 `docs/` 下对应的设计文档；版本过程与已完成的验证记录写入 `docs/development/开发版本更新说明.md`。
+- 行为、协议、配置、UI 流程或测试范围改变时，同步更新 `docs/` 下对应的设计文档；最新开发版本的变更要点与已完成验证摘要写入 `docs/development/开发版本更新说明.md`，具体写法见“文档与 README”。
 
 ## 行为与安全底线
 
@@ -70,7 +70,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
-- `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 13 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素、游戏模式占位和 Bot 行为双栏对账、单行只读上下文栏及双方/单队一致性状态等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。
+- `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 13 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素、游戏模式占位和 Bot 行为双栏对账、单行只读上下文栏及双方/单队一致性状态等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。UI 冒烟以行为和结构断言为主，不要依赖宿主屏幕尺寸，也不要加入固定像素尺寸、亚像素级行列对齐或默认窗口无滚动等脆弱断言。冒烟首帧等待为 20 秒（常规启动交接保持 5 秒），单个冒烟进程的脚本超时默认 90 秒。
 - **UI 冒烟只跑与修改对应的分组，不默认跑全量**：日常修改/修复在 `core` 上按改动范围追加 `--ui-smoke-detail=<组>`，或运行 `.\scripts\ui-smoke-test.ps1 -Configuration Release -NoBuild -Detail <组>`（已有构建时；需要时先去构建），不要为了省事或“已修好”就跑 `--ui-smoke-profile=full`。分组对应：`HudComboBox`/语言下拉/状态栏语言选择 → `popup`；`App.xaml`/共享控件/窗口外壳/底栏/标题栏/页面边距/在线列表视觉控件 → `styles`；设置页操作区 → `settings-layout`；`ReleaseNotesView`/启动页更新日志 → `release-notes`；`MainMenuPage.xaml`/双战区 → `main-menu`；`LanHostViewModel`/模式目录/游戏模式占位 → `lan-mode`；`BotBehaviorPage`/`BotBehaviorViewModel`/Bot 行为目录与文案 → `bot-layout`；只改其他页面或 ViewModel 且不涉及细节组时只跑默认 `core`。一次改动跨多个组时用逗号只列出涉及的组；只有发布前或项目负责人明确要求完整验证时才运行 `full` 或 `scripts\verify.ps1`。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
@@ -79,10 +79,10 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 
 - 版本号固定为三位 `MAJOR.MINOR.DEV`，唯一来源是 `src/TongaPilot.App/TongaPilot.App.csproj` 的 `<Version>`。
 - 自 1.4.0 起，版本号仅在用户或项目负责人明确指定版本号时更新；不得因代码、测试、脚本、项目配置、文档修改或 release 发布自动递增、回退或推断版本号。未明确指定时保持当前版本号不变。
-- 明确指定版本号时，将 `<Version>` 更新为指定版本，并同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的本次记录。不要改写历史版本记录和已发布 tag。
+- 明确指定版本号时，将 `<Version>` 更新为指定版本，并同步本文件开头的当前版本、相关设计文档页首的“当前版本”，以及 `docs/development/开发版本更新说明.md` 的最新开发版本记录。不要改写已发布 tag 和 `docs/releases/` 中的历史发布说明。
 - README 不随每次版本号修改；仅在新增功能、现有表述需要修正或发布新的 release 时更新。README 的版本状态只标注最新 release，并区分“已实现 / 部分实现 / 未实现”，不记录待验证、未验证或需要用户进一步验证的事项。
 - release 只由项目负责人手动发布：负责人在确认源码与 `dist/` 版本一致后创建对应 `vX.Y.Z` tag 并对外发布；普通修改不得自行打 tag、宣称已发布或改写已发布历史。
-- `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准）：每个 release 保留独立的 `docs/releases/v<version>.md`，正文为完整、可直接作为该版本 GitHub Release 说明的中英文 Markdown；`docs/releases/版本更新说明.md` 同时保留顶部索引（链接到各独立说明文件）和下方按版本倒序的完整汇总章节。独立文件与汇总章节必须保持一致。未发布的开发版本不得在 `docs/releases/` 下创建 `v<version>.md` 或写入版本更新说明；开发过程与验证记录统一写入 `docs/development/开发版本更新说明.md`。
+- `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准）：每个 release 保留独立的 `docs/releases/v<version>.md`，正文为完整、可直接作为该版本 GitHub Release 说明的中英文 Markdown；`docs/releases/版本更新说明.md` 同时保留顶部索引（链接到各独立说明文件）和下方按版本倒序的完整汇总章节。独立文件与汇总章节必须保持一致。未发布的开发版本不得在 `docs/releases/` 下创建 `v<version>.md` 或写入版本更新说明；开发阶段的变更要点与已完成验证摘要统一写入 `docs/development/开发版本更新说明.md`。
 - 单个 `docs/releases/v<version>.md` 即该版本的 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠，标题只在顶部写一次。发布时直接通过 `scripts/package-release.ps1 -NotesPath docs/releases/v<version>.md` 传入，或省略 `-NotesPath` 让脚本默认读取当前版本的独立说明文件；脚本直接从该文件按标记拆出中英文写入清单的 `notesI18n`，并为缺少标题的语言段自动补上 `# Tonga-Pilot <version>`，不从汇总文件中截取，也不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
 - 玩家向发布说明（各版本独立文件及汇总章节）必须面向用户、简洁易读：只写玩家能感知的功能、行为变化、修复和使用注意事项，不写实现方式、内部字段/函数/协议/状态机、代码或测试细节；开发验证、补丁原理和排障记录留在 `docs/development/` 或设计文档中。
 - 更新清单当前发布 `schemaVersion` 2：只写入 `notesI18n`，不写旧字段 `notes`。当前启动器仍同时接受 schema 1 和 2，以兼容旧清单与缓存；v1.1.7 及更早的旧启动器不识别 schema 2，需要手动更新。
@@ -99,7 +99,8 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 ## 文档与 README
 
 - `README.md` 面向玩家，说明能做什么、怎么用、当前 release 有什么以及如何从源码生成产物；不写实现细节、内部协议、测试桩或 CI 配置，并保持现有章节结构。
-- 当前设计、协议、页面与运行时约束放在 `docs/`；历史过程、版本实施记录和验证日志放在 `docs/development/`，不要写进 README。
+- 当前设计、协议、页面与运行时约束放在 `docs/`；供后续开发参考的版本摘要与其他历史过程资料放在 `docs/development/`，不要写进 README。
+- `docs/development/开发版本更新说明.md` 是后续开发参考，不是完整开发日志：只保留最新开发版本一节，按主题简要概括做了什么、仍影响后续开发的约束或兼容性及最近一次已完成验证；不写实现或调试过程，已废弃或被重构取代的方案直接删除。历史只保留正式 release 的索引并链接 `docs/releases/` 中的发布记录，不重复发布说明，也不为未发布的中间版本单列记录；当前开发版本正式发布后，将其内容归入对应发布说明，本文件移除该版本详情并补入历史索引。
 - 新增或修改玩家可见功能时，同步更新 `README.md`、`README.en.md` 和 `docs/development/开发版本更新说明.md`；仅文档或内部改动不更新 README。`docs/releases/` 下的独立版本说明和 `版本更新说明.md` 只在对应版本正式发布为 release 时更新，开发阶段不创建、不预写。
 - 文档中的代码路径使用相对链接，不写本机绝对路径、密码、令牌或个人目录内容。
 - 文档不记录待验证、未验证、待实测、需用户进一步验证等遗留验证事项，也不保留“未验证项/待验证项”清单。文档只描述已实现行为、已确认约束和已完成的验证结论。

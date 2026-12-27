@@ -74,7 +74,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
    - 在线房间列表中单击房间可查看详情并参战或观战。详情页左侧以紧凑参数卡显示地图缩略图和关键参数，并在下方以四列展示完整玩家名单；右侧按战地 5 的 49 项服务器规则分组两列展示，TONGA 公共目录未公开的项显示为「——」。窄窗口下名单改为每队单列，并可在名单区域滚动。刷新或搜索时的目录计数显示「加载中…」或已加载进度，不会先显示「未加载」；后续页在后台加载完成后自动补全筛选、计数和分页。
    - 局域网房间列表中选中房间后可打开详情并确认加入；详情页同样使用紧凑参数卡和地图缩略图，在左栏保留加入确认与广播信息，右侧显示房主广播的 49 项启动器规则。
    - 房主开服后可进入「房间控制台」；创建局域网对战成功后会进入「局域网房间控制」页。右侧玩家分队会随回合和运行时状态自动刷新。
-   - 如需调整 Bot，从主菜单或房间控制页进入“Bot 行为”；在启动页安装或更新插件后，下次启动游戏并进入房主对局即可调节。游玩中调节后点击“确认并应用”，等待游戏插件确认。“恢复默认”后同样需要确认。
+   - 如需调整 Bot，从主菜单或房间控制页进入“Bot 行为”；在启动页安装或更新插件后，可以先在主菜单编辑并保存配置，下一次创建在线或局域网房间时自动应用。已有房间中点击“确认并应用”后等待游戏插件确认。“恢复默认”后同样需要确认。
 5. **更新启动器**：启动页会先按当前界面语言显示上次缓存的发布更新日志，并按标题、段落、列表和行内代码排版，切换语言时立即改用对应语言的说明；再按设置自动检查最新 Release，也可点「检查更新」；日志未变化时不会重复下载，有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后自动安装并重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库和关闭启动时自动检查。
 6. **结束与退出**：点击主菜单顶部的「返回启动页」会先弹出确认框；选择「关闭游戏并返回」后，启动器会关闭由本次启动器启动的 Battlefield V（无响应时会被强制结束），成功退出后返回启动页，不结束 Steam 或 EAAC 服务；关闭失败则留在当前页面并提示。关闭启动器时，如果本次启动器跟踪的 Battlefield V 仍在运行，会弹出确认框；选择「确认关闭」后先关闭游戏（无响应时会被强制结束）并等待退出，再关闭启动器；选择「取消」则留在启动器。未由本次启动器跟踪的游戏不会被关闭。
 
@@ -110,21 +110,19 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ```text
 lite（框架依赖）/
 ├── TongaPilotLauncher.exe   # 原生引导器（检查 .NET 后启动托管主体）
-├── bots\                    # 随附 Bot 插件与基线；更新启动器时原样保留
 └── runtime\
     ├── Tonga.dll            # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复）
     └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷与 XAML 资源
 
 full（自包含）/
 ├── TongaPilotLauncher.exe   # 自包含单文件主程序
-├── Tonga.dll                # 随附 TONGA 运行时
-└── bots\                    # 随附 Bot 插件与基线
+└── Tonga.dll                # 随附 TONGA 运行时
 
 ```
 
 - **数据位置与迁移**：启动器默认使用 `%LOCALAPPDATA%\TongaPilot`。首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，旧文件保留；旧版设置中的地图/模式/代理选项会迁移到房间默认值。TONGA 运行时数据不会复制到启动器目录，`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
 - **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
-- **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，原样保留 `bots\`，再整体切换并替换引导器与 `runtime\`。因此旧版本独有的 DLL、资源或目录会随旧载荷一起清理；用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。full 同样整体替换启动器载荷并保留 `bots\`。
+- **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，再整体切换并替换引导器与 `runtime\`。Bot 插件源码由用户在启动器中下载到 `%LOCALAPPDATA%\TongaPilot\bot-plugin`，不会随启动器发布包或自动更新被覆盖。用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。
 
 ---
 
@@ -175,7 +173,7 @@ TongaPilot.sln
 
 脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。`ui-smoke-test.ps1` 默认只跑轻量 `core` 冒烟；需要全部细节回归时加 `-Profile Full`，只跑某组时加 `-Detail popup,styles,settings-layout,release-notes,main-menu,lan-mode`（按需选择）。`verify.ps1` 会自动在所选构建配置中的一个运行 `full`，其余构建配置和两个发布目录只跑 `core`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
-两个发布目录都会生成 `TongaPilotLauncher.exe`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 的根目录为原生引导器、`bots\` 和 `runtime\`，随附运行时位于 `runtime\Tonga.dll`，托管主体位于 `runtime\app\`；它需要本机安装 .NET Runtime 8 或更高版本。full 为单文件 exe，仍在同目录保留 `Tonga.dll` 与 `bots`，可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
+两个发布目录都会生成 `TongaPilotLauncher.exe`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 的根目录为原生引导器和 `runtime\`，随附运行时位于 `runtime\Tonga.dll`，托管主体位于 `runtime\app\`；它需要本机安装 .NET Runtime 8 或更高版本。full 为单文件 exe，仍在同目录保留 `Tonga.dll`，可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
 ---
 
@@ -195,7 +193,7 @@ TongaPilot.sln
 ---
 
 ## 致谢
-  - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — 随附人机插件与上游行为逻辑
+  - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — 人机插件与上游行为逻辑来源，插件由用户在启动器中下载
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
 

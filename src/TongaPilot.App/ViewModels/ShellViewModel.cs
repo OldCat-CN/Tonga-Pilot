@@ -76,6 +76,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         WireNavigation(LanRoom);
         WireNavigation(LanBrowse);
         Settings.IsBotOperationRunning = () => Start.Bot.IsOperationRunning;
+        MainMenu.SetBotBehaviorAvailability(() => Start.Bot.BehaviorSlidersInstalled);
+        Start.Bot.PropertyChanged += OnBotPluginChanged;
         Settings.IsLauncherUpdateOperationRunning = () => Start.Update.IsOperationRunning;
         Settings.OnBotRepositoryChangedAsync = () => Start.Bot.OnRepositoryChangedAsync();
         Settings.OnLauncherUpdateRepositoryChangedAsync = async () =>
@@ -91,6 +93,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         _context.Runtime.CleanupSuggestedChanged += OnRuntimeStatusChanged;
         _context.JoinedRoom.Changed += OnSessionChanged;
         _context.LanJoinedRoom.Changed += OnSessionChanged;
+        _context.RoomSession.Changed += OnHostSessionChanged;
+        _context.LanSession.Changed += OnHostSessionChanged;
         _context.Localization.LanguageChanged += OnLanguageChanged;
         LanguageOptions = LauncherLocalization.SupportedLanguages.ToList();
         ThemeOptions = BuildThemeOptions();
@@ -529,7 +533,18 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         RaiseNavigationState();
     }
 
+    private void OnBotPluginChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        MainMenu.RefreshBotBehaviorAvailability();
+    }
+
     private void OnSessionChanged(object? sender, EventArgs e) => RaiseNavigationState();
+
+    private void OnHostSessionChanged(object? sender, EventArgs e)
+    {
+        RaiseNavigationState();
+        BotBehavior.OnHostSessionChanged();
+    }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
@@ -578,8 +593,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         _context.Runtime.AccessChanged -= OnAccessChanged;
         _context.Runtime.StatusChanged -= OnRuntimeStatusChanged;
         _context.Runtime.CleanupSuggestedChanged -= OnRuntimeStatusChanged;
+        Start.Bot.PropertyChanged -= OnBotPluginChanged;
         _context.JoinedRoom.Changed -= OnSessionChanged;
         _context.LanJoinedRoom.Changed -= OnSessionChanged;
+        _context.RoomSession.Changed -= OnHostSessionChanged;
+        _context.LanSession.Changed -= OnHostSessionChanged;
         _context.Localization.LanguageChanged -= OnLanguageChanged;
         foreach (var page in _pages.Values)
         {

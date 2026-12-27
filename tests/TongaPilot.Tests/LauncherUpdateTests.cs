@@ -442,7 +442,6 @@ internal static partial class Program
                 AddZipEntry(archive, "runtime/app/TongaPilotLauncher.exe", testExecutable);
                 foreach (var path in RuntimeV2PayloadFixtures)
                     AddZipEntry(archive, path, Encoding.UTF8.GetBytes("payload:" + path));
-                AddZipEntry(archive, "bots/readme.txt", Encoding.UTF8.GetBytes("bot content"));
                 AddZipEntry(archive, "settings.json", Encoding.UTF8.GetBytes("must not be extracted"));
             }
 
@@ -461,16 +460,14 @@ internal static partial class Program
                   extracted.Any(file => file.RelativePath == "runtime/app/TongaPilotLauncher.exe") &&
                   extracted.All(file => file.RelativePath != "Tonga.dll") &&
                   extracted.All(file => file.RelativePath != "settings.json") &&
-                  extracted.All(file => !file.RelativePath.StartsWith("bots/", StringComparison.Ordinal)) &&
                   extracted.First(file => file.RelativePath == "runtime/Tonga.dll").Sha256 == runtimeHash,
-                "safe lite package extraction should validate the nested payload and skip user-managed data");
+                "safe lite package extraction should validate the nested payload and skip launcher user data");
 
             var fullArchivePath = Path.Combine(root, "package-full.zip");
             using (var archive = ZipFile.Open(fullArchivePath, ZipArchiveMode.Create))
             {
                 AddZipEntry(archive, "TongaPilotLauncher.exe", testExecutable);
                 AddZipEntry(archive, "Tonga.dll", runtime);
-                AddZipEntry(archive, "bots/readme.txt", Encoding.UTF8.GetBytes("bot content"));
             }
             var fullManifest = manifest with
             {
@@ -480,7 +477,7 @@ internal static partial class Program
                 fullArchivePath, Path.Combine(root, "staging-full"), fullManifest, "self-contained");
             Check(extractedFull.Any(file => file.RelativePath == "Tonga.dll") &&
                   extractedFull.All(file => file.RelativePath != "runtime/Tonga.dll") &&
-                  extractedFull.All(file => !file.RelativePath.StartsWith("bots/", StringComparison.Ordinal)),
+                  extractedFull.Count == 2,
                 "self-contained package extraction should keep the flat Tonga.dll layout");
 
             var wrongVersion = manifest with
@@ -553,8 +550,6 @@ internal static partial class Program
             Directory.CreateDirectory(install);
             File.WriteAllText(Path.Combine(install, "TongaPilotLauncher.exe"), "old bootstrap");
             File.WriteAllText(Path.Combine(install, "obsolete-runtime.dll"), "old payload");
-            WriteTextFile(Path.Combine(install, "bots", "Tonga-Bots", "plugin.lua"), "user-updated bot plugin");
-            WriteTextFile(Path.Combine(install, "bots", "custom.txt"), "bot data");
             var plan = BuildLauncherUpdatePlan(install, staging);
             var planPath = Path.Combine(root, "apply-plan.json");
             plan.Save(planPath);
@@ -565,10 +560,8 @@ internal static partial class Program
                   File.ReadAllText(Path.Combine(install, "runtime", "Tonga.dll")) == "new runtime" &&
                   File.Exists(Path.Combine(install, "runtime", "app", "TongaPilotLauncher.pri")) &&
                   !File.Exists(Path.Combine(install, "obsolete-runtime.dll")) &&
-                  File.ReadAllText(Path.Combine(install, "bots", "Tonga-Bots", "plugin.lua")) == "user-updated bot plugin" &&
-                  File.ReadAllText(Path.Combine(install, "bots", "custom.txt")) == "bot data" &&
                   Directory.GetDirectories(root, ".install.TongaPilot-*").Length == 0,
-                "a verified lite update should replace the full payload tree, remove old payload files and preserve bots");
+                 "a verified lite update should replace the full payload tree and remove old payload files");
 
             var rollbackInstall = Path.Combine(root, "rollback-install");
             var rollbackStaging = Path.Combine(root, "rollback-staging");
@@ -576,7 +569,6 @@ internal static partial class Program
             Directory.CreateDirectory(rollbackInstall);
             File.WriteAllText(Path.Combine(rollbackInstall, "TongaPilotLauncher.exe"), "old bootstrap");
             File.WriteAllText(Path.Combine(rollbackInstall, "obsolete-runtime.dll"), "old payload");
-            WriteTextFile(Path.Combine(rollbackInstall, "bots", "Tonga-Bots", "plugin.lua"), "keep this bot state");
             var rollbackPlan = BuildLauncherUpdatePlan(rollbackInstall, rollbackStaging);
             LauncherUpdateApplyOutcome failed;
             using (var locked = new FileStream(
@@ -590,9 +582,8 @@ internal static partial class Program
             Check(!failed.Success &&
                   File.ReadAllText(Path.Combine(rollbackInstall, "TongaPilotLauncher.exe")) == "old bootstrap" &&
                   File.ReadAllText(Path.Combine(rollbackInstall, "obsolete-runtime.dll")) == "old payload" &&
-                  File.ReadAllText(Path.Combine(rollbackInstall, "bots", "Tonga-Bots", "plugin.lua")) == "keep this bot state" &&
                   !Directory.Exists(Path.Combine(rollbackInstall, "runtime")),
-                "a directory-swap failure should leave the old payload and Bot state untouched");
+                 "a directory-swap failure should leave the old payload untouched");
             Check(Directory.GetDirectories(root, ".rollback-install.TongaPilot-*").Length == 0,
                 "a failed directory-swap update should clean candidate and backup directories");
 
@@ -603,7 +594,6 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(fullInstall, "TongaPilotLauncher.exe"), "old full executable");
             File.WriteAllText(Path.Combine(fullInstall, "Tonga.dll"), "old full runtime");
             File.WriteAllText(Path.Combine(fullInstall, "obsolete-full-file.txt"), "old full payload");
-            WriteTextFile(Path.Combine(fullInstall, "bots", "Tonga-Bots", "plugin.lua"), "full bot state");
             File.WriteAllText(Path.Combine(fullStaging, "TongaPilotLauncher.exe"), "new full executable");
             File.WriteAllText(Path.Combine(fullStaging, "Tonga.dll"), "new full runtime");
             var fullPlan = BuildLauncherUpdatePlan(fullInstall, fullStaging, "self-contained");
@@ -611,9 +601,8 @@ internal static partial class Program
             Check(fullOutcome.Success &&
                   File.ReadAllText(Path.Combine(fullInstall, "TongaPilotLauncher.exe")) == "new full executable" &&
                   File.ReadAllText(Path.Combine(fullInstall, "Tonga.dll")) == "new full runtime" &&
-                  !File.Exists(Path.Combine(fullInstall, "obsolete-full-file.txt")) &&
-                  File.ReadAllText(Path.Combine(fullInstall, "bots", "Tonga-Bots", "plugin.lua")) == "full bot state",
-                "a self-contained update should also replace the payload tree and preserve bots");
+                   !File.Exists(Path.Combine(fullInstall, "obsolete-full-file.txt")),
+                 "a self-contained update should also replace the payload tree");
 
             var downloads = Path.Combine(root, "updates", "downloads");
             var cleanupStaging = Path.Combine(root, "updates", "staging");

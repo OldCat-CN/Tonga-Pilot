@@ -302,7 +302,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
                 T("正在启动或连接游戏，请等待当前流程完成后再安装或更新人机插件。"), UserMessageKind.Information).ConfigureAwait(true);
             return;
         }
-        await Bot.InstallAsync(allowChoice: true).ConfigureAwait(true);
+        await Bot.InstallAsync().ConfigureAwait(true);
     }
 
     private void OnRuntimeChanged(object? sender, EventArgs e)

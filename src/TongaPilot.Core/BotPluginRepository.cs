@@ -8,7 +8,7 @@ namespace TongaPilot.Core;
 /// </summary>
 public sealed record BotPluginRepository(string Host, string Path, string Url)
 {
-    public const string DefaultUrl = "https://github.com/MarneBF/Tonga-Bots";
+    public const string DefaultUrl = "https://github.com/mkswel/Tonga-Bots";
     public const string OfficialCnbMirrorUrl = "https://cnb.cool/dm_tomhe/Tonga-Bots";
     public const string Branch = "main";
 

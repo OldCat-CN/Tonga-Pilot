@@ -90,7 +90,8 @@
                                            VerticalAlignment="Center" TextWrapping="Wrap"
                                            ToolTipService.ToolTip="{x:Bind TooltipText, Mode=OneWay}" />
                                 <Slider Grid.Column="1" Minimum="0" Maximum="{x:Bind PercentMaximum}"
-                                        StepFrequency="10" Value="{x:Bind PercentValue, Mode=TwoWay}"
+                                        StepFrequency="10" TickFrequency="10" TickPlacement="Outside"
+                                        Value="{x:Bind PercentValue, Mode=TwoWay}"
                                         VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind RangeText, Mode=OneWay}" />
                                 <NumberBox Grid.Column="2" Minimum="0" Maximum="{x:Bind PercentMaximum}"
                                            SmallChange="1" Value="{x:Bind PercentValue, Mode=TwoWay}"

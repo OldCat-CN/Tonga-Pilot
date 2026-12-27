@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
@@ -39,7 +38,7 @@ public static class BotPluginInstaller
 
     // Older builds ship the same plugin.json version and a working add command,
     // but only accept "remove <id>". Check both ends of the counted operation.
-    internal static bool SupportsCountRemoval(string plugin)
+    public static bool SupportsCountRemoval(string plugin)
     {
         bool HasCode(string name, string fragment)
         {
@@ -52,6 +51,16 @@ public static class BotPluginInstaller
 
         return HasCode("LauncherBridge.lua", "BotManager.RemoveCount(")
             && HasCode("BotManager.lua", "function BotManager.RemoveCount(");
+    }
+
+    public static bool SupportsBehaviorControl(string plugin)
+    {
+        var behavior = Path.Combine(plugin, "Server", "Behavior.lua");
+        var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
+        // Behavior editing and counted Bot removal are independent plugin
+        // capabilities. The behavior page must remain usable with an older
+        // bridge that has the behavior module but lacks RemoveCount.
+        return File.Exists(behavior) && File.Exists(bridge);
     }
 
     public static BotPluginTargetInspection InspectTarget(string instanceDirectory)
@@ -116,95 +125,14 @@ public static class BotPluginInstaller
             pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), identity);
     }
 
-    /// <summary>
-    /// Detects whether an older game installation is byte-for-byte the
-    /// launcher's bundled plugin source. Configuration, data, tests and the
-    /// launcher manifest are ignored; text line endings are normalized.
-    /// </summary>
-    public static bool InstalledSourceMatchesBundle(string instanceDirectory, string bundledPluginDirectory)
-    {
-        var instance = Path.GetFullPath(instanceDirectory);
-        var source = Path.GetFullPath(bundledPluginDirectory);
-        var target = Path.Combine(instance, "plugins", "Tonga-Bots");
-        if (!Directory.Exists(target) || !Directory.Exists(source))
-            return false;
-        try
-        {
-            RejectReparsePoints(target);
-            RejectReparsePoints(source);
-            var installed = ReadComparableSource(target);
-            var bundled = ReadComparableSource(source);
-            if (installed.Count == 0 || installed.Count != bundled.Count)
-                return false;
-            foreach (var pair in bundled)
-            {
-                if (!installed.TryGetValue(pair.Key, out var installedHash) ||
-                    !CryptographicOperations.FixedTimeEquals(installedHash, pair.Value))
-                    return false;
-            }
-            return true;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            return false;
-        }
-    }
-
-    private static Dictionary<string, byte[]> ReadComparableSource(string pluginDirectory)
-    {
-        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
-        long totalBytes = 0;
-        foreach (var path in Directory.EnumerateFiles(pluginDirectory, "*", SearchOption.AllDirectories))
-        {
-            RejectReparsePoints(path);
-            var relative = Path.GetRelativePath(pluginDirectory, path).Replace('\\', '/');
-            if (!IsComparableSource(relative))
-                continue;
-            var length = new FileInfo(path).Length;
-            if (length > 16L * 1024 * 1024 || files.Count >= 2048 ||
-                totalBytes + length > 128L * 1024 * 1024)
-                throw new InvalidDataException("The plugin source is unexpectedly large.");
-            totalBytes += length;
-            files.Add(relative, ComparableHash(relative, File.ReadAllBytes(path)));
-        }
-        return files;
-    }
-
-    private static bool IsComparableSource(string relative) =>
-        relative is "plugin.json" or "README.md" ||
-        relative.StartsWith("Server/", StringComparison.Ordinal) ||
-        relative.StartsWith("Client/", StringComparison.Ordinal) ||
-        (relative.StartsWith("Shared/", StringComparison.Ordinal) &&
-         !string.Equals(relative, "Shared/Config.lua", StringComparison.OrdinalIgnoreCase));
-
-    private static byte[] ComparableHash(string relative, byte[] bytes)
-    {
-        if (relative.EndsWith(".lua", StringComparison.OrdinalIgnoreCase) ||
-            relative.EndsWith(".json", StringComparison.OrdinalIgnoreCase) ||
-            relative.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
-        {
-            try
-            {
-                var text = new UTF8Encoding(false, true).GetString(bytes).TrimStart('\uFEFF');
-                text = text.Replace("\r\n", "\n", StringComparison.Ordinal)
-                    .Replace('\r', '\n');
-                return SHA256.HashData(Encoding.UTF8.GetBytes(text));
-            }
-            catch (DecoderFallbackException)
-            {
-            }
-        }
-        return SHA256.HashData(bytes);
-    }
-
     public static BotPluginInstallResult Install(
-        string bundledPlugin,
+        string sourceDirectory,
         string instanceDirectory,
         BotPluginInstallIdentity? identity = null)
     {
-        var source = Path.GetFullPath(bundledPlugin);
+        var source = Path.GetFullPath(sourceDirectory);
         var instance = Path.GetFullPath(instanceDirectory);
-        if (!Directory.Exists(instance) || !File.Exists(Path.Combine(source, "Server", "LauncherBridge.lua")) ||
+        if (!Directory.Exists(instance) || !File.Exists(Path.Combine(source, "Server", "init.lua")) ||
             !File.Exists(Path.Combine(source, "plugin.json")))
             throw new DirectoryNotFoundException("Bot plugin source or server instance directory is missing.");
         _ = InspectTarget(instance);
@@ -244,8 +172,7 @@ public static class BotPluginInstaller
             Directory.CreateDirectory(Path.Combine(staging, "data"));
             if (identity is not null)
                 WriteInstallIdentity(staging, identity);
-            // Also validate direct installs from the bundle, before moving the old plugin.
-            BotPluginUpdater.ValidateIntegratedPlugin(staging);
+            BotPluginUpdater.ValidatePluginShape(staging);
 
             // Keep the administrator's plugin settings and runtime state across source updates.
             var oldConfig = Path.Combine(target, "Shared", "Config.lua");
@@ -282,7 +209,7 @@ public static class BotPluginInstaller
             newPluginInstalled = true;
             BotBehaviorBridge.AtomicWrite(modlist, text);
             var verification = InspectTarget(instance);
-            if (!verification.BotEnabled || !verification.PluginStructureValid || !verification.SupportsCountRemoval)
+            if (!verification.BotEnabled || !verification.PluginStructureValid)
                 throw new InvalidDataException("The installed Tonga-Bots plugin did not pass its post-install integrity check.");
             return new(target, Directory.Exists(backup) ? backup : null);
         }
@@ -488,7 +415,6 @@ public static class BotPluginInstaller
             metadata["source"] = identity.Source;
         if (!string.IsNullOrWhiteSpace(identity.LauncherVersion))
             metadata["launcherVersion"] = identity.LauncherVersion;
-
         File.WriteAllText(Path.Combine(pluginDirectory, InstallationMetadataFileName),
             JsonSerializer.Serialize(metadata, JsonHelpers.PrettyOptions) + "\n", new UTF8Encoding(false));
     }

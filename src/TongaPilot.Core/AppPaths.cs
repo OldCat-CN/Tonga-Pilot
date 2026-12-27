@@ -59,6 +59,7 @@ public sealed class AppPaths
         LauncherSettingsPath = Path.Combine(LauncherDataDirectory, "settings.json");
         RoomProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "room.json");
         ServerSettingsProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "server-settings.json");
+        BotBehaviorProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "bot-behavior.json");
         LauncherUpdatesDirectory = Path.Combine(LauncherDataDirectory, "updates");
         LauncherUpdateDownloadsDirectory = Path.Combine(LauncherUpdatesDirectory, "downloads");
         LauncherUpdateStagingDirectory = Path.Combine(LauncherUpdatesDirectory, "staging");
@@ -79,6 +80,7 @@ public sealed class AppPaths
     public string LauncherSettingsPath { get; }
     public string RoomProfilePath { get; }
     public string ServerSettingsProfilePath { get; }
+    public string BotBehaviorProfilePath { get; }
     public string LauncherUpdatesDirectory { get; }
     public string LauncherUpdateDownloadsDirectory { get; }
     public string LauncherUpdateStagingDirectory { get; }

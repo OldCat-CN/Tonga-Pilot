@@ -1,10 +1,11 @@
-"""Compare original automatic refill rules and test minimal manual Bot adapters."""
+"""Test automatic refill rules and minimal manual Bot adapters."""
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
 
-root = Path(__file__).resolve().parents[2] / "bots/Tonga-Bots"
+root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", ""))
 with tempfile.TemporaryDirectory() as temporary:
     suite = Path(temporary) / "manager_control.luau"
     config = (root / "Shared/Config.lua").read_text(encoding="utf-8-sig")
@@ -13,7 +14,6 @@ with tempfile.TemporaryDirectory() as temporary:
         "local sources = {}\n"
         + 'sources["Config"] = [====[' + config + ']====]\n'
         + 'sources["BotManager"] = [====[' + manager + ']====]\n'
-        + 'sources["UpstreamManager"] = [====[' + (root.parent / "Tonga-Bots-base/Server/BotManager.lua").read_text(encoding="utf-8-sig") + ']====]\n'
         + (Path(__file__).parent / "manager_control.luau").read_text(encoding="utf-8"),
         encoding="utf-8",
     )

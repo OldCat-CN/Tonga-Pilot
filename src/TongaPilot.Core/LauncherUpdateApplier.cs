@@ -8,14 +8,11 @@ namespace TongaPilot.Core;
 /// <summary>
 /// Applies an already verified staged update after the old launcher process
 /// has exited. The launcher-owned installation tree is replaced as a whole so
-/// files removed by a new release cannot survive an update. The user-managed
-/// bundled Bot tree is copied into the candidate before the directory switch
-/// and is never overwritten by launcher updater files.
+/// files removed by a new release cannot survive an update.
 /// </summary>
 public static class LauncherUpdateApplier
 {
     private const int ParentWaitMilliseconds = 60_000;
-    private const string BotsDirectoryName = "bots";
     private static readonly TimeSpan MoveRetryDelay = TimeSpan.FromMilliseconds(150);
     private const int MoveAttempts = 20;
 
@@ -105,7 +102,6 @@ public static class LauncherUpdateApplier
         try
         {
             CopyPayloadToCandidate(plan, candidate);
-            CopyBotsToCandidate(installRoot, candidate, log);
 
             MoveDirectory(installRoot, backup);
             try
@@ -128,7 +124,7 @@ public static class LauncherUpdateApplier
                 throw;
             }
 
-            log?.Invoke("Replaced the launcher installation directory; preserved the bundled Bot tree.");
+            log?.Invoke("Replaced the launcher installation directory.");
             TryDelete(backup, log, "update backup");
         }
         finally
@@ -150,41 +146,7 @@ public static class LauncherUpdateApplier
                 Directory.CreateDirectory(parent);
             File.Copy(source, target, overwrite: false);
         }
-    }
 
-    private static void CopyBotsToCandidate(string installRoot, string candidate, Action<string>? log)
-    {
-        var botsSource = Path.Combine(installRoot, BotsDirectoryName);
-        if (!Directory.Exists(botsSource))
-        {
-            if (File.Exists(botsSource))
-                throw new InvalidDataException("The existing bots path is not a directory.");
-            log?.Invoke("The existing installation has no bundled Bot directory; continuing without Bot data.");
-            return;
-        }
-
-        CopyDirectoryTree(botsSource, Path.Combine(candidate, BotsDirectoryName));
-        log?.Invoke("Copied the existing Bot tree into the update candidate.");
-    }
-
-    private static void CopyDirectoryTree(string source, string destination)
-    {
-        var sourceAttributes = File.GetAttributes(source);
-        if ((sourceAttributes & FileAttributes.ReparsePoint) != 0)
-            throw new InvalidDataException("The bundled Bot directory contains a reparse point.");
-
-        Directory.CreateDirectory(destination);
-        foreach (var entry in Directory.EnumerateFileSystemEntries(source))
-        {
-            var attributes = File.GetAttributes(entry);
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                throw new InvalidDataException("The bundled Bot tree contains a reparse point.");
-            var target = Path.Combine(destination, Path.GetFileName(entry));
-            if ((attributes & FileAttributes.Directory) != 0)
-                CopyDirectoryTree(entry, target);
-            else
-                File.Copy(entry, target, overwrite: false);
-        }
     }
 
     private static void MoveDirectory(string source, string destination)

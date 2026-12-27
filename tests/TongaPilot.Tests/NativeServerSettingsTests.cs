@@ -11,11 +11,11 @@ internal static partial class Program
     {
         var full = ServerSettingsCatalog.Groups.SelectMany(g => ServerSettingsCatalog.PanelInGroup(g.Group)).ToArray();
         var setup = ServerSettingsCatalog.Groups.SelectMany(g => ServerSettingsCatalog.PanelInGroup(g.Group, true)).ToArray();
-        Check(full.Length == 49 && full.Select(d => d.RawKey).Distinct().Count() == 49,
-            "full editor must expose 49 independent native fields");
+        Check(full.Length == 47 && full.Select(d => d.RawKey).Distinct().Count() == 47,
+            "server settings editor must expose 47 visible native fields");
         Check(setup.Length == 47 && !setup.Any(d => d.Key is
             ServerSettingsCatalog.TicketCountScaleKey or ServerSettingsCatalog.RoundTimeLimitKey),
-            "room editor must share its two numeric quick fields");
+            "both rule panels leave tickets and round time to room settings");
         Check(full.Count(d => d.RuntimeField == "Generic_EnableHandGranades") == 1,
             "grenades must have one control");
         Check(full.Count(d => d.RuntimeField.StartsWith("Vehicle_AllowTransport", StringComparison.Ordinal)) == 2,

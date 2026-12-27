@@ -343,7 +343,7 @@ public sealed class ServerRulesViewModel : ObservableObject
     {
         if (_busy)
             return;
-        var count = ServerSettingsCatalog.Supported.Count - (_compact ? 2 : 0);
+        var count = Math.Max(0, ServerSettingsCatalog.Supported.Count - 2);
         if (!await _context.Dialogs.ConfirmAsync(T("恢复默认"),
                 F("将把 {0} 项恢复为启动器默认值，并保留未知/自定义行。继续？", count),
                 T("恢复默认"), T("取消")).ConfigureAwait(true))
@@ -354,11 +354,8 @@ public sealed class ServerRulesViewModel : ObservableObject
         _draft = ServerSettingsProfile.CreateDefault();
         _draft.ExtraLines.Clear();
         _draft.ExtraLines.AddRange(extra);
-        if (_compact)
-        {
-            _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], ticket);
-            _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], round);
-        }
+        _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey], ticket);
+        _draft.SetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.RoundTimeLimitKey], round);
         RebuildRules();
         OnPropertyChanged(nameof(IsDirty));
         SetDirty(!string.Equals(Signature(_draft), _baselineSignature, StringComparison.Ordinal));

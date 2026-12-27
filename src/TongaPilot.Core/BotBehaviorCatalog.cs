@@ -2,12 +2,15 @@ using System.Globalization;
 
 namespace TongaPilot.Core;
 
+public sealed record BotBehaviorParameterDetail(string Label, string ValueText, string RangeText);
+
 public sealed record BotBehaviorDefinition(string Key, string Title, string Description, string Group,
     string DefaultValue, double Maximum = 100)
 {
     public bool IsSeconds => Key is "RespawnDelay" or "GiveUpSeconds";
     public bool IsOrder => Key == "DefaultOrder";
     public int Step => IsOrder ? 50 : 1;
+    public int TickFrequency => IsOrder ? 50 : IsSeconds ? 5 : 10;
 
     // Both halves have their own scale so existing defaults are always at the midpoint.
     public string FromPosition(int position)
@@ -56,6 +59,232 @@ public sealed record BotBehaviorDefinition(string Key, string Title, string Desc
             return (double.Parse(value, CultureInfo.InvariantCulture) * 100).ToString("0.##", CultureInfo.InvariantCulture) + "%";
         return value;
     }
+
+    public IReadOnlyList<BotBehaviorParameterDetail> GetParameterDetails(string value)
+    {
+        var position = ToPosition(value);
+        var coefficient = (position - 50) / 50d;
+        var coefficientText = FormatSigned(coefficient);
+
+        if (IsSeconds)
+        {
+            var mapping = Key == "RespawnDelay"
+                ? "0→0s · 25→0.5s · 50→1s · 75→15.5s · 100→30s"
+                : "0→0s · 25→7.5s · 50→15s · 75→67.5s · 100→120s";
+            return new[]
+            {
+                new BotBehaviorParameterDetail("底层值", value + " s", "滑块映射 " + mapping),
+                Key == "RespawnDelay"
+                    ? new BotBehaviorParameterDetail("重生许可条件", "bot.deadTime >= Behavior.For(team).respawn", "还受部署队列、出生点和载具流程限制")
+                    : new BotBehaviorParameterDetail("放弃救援规则", "倒地后等待底层值", "救援者最多额外 25s · 空降守方 25s · 最终决战不主动放弃"),
+                Key == "RespawnDelay"
+                    ? new BotBehaviorParameterDetail("初始计时", "首次加入和换图沿用 respawn", "只满足最早尝试时间，不保证立即部署")
+                    : new BotBehaviorParameterDetail("输入范围", "支持非负精确秒数", "滑块右端是界面范围，底层解析没有固定上限")
+            };
+        }
+
+        if (IsOrder)
+        {
+            return new[]
+            {
+                new BotBehaviorParameterDetail("底层命令", value, "0→stop · 50→objective · 100→roam"),
+                new BotBehaviorParameterDetail("导航切换", "profile.order 改变时重置 Navigator", "清空游走目标并重新导航"),
+                new BotBehaviorParameterDetail("高优先级任务", "goto 命令保持不变", "战斗、救援、驾驶和紧急任务仍可移动")
+            };
+        }
+
+        var p = coefficientText;
+        var internalAlias = Key switch
+        {
+            "AttackPressure" => "attack",
+            "BattleAttraction" => "battle",
+            "EngagementDistance" => "range",
+            "FlankingAbility" => "flank",
+            "DefenseCommitment" => "defense",
+            "ObjectiveDiscipline" => "focus",
+            "SquadCohesion" => "squad",
+            "Awareness" => "awareness",
+            "ReactionSpeed" => "reaction",
+            "Marksmanship" => "aim",
+            "CoverDiscipline" => "cover",
+            "ReviveWillingness" => "revive",
+            "ResupplyWillingness" => "supply",
+            "EngineeringWillingness" => "engineer",
+            "AntiVehicleWillingness" => "antitank",
+            "VehicleUtilization" => "vehicle",
+            _ => Key
+        };
+
+        var details = new List<BotBehaviorParameterDetail>();
+        if (Key != "SquadSpawnChance")
+        {
+            details.Add(new BotBehaviorParameterDetail("内部系数", "p." + internalAlias + " = " + p,
+                "0→-1.00 · 50→0 · 100→+1.00"));
+        }
+
+        switch (Key)
+        {
+            case "AttackPressure":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("pushScale 公式", "1 - .40·attack - .25·focus + .25·range", "clamp 0.35–1.75"),
+                    new BotBehaviorParameterDetail("guardDelta 公式", ".19·(defense - attack)", "守旗兵力预算与防守角色共同使用"),
+                    new BotBehaviorParameterDetail("推进距离门槛", "攻旗 30.8 / 22 / 13.2m", "0 / 50 / 100 · 突袭 56 / 40 / 24m")
+                });
+                break;
+            case "BattleAttraction":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("distraction 公式", "clamp(1 + .55·battle - .65·focus, .15, 2)", "争夺旗点评分和枪声追踪共用"),
+                    new BotBehaviorParameterDetail("枪声响应距离", "普通 19.5 / 30 / 40.5m", "0 / 50 / 100 · 目标方向 32.5 / 50 / 67.5m"),
+                    new BotBehaviorParameterDetail("追踪记忆倍率", "有任务 .45 / 1 / 1.55×", "0 / 50 / 100 · 无任务 .6 / 1 / 1.4×")
+                });
+                break;
+            case "EngagementDistance":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("rangeScale 公式", "1 + .55·range", "0.45 / 1.00 / 1.55×"),
+                    new BotBehaviorParameterDetail("普通步兵选敌", "45 / 100 / 155m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("攻击者选敌", "97.5 / 150 / 202.5m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("节弹距离", "18 / 40 / 62m", "副武器超距 15.75 / 35 / 54.25m")
+                });
+                break;
+            case "FlankingAbility":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("flankScale 公式", "1 - .25·flank", "0.75 / 1.00 / 1.25×"),
+                    new BotBehaviorParameterDetail("常规绕侧距离", "85 / 68 / 51m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("绕侧尝试概率", "0% / 原始 / 100%", "仍需可用路径、距离和导航检查"),
+                    new BotBehaviorParameterDetail("横向绕行偏移", "65% / 100% / 135%", "0 / 50 / 100")
+                });
+                break;
+            case "DefenseCommitment":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("guardDelta 公式", ".19·(defense - attack)", "守旗预算与攻击积极性相互影响"),
+                    new BotBehaviorParameterDetail("防守角色概率", "1% / 20% / 39%", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("守旗分配距离", "90 / 150 / 210m", "单一前线 132 / 220 / 308m"),
+                    new BotBehaviorParameterDetail("受威胁增援", "2 / 4 / 6 人", "搜索距离 90 / 150 / 210m")
+                });
+                break;
+            case "ObjectiveDiscipline":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("任务有效时间", "18 / 45 / 72s", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("有任务追敌倍率", "1.65 / 1 / .35×", "越高越坚持当前目标"),
+                    new BotBehaviorParameterDetail("攻旗推进门槛", "27.5 / 22 / 16.5m", "突袭 50 / 40 / 30m"),
+                    new BotBehaviorParameterDetail("反载具搜索倍率", "1.15 / 1 / .85×", "与反载具意愿共同作用")
+                });
+                break;
+            case "SquadCohesion":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("真人队长关联范围", "27.5 / 50 / 72.5m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("跟随站位半径", "1.35 / 1 / .65×", "越高越靠近队长"),
+                    new BotBehaviorParameterDetail("同小队 Bot 救援", "30 / 40 / 50m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("同小队真人救援", "60 / 80 / 100m", "真人补给优先权 .4 / 1 / 1.6×")
+                });
+                break;
+            case "Awareness":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("viewCos 公式", "cos(rad(60 + 30·awareness))", "水平总视角 60° / 120° / 180°"),
+                    new BotBehaviorParameterDetail("近距离全向感知", "4 / 8 / 12m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("发现时间倍率", "1.5 / 1 / .5×", "need=(.1 + distance·.008)·(1-.5·awareness)"),
+                    new BotBehaviorParameterDetail("枪声响应距离", "18 / 30 / 42m", "目标方向 30 / 50 / 70m")
+                });
+                break;
+            case "ReactionSpeed":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("reactionScale 公式", "1 - .55·reaction", "1.55 / 1.00 / .45×"),
+                    new BotBehaviorParameterDetail("8m 反应等待", ".31–.543 / .2–.35 / .09–.158s", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("开镜准备", ".3875 / .25 / .1125s", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("稳定射击等待", ".155 / .1 / .045s", "近距离基础值")
+                });
+                break;
+            case "Marksmanship":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("errorScale 公式", "1 - .70·aim", "1.70 / 1.00 / .30×"),
+                    new BotBehaviorParameterDetail("基础瞄准误差", ".0255 / .015 / .0045rad", "约 1.461° / .859° / .258°"),
+                    new BotBehaviorParameterDetail("每发附加误差", "1.7 / 1 / .3×", "持续瞄准和每发误差共同缩放"),
+                    new BotBehaviorParameterDetail("连发误差增长", ".21 / .14 / .07", "0 / 50 / 100 · 不改武器自身散布")
+                });
+                break;
+            case "CoverDiscipline":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("受伤找掩体阈值", "35% / 60% / 85%", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("受压制触发阈值", ".75 / .5 / .25", "越高越容易触发找掩体"),
+                    new BotBehaviorParameterDetail("掩体搜索冷却", "5.5 / 4 / 2.5s", "未找到掩体 8 / 6.5 / 5s"),
+                    new BotBehaviorParameterDetail("烟雾压制阈值", ".92 / .70 / .48", "仍保留敌人距离和导航条件")
+                });
+                break;
+            case "ReviveWillingness":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("医疗兵救援 Bot", "30 / 60 / 90m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("医疗兵救援真人", "21 / 60 / 99m", "真人目标调节幅度更大"),
+                    new BotBehaviorParameterDetail("同小队 Bot 救援", "20 / 40 / 60m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("同小队真人救援", "28 / 80 / 132m", "交火中仍尝试 6 / 20 / 34m")
+                });
+                break;
+            case "ResupplyWillingness":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("supplyRange 公式", "80·(1 + .50·supply)", "40 / 80 / 120m"),
+                    new BotBehaviorParameterDetail("supplyInterval 公式", "1 - .40·supply", "1.4 / 1 / .6×"),
+                    new BotBehaviorParameterDetail("低弹药判定", "10% / 25% / 40%", "补给意愿越高越早进入节弹逻辑"),
+                    new BotBehaviorParameterDetail("自用医疗包阈值", "30% / 50% / 70%", "冷却 35 / 25 / 15s")
+                });
+                break;
+            case "EngineeringWillingness":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("修理血量阈值", "60% / 90% / 97%", "非对称计算，正向增幅更小"),
+                    new BotBehaviorParameterDetail("受损载具搜索", "12 / 30 / 48m", "0 / 50 / 100"),
+                    new BotBehaviorParameterDetail("建造任务名额", "补给站 -2 / 0 / +2", "固定武器 -1 / 0 / +1 · 普通工事 -3 / 0 / +3"),
+                    new BotBehaviorParameterDetail("建造分配距离", ".5 / 1 / 1.5×", "前哨任务名额 -2 / 0 / +2")
+                });
+                break;
+            case "AntiVehicleWillingness":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("huntScale 公式", "clamp(1 + .55·antitank - .15·focus, .3, 1.6)", "追击和反装甲搜索共同使用"),
+                    new BotBehaviorParameterDetail("标记载具追击", "54 / 120 / 186m", "未标记搜索 33.75 / 75 / 116.25m"),
+                    new BotBehaviorParameterDetail("火箭攻击冷却", "8.1 / 6 / 3.9s", "布雷成功 28 / 20 / 12s"),
+                    new BotBehaviorParameterDetail("突击兵目标占比", "32% / 50% / 68%", "医疗 28 / 22 / 16% · 支援 27 / 20 / 13%")
+                });
+                break;
+            case "VehicleUtilization":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("vehicleChance 公式", ".35 + (.60 if vehicle>0 else .35)·vehicle", "0% / 35% / 95%"),
+                    new BotBehaviorParameterDetail("vehicleReach 公式", "1 + .5·vehicle", ".5 / 1 / 1.5×"),
+                    new BotBehaviorParameterDetail("载具搜索距离", "20 / 40 / 60m", "搭乘距离 12.5 / 25 / 37.5m"),
+                    new BotBehaviorParameterDetail("总部坦克上限", "0 / 3 / 5 辆", "固定和防空武器搜索 .5 / 1 / 1.5×")
+                });
+                break;
+            case "SquadSpawnChance":
+                details.AddRange(new[]
+                {
+                    new BotBehaviorParameterDetail("底层概率", (double.Parse(value, CultureInfo.InvariantCulture) * 100d).ToString("0.##", CultureInfo.InvariantCulture) + "%", "0→0% · 50→50% · 100→100%"),
+                    new BotBehaviorParameterDetail("effectiveSquadChance 公式", "base + (max(base, .85) - base)·pressure", "前线压力会把常规尝试概率推向至少 85%"),
+                    new BotBehaviorParameterDetail("部署范围", "小队成员、信标和部分载具乘员位置", "紧急防守、登陆和失败保底逻辑仍可能单独执行")
+                });
+                break;
+        }
+
+        return details;
+    }
+
+    private static string FormatSigned(double value) => value switch
+    {
+        > 0 => "+" + value.ToString("0.00", CultureInfo.InvariantCulture),
+        < 0 => value.ToString("0.00", CultureInfo.InvariantCulture),
+        _ => "0.00"
+    };
 }
 
 public static class BotBehaviorCatalog

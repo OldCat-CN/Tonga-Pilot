@@ -172,7 +172,7 @@
 | `-EnglishNotesPath` | 可选的单独英文说明文件，覆盖说明文件中的英文段 |
 | `-OutputDirectory` | 输出目录，默认为 `dist\release`；必须位于仓库 `dist\` 内，且不得与发布目录重叠 |
 
-`docs\releases\v<version>.md` 即该版本已发布的 GitHub Release 正文，也是发布脚本的默认说明来源：简体中文在前，`<!-- English -->` 标记后为英文。脚本按标记拆出中英文写入更新清单的 `notesI18n`（当前同时写入兼容字段 `notes`），并在任一段缺少标题时补上 `# Tonga-Pilot <version>`。脚本不生成单独的 Release 正文文件，也不从 `docs\releases\版本更新说明.md` 的汇总章节截取正文。
+`docs\releases\v<version>.md` 即该版本已发布的 GitHub Release 正文，也是发布脚本的默认说明来源：简体中文在前，`<!-- English -->` 标记后为英文。脚本按标记拆出中英文写入更新清单的 `notesI18n`，并在任一段缺少标题时补上 `# Tonga-Pilot <version>`。清单固定发布 `schemaVersion` 2，只写 `notesI18n`，不写旧字段 `notes`；写出后会自检版本、字段集合和两种语言的字符串条目。脚本不生成单独的 Release 正文文件，也不从 `docs\releases\版本更新说明.md` 的汇总章节截取正文。
 
 ```powershell
 .\scripts\package-release.ps1

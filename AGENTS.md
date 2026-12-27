@@ -85,7 +85,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准）：每个 release 保留独立的 `docs/releases/v<version>.md`，正文为完整、可直接作为该版本 GitHub Release 说明的中英文 Markdown；`docs/releases/版本更新说明.md` 同时保留顶部索引（链接到各独立说明文件）和下方按版本倒序的完整汇总章节。独立文件与汇总章节必须保持一致。未发布的开发版本不得在 `docs/releases/` 下创建 `v<version>.md` 或写入版本更新说明；开发过程与验证记录统一写入 `docs/development/开发版本更新说明.md`。
 - 单个 `docs/releases/v<version>.md` 即该版本的 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠，标题只在顶部写一次。发布时直接通过 `scripts/package-release.ps1 -NotesPath docs/releases/v<version>.md` 传入，或省略 `-NotesPath` 让脚本默认读取当前版本的独立说明文件；脚本直接从该文件按标记拆出中英文写入清单的 `notesI18n`，并为缺少标题的语言段自动补上 `# Tonga-Pilot <version>`，不从汇总文件中截取，也不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
 - 玩家向发布说明（各版本独立文件及汇总章节）必须面向用户、简洁易读：只写玩家能感知的功能、行为变化、修复和使用注意事项，不写实现方式、内部字段/函数/协议/状态机、代码或测试细节；开发验证、补丁原理和排障记录留在 `docs/development/` 或设计文档中。
-- 更新清单当前发布 `schemaVersion` 1：保留待删除的兼容字段 `notes`（简体中文），同时写入 `notesI18n`。1.5.0 起把 `schemaVersion` 升到 2，删除 `notes`，只保留 `notesI18n`；当前启动器同时接受 schema 1 和 2。
+- 更新清单当前发布 `schemaVersion` 2：只写入 `notesI18n`，不写旧字段 `notes`。当前启动器仍同时接受 schema 1 和 2，以兼容旧清单与缓存；v1.1.7 及更早的旧启动器不识别 schema 2，需要手动更新。
 
 ## 提交、推送与 PR
 

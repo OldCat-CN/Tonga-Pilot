@@ -578,7 +578,11 @@ public sealed partial class MainWindow : Window
                 !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRuleCategoryTab", out var ruleTabStyle) ||
                 ruleTabStyle is not Style ||
                 !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTextPrimaryBrush", out var navigationBrush) ||
-                navigationBrush is not Brush)
+                navigationBrush is not Brush ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaReleaseNotesRuleBrush", out var notesRuleBrush) ||
+                notesRuleBrush is not SolidColorBrush ||
+                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaReleaseNotesCodeBackgroundBrush", out var notesCodeBackground) ||
+                notesCodeBackground is not SolidColorBrush)
                 throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
             if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
                 StatusFooter.Margin.Bottom < 6 ||
@@ -637,6 +641,38 @@ public sealed partial class MainWindow : Window
                 };
                 if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
+                if (id == PageIds.Start)
+                {
+                    if (view.FindName("UpdateNotesView") is not Controls.ReleaseNotesView updateNotesView ||
+                        string.IsNullOrEmpty(updateNotesView.PlaceholderText))
+                        throw new InvalidOperationException("The start page is missing its structured release-notes view.");
+
+                    var notesSample = ReleaseNotesMarkdown.Parse(
+                        "# Tonga-Pilot 1.4.0\n\n## 本次更新\n\n- 支持 **Markdown** 与 `runtime\\` 的显示。\n- 第二项",
+                        "1.4.0");
+                    var notesProbe = new Controls.ReleaseNotesView
+                    {
+                        Document = notesSample,
+                        PlaceholderText = updateNotesView.PlaceholderText,
+                        Opacity = 0,
+                        IsHitTestVisible = false
+                    };
+                    PageHost.Children.Add(notesProbe);
+                    try
+                    {
+                        await Task.Delay(80);
+                        if (notesProbe.RenderedBlockCount != 3 ||
+                            notesProbe.RenderedSectionCount != 1 ||
+                            notesProbe.RenderedCodeSpanCount != 1 ||
+                            notesProbe.ActualHeight <= 0)
+                            throw new InvalidOperationException(
+                                "The release-notes markdown probe did not render its heading, list item and inline code.");
+                    }
+                    finally
+                    {
+                        PageHost.Children.Remove(notesProbe);
+                    }
+                }
             }
             LanguageCombo.IsDropDownOpen = true;
             await Task.Delay(160);

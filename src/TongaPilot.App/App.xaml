@@ -52,6 +52,13 @@
             <SolidColorBrush x:Key="TongaSelectionBackBrush" Color="#0B4151" />
             <SolidColorBrush x:Key="TongaSeparatorBrush" Color="#366E82" />
             <SolidColorBrush x:Key="TongaMutedFillBrush" Color="#1800E0F4" />
+            <SolidColorBrush x:Key="TongaReleaseNotesTextBrush" Color="#D9EDF4" />
+            <SolidColorBrush x:Key="TongaReleaseNotesRuleBrush" Color="#3800E0F4" />
+            <SolidColorBrush x:Key="TongaReleaseNotesBulletBrush" Color="#47D9EA" />
+            <SolidColorBrush x:Key="TongaReleaseNotesBulletFillBrush" Color="#2400E0F4" />
+            <SolidColorBrush x:Key="TongaReleaseNotesCodeForegroundBrush" Color="#8EE8F6" />
+            <SolidColorBrush x:Key="TongaReleaseNotesCodeBackgroundBrush" Color="#1300E0F4" />
+            <SolidColorBrush x:Key="TongaReleaseNotesCodeBorderBrush" Color="#3300E0F4" />
             <!-- Dual-theater main menu: online stays in the HUD cyan family; LAN uses
                  a restrained mint accent. Primary action faces are bright, so their
                  text flips to dark ink to keep contrast well above the HUD norm. -->

@@ -98,6 +98,7 @@ internal static partial class Program
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
         await RunAsync("launcher update manifest validation", LauncherUpdateManifestValidation);
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
+        await RunAsync("release notes markdown subset", ReleaseNotesMarkdownSubset);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
         await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);

@@ -380,16 +380,26 @@ internal static partial class Program
                 "the language-switch test needs a cached manifest");
 
             using var update = new LauncherUpdateService(app.Context);
-            Check(update.NotesText == "中文说明" && update.FallbackNotice.Length == 0,
+            Check(update.NotesDocument.PlainText == "中文说明" && update.HasNotes &&
+                  update.FallbackNotice.Length == 0,
                 "cached release notes should start in the current Chinese UI language");
 
             app.Context.SetLanguage(LauncherLocalization.English);
-            Check(update.NotesText == "English notes" && update.FallbackNotice.Length == 0,
+            Check(update.NotesDocument.PlainText == "English notes" && update.FallbackNotice.Length == 0,
                 "switching to English should re-select cached localized notes without refetching");
 
             app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
-            Check(update.NotesText == "中文说明",
+            Check(update.NotesDocument.PlainText == "中文说明",
                 "switching back to Chinese should restore the cached Chinese notes");
+
+            await update.OpenNotesLinkAsync("javascript:alert(1)");
+            await update.OpenNotesLinkAsync("/relative/path");
+            Check(app.Dialogs.OpenedUrls.Count == 0,
+                "release-note links must reject non-HTTP and relative destinations");
+            await update.OpenNotesLinkAsync("https://example.com/release-notes?a=1");
+            Check(app.Dialogs.OpenedUrls.Count == 1 &&
+                  app.Dialogs.OpenedUrls[0] == "https://example.com/release-notes?a=1",
+                "a validated release-note link should open through the dialog service");
         }
         finally
         {

@@ -47,6 +47,7 @@
   "启动器更新失败，已保留或恢复原版本。请查看日志后重试。": "The launcher update failed. The previous version was kept or restored. Check the log and try again.",
   "启动器已更新到 {0}。": "Launcher updated to {0}.",
   "无法打开更新发布页，请检查默认浏览器设置。": "Could not open the release page. Check your default browser.",
+  "无法打开更新说明中的链接，请检查默认浏览器设置。": "Could not open a link in the release notes. Check your default browser.",
   "更新已处理，但无法自动重新启动启动器。请手动运行 TongaPilotLauncher.exe。": "The update was processed, but the launcher could not restart automatically. Start TongaPilotLauncher.exe manually.",
   "更新仓库": "Update repository",
   "更新检查": "Update checks",

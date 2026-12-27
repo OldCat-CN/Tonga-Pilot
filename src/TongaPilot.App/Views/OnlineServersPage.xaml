@@ -146,7 +146,9 @@
                                 <TextBlock Text="{x:Bind PlayersSecondary}" Style="{StaticResource TongaCaption}" TextTrimming="CharacterEllipsis" />
                             </StackPanel>
                             <TextBlock Grid.Column="4" Text="{x:Bind LatencyText, Mode=OneWay}" VerticalAlignment="Center" />
-                            <TextBlock Grid.Column="5" Text="{x:Bind NatText}" VerticalAlignment="Center" />
+                            <controls:NatSignalIndicator Grid.Column="5" NatType="{x:Bind NatType}"
+                                                         AutomationProperties.Name="{x:Bind NatAccessibleText}"
+                                                         HorizontalAlignment="Left" VerticalAlignment="Center" />
                         </Grid>
                     </DataTemplate>
                 </ListView.ItemTemplate>

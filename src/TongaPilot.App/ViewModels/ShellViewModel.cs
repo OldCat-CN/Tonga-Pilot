@@ -29,6 +29,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     private bool _handlingLoss;
     private bool _disposed;
     private bool _navigating;
+    private bool _returningToStart;
 
     internal ShellViewModel(LauncherContext context, AppLaunchState launch)
     {
@@ -401,17 +402,24 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     public async Task ReturnToStartAsync()
     {
-        if (_featureUnlocked && IsHostingOnline)
+        if (_returningToStart)
+            return;
+        _returningToStart = true;
+        try
         {
-            if (!await _context.Dialogs.ConfirmAsync(T("返回启动页"),
-                    T("返回启动页将关闭当前房间并结束房主控制。BFV 不会被关闭。继续？"),
-                    T("返回启动页"), T("取消")).ConfigureAwait(true))
+            if (_featureUnlocked &&
+                !await ReturnToStartFlow.ConfirmAndCloseTrackedGameAsync(
+                    _context.Dialogs, _context.Runtime.ShutdownTrackedGameAsync).ConfigureAwait(true))
                 return;
+            await _context.Runtime.ReturnToStartAsync().ConfigureAwait(true);
+            _featureUnlocked = false;
+            await ForceNavigateAsync(PageIds.Start).ConfigureAwait(true);
+            RaiseNavigationState();
         }
-        await _context.Runtime.ReturnToStartAsync().ConfigureAwait(true);
-        _featureUnlocked = false;
-        await ForceNavigateAsync(PageIds.Start).ConfigureAwait(true);
-        RaiseNavigationState();
+        finally
+        {
+            _returningToStart = false;
+        }
     }
 
     public async Task CloseHostedRoomAsync()

@@ -1,8 +1,10 @@
+using Microsoft.UI.Xaml.Media;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot.ViewModels;
 
@@ -23,6 +25,10 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     private object?[] _statusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
     private string? _lastLoggedError;
+    private RoomRuleColumns _ruleColumns = RoomRuleColumns.Empty;
+    private ServerSettingsProfile? _broadcastRules;
+    private ImageSource? _mapThumbnail;
+    private string _thumbnailMap = string.Empty;
 
     public LanRoomDetailViewModel(LauncherContext context)
         : base(context, PageIds.LanRoomDetail, "局域网房间详情")
@@ -51,7 +57,11 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     public string ParametersSource => T("来自局域网广播");
     public string BroadcastTitle => T("广播信息");
     public string BroadcastSource => T("来自房主的 LL1 广播");
-    public string SourceFooter => "LL1 V2";
+    public string RulesHeader => T("服务器规则");
+    public string RulesSource => T("来自房主的局域网规则广播；—— 表示未广播");
+    public IReadOnlyList<RoomRuleGroup> LeftRuleGroups => _ruleColumns.Left;
+    public IReadOnlyList<RoomRuleGroup> RightRuleGroups => _ruleColumns.Right;
+    public string SourceFooter => "LL1 V3";
     public string MapLabel => T("地图");
     public string ModeLabel => T("游戏模式");
     public string PlayersLabel => T("玩家");
@@ -68,6 +78,28 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     public string CopyShareCodeLabel => T("复制查房码");
     public string JoinLabel => T("加入房间");
     public string ExitLabel => T("退出房间");
+    public string CapacityBadgeText => _room is null ? string.Empty :
+        !_room.Presence.PlayersKnown ? T("人数未知") :
+        _room.Presence.IsFull ? T("已满") : T("可加入");
+    public string FlagsBadgeText => _room is null ? string.Empty :
+        _room.Presence.PasswordRequired ? T("有密码") : T("无密码");
+    public ImageSource? MapThumbnail
+    {
+        get => _mapThumbnail;
+        private set
+        {
+            if (ReferenceEquals(_mapThumbnail, value))
+                return;
+            _mapThumbnail = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasMapThumbnail));
+        }
+    }
+    public bool HasMapThumbnail => _mapThumbnail is not null;
+    public string MapPreviewName => _room is null || string.IsNullOrWhiteSpace(_room.Presence.Level)
+        ? "—"
+        : MapCatalog.DisplayName(_room.Presence.Level);
+    public string MapPreviewCode => _room is null ? string.Empty : MapCatalog.LastSegment(_room.Presence.Level);
     public string MapText
     {
         get
@@ -106,7 +138,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         F("首次发现 {0:HH:mm:ss}", _snapshot.Discovered.FirstSeenUtc.ToLocalTime());
     public string FirstLatencyText => _snapshot is null ? "—" :
         ServerLatencyPresentation.Format(_snapshot.Discovered.LatencyMs).Text;
-    public string BroadcastNote => T("局域网房间只通过 LL1 广播部分信息，未公开完整服务器规则、玩家名单和地区等数据。");
+    public string BroadcastNote => T("局域网广播提供房间参数与启动器规则快照；玩家名单和地区不通过 LL1 提供。");
     public string ActionTitle => IsJoinedCurrent ? T("当前对局") : T("加入前确认");
     public string ActionHint
     {
@@ -173,6 +205,8 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
             _snapshot = null;
             _room = null;
             _adapter = null;
+            RefreshBroadcastRules();
+            _ = UpdateMapThumbnailAsync(null);
             RaiseAllPropertiesChanged();
             RaiseCommandStates();
             return;
@@ -181,6 +215,8 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         _room = snapshot.Discovered.Room;
         _adapter = snapshot.Adapter;
         _unavailable = false;
+        RefreshBroadcastRules();
+        _ = UpdateMapThumbnailAsync(_room.Presence.Level);
         StartRefresh();
         RaiseAllPropertiesChanged();
         RaiseCommandStates();
@@ -263,6 +299,8 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
                 _room = found.Room;
                 _unavailable = false;
                 _resolved = true;
+                RefreshBroadcastRules();
+                _ = UpdateMapThumbnailAsync(_room.Presence.Level);
                 Context.LanJoinedRoom.RefreshRoomInfo(found.Room);
                 SetStatus(string.Empty);
                 RaiseAllPropertiesChanged();
@@ -283,6 +321,42 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         }
         if (!_resolved && (DateTime.UtcNow - _startedUtc).TotalSeconds >= 5)
             MarkUnavailable();
+    }
+
+    private void RefreshBroadcastRules()
+    {
+        _broadcastRules = LanRoomRuleCodec.TryDecode(_room?.Presence.RulesToken, out var rules)
+            ? rules
+            : null;
+        _ruleColumns = RoomRulePresentation.ForProfile(_broadcastRules);
+        OnPropertyChanged(nameof(LeftRuleGroups));
+        OnPropertyChanged(nameof(RightRuleGroups));
+    }
+
+    private async Task UpdateMapThumbnailAsync(string? mapName)
+    {
+        var path = mapName ?? string.Empty;
+        if (string.Equals(_thumbnailMap, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        _thumbnailMap = path;
+        MapThumbnail = null;
+        if (string.IsNullOrWhiteSpace(path))
+            return;
+
+        ImageSource? image = null;
+        try
+        {
+            image = await MapImageCache.GetAsync(path, 320).ConfigureAwait(true);
+        }
+        catch
+        {
+        }
+
+        if (!string.Equals(_thumbnailMap, path, StringComparison.OrdinalIgnoreCase))
+            return;
+        if (image is null)
+            _thumbnailMap = string.Empty;
+        MapThumbnail = image;
     }
 
     private void MarkUnavailable()
@@ -414,6 +488,11 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     {
         Context.Log.Error("LAN detail command failed: " + ex.Message);
         _ = Context.Dialogs.ShowMessageAsync("Tonga-Pilot", T("操作失败，请稍后重试。"), UserMessageKind.Error);
+    }
+
+    protected override void RefreshLocalization()
+    {
+        RefreshBroadcastRules();
     }
 
     public override void Dispose()

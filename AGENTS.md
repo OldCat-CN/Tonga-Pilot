@@ -22,7 +22,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Startup/` | 原生 Win32 lite 引导器：启动前检查可用 .NET、显示系统任务对话框，启动 `runtime\app\TongaPilotLauncher.exe` 并透传参数；普通启动交接后退出，`--ui-smoke-test` 与 `--apply-update` 等待子进程并回传退出码；仅由 lite 发布构建 |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（81 项 Core + 11 项应用层回归，共 92 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（82 项 Core + 12 项应用层回归，共 94 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为历史过程与验证记录 |
@@ -48,7 +48,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 启动器只是外壳，不能绕过启动流程、功能页门禁或本地 RCON 认证；不要在提交代码中保留绕过门禁的调试入口。
 - 功能页只有在“启动游戏”完成流程且本地控制连接认证成功后才可解锁；断开、返回启动页或退出时重新锁定并清理会话。
 - EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。
-- 不自动关闭 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
+- 不自动关闭 BFV；返回启动页与退出启动器一样，必须先经用户明确确认，才可关闭本次启动器跟踪的 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
 - 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态，也不迁移 TONGA 运行时数据；启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序和随附运行时，不修改用户数据、游戏目录、`%APPDATA%\TONGA` 或人机插件目录；禁止自动提权或单独下载运行时。
 - 不注册 `tonga://` 协议处理程序；它只作为房间链接解析。
 - 真实 BFV、EAAC、RCON 或双机局域网验证只能在用户明确要求后使用其本机环境进行；常规自动化必须保持离线、可重复。细节与不变量见 `docs/TONGA运行时接口与行为约束.md`、`docs/局域网运行时模式.md` 等文档。
@@ -65,12 +65,13 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 .\scripts\verify.ps1
 ```
 
-- 完整验证与发布入口是 `scripts/verify.ps1`，覆盖构建、离线测试、UI 冒烟、发布和产物校验。
+- 完整验证与发布入口是 `scripts/verify.ps1`，覆盖构建、离线测试、UI 冒烟、发布和产物校验；它会在一个构建输出上运行全量细节回归，仅用于发布前或项目负责人明确要求完整验证时，日常修复不默认运行。
 - 发布 lite 需要 Visual Studio 2022 的 MSVC x64 生成工具；普通 .NET 构建和 full 发布不要求，CI 的 `windows-latest` 已提供。
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
-- `--ui-smoke-test` 在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、HUD 外壳与背景资源、启动/设置/帮助页面、语言切换、页面状态保持、全部功能页视图的 XAML 构造（不导航、不解锁）与正常关闭；不得在正式程序中加入解锁或假装连接的测试参数。
+- `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 13 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素和游戏模式占位等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。
+- **UI 冒烟只跑与修改对应的分组，不默认跑全量**：日常修改/修复在 `core` 上按改动范围追加 `--ui-smoke-detail=<组>`，或运行 `.\scripts\ui-smoke-test.ps1 -Configuration Release -NoBuild -Detail <组>`（已有构建时；需要时先去构建），不要为了省事或“已修好”就跑 `--ui-smoke-profile=full`。分组对应：`HudComboBox`/语言下拉/状态栏语言选择 → `popup`；`App.xaml`/共享控件/窗口外壳/底栏/标题栏/页面边距/在线列表视觉控件 → `styles`；设置页操作区 → `settings-layout`；`ReleaseNotesView`/启动页更新日志 → `release-notes`；`MainMenuPage.xaml`/双战区 → `main-menu`；`LanHostViewModel`/模式目录/游戏模式占位 → `lan-mode`；只改其他页面或 ViewModel 且不涉及细节组时只跑默认 `core`。一次改动跨多个组时用逗号只列出涉及的组；只有发布前或项目负责人明确要求完整验证时才运行 `full` 或 `scripts\verify.ps1`。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
 
@@ -84,7 +85,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - `docs/releases/` 只记录已发布的 release 版本（以正式发布 tag 为准）：每个 release 保留独立的 `docs/releases/v<version>.md`，正文为完整、可直接作为该版本 GitHub Release 说明的中英文 Markdown；`docs/releases/版本更新说明.md` 同时保留顶部索引（链接到各独立说明文件）和下方按版本倒序的完整汇总章节。独立文件与汇总章节必须保持一致。未发布的开发版本不得在 `docs/releases/` 下创建 `v<version>.md` 或写入版本更新说明；开发过程与验证记录统一写入 `docs/development/开发版本更新说明.md`。
 - 单个 `docs/releases/v<version>.md` 即该版本的 GitHub Release 正文：简体中文在前，英文在后，中间用不渲染的 `<!-- English -->` 标记行分隔，上下排列不折叠，标题只在顶部写一次。发布时直接通过 `scripts/package-release.ps1 -NotesPath docs/releases/v<version>.md` 传入，或省略 `-NotesPath` 让脚本默认读取当前版本的独立说明文件；脚本直接从该文件按标记拆出中英文写入清单的 `notesI18n`，并为缺少标题的语言段自动补上 `# Tonga-Pilot <version>`，不从汇总文件中截取，也不再生成单独的 Release 正文文件；需要单独英文文件时仍可传 `-EnglishNotesPath` 覆盖。
 - 玩家向发布说明（各版本独立文件及汇总章节）必须面向用户、简洁易读：只写玩家能感知的功能、行为变化、修复和使用注意事项，不写实现方式、内部字段/函数/协议/状态机、代码或测试细节；开发验证、补丁原理和排障记录留在 `docs/development/` 或设计文档中。
-- 更新清单当前发布 `schemaVersion` 1：保留待删除的兼容字段 `notes`（简体中文），同时写入 `notesI18n`。1.5.0 起把 `schemaVersion` 升到 2，删除 `notes`，只保留 `notesI18n`；当前启动器同时接受 schema 1 和 2。
+- 更新清单当前发布 `schemaVersion` 2：只写入 `notesI18n`，不写旧字段 `notes`。当前启动器仍同时接受 schema 1 和 2，以兼容旧清单与缓存；v1.1.7 及更早的旧启动器不识别 schema 2，需要手动更新。
 
 ## 提交、推送与 PR
 

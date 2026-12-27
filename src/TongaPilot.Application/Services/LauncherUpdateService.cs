@@ -22,6 +22,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     private LauncherReleaseManifest? _manifest;
     private LauncherReleaseAsset? _asset;
     private LauncherReleaseNotes? _notes;
+    private ReleaseNotesDocument _notesDocument = ReleaseNotesDocument.Empty;
     private DateTimeOffset? _notesUpdatedAtUtc;
     private bool _updateAvailable;
     private UpdateState _state = UpdateState.Idle;
@@ -118,7 +119,9 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     public string DetailText => _detailSource is null ? string.Empty : Format(_detailSource, _detailArgs);
     public bool HasDetail => !string.IsNullOrEmpty(DetailText);
     public string NotesHeading => _manifest is null ? T("更新日志") : F("v{0} 更新日志", _manifest.Version);
-    public string NotesText => _notes?.HasText == true ? FormatNotes(_notes.Text) : T("检查更新后在此显示版本更新日志。");
+    public ReleaseNotesDocument NotesDocument => _notesDocument;
+    public bool HasNotes => !_notesDocument.IsEmpty;
+    public string NotesPlaceholder => T("检查更新后在此显示版本更新日志。");
     public string NotesUpdatedText =>
         _notesUpdatedAtUtc is { } at ? F("更新于 {0:yyyy-MM-dd HH:mm}", at.ToLocalTime()) : string.Empty;
     public string FallbackNotice => _notes is { IsFallback: true, HasText: true }
@@ -145,6 +148,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
             _notesUpdatedAtUtc = null;
             _updateAvailable = false;
         }
+        RefreshNotesDocument();
     }
 
     public void ResetForRepository(string repositoryUrl)
@@ -223,6 +227,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
                 _asset = _manifest.FindAsset(_context.Version.UpdateFlavor);
                 _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
                 _notesUpdatedAtUtc = cache.ManifestUpdatedAtUtc;
+                RefreshNotesDocument();
                 _updateAvailable = false;
                 _state = UpdateState.SourceRegression;
                 _context.Log.Warn("Launcher update source returned a version older than the cached manifest; the cache was retained.");
@@ -244,6 +249,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
             _asset = _manifest.FindAsset(_context.Version.UpdateFlavor);
             _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
             _notesUpdatedAtUtc = check.ManifestUpdatedAtUtc;
+            RefreshNotesDocument();
             var current = LauncherSemanticVersion.Parse(_context.Version.Number);
             _updateAvailable = _manifest.Version.CompareTo(current) > 0 && _asset is not null;
             _state = _updateAvailable ? UpdateState.Available :
@@ -469,31 +475,28 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         }
     }
 
-    public static string FormatNotes(string text)
+    public async Task OpenNotesLinkAsync(string? url)
     {
-        if (string.IsNullOrEmpty(text))
-            return string.Empty;
-        var normalized = text.Replace("\r\n", "\n").Replace('\r', '\n');
-        normalized = normalized.Replace("**", string.Empty);
-        var lines = normalized.Split('\n');
-        for (var i = 0; i < lines.Length; i++)
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            return;
+        try
         {
-            var line = lines[i];
-            var trimmed = line.TrimStart();
-            if (trimmed.StartsWith("# ", StringComparison.Ordinal))
-            {
-                lines[i] = "■ " + trimmed[2..].Trim();
-            }
-            else if (trimmed.StartsWith("## ", StringComparison.Ordinal) || trimmed.StartsWith("### ", StringComparison.Ordinal))
-            {
-                lines[i] = "▪ " + trimmed.TrimStart('#').Trim();
-            }
-            else if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal))
-            {
-                lines[i] = "• " + trimmed[2..];
-            }
+            await _context.Dialogs.OpenUrlAsync(uri.AbsoluteUri).ConfigureAwait(true);
         }
-        return string.Join("\n", lines).Trim();
+        catch (Exception ex)
+        {
+            _context.Log.Warn("Could not open a link from the launcher release notes: " + ex.Message);
+            await _context.Dialogs.ShowMessageAsync(T("Tonga-Pilot 更新"),
+                T("无法打开更新说明中的链接，请检查默认浏览器设置。"), UserMessageKind.Warning).ConfigureAwait(true);
+        }
+    }
+
+    private void RefreshNotesDocument()
+    {
+        _notesDocument = _notes?.HasText == true
+            ? ReleaseNotesMarkdown.Parse(_notes.Text, _manifest?.Version.ToString())
+            : ReleaseNotesDocument.Empty;
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -501,6 +504,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         if (_manifest is null)
             return;
         _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
+        RefreshNotesDocument();
         NotifyAll();
     }
 

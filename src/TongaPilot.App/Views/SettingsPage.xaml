@@ -134,8 +134,9 @@
                 <controls:HudFrame Style="{StaticResource TongaCard}">
                     <StackPanel Spacing="8">
                         <TextBlock Text="{x:Bind ViewModel.SectionOperations, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-                        <Grid ColumnSpacing="8" RowSpacing="8">
+                        <Grid x:Name="OperationsGrid" ColumnSpacing="12" RowSpacing="12">
                             <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
@@ -143,19 +144,24 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
                             </Grid.RowDefinitions>
                             <Button Content="{x:Bind ViewModel.SaveSettingsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.SaveSettingsCommand}"
-                                    Style="{StaticResource AccentButtonStyle}" />
-                            <Button Grid.Column="1" Content="{x:Bind ViewModel.ReloadConfigLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ReloadConfigCommand}" />
-                            <Button Grid.Column="2" Content="{x:Bind ViewModel.DisconnectLabel, Mode=OneWay}" Command="{x:Bind ViewModel.DisconnectCommand}" />
-                            <Button Grid.Row="1" Content="{x:Bind ViewModel.ImportLegacyLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ImportLegacyCommand}" />
-                            <Button Grid.Row="1" Grid.Column="1" Content="{x:Bind ViewModel.CopyDiagnosticsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CopyDiagnosticsCommand}" />
-                            <Button Grid.Row="1" Grid.Column="2" Content="{x:Bind ViewModel.OpenDataLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenDataDirectoryCommand}" />
-                            <Button Grid.Row="2" Content="{x:Bind ViewModel.OpenLauncherDirectoryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenLauncherDirectoryCommand}" />
-                            <Button Grid.Row="2" Grid.Column="1" Content="{x:Bind ViewModel.OpenLogLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenLauncherLogCommand}" />
-                            <Button Grid.Row="2" Grid.Column="2" Content="{x:Bind ViewModel.ProtocolHelpLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ShowProtocolHelpCommand}" />
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.ReloadConfigLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ReloadConfigCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Column="2" Content="{x:Bind ViewModel.ImportLegacyLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ImportLegacyCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Column="3" Content="{x:Bind ViewModel.CopyDiagnosticsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CopyDiagnosticsCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Row="1" Content="{x:Bind ViewModel.OpenDataLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenDataDirectoryCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Row="1" Grid.Column="1" Content="{x:Bind ViewModel.OpenLauncherDirectoryLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenLauncherDirectoryCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Row="1" Grid.Column="2" Content="{x:Bind ViewModel.OpenLogLabel, Mode=OneWay}" Command="{x:Bind ViewModel.OpenLauncherLogCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
+                            <Button Grid.Row="1" Grid.Column="3" Content="{x:Bind ViewModel.ProtocolHelpLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ShowProtocolHelpCommand}"
+                                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" />
                         </Grid>
                     </StackPanel>
                 </controls:HudFrame>

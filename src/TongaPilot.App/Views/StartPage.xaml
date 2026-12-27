@@ -332,12 +332,11 @@
 
                     <controls:HudFrame Grid.Row="1" MinHeight="200" Margin="0,10,0,10"
                                        Fill="{StaticResource TongaInputSurfaceBrush}" Stroke="{StaticResource TongaInputBorderBrush}"
-                                       Padding="8" Cut="12" ShowDecorations="True">
-                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                            <TextBlock Text="{x:Bind ViewModel.Update.NotesText, Mode=OneWay}" TextWrapping="Wrap"
-                                       FontFamily="Consolas" FontSize="12" Foreground="{StaticResource TongaTextSecondaryBrush}"
-                                       IsTextSelectionEnabled="True" />
-                        </ScrollViewer>
+                                       Padding="6" Cut="12" ShowDecorations="True">
+                        <controls:ReleaseNotesView x:Name="UpdateNotesView"
+                                                   Document="{x:Bind ViewModel.Update.NotesDocument, Mode=OneWay}"
+                                                   PlaceholderText="{x:Bind ViewModel.Update.NotesPlaceholder, Mode=OneWay}"
+                                                   LinkRequested="OnUpdateNotesLinkRequested" />
                     </controls:HudFrame>
 
                     <StackPanel Grid.Row="2" Spacing="8">

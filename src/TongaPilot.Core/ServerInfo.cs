@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace TongaPilot.Core;
@@ -106,11 +107,15 @@ public sealed class ServerInfo
     [JsonPropertyName("statsSystem")]
     public int StatsSystem { get; set; }
 
+    // The directory list endpoint omits these fields, while the detail
+    // endpoint publishes object arrays. Keep the raw JSON so legacy string
+    // values and newer arrays are both accepted without affecting the room
+    // fields used by the launcher. Neither value is executed or displayed.
     [JsonPropertyName("rotation")]
-    public string Rotation { get; set; } = string.Empty;
+    public JsonElement Rotation { get; set; }
 
     [JsonPropertyName("modList")]
-    public string ModList { get; set; } = string.Empty;
+    public JsonElement ModList { get; set; }
 
     [JsonIgnore]
     public string EndpointIp => !string.IsNullOrWhiteSpace(Connection?.IpAddress)

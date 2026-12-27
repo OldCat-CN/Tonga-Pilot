@@ -172,8 +172,9 @@ internal static partial class Program
                 Check(jsonProfile.GetBoolean(d) == (i != disabled) && textProfile.GetBoolean(d) == (i != disabled),
                     "legacy JSON and native text kit numbering " + classes[i]);
                 Check(d.LegacyRuntimeKey == "kits/" + legacy[i], "V9 kit alias");
-                var publicField = PublicRoomSettingsCatalog.All.Single(p => p.Group == ServerSettingGroup.Classes && p.Label == d.Label);
-                Check(publicField.GroupKey == "kits" && publicField.FieldKey == legacy[i], "public kit mapping");
+                Check(PublicRoomSettingsCatalog.TryGetBinding(d, out var publicField) &&
+                      publicField.GroupKey == "kits" && publicField.FieldKey == legacy[i],
+                    "public kit mapping");
             }
         }
         var imported = ServerSettingsProfile.FromDocument(ServerSettingsDocument.Parse(

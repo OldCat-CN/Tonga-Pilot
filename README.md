@@ -71,12 +71,12 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 4. **使用功能页**：连接成功后进入主菜单，通过左侧「在线对战 / 局域网对战」双战区和右侧「更多工具」进入各功能页；顶部透明 HUD 指令轨在右上角以白色文字提供返回、返回主菜单、关闭房间和返回启动页等操作：
    - 左侧双战区按联机方式分组：在线区进入「创建在线对战」「加入在线对战」，局域网区进入「创建局域网对战」「浏览局域网对战」；
    - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整。房主开图时，随附运行时会在游戏生成本房间的初始规则批次前应用对应的规则。先选择游戏模式，地图下拉框随后只保留该模式支持的关卡；模式和地图只能从下拉列表选择。
-   - 在线房间列表中单击房间可查看详情并参战或观战。刷新或搜索时的目录计数显示「加载中…」或已加载进度，不会先显示「未加载」；后续页在后台加载完成后自动补全筛选、计数和分页。
-   - 局域网房间列表中选中房间后可打开详情，确认后加入。
+   - 在线房间列表中单击房间可查看详情并参战或观战。详情页左侧以紧凑参数卡显示地图缩略图和关键参数，并在下方以四列展示完整玩家名单；右侧按战地 5 的 49 项服务器规则分组两列展示，TONGA 公共目录未公开的项显示为「——」。窄窗口下名单改为每队单列，并可在名单区域滚动。刷新或搜索时的目录计数显示「加载中…」或已加载进度，不会先显示「未加载」；后续页在后台加载完成后自动补全筛选、计数和分页。
+   - 局域网房间列表中选中房间后可打开详情并确认加入；详情页同样使用紧凑参数卡和地图缩略图，在左栏保留加入确认与广播信息，右侧显示房主广播的 49 项启动器规则。
    - 房主开服后可进入「房间控制台」；创建局域网对战成功后会进入「局域网房间控制」页。右侧玩家分队会随回合和运行时状态自动刷新。
    - 如需调整 Bot，从主菜单或房间控制页进入“Bot 行为”；在启动页安装或更新插件后，下次启动游戏并进入房主对局即可调节。游玩中调节后点击“确认并应用”，等待游戏插件确认。“恢复默认”后同样需要确认。
-5. **更新启动器**：启动页会先按当前界面语言显示上次缓存的发布更新日志，切换语言时立即改用对应语言的说明；再按设置自动检查最新 Release，也可点「检查更新」；日志未变化时不会重复下载，有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后自动安装并重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库和关闭启动时自动检查。
-6. **结束与退出**：点击主菜单顶部的「返回启动页」会断开控制并恢复反作弊文件，不会关闭游戏。关闭启动器时，如果本次启动器跟踪的 Battlefield V 仍在运行，会弹出确认框；选择「确认关闭」后先关闭游戏（无响应时会被强制结束）并等待退出，再关闭启动器；选择「取消」则留在启动器。未由本次启动器跟踪的游戏不会被关闭。
+5. **更新启动器**：启动页会先按当前界面语言显示上次缓存的发布更新日志，并按标题、段落、列表和行内代码排版，切换语言时立即改用对应语言的说明；再按设置自动检查最新 Release，也可点「检查更新」；日志未变化时不会重复下载，有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后自动安装并重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库和关闭启动时自动检查。
+6. **结束与退出**：点击主菜单顶部的「返回启动页」会先弹出确认框；选择「关闭游戏并返回」后，启动器会关闭由本次启动器启动的 Battlefield V（无响应时会被强制结束），成功退出后返回启动页，不结束 Steam 或 EAAC 服务；关闭失败则留在当前页面并提示。关闭启动器时，如果本次启动器跟踪的 Battlefield V 仍在运行，会弹出确认框；选择「确认关闭」后先关闭游戏（无响应时会被强制结束）并等待退出，再关闭启动器；选择「取消」则留在启动器。未由本次启动器跟踪的游戏不会被关闭。
 
 > [!TIP]
 > **局域网模式提示**：房主和所有成员必须使用同一版本的 Tonga-Pilot，以及随启动器分发、支持 LAN 模式的 `Tonga.dll`。仅支持同一私有 IPv4 子网；Windows 防火墙首次弹窗时请允许专用网络访问。游戏仍需登录 EA/Steam。
@@ -163,7 +163,7 @@ TongaPilot.sln
 # 3. 运行 Debug 与 Release 的离线自动化测试（默认先构建）
 .\scripts\test.ps1
 
-# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（每个配置运行一次）
+# 4. 可选：运行 Debug 与 Release 的 UI 冒烟测试（默认 core 档，每个配置运行一次）
 .\scripts\ui-smoke-test.ps1
 
 # 5. 发布 lite 和 full 的内部构建目录到 dist\ 下
@@ -173,7 +173,7 @@ TongaPilot.sln
 .\scripts\verify.ps1
 ```
 
-脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
+脚本会按需构建并输出 `dotnet` 的完整参数，任一命令失败时以非零退出码结束。可用 `-Configuration Debug` 或 `-Configuration Release` 选择单个配置（`build.ps1`、`test.ps1`、`ui-smoke-test.ps1`），`test.ps1` 可加 `-NoBuild`，`publish.ps1` 可用 `-Mode FrameworkDependent` 或 `-Mode SelfContained` 只发布一个版本。`verify.ps1` 还支持 `-SkipTests`、`-SkipUiSmoke`、`-SkipPublish`。`ui-smoke-test.ps1` 默认只跑轻量 `core` 冒烟；需要全部细节回归时加 `-Profile Full`，只跑某组时加 `-Detail popup,styles,settings-layout,release-notes,main-menu,lan-mode`（按需选择）。`verify.ps1` 会自动在所选构建配置中的一个运行 `full`，其余构建配置和两个发布目录只跑 `core`。若本机 PowerShell 执行策略阻止脚本，可使用 `powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1`，或按 [编译与构建](docs/编译与构建.md) 的说明手动执行命令。
 
 两个发布目录都会生成 `TongaPilotLauncher.exe`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 的根目录为原生引导器、`bots\` 和 `runtime\`，随附运行时位于 `runtime\Tonga.dll`，托管主体位于 `runtime\app\`；它需要本机安装 .NET Runtime 8 或更高版本。full 为单文件 exe，仍在同目录保留 `Tonga.dll` 与 `bots`，可直接运行。两个版本都已包含 Windows App SDK 1.8 / WinUI 3 本地运行时。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 

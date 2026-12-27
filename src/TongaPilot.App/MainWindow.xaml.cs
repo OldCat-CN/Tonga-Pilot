@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using Microsoft.UI;
@@ -21,6 +22,10 @@ namespace TongaPilot;
 public sealed partial class MainWindow : Window
 {
     private const uint WmGetMinMaxInfo = 0x0024;
+    private const int DwmwaCloak = 13;
+    private static readonly TimeSpan StartupCloakWatchdogDelay = TimeSpan.FromMilliseconds(1000);
+    private static readonly TimeSpan SmokeConditionTimeout = TimeSpan.FromSeconds(2);
+    private const int SmokeConditionPollMilliseconds = 16;
     private const double MinimumLogicalWidth = 1040;
     private const double MinimumLogicalHeight = 680;
     private readonly LauncherContext _context;
@@ -36,6 +41,8 @@ public sealed partial class MainWindow : Window
     private bool _loaded;
     private bool _trackingFirstFrame;
     private int _renderedFrames;
+    private bool _startupCloakActive;
+    private bool _startupCloakReleaseFailureLogged;
     private bool _closeApproved;
     private bool _closeInProgress;
     private bool _smokeCompleted;
@@ -78,14 +85,18 @@ public sealed partial class MainWindow : Window
 
     public ShellViewModel ViewModel { get; }
     internal bool InitialViewPreparedBeforeActivation { get; }
+    internal bool StartupCloakApplied { get; private set; }
+    internal bool StartupCloakReleased { get; private set; }
 
     internal async Task<bool> WaitForFirstPresentedFrameAsync(TimeSpan timeout)
     {
         if (_firstFramePresented.Task.IsCompleted)
             return await _firstFramePresented.Task.ConfigureAwait(true);
         var completed = await Task.WhenAny(_firstFramePresented.Task, Task.Delay(timeout)).ConfigureAwait(true);
-        return completed == _firstFramePresented.Task &&
-            await _firstFramePresented.Task.ConfigureAwait(true);
+        if (completed == _firstFramePresented.Task)
+            return await _firstFramePresented.Task.ConfigureAwait(true);
+        ReleaseStartupCloak();
+        return false;
     }
 
     private void TrackFirstPresentedFrame()
@@ -94,6 +105,8 @@ public sealed partial class MainWindow : Window
             return;
         _trackingFirstFrame = true;
         CompositionTarget.Rendering += OnCompositionTargetRendering;
+        if (_startupCloakActive)
+            _ = ReleaseStartupCloakAfterWatchdogAsync();
     }
 
     private void OnCompositionTargetRendering(object? sender, object e)
@@ -102,9 +115,94 @@ public sealed partial class MainWindow : Window
         // callbacks gives the compositor a complete frame after Root.Loaded.
         if (++_renderedFrames < 2)
             return;
+        if (!ReleaseStartupCloak())
+            return;
         CompositionTarget.Rendering -= OnCompositionTargetRendering;
         _launch.MainWindowFirstFramePresented = true;
         _firstFramePresented.TrySetResult(true);
+    }
+
+    private void ApplyStartupCloak()
+    {
+        var hwnd = WindowNative.GetWindowHandle(this);
+        if (hwnd == 0)
+        {
+            _context.Log.Warn("Could not apply the main window startup cloak: the window handle is unavailable.");
+            return;
+        }
+        try
+        {
+            var cloaked = 1;
+            var result = DwmSetWindowAttribute(hwnd, DwmwaCloak, ref cloaked, sizeof(int));
+            if (result == 0)
+            {
+                _startupCloakActive = true;
+                StartupCloakApplied = true;
+            }
+            else
+            {
+                _context.Log.Warn($"Could not apply the main window startup cloak (HRESULT 0x{result:X8}).");
+            }
+        }
+        catch (Exception ex)
+        {
+            try { _context.Log.Warn("Could not apply the main window startup cloak: " + ex.Message); } catch { }
+        }
+    }
+
+    internal bool ReleaseStartupCloak()
+    {
+        if (!_startupCloakActive)
+            return true;
+        try
+        {
+            var hwnd = WindowNative.GetWindowHandle(this);
+            var uncloaked = 0;
+            var result = hwnd == 0
+                ? -1
+                : DwmSetWindowAttribute(hwnd, DwmwaCloak, ref uncloaked, sizeof(int));
+            if (result == 0)
+            {
+                _startupCloakActive = false;
+                StartupCloakReleased = true;
+                return true;
+            }
+            if (!_startupCloakReleaseFailureLogged)
+            {
+                _startupCloakReleaseFailureLogged = true;
+                try
+                {
+                    _context.Log.Warn(
+                        $"Could not release the main window startup cloak (HRESULT 0x{result:X8}).");
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_startupCloakReleaseFailureLogged)
+            {
+                _startupCloakReleaseFailureLogged = true;
+                try { _context.Log.Warn("Could not release the main window startup cloak: " + ex.Message); } catch { }
+            }
+        }
+        return false;
+    }
+
+    private async Task ReleaseStartupCloakAfterWatchdogAsync()
+    {
+        await Task.Delay(StartupCloakWatchdogDelay).ConfigureAwait(true);
+        if (!_startupCloakActive)
+            return;
+        if (ReleaseStartupCloak())
+        {
+            try
+            {
+                _context.Log.Warn(
+                    "The startup cloak watchdog released the main window before the first rendered frame signal completed.");
+            }
+            catch { }
+        }
     }
 
     private static string T(string source) => LauncherLocalization.T(source);
@@ -158,6 +256,11 @@ public sealed partial class MainWindow : Window
         {
             _appWindow.Resize(new SizeInt32(1280, 820));
         }
+
+        // Keep the still-hidden native window out of DWM until its first XAML
+        // frame is ready. Calling Activate alone makes its black client area
+        // visible before WinUI renders any content.
+        ApplyStartupCloak();
     }
 
     private async void OnRootLoaded(object sender, RoutedEventArgs e)
@@ -425,6 +528,7 @@ public sealed partial class MainWindow : Window
         _context.Localization.LanguageChanged -= OnLanguageChanged;
         _context.RequestAppClose = null;
         CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _startupCloakActive = false;
         _firstFramePresented.TrySetResult(false);
         try { _themeService.Dispose(); } catch { }
         try { ViewModel.Dispose(); } catch { }
@@ -442,52 +546,96 @@ public sealed partial class MainWindow : Window
 
     private async Task RunSmokeTestAsync()
     {
+        var smokeWatch = Stopwatch.StartNew();
+        var phaseWatch = Stopwatch.StartNew();
+        var timings = new List<string>();
+        void MarkPhase(string name)
+        {
+            timings.Add($"{name}={phaseWatch.ElapsedMilliseconds}ms");
+            phaseWatch.Restart();
+        }
+
         try
         {
+            if (_launch.SmokeInvalidProfile is not null)
+                throw new InvalidOperationException(
+                    $"Unknown UI smoke profile '{_launch.SmokeInvalidProfile}'. Use core or full.");
+            var detailGroups = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var group in _launch.SmokeDetailGroups)
+            {
+                if (!SmokeOptions.AllDetailGroups.Contains(group, StringComparer.OrdinalIgnoreCase))
+                    throw new InvalidOperationException(
+                        $"Unknown UI smoke detail group '{group}'. Use {string.Join(", ", SmokeOptions.AllDetailGroups)} or --ui-smoke-profile=full.");
+                detailGroups.Add(group);
+            }
+            var fullProfile = _launch.SmokeProfile == SmokeProfile.Full;
+            bool WantsDetail(string group) => fullProfile || detailGroups.Contains(group);
+
             if (!InitialViewPreparedBeforeActivation)
                 throw new InvalidOperationException("The initial HUD view was not prepared before the main window was activated.");
             var firstFramePresented = await WaitForFirstPresentedFrameAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
             if (!firstFramePresented || !_launch.MainWindowFirstFramePresented)
                 throw new InvalidOperationException("The main window first-frame presentation signal did not complete.");
-            await Task.Delay(250);
-            if (Root.XamlRoot is null || Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
-                throw new InvalidOperationException("The WinUI root did not complete layout.");
-            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||
-                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageTitle", out var titleStyle) || titleStyle is not Style)
-                throw new InvalidOperationException("The shared WinUI styles are missing.");
-            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPagePadding", out var pagePadding) ||
-                pagePadding is not Thickness inset || inset.Left < 28 || inset.Right < 28)
-                throw new InvalidOperationException("The shared page inset does not clear the HUD background frame.");
-            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPlainButton", out var plainButtonStyle) ||
-                !ReferenceEquals(HelpStatusButton.Style, plainButtonStyle))
-                throw new InvalidOperationException("The status-bar Help action must stay borderless.");
-            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCheckBoxTemplate", out var checkTemplate) ||
-                checkTemplate is not ControlTemplate)
-                throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
-            if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButton", out var topBarStyle) ||
-                topBarStyle is not Style ||
-                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
-                radioTemplate is not ControlTemplate ||
-                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
-                flyoutStyle is not Style ||
-                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRuleCategoryTab", out var ruleTabStyle) ||
-                ruleTabStyle is not Style ||
-                !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTextPrimaryBrush", out var navigationBrush) ||
-                navigationBrush is not Brush)
-                throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
-            if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
-                StatusFooter.Margin.Bottom < 6 ||
-                HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
-                LanguageCombo is not TongaPilot.Controls.HudComboBox ||
-                LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
-                ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
-                !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
-                StatusActionStack.Margin.Bottom < 3 ||
-                !ReferenceEquals(CmdBack.Style, topBarStyle) ||
-                ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
-                throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
-            if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
-                throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
+            if (!StartupCloakApplied)
+                throw new InvalidOperationException("The main window was not cloaked before activation.");
+            if (!StartupCloakReleased)
+                throw new InvalidOperationException("The main window remained DWM-cloaked after its first frame.");
+            if (!await WaitForSmokeConditionAsync(() =>
+                    Root.XamlRoot is not null && Root.ActualWidth > 0 && Root.ActualHeight > 0))
+                throw new InvalidOperationException("The WinUI root did not complete layout within 2 seconds.");
+            MarkPhase("startup");
+
+            if (WantsDetail("styles"))
+            {
+                if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCard", out var cardStyle) || cardStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageTitle", out var titleStyle) || titleStyle is not Style)
+                    throw new InvalidOperationException("The shared WinUI styles are missing.");
+                if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPagePadding", out var pagePadding) ||
+                    pagePadding is not Thickness inset || inset.Left < 28 || inset.Right < 28)
+                    throw new InvalidOperationException("The shared page inset does not clear the HUD background frame.");
+                if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPlainButton", out var plainButtonStyle) ||
+                    !ReferenceEquals(HelpStatusButton.Style, plainButtonStyle))
+                    throw new InvalidOperationException("The status-bar Help action must stay borderless.");
+                if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaCheckBoxTemplate", out var checkTemplate) ||
+                    checkTemplate is not ControlTemplate)
+                    throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
+                if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButton", out var topBarStyle) ||
+                    topBarStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
+                    radioTemplate is not ControlTemplate ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
+                    flyoutStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRuleCategoryTab", out var ruleTabStyle) ||
+                    ruleTabStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTextPrimaryBrush", out var navigationBrush) ||
+                    navigationBrush is not Brush ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaReleaseNotesRuleBrush", out var notesRuleBrush) ||
+                    notesRuleBrush is not SolidColorBrush ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaReleaseNotesCodeBackgroundBrush", out var notesCodeBackground) ||
+                    notesCodeBackground is not SolidColorBrush)
+                    throw new InvalidOperationException("The shared HUD popup, radio or top-bar button styles are missing.");
+                if (StatusFooter.Padding.Left < 28 || StatusFooter.Padding.Right < 28 ||
+                    StatusFooter.Margin.Top != 0 ||
+                    StatusFooter.Margin.Bottom < 6 ||
+                    HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
+                    LanguageCombo is not TongaPilot.Controls.HudComboBox ||
+                    LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
+                    ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
+                    !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
+                    StatusActionStack.Margin.Bottom < 3 ||
+                    !ReferenceEquals(CmdBack.Style, topBarStyle) ||
+                    ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
+                    throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+                var footerTop = StatusFooter.TransformToVisual(Root)
+                    .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                var pageHostBottom = PageHost.TransformToVisual(Root)
+                    .TransformPoint(new Windows.Foundation.Point(0, PageHost.ActualHeight)).Y;
+                if (footerTop < pageHostBottom - 0.5)
+                    throw new InvalidOperationException("The HUD status footer overlaps the PageHost viewport.");
+                if (AppTitleBar.ActualHeight < 32 || DragRegion.ActualHeight <= 0)
+                    throw new InvalidOperationException("The HUD command rail and its drag region are not laid out.");
+            }
+            MarkPhase("styles");
 
             var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help };
             var requested = _launch.SmokePageIds.Count == 0
@@ -512,17 +660,25 @@ public sealed partial class MainWindow : Window
                 if (CmdBack.Visibility != Visibility.Collapsed)
                     throw new InvalidOperationException("The back action must hide at the Start page.");
             }
+            MarkPhase("locked-navigation");
 
             foreach (var id in requested)
             {
                 if (!await ViewModel.NavigateAsync(id))
                     throw new InvalidOperationException($"UI smoke test could not select page '{id}'.");
-                await Task.Delay(120);
-                if (ViewModel.CurrentPageId != id)
-                    throw new InvalidOperationException($"UI smoke test current page mismatch for '{id}'.");
+                if (!await WaitForSmokeConditionAsync(() =>
+                        ViewModel.CurrentPageId == id &&
+                        PageHost.Children.OfType<FrameworkElement>().Any(element =>
+                            element.Visibility == Visibility.Visible &&
+                            element.ActualWidth > 0 && element.ActualHeight > 0)))
+                {
+                    if (ViewModel.CurrentPageId != id)
+                        throw new InvalidOperationException($"UI smoke test current page mismatch for '{id}'.");
+                    throw new InvalidOperationException($"UI smoke test page '{id}' is not visible within 2 seconds.");
+                }
                 var view = PageHost.Children.OfType<FrameworkElement>()
                     .FirstOrDefault(element => element.Visibility == Visibility.Visible);
-                if (view is null || view.ActualWidth <= 0 || view.ActualHeight <= 0)
+                if (view is null)
                     throw new InvalidOperationException($"UI smoke test page '{id}' is not visible.");
                 var rootName = id switch
                 {
@@ -530,57 +686,145 @@ public sealed partial class MainWindow : Window
                     PageIds.Settings => "SettingsPageRoot",
                     _ => "HelpPageRoot"
                 };
-                if (view.FindName(rootName) is not Grid shellRoot || shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28)
+                if (view.FindName(rootName) is not Grid shellRoot)
+                    throw new InvalidOperationException($"UI smoke test page '{id}' root is invalid.");
+                if (WantsDetail("styles") && (shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
+                if (id == PageIds.Settings && WantsDetail("settings-layout"))
+                {
+                    if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
+                        operationsGrid.ColumnDefinitions.Count != 4 ||
+                        operationsGrid.RowDefinitions.Count != 2 ||
+                        operationsGrid.ColumnSpacing != 12 ||
+                        operationsGrid.RowSpacing != 12)
+                        throw new InvalidOperationException(
+                            "The Settings operations grid must use four equal-width columns, two rows and 12-DIP gaps.");
+                    var operationButtons = operationsGrid.Children.OfType<Button>().ToList();
+                    if (operationButtons.Count != 8 ||
+                        operationButtons.Any(button =>
+                            button.HorizontalAlignment != HorizontalAlignment.Stretch ||
+                            button.HorizontalContentAlignment != HorizontalAlignment.Left ||
+                            Equals(button.Content, ViewModel.Settings.DisconnectLabel)))
+                        throw new InvalidOperationException(
+                            "The Settings operations grid must have eight stretched, left-aligned buttons and no Disconnect RCON action.");
+                    await WaitForSmokeConditionAsync(() =>
+                        operationButtons.All(button => button.ActualWidth > 0) &&
+                        operationButtons.All(button =>
+                            Math.Abs(button.ActualWidth - operationButtons[0].ActualWidth) <= 1));
+                    var firstOperationWidth = operationButtons[0].ActualWidth;
+                    for (var index = 0; index < operationButtons.Count; index++)
+                    {
+                        // Star columns round to device pixels, so equal columns can differ by less than one DIP.
+                        if (operationButtons[index].ActualWidth <= 0 ||
+                            Math.Abs(operationButtons[index].ActualWidth - firstOperationWidth) > 1 ||
+                            Grid.GetRow(operationButtons[index]) != index / 4 ||
+                            Grid.GetColumn(operationButtons[index]) != index % 4)
+                        {
+                            var layout = string.Join(", ", operationButtons.Select((button, buttonIndex) =>
+                                $"{buttonIndex}:{button.ActualWidth:0.##}@{Grid.GetRow(button)},{Grid.GetColumn(button)}"));
+                            throw new InvalidOperationException(
+                                "The Settings operations grid did not lay out eight equal-width buttons in four columns and two rows: " + layout);
+                        }
+                    }
+                }
+                if (id == PageIds.Start && WantsDetail("release-notes"))
+                {
+                    if (view.FindName("UpdateNotesView") is not Controls.ReleaseNotesView updateNotesView ||
+                        string.IsNullOrEmpty(updateNotesView.PlaceholderText))
+                        throw new InvalidOperationException("The start page is missing its structured release-notes view.");
+
+                    var notesSample = ReleaseNotesMarkdown.Parse(
+                        "# Tonga-Pilot 1.4.0\n\n## 本次更新\n\n- 支持 **Markdown** 与 `runtime\\` 的显示。\n- 第二项",
+                        "1.4.0");
+                    var notesProbe = new Controls.ReleaseNotesView
+                    {
+                        Document = notesSample,
+                        PlaceholderText = updateNotesView.PlaceholderText,
+                        Opacity = 0,
+                        IsHitTestVisible = false
+                    };
+                    PageHost.Children.Add(notesProbe);
+                    try
+                    {
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                notesProbe.RenderedBlockCount == 3 &&
+                                notesProbe.RenderedSectionCount == 1 &&
+                                notesProbe.RenderedCodeSpanCount == 1 &&
+                                notesProbe.ActualHeight > 0))
+                            throw new InvalidOperationException(
+                                "The release-notes markdown probe did not render its heading, list item and inline code.");
+                    }
+                    finally
+                    {
+                        PageHost.Children.Remove(notesProbe);
+                    }
+                }
             }
-            LanguageCombo.IsDropDownOpen = true;
-            await Task.Delay(160);
-            var languagePopup = FindVisualDescendant<Microsoft.UI.Xaml.Controls.Primitives.Popup>(LanguageCombo);
-            var languageField = FindVisualDescendantByName<ContentPresenter>(LanguageCombo, "ContentPresenter");
-            if (languagePopup is null || !languagePopup.IsOpen ||
-                languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
-                languageField is null || languageField.Visibility != Visibility.Visible ||
-                languageField.Opacity < 0.99 || languageField.ActualWidth <= 0 ||
-                languageField.Content?.ToString() != LanguageCombo.SelectedItem?.ToString())
-                throw new InvalidOperationException(
-                    "The HUD ComboBox popup must open below the field and keep the selected value visible. " +
-                    $"open={languagePopup?.IsOpen} offset={languagePopup?.VerticalOffset} " +
-                    $"visibility={languageField?.Visibility} opacity={languageField?.Opacity} width={languageField?.ActualWidth} " +
-                    $"content='{languageField?.Content}' selected='{LanguageCombo.SelectedItem}'.");
-            var originalLanguageIndex = LanguageCombo.SelectedIndex;
-            var alternateLanguageIndex = (originalLanguageIndex + 1) % ViewModel.LanguageOptions.Count;
-            var originalOption = ViewModel.LanguageOptions[originalLanguageIndex];
-            var alternateOption = ViewModel.LanguageOptions[alternateLanguageIndex];
-            LanguageCombo.SelectedIndex = alternateLanguageIndex;
-            await Task.Delay(80);
-            LanguageCombo.IsDropDownOpen = false;
-            await Task.Delay(450);
-            if (LanguageCombo.IsDropDownOpen || languagePopup.IsOpen)
-                throw new InvalidOperationException("The HUD ComboBox popup did not close after selecting another item.");
-            if (LanguageCombo.SelectedIndex != alternateLanguageIndex ||
-                ViewModel.SelectedLanguage?.Code != alternateOption.Code ||
-                languageField?.Content?.ToString() != alternateOption.ToString())
-                throw new InvalidOperationException(
-                    "The HUD ComboBox did not apply and display the selected item after closing. " +
-                    $"index={LanguageCombo.SelectedIndex}/{alternateLanguageIndex} " +
-                    $"language={ViewModel.SelectedLanguage?.Code}/{alternateOption.Code} " +
-                    $"content='{languageField?.Content}' expected='{alternateOption}'.");
-            LanguageCombo.IsDropDownOpen = true;
-            await Task.Delay(160);
-            if (!LanguageCombo.IsDropDownOpen || !languagePopup.IsOpen ||
-                languagePopup.VerticalOffset < LanguageCombo.ActualHeight - 0.5 ||
-                languageField?.Content?.ToString() != alternateOption.ToString())
-                throw new InvalidOperationException("The HUD ComboBox must reopen and keep its new selected value after a selection.");
-            LanguageCombo.IsDropDownOpen = false;
-            await Task.Delay(450);
-            if (LanguageCombo.IsDropDownOpen || languagePopup.IsOpen)
-                throw new InvalidOperationException("The HUD ComboBox popup did not close on the second attempt.");
-            LanguageCombo.SelectedIndex = originalLanguageIndex;
-            await Task.Delay(160);
-            if (LanguageCombo.SelectedIndex != originalLanguageIndex ||
-                ViewModel.SelectedLanguage?.Code != originalOption.Code ||
-                languageField?.Content?.ToString() != originalOption.ToString())
-                throw new InvalidOperationException("The HUD ComboBox did not switch back to its original selection.");
+            MarkPhase("shell-pages");
+
+            if (WantsDetail("popup"))
+            {
+                LanguageCombo.IsDropDownOpen = true;
+                var languagePopup = FindVisualDescendant<Microsoft.UI.Xaml.Controls.Primitives.Popup>(LanguageCombo);
+                var languageField = FindVisualDescendantByName<ContentPresenter>(LanguageCombo, "ContentPresenter");
+                bool PopupShows(string expected) =>
+                    LanguageCombo.IsDropDownOpen &&
+                    languagePopup is not null && languagePopup.IsOpen &&
+                    languagePopup.VerticalOffset >= LanguageCombo.ActualHeight - 0.5 &&
+                    languageField is not null && languageField.Visibility == Visibility.Visible &&
+                    languageField.Opacity >= 0.99 && languageField.ActualWidth > 0 &&
+                    languageField.Content?.ToString() == expected;
+
+                if (!await WaitForSmokeConditionAsync(() =>
+                        PopupShows(LanguageCombo.SelectedItem?.ToString() ?? string.Empty)))
+                    throw new InvalidOperationException(
+                        "The HUD ComboBox popup must open below the field and keep the selected value visible. " +
+                        $"open={languagePopup?.IsOpen} offset={languagePopup?.VerticalOffset} " +
+                        $"visibility={languageField?.Visibility} opacity={languageField?.Opacity} width={languageField?.ActualWidth} " +
+                        $"content='{languageField?.Content}' selected='{LanguageCombo.SelectedItem}'.");
+                var originalLanguageIndex = LanguageCombo.SelectedIndex;
+                var alternateLanguageIndex = (originalLanguageIndex + 1) % ViewModel.LanguageOptions.Count;
+                var originalOption = ViewModel.LanguageOptions[originalLanguageIndex];
+                var alternateOption = ViewModel.LanguageOptions[alternateLanguageIndex];
+                LanguageCombo.SelectedIndex = alternateLanguageIndex;
+                if (!await WaitForSmokeConditionAsync(() =>
+                        LanguageCombo.SelectedIndex == alternateLanguageIndex &&
+                        LanguageCombo.SelectedItem?.ToString() == alternateOption.ToString()))
+                    throw new InvalidOperationException("The HUD ComboBox did not select the alternate language.");
+                LanguageCombo.IsDropDownOpen = false;
+                var closedWithAlternate = await WaitForSmokeConditionAsync(() =>
+                    !LanguageCombo.IsDropDownOpen &&
+                    languagePopup is not null && !languagePopup.IsOpen &&
+                    LanguageCombo.SelectedIndex == alternateLanguageIndex &&
+                    ViewModel.SelectedLanguage?.Code == alternateOption.Code &&
+                    languageField?.Content?.ToString() == alternateOption.ToString());
+                if (!closedWithAlternate)
+                {
+                    if (LanguageCombo.IsDropDownOpen || languagePopup?.IsOpen == true)
+                        throw new InvalidOperationException("The HUD ComboBox popup did not close after selecting another item.");
+                    throw new InvalidOperationException(
+                        "The HUD ComboBox did not apply and display the selected item after closing. " +
+                        $"index={LanguageCombo.SelectedIndex}/{alternateLanguageIndex} " +
+                        $"language={ViewModel.SelectedLanguage?.Code}/{alternateOption.Code} " +
+                        $"content='{languageField?.Content}' expected='{alternateOption}'.");
+                }
+                LanguageCombo.IsDropDownOpen = true;
+                if (!await WaitForSmokeConditionAsync(() => PopupShows(alternateOption.ToString())))
+                    throw new InvalidOperationException("The HUD ComboBox must reopen and keep its new selected value after a selection.");
+                LanguageCombo.IsDropDownOpen = false;
+                if (!await WaitForSmokeConditionAsync(() =>
+                        !LanguageCombo.IsDropDownOpen &&
+                        languagePopup is not null && !languagePopup.IsOpen))
+                    throw new InvalidOperationException("The HUD ComboBox popup did not close on the second attempt.");
+                LanguageCombo.SelectedIndex = originalLanguageIndex;
+                if (!await WaitForSmokeConditionAsync(() =>
+                        LanguageCombo.SelectedIndex == originalLanguageIndex &&
+                        ViewModel.SelectedLanguage?.Code == originalOption.Code &&
+                        languageField?.Content?.ToString() == originalOption.ToString()))
+                    throw new InvalidOperationException("The HUD ComboBox did not switch back to its original selection.");
+            }
+            MarkPhase("popup");
+
             // Language switch must be immediate and must not reconstruct pages
             // or discard an in-progress draft held by a page view model.
             var originalLanguage = LauncherLocalization.CurrentLanguage;
@@ -591,20 +835,23 @@ public sealed partial class MainWindow : Window
             settingsVm.BfvPath = probeDraft;
             var english = ViewModel.LanguageOptions.First(option => option.Code == LauncherLocalization.English);
             ViewModel.SelectedLanguage = english;
-            await Task.Delay(120);
-            if (LauncherLocalization.CurrentLanguage != LauncherLocalization.English ||
-                LauncherLocalization.T("设置与诊断") == "设置与诊断")
-                throw new InvalidOperationException("English localization did not load in the UI smoke test.");
+            if (!await WaitForSmokeConditionAsync(() =>
+                    LauncherLocalization.CurrentLanguage == LauncherLocalization.English &&
+                    LauncherLocalization.T("设置与诊断") != "设置与诊断"))
+                throw new InvalidOperationException("English localization did not load in the UI smoke test within 2 seconds.");
             if (ViewModel.CurrentPageId != currentPage || settingsVm.BfvPath != probeDraft)
                 throw new InvalidOperationException("Language switch changed the page or discarded a draft.");
             settingsVm.BfvPath = savedDraft;
             var chinese = ViewModel.LanguageOptions.First(option => option.Code == LauncherLocalization.SimplifiedChinese);
             ViewModel.SelectedLanguage = chinese;
-            await Task.Delay(120);
+            if (!await WaitForSmokeConditionAsync(() =>
+                    LauncherLocalization.CurrentLanguage == LauncherLocalization.SimplifiedChinese))
+                throw new InvalidOperationException("The language did not switch back within 2 seconds.");
             if (LauncherLocalization.CurrentLanguage != originalLanguage && originalLanguage == LauncherLocalization.SimplifiedChinese)
                 throw new InvalidOperationException("The language did not switch back.");
             if (ViewModel.CurrentPageId != currentPage || settingsVm.BfvPath != savedDraft)
                 throw new InvalidOperationException("Language switch back changed the page or draft.");
+            MarkPhase("language");
 
             if (Root.RequestedTheme != ElementTheme.Dark)
                 throw new InvalidOperationException("The dark HUD theme was not applied to the root.");
@@ -620,26 +867,121 @@ public sealed partial class MainWindow : Window
                 featureView.Opacity = 0;
                 featureView.IsHitTestVisible = false;
                 PageHost.Children.Add(featureView);
-                await Task.Delay(55);
-                if (featureView.ActualWidth <= 0 || featureView.ActualHeight <= 0)
+                if (!await WaitForSmokeConditionAsync(() =>
+                        featureView.ActualWidth > 0 && featureView.ActualHeight > 0))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' did not lay out in the smoke host.");
-                if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot ||
-                    featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28)
+                if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot)
+                    throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
+                if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
-                if (page.PageId == PageIds.MainMenu &&
-                    (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
-                     featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
-                     featureRoot.FindName("OnlineCreateButton") is not Button ||
-                     featureRoot.FindName("OnlineJoinButton") is not Button ||
-                     featureRoot.FindName("LanCreateButton") is not Button ||
-                     featureRoot.FindName("LanBrowseButton") is not Button))
-                    throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
+                if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu)
+                {
+                    if (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
+                        featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
+                        featureRoot.FindName("OnlineCreateButton") is not Controls.TheaterActionButton onlineCreate ||
+                        featureRoot.FindName("OnlineJoinButton") is not Controls.TheaterActionButton onlineJoin ||
+                        featureRoot.FindName("LanCreateButton") is not Controls.TheaterActionButton lanCreate ||
+                        featureRoot.FindName("LanBrowseButton") is not Controls.TheaterActionButton lanBrowse)
+                        throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
+
+                    var actionButtonChecks = new (Controls.TheaterActionButton Button, string HoverBackgroundKey, string HoverBorderKey)[]
+                    {
+                        (onlineCreate, "TongaTheaterOnlinePrimaryHoverBrush", "TongaTheaterOnlineAccentBrush"),
+                        (onlineJoin, "TongaTheaterOnlineSecondaryHoverBrush", "TongaTheaterOnlineAccentBrush"),
+                        (lanCreate, "TongaTheaterLanPrimaryHoverBrush", "TongaTheaterLanAccentBrush"),
+                        (lanBrowse, "TongaTheaterLanSecondaryHoverBrush", "TongaTheaterLanAccentBrush"),
+                    };
+                    foreach (var actionCheck in actionButtonChecks)
+                    {
+                        if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(
+                                actionCheck.HoverBackgroundKey, out var hoverBackground) ||
+                            !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(
+                                actionCheck.HoverBorderKey, out var hoverBorder) ||
+                            !ReferenceEquals(actionCheck.Button.HoverBackground, hoverBackground) ||
+                            !ReferenceEquals(actionCheck.Button.HoverBorderBrush, hoverBorder))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' does not use its full-surface hover brushes.");
+
+                        Controls.HudFrame? hoverSurface = null;
+                        Controls.HudFrame? actionBorder = null;
+                        Grid? actionRoot = null;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                            {
+                                hoverSurface = FindVisualDescendantByName<Controls.HudFrame>(
+                                    actionCheck.Button, "ActionHoverSurface");
+                                actionBorder = FindVisualDescendantByName<Controls.HudFrame>(
+                                    actionCheck.Button, "ActionBorder");
+                                actionRoot = FindVisualDescendantByName<Grid>(
+                                    actionCheck.Button, "ActionRoot");
+                                return hoverSurface is not null && actionBorder is not null &&
+                                       actionRoot is not null && hoverSurface.ActualWidth > 0 &&
+                                       actionBorder.ActualWidth > 0;
+                            }))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' did not realize its hover surface.");
+
+                        var realizedHoverSurface = hoverSurface;
+                        var realizedHoverRoot = actionRoot;
+                        if (realizedHoverSurface is null || realizedHoverRoot is null)
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' has an incomplete hover template.");
+
+                        var hoverOffset = realizedHoverSurface.TransformToVisual(actionCheck.Button)
+                            .TransformPoint(new Windows.Foundation.Point(0, 0));
+                        if (Math.Abs(realizedHoverSurface.ActualWidth - actionCheck.Button.ActualWidth) > 0.5 ||
+                            Math.Abs(realizedHoverSurface.ActualHeight - actionCheck.Button.ActualHeight) > 0.5 ||
+                            Math.Abs(hoverOffset.X) > 0.5 || Math.Abs(hoverOffset.Y) > 0.5 ||
+                            FindVisualDescendantByName<FrameworkElement>(
+                                actionCheck.Button, "ActionStateOverlay") is not null)
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' still draws its hover face inside the padded content.");
+
+                        if (!VisualStateManager.GoToState(actionCheck.Button, "PointerOver", false) ||
+                            !await WaitForSmokeConditionAsync(() => realizedHoverSurface.Opacity >= 0.99))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' did not show its whole-surface hover state.");
+                        if (!VisualStateManager.GoToState(actionCheck.Button, "Pressed", false) ||
+                            !await WaitForSmokeConditionAsync(() =>
+                                realizedHoverSurface.Opacity <= 0.01 && realizedHoverRoot.Opacity <= 0.87))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' does not keep a distinct pressed state.");
+                        if (!VisualStateManager.GoToState(actionCheck.Button, "Normal", false) ||
+                            !await WaitForSmokeConditionAsync(() =>
+                                realizedHoverSurface.Opacity <= 0.01 && realizedHoverRoot.Opacity >= 0.99))
+                            throw new InvalidOperationException(
+                                $"The main-menu action button '{actionCheck.Button.Name}' did not restore its normal state.");
+                    }
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.OnlineList &&
+                    ViewModel.Pages.OfType<OnlineServersViewModel>().FirstOrDefault() is { } onlineServersSmoke)
+                {
+                    var natProbeRow = new ServerRowViewModel(new ServerInfo { Id = 1, Name = "NAT probe", NatType = 3 });
+                    var errorBrush = Microsoft.UI.Xaml.Application.Current.Resources["TongaErrorBrush"];
+                    onlineServersSmoke.PageItems.Add(natProbeRow);
+                    try
+                    {
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                FindVisualDescendant<Controls.NatSignalIndicator>(featureView) is { } indicator &&
+                                indicator.NatType == 3 &&
+                                indicator.VisibleBarCount == 1 &&
+                                !indicator.ShowsMissing &&
+                                ReferenceEquals(indicator.BarBrush, errorBrush) &&
+                                indicator.ActualHeight > 0))
+                            throw new InvalidOperationException(
+                                "The online server list must render NAT type 3 as one red signal bar.");
+                    }
+                    finally
+                    {
+                        onlineServersSmoke.PageItems.Remove(natProbeRow);
+                    }
+                }
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }
             _context.Log.Info($"UI smoke test constructed {featurePageCount} feature page views without unlocking or navigating to them.");
+            MarkPhase("feature-views");
 
-            if (ViewModel.Pages.OfType<LanHostViewModel>().FirstOrDefault() is { } hostSmoke)
+            if (WantsDetail("lan-mode") && ViewModel.Pages.OfType<LanHostViewModel>().FirstOrDefault() is { } hostSmoke)
             {
                 var host = hostSmoke.Host;
                 var originalMode = host.Mode;
@@ -666,6 +1008,7 @@ public sealed partial class MainWindow : Window
                 if (host.SelectedGroupIndex != originalGroup || host.Mode != originalMode || host.Level != originalMap)
                     throw new InvalidOperationException("The game-mode placeholder smoke check did not restore the original selection.");
             }
+            MarkPhase("lan-mode");
 
             if (_launch.SmokeDpiTransition)
             {
@@ -677,19 +1020,40 @@ public sealed partial class MainWindow : Window
                 _appWindow.Resize(size);
                 await Task.Delay(100);
                 _context.Log.Info("UI smoke DPI/resize transition checked through a window resize; no secondary-DPI display move was performed.");
+                MarkPhase("dpi");
             }
 
-            _context.Log.Info($"UI smoke test passed: WinUI 3 window, {requested.Length} shell page(s), localization, theme and close flow checked.");
+            var detailLabel = fullProfile
+                ? "all"
+                : detailGroups.Count == 0 ? "none" : string.Join("+", detailGroups.OrderBy(group => group, StringComparer.Ordinal));
+            _context.Log.Info(
+                $"UI smoke test passed (profile={(fullProfile ? "full" : "core")}, detail={detailLabel}, shell pages={requested.Length}): " +
+                $"WinUI 3 window, localization, theme and close flow checked; elapsed={smokeWatch.ElapsedMilliseconds}ms; " +
+                string.Join(", ", timings) + ".");
             Environment.ExitCode = 0;
         }
         catch (Exception ex)
         {
             Environment.ExitCode = 1;
-            _context.Log.Error("UI smoke test failed: " + ex);
+            _context.Log.Error(
+                $"UI smoke test failed after {smokeWatch.ElapsedMilliseconds} ms ({string.Join(", ", timings)}): " + ex);
         }
         finally
         {
             CloseFromSmoke();
+        }
+    }
+
+    private static async Task<bool> WaitForSmokeConditionAsync(Func<bool> condition)
+    {
+        var watch = Stopwatch.StartNew();
+        while (true)
+        {
+            if (condition())
+                return true;
+            if (watch.Elapsed >= SmokeConditionTimeout)
+                return false;
+            await Task.Delay(SmokeConditionPollMilliseconds);
         }
     }
 
@@ -789,4 +1153,7 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hWnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 }

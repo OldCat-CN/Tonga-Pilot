@@ -110,6 +110,27 @@ public static class ServerLatencyPresentation
     }
 }
 
+public sealed record ServerNatSignal(int Bars, ServerBadgeTone Tone);
+
+/// <summary>
+/// Maps the server directory's natType to the original launcher's signal-bar
+/// display: 0/1 is three success bars, 2 is two warning bars and 3 is one
+/// danger bar. Unknown values stay missing instead of exposing the raw code.
+/// </summary>
+public static class ServerNatPresentation
+{
+    public const string Missing = ServerLatencyPresentation.Missing;
+
+    public static ServerNatSignal? For(int? natType) =>
+        natType switch
+        {
+            0 or 1 => new ServerNatSignal(3, ServerBadgeTone.Success),
+            2 => new ServerNatSignal(2, ServerBadgeTone.Warning),
+            3 => new ServerNatSignal(1, ServerBadgeTone.Danger),
+            _ => null
+        };
+}
+
 public static class ServerRowPresentation
 {
     public static string Title(ServerInfo server) =>

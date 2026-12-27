@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using TongaPilot.Controls;
 using TongaPilot.Core;
 using TongaPilot.ViewModels;
 using Windows.System;
@@ -16,6 +17,11 @@ public sealed partial class StartPage : UserControl
     }
 
     public StartPageViewModel ViewModel { get; }
+
+    private async void OnUpdateNotesLinkRequested(object? sender, ReleaseNotesLinkRequestedEventArgs e)
+    {
+        await ViewModel.Update.OpenNotesLinkAsync(e.Uri.AbsoluteUri);
+    }
 
     private void OnLaunchClick(object sender, RoutedEventArgs e) => Execute(ViewModel.StartCommand);
 

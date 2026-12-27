@@ -216,7 +216,7 @@ internal static partial class Program
             "missing or unknown theme values must fall back to system");
         var legacyPath = Path.Combine(app.Root, "legacy-settings.json");
         File.WriteAllText(legacyPath,
-            "{\"language\":\"en-US\",\"bfvPath\":\"\",\"botPluginRepositoryUrl\":\"https://github.com/MarneBF/Tonga-Bots\"}");
+            "{\"language\":\"en-US\",\"bfvPath\":\"\",\"botPluginRepositoryUrl\":\"https://github.com/mkswel/Tonga-Bots\"}");
         var legacy = LauncherSettings.Load(legacyPath);
         Check(legacy.Theme == LauncherSettings.SystemTheme && legacy.Language == LauncherLocalization.English,
             "settings written before the theme field must load with a system default");
@@ -291,10 +291,8 @@ internal static partial class Program
     {
         Check(LauncherUpdatePackage.IsUserManagedPath("settings.json") &&
               LauncherUpdatePackage.IsUserManagedPath("launcher.log") &&
-              LauncherUpdatePackage.IsUserManagedPath("update-result.json") &&
-              LauncherUpdatePackage.IsUserManagedPath("bots/plugins/file.lua") &&
-              LauncherUpdatePackage.IsUserManagedPath("BOTS/x"),
-            "self-update must never overwrite user configuration, logs or the Bot tree");
+              LauncherUpdatePackage.IsUserManagedPath("update-result.json"),
+            "self-update must never overwrite user configuration or logs");
         var runtimeFiles = new[]
         {
             "TongaPilotLauncher.exe", "Tonga.dll", "runtime/Tonga.dll",

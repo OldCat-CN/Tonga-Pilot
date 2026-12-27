@@ -49,6 +49,7 @@ public sealed class LauncherContext : IAsyncDisposable
             settings.TongaDllPath = runtimeDll;
         ServerSettingsProfile = LoadServerSettingsProfile();
         RoomProfile = LoadRoomProfile();
+        BotBehaviorProfile = BotBehaviorProfile.Load(paths.BotBehaviorProfilePath);
 
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(version.UserAgent);
@@ -83,6 +84,7 @@ public sealed class LauncherContext : IAsyncDisposable
     public Action? RequestAppClose { get; set; }
     public LauncherRoomProfile RoomProfile { get; private set; }
     public ServerSettingsProfile ServerSettingsProfile { get; private set; }
+    public BotBehaviorProfile BotBehaviorProfile { get; private set; }
     public RuntimeSettingsSnapshot? RuntimeSettings => Runtime.RuntimeSettings;
     public RuntimeConsoleFeedback? RuntimeConsoleFeedback => Runtime.RuntimeConsoleFeedback;
     public bool IsRconAuthenticated => Runtime.IsRconAuthenticated;
@@ -114,6 +116,13 @@ public sealed class LauncherContext : IAsyncDisposable
             LauncherRoomProfileStore.Save(Paths.RoomProfilePath, RoomProfile);
         ServerSettingsProfileStore.Save(Paths.ServerSettingsProfilePath, profile);
         ServerSettingsProfile = profile;
+    }
+
+    public void SaveBotBehaviorProfile(BotBehaviorProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        profile.Save(Paths.BotBehaviorProfilePath);
+        BotBehaviorProfile = profile;
     }
 
     public void ReplaceConfig(TongaConfig config, IEnumerable<string>? errors = null)

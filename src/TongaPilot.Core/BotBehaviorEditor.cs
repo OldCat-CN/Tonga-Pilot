@@ -15,6 +15,20 @@ public sealed class BotBehaviorEditor
     public IEnumerable<BotBehaviorDraft> Drafts => _drafts.Values;
     public BotBehaviorDraft Get(string scope) => _drafts[scope];
 
+    public void Load(BotBehaviorProfile profile)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        profile.Normalize();
+        foreach (var scope in Scopes)
+        {
+            var draft = Get(scope);
+            draft.Changed.Clear();
+            foreach (var definition in BotBehaviorCatalog.All)
+                draft.Values[definition.Key] = profile.ValuesFor(scope)[definition.Key];
+        }
+        Snapshot = null;
+    }
+
     public void Invalidate() => Snapshot = null;
 
     public void Reconcile(BotBehaviorSnapshot snapshot, string? replaceScope = null)

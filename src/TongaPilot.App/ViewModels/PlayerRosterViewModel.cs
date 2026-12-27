@@ -119,7 +119,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             var instance = BotInstanceDirectory();
             if (string.IsNullOrWhiteSpace(instance) || !Directory.Exists(instance))
                 return false;
-            try { return BotPluginInstaller.InspectTarget(instance).InstallIdentity?.HasFeature("behaviorSliders") == true; }
+            try { return BotPluginInstaller.SupportsBehaviorControl(Path.Combine(instance, "plugins", "Tonga-Bots")); }
             catch { return false; }
         }
     }
@@ -422,7 +422,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             _context.Log.Warn(ex.Message);
             SetStatus("{0:HH:mm:ss} 人机插件需要更新，未发送移除请求", DateTime.Now);
             await _context.Dialogs.ShowMessageAsync(T("移除 Bot"),
-                T("当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页点击“更新人机插件”，选择“安装随附版”或“联网更新”，再重新开局。"),
+                T("当前插件可以新增 Bot，但不支持按数量和阵营移除。未发送移除请求。\n\n请在本局结束后完全退出 BFV，回到启动页安装最新的人机插件，再重新开局。"),
                 UserMessageKind.Warning).ConfigureAwait(true);
         }
         catch (OperationCanceledException)

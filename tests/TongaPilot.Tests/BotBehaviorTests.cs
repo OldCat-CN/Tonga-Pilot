@@ -23,13 +23,13 @@ internal static partial class Program
         });
         var snapshot = BotBehaviorBridge.ParseSnapshot(lines);
         editor.Reconcile(snapshot);
-        Check(team1.Values["AttackPressure"] == "91" && team1.Values["GiveUpSeconds"] == "invalid draft", "automatic read preserves unsent inputs");
-        Check(team1.Values["EngagementDistance"] == "80" && editor.Get("all").Values["DefaultOrder"] == "stop", "all clean values are read back");
+        Check(team1.Values["AttackPressure"] == "91" && team1.Values["GiveUpSeconds"] == "invalid draft", "plugin confirmation preserves unsent inputs");
+        Check(team1.Values["EngagementDistance"] == "80" && editor.Get("all").Values["DefaultOrder"] == "stop", "confirmed values reconcile clean drafts");
         Check(snapshot.HasDifferentTeams("EngagementDistance"), "equal team overrides differing from global are visible");
         editor.Get("team2").Values["Marksmanship"] = "20";
         editor.Get("team2").Changed.Add("Marksmanship");
         editor.Reconcile(snapshot, "team1");
-        Check(team1.Changed.Count == 0 && team1.Values["GiveUpSeconds"] == "15", "manual read replaces selected scope only");
+        Check(team1.Changed.Count == 0 && team1.Values["GiveUpSeconds"] == "15", "scoped confirmation replaces selected scope only");
         Check(editor.Get("team2").Values["Marksmanship"] == "20", "other team draft retained");
         editor.Invalidate();
         Check(editor.Snapshot is null && editor.Get("team2").Changed.Count == 1, "disconnect retains pending drafts and drops confirmation");
@@ -53,6 +53,17 @@ internal static partial class Program
                 Check(d.ToPosition(d.FromPosition(p)) == p, "position roundtrip " + d.Key);
             Check(!d.IsValid("-1") && !d.IsValid("NaN") && !d.IsValid("1e999") && !d.IsValid("0\nall.AttackPressure=0"),
                 "invalid values rejected " + d.Key);
+            Check(d.GetParameterDetails(d.DefaultValue).Count >= 3,
+                "bottom-level parameter details " + d.Key);
+            foreach (var detail in d.GetParameterDetails(d.DefaultValue))
+            {
+                Check(LauncherLocalization.HasSource(detail.Label),
+                    "bottom-level parameter translation " + d.Key + "/" + detail.Label);
+                Check(!ContainsCjk(detail.ValueText) || LauncherLocalization.HasSource(detail.ValueText),
+                    "bottom-level value translation " + d.Key + "/" + detail.ValueText);
+                Check(!ContainsCjk(detail.RangeText) || LauncherLocalization.HasSource(detail.RangeText),
+                    "bottom-level range translation " + d.Key + "/" + detail.RangeText);
+            }
         }
         Check(BotBehaviorCatalog.Get("GiveUpSeconds").IsValid("250.25"), "seconds support precise values beyond slider");
         Check(BotBehaviorCatalog.Get("RespawnDelay").FromPosition(100) == "30", "respawn endpoint");
@@ -75,6 +86,8 @@ internal static partial class Program
                 "bot behavior translations " + d.Key);
         return Task.CompletedTask;
     }
+
+    private static bool ContainsCjk(string value) => value.Any(ch => ch is >= '\u4e00' and <= '\u9fff');
 
     private static IEnumerable<string> BotSnapshotLines() =>
         from scope in new[] { "global", "team1", "team2" }
@@ -125,17 +138,6 @@ internal static partial class Program
                 "probe lease then scoped apply");
             Check(!File.Exists(Path.Combine(data, BotBehaviorBridge.RequestFile)), "request consumed");
 
-            var timedOut = false;
-            try { await new BotBehaviorBridge(root, TimeSpan.FromMilliseconds(100)).ReadAsync(); }
-            catch (TimeoutException) { timedOut = true; }
-            Check(timedOut && !File.Exists(Path.Combine(data, BotBehaviorBridge.RequestFile)), "timeout removes pending request");
-            using var canceled = new CancellationTokenSource();
-            canceled.Cancel();
-            var wasCanceled = false;
-            try { await new BotBehaviorBridge(root).ReadAsync(canceled.Token); }
-            catch (OperationCanceledException) { wasCanceled = true; }
-            Check(wasCanceled && !File.Exists(Path.Combine(data, BotBehaviorBridge.RequestFile)), "cancel cleans request");
-
             var invalid = false;
             try { await new BotBehaviorBridge(root).ApplyAsync("all",
                 new Dictionary<string, string> { ["Marksmanship"] = "101" }); }
@@ -164,6 +166,12 @@ internal static partial class Program
             Directory.CreateDirectory(Path.Combine(source, "Client"));
             WritePluginFixture(source, "require('LauncherBridge').Install(BotManager)",
                 "function Commands.SaveBehavior() end", includeIntegration: true);
+            var behaviorOnly = Path.Combine(root, "behavior-only");
+            WriteFile(behaviorOnly, "Server/Behavior.lua", "return {}\n");
+            WriteFile(behaviorOnly, "Server/LauncherBridge.lua", "return {}\n");
+            Check(BotPluginInstaller.SupportsBehaviorControl(behaviorOnly) &&
+                  !BotPluginInstaller.SupportsCountRemoval(behaviorOnly),
+                "behavior controls do not depend on counted Bot removal");
             var binaryAsset = new byte[] { 0x00, 0x80, 0xff, 0x42 };
             File.WriteAllBytes(Path.Combine(source, "Client", "asset.bin"), binaryAsset);
             var initial = BotPluginInstaller.InspectTarget(instance);
@@ -193,24 +201,6 @@ internal static partial class Program
             Check(BotPluginInstaller.InspectTarget(freshInstance).InstallIdentity is null &&
                   BotPluginInstaller.InspectTarget(freshInstance).IsInstalled,
                 "older installations remain valid when no launcher identity exists");
-            Check(BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
-                "an older installation matching the bundled source can recover its version");
-            var freshTarget = Path.Combine(freshInstance, "plugins", "Tonga-Bots");
-            File.AppendAllText(Path.Combine(freshTarget, "Shared", "Config.lua"), "-- custom config\n");
-            Check(BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
-                "version matching ignores the preserved Config.lua");
-            var freshInit = Path.Combine(freshTarget, "Server", "init.lua");
-            var freshInitText = File.ReadAllText(freshInit);
-            File.WriteAllText(freshInit, freshInitText.Replace("\n", "\r\n"));
-            Check(BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
-                "version matching ignores text line-ending differences");
-            File.WriteAllText(Path.Combine(freshTarget, "Server", "Extra.lua"), "-- extra\n");
-            Check(!BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
-                "version matching rejects extra source files");
-            File.Delete(Path.Combine(freshTarget, "Server", "Extra.lua"));
-            File.WriteAllText(freshInit, freshInitText + "\n-- changed\n");
-            Check(!BotPluginInstaller.InstalledSourceMatchesBundle(freshInstance, source),
-                "version matching rejects changed source");
             Directory.CreateDirectory(Path.Combine(target, "Server"));
             Directory.CreateDirectory(Path.Combine(target, "Shared"));
             Directory.CreateDirectory(Path.Combine(target, "data"));

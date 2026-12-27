@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", str(Path(__file__).resolve().parents[2] / "bots/Tonga-Bots")))
+root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", ""))
 modules = (*runpy.run_path(str(Path(__file__).parent / 'run_behavior.py'))['MODULES'],
            'Server/Combat/Combat', 'Server/Combat/Cover', 'Server/Bot', 'Server/BotSpawner')
 with tempfile.TemporaryDirectory() as temporary:

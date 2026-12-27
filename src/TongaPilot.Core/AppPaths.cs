@@ -59,15 +59,12 @@ public sealed class AppPaths
         LauncherSettingsPath = Path.Combine(LauncherDataDirectory, "settings.json");
         RoomProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "room.json");
         ServerSettingsProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "server-settings.json");
+        BotBehaviorProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "bot-behavior.json");
         LauncherUpdatesDirectory = Path.Combine(LauncherDataDirectory, "updates");
         LauncherUpdateDownloadsDirectory = Path.Combine(LauncherUpdatesDirectory, "downloads");
         LauncherUpdateStagingDirectory = Path.Combine(LauncherUpdatesDirectory, "staging");
         LauncherUpdateResultPath = Path.Combine(LauncherUpdatesDirectory, "update-result.json");
         LauncherUpdateCachePath = Path.Combine(LauncherUpdatesDirectory, "manifest-cache.json");
-        BotPluginDataDirectory = Path.Combine(LauncherDataDirectory, "bot-plugin");
-        BotPluginBundleDirectory = Path.Combine(BotPluginDataDirectory, "Tonga-Bots");
-        BotPluginBaselineDirectory = Path.Combine(BotPluginDataDirectory, "Tonga-Bots-base");
-        BotPluginBaselineMetadataPath = Path.Combine(BotPluginDataDirectory, "upstream-base.json");
     }
 
     public string RoamingDirectory { get; }
@@ -83,20 +80,12 @@ public sealed class AppPaths
     public string LauncherSettingsPath { get; }
     public string RoomProfilePath { get; }
     public string ServerSettingsProfilePath { get; }
+    public string BotBehaviorProfilePath { get; }
     public string LauncherUpdatesDirectory { get; }
     public string LauncherUpdateDownloadsDirectory { get; }
     public string LauncherUpdateStagingDirectory { get; }
     public string LauncherUpdateResultPath { get; }
     public string LauncherUpdateCachePath { get; }
-    /// <summary>
-    /// User-managed Bot plugin cache. It intentionally lives outside the
-    /// launcher installation and source tree so the plugin can be downloaded
-    /// and refreshed independently of the launcher release.
-    /// </summary>
-    public string BotPluginDataDirectory { get; }
-    public string BotPluginBundleDirectory { get; }
-    public string BotPluginBaselineDirectory { get; }
-    public string BotPluginBaselineMetadataPath { get; }
     public string LegacyPortableLauncherDataDirectory { get; }
     public string LegacyLauncherDataDirectory { get; }
 

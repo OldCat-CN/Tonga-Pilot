@@ -74,7 +74,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - Click a room in the online room list to view details and join or spectate. While refreshing or searching, the directory count shows “Loading…” or load progress instead of “Not loaded”; later pages fill in filters, counts and pagination automatically as they arrive in the background.
    - In the LAN room list, select a room to open its details and confirm to join.
    - After hosting a server, you can enter the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page. Player teams refresh automatically with the round and runtime state.
-   - To adjust bots, open “Bot behavior” from the Main Menu or room control page; after installing or updating the plugin on the Start page, start the game and enter a hosted match to adjust values. Adjust values during play, click “Confirm and apply”, and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
+   - To adjust bots, open “Bot behavior” from the Main Menu or room control page. After installing or updating the plugin on the Start page, you can edit and save the profile from the Main Menu, and it will be applied automatically the next time you create an online or LAN room. In an existing room, click “Confirm and apply” and wait for the game plugin to confirm. “Restore defaults” also requires confirmation.
 5. **Update the launcher**: The Start page first shows the cached release notes in the current UI language and switches to the matching text immediately when the language changes; then it automatically checks for the latest Release according to the setting, or you can click “Check for updates”. Unchanged notes are not downloaded again. When an update is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and turn automatic startup checks off.
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu to disconnect and restore the anti-cheat file without closing the game. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
 
@@ -196,7 +196,7 @@ The design and development documents below are written in Simplified Chinese.
 
 ## Acknowledgements
 
-- [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — source of the bot plugin and upstream behavior logic, downloaded by the user through the launcher
+- [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — source of the bot plugin and upstream behavior logic, downloaded by the user through the launcher
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
 

@@ -222,18 +222,14 @@ public static class LauncherUpdatePackage
 
     /// <summary>
     /// Files that belong to the user or to a separately updatable component.
-    /// The launcher self-updater updates the executable, runtime and bundled
-    /// libraries, but never portable user data or the bot plugin tree (which
-    /// has its own three-way merge updater).
+    /// The launcher self-updater never replaces portable user data.
     /// </summary>
     public static bool IsUserManagedPath(string relativePath)
     {
         if (string.IsNullOrWhiteSpace(relativePath))
             return false;
         var normalized = relativePath.Replace('\\', '/');
-        return normalized is "settings.json" or "launcher.log" or "update-result.json" ||
-               string.Equals(normalized, "bots", StringComparison.OrdinalIgnoreCase) ||
-               normalized.StartsWith("bots/", StringComparison.OrdinalIgnoreCase);
+        return normalized is "settings.json" or "launcher.log" or "update-result.json";
     }
 
     private static bool IsSymbolicLink(ZipArchiveEntry entry)

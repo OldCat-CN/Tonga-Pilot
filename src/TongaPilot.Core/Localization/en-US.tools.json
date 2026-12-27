@@ -119,8 +119,6 @@
   "倒地后的基础等待秒数，中点为 15 秒，右端为 120 秒。救援途中可延长，最终决战不主动放弃。": "Base wait while downed. Midpoint is 15 seconds, right end is 120 seconds. Incoming revivers can extend it. Final Stand bots do not give up voluntarily.",
   "常规小队部署尝试概率，中点为 50%。需要安全队友或信标，紧急部署另有保底规则。": "Probability of an ordinary squad-deploy attempt. Midpoint is 50%. Requires a safe teammate or beacon. Emergency deployment has separate fallbacks.",
   "左端步兵停步还击，中点争夺目标，右端游走。脱离水面、返回战区和已进入载具另有规则。": "Left stops on-foot movement while allowing fire, center plays objectives, right roams. Water escape, combat-area recovery and occupied vehicles have separate rules.",
-  "尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。": "Live values have not been read. They are read automatically in a hosted match. Confirm to apply your edits.",
-  "已同步局内当前值，尚未应用的分队草稿已保留。": "Live values synchronized. Unapplied team drafts have been preserved.",
   "空中战斗载具": "Combat Air Vehicles",
   "地面战斗载具": "Combat Land Vehicles",
   "水上战斗载具": "Combat Sea Vehicles",

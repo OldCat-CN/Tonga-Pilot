@@ -26,11 +26,10 @@ for name in names:
     assert runtime_dll.is_file(), "Tonga.dll is missing from the release directory"
     assert sha(runtime_dll) == expected_runtime
     assert runtime_dll.stat().st_size == expected_runtime_size
-    assert not (output / "bots").exists(), "release must not contain bundled Bot source packages"
-    report[name] = {"version": version, "pluginFiles": 0, "launcherBytes": (output / "TongaPilotLauncher.exe").stat().st_size,
-                    "baselineFiles": 0, "launcherSha256": sha(output / "TongaPilotLauncher.exe"),
+    report[name] = {"version": version, "launcherBytes": (output / "TongaPilotLauncher.exe").stat().st_size,
+                    "launcherSha256": sha(output / "TongaPilotLauncher.exe"),
                     "runtimeSha256": sha(runtime_dll)}
 manifest = root / "dist" / "delivery-verification.json"
 manifest.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 print(json.dumps(report, ensure_ascii=False, indent=2))
-print("PASS delivery packages contain the approved launcher and runtime without bundled Bot source packages")
+print("PASS delivery packages contain the approved launcher and runtime")

@@ -18,6 +18,8 @@ public sealed record BotGroupChoice(string Group, string Display)
     public override string ToString() => Display;
 }
 
+public sealed record BotParameterDetailViewModel(string Label, string ValueText, string RangeText);
+
 public sealed class BotParameterViewModel : ObservableObject
 {
     private readonly Action<BotParameterViewModel> _edited;
@@ -45,6 +47,12 @@ public sealed class BotParameterViewModel : ObservableObject
     public string ValueText => Definition.Display(_value);
     /// <summary>Read-only raw control key/value shown beside the slider.</summary>
     public string ParameterText => $"{Definition.Key} = {_value}";
+    public string ParameterHeader => T("底层控制参数");
+    public IReadOnlyList<BotParameterDetailViewModel> ParameterDetails =>
+        Definition.GetParameterDetails(_value)
+            .Select(detail => new BotParameterDetailViewModel(
+                T(detail.Label), T(detail.ValueText), T(detail.RangeText)))
+            .ToArray();
     public bool IsSeconds => Definition.IsSeconds;
     public bool IsChanged { get => _isChanged; private set => SetProperty(ref _isChanged, value); }
     public bool HasSecondsError => !_secondsValid;
@@ -73,6 +81,7 @@ public sealed class BotParameterViewModel : ObservableObject
             OnPropertyChanged(nameof(Value));
             OnPropertyChanged(nameof(ValueText));
             OnPropertyChanged(nameof(ParameterText));
+            OnPropertyChanged(nameof(ParameterDetails));
             OnPropertyChanged(nameof(ChangedText));
             OnPropertyChanged(nameof(HasSecondsError));
             _edited(this);
@@ -100,6 +109,7 @@ public sealed class BotParameterViewModel : ObservableObject
                 OnPropertyChanged(nameof(Value));
                 OnPropertyChanged(nameof(ValueText));
                 OnPropertyChanged(nameof(ParameterText));
+                OnPropertyChanged(nameof(ParameterDetails));
                 OnPropertyChanged(nameof(ChangedText));
                 OnPropertyChanged(nameof(HasSecondsError));
                 OnPropertyChanged(nameof(SliderValue));
@@ -127,6 +137,7 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(Value));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(ParameterText));
+        OnPropertyChanged(nameof(ParameterDetails));
         OnPropertyChanged(nameof(SliderValue));
         OnPropertyChanged(nameof(SecondsText));
         OnPropertyChanged(nameof(IsChanged));
@@ -140,6 +151,8 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(Description));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(ParameterText));
+        OnPropertyChanged(nameof(ParameterDetails));
+        OnPropertyChanged(nameof(ParameterHeader));
         OnPropertyChanged(nameof(DefaultText));
         OnPropertyChanged(nameof(ChangedText));
         OnPropertyChanged(nameof(SecondsLabel));
@@ -151,9 +164,9 @@ public sealed class BotParameterViewModel : ObservableObject
 }
 
 /// <summary>
-/// Bot behavior draft and plugin-confirmed apply/read flow. Drafts are kept per
-/// scope, auto-read never overwrites edited fields and every apply/read checks
-/// the host session + RCON gate before and after awaiting the plugin.
+/// Bot behavior draft and plugin-confirmed apply flow. The launcher profile is
+/// shared by the main menu and both host control pages. When no room exists,
+/// confirmation saves the profile and the next hosted room applies it.
 /// </summary>
 public sealed class BotBehaviorViewModel : LocalizedViewModelBase
 {
@@ -165,16 +178,13 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     private int _selectedGroupIndex;
     private ObservableCollection<BotParameterViewModel> _parameters = new();
     private string _instanceDirectory = string.Empty;
-    private string _statusSource = "尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。";
+    private string _statusSource = "请调整参数后点击确认并应用。没有房间时会保存配置，下一次开服时自动应用。";
     private object?[] _statusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
     private bool _busy;
-    private bool _active;
     private bool _updating;
-    private object? _currentSessionToken;
-    private object? _autoReadToken;
     private CancellationTokenSource? _operationCts;
-    private CancellationTokenSource? _pollCts;
+    private CancellationTokenSource? _hostApplyCts;
     private int _operationVersion;
     private bool _disposed;
 
@@ -183,24 +193,22 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     {
         _instanceDirectory = ResolveInitialInstanceDirectory();
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, CanApply, HandleError);
-        ReadCommand = new AsyncRelayCommand(ReadAsync, CanRead, HandleError);
         RestoreDefaultsCommand = new RelayCommand(RestoreDefaults, () => !_busy);
         ChooseDirectoryCommand = new AsyncRelayCommand(ChooseDirectoryAsync, () => !_busy, HandleError);
+        _editor.Load(Context.BotBehaviorProfile);
         BuildChoices();
         BuildParameters();
     }
 
     public AsyncRelayCommand ApplyCommand { get; }
-    public AsyncRelayCommand ReadCommand { get; }
     public RelayCommand RestoreDefaultsCommand { get; }
     public AsyncRelayCommand ChooseDirectoryCommand { get; }
-    public string Subtitle => T("20 项行为控制 · 重启启动器恢复默认 · 确认后由游戏插件回报结果");
+    public string Subtitle => T("20 项行为控制 · 确认后保存配置 · 下次在线或局域网开服时自动应用");
     public string InstanceLabel => T("服务器实例目录");
     public string ChooseDirectoryLabel => T("选择目录");
     public string ScopeLabel => T("调整范围");
     public string GroupLabel => T("行为分类");
     public string ApplyLabel => T("确认并应用");
-    public string ReadLabel => T("读取局内当前值");
     public string RestoreDefaultsLabel => T("恢复默认");
     public string InstanceTooltip => T("选择 bfv.exe 所在目录；使用独立服务器实例时，选择该实例目录。插件位于此目录的 plugins 文件夹内。");
     public IReadOnlyList<BotScopeChoice> ScopeChoices { get => _scopeChoices; private set => SetProperty(ref _scopeChoices, value); }
@@ -215,7 +223,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
                 return;
             OnPropertyChanged(nameof(BehaviorSlidersAvailable));
             OnPropertyChanged(nameof(CanApplyNow));
-            OnPropertyChanged(nameof(CanReadNow));
             RaiseCommandStates();
         }
     }
@@ -253,27 +260,21 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool IsBusy => _busy;
     public bool CanApplyNow => CanApply();
-    public bool CanReadNow => CanRead();
-    public bool HasSnapshot => _editor.Snapshot is not null;
     public bool BehaviorSlidersAvailable =>
-        TryInspectInstalledPlugin()?.InstallIdentity?.HasFeature("behaviorSliders") == true;
+        TryInspectInstalledPlugin() is { InstanceDirectory: var instance } inspection &&
+        BotPluginInstaller.SupportsBehaviorControl(Path.Combine(instance, "plugins", "Tonga-Bots"));
     public string FeatureUnavailableText =>
-        T("当前人机插件未安装 Bot 行为滑块适配。请在启动页更新人机插件时选择安装该功能。");
-    public string SnapshotText => _editor.Snapshot is null ? T("尚未读取局内值") : T("已读取局内值");
+        T("当前人机插件未提供 Bot 行为控制，请从启动页安装支持该功能的上游版本。");
     public string TeamsDifferentNote => T("“双方”显示全局值；标记的项表示至少一队另有覆盖，只提交修改过的项。");
 
     public override void OnActivated()
     {
         base.OnActivated();
-        _active = true;
-        StartPolling();
-        CheckSessionAndAutoRead();
+        RaiseCommandStates();
     }
 
     public override void OnDeactivated()
     {
-        _active = false;
-        StopPolling();
         base.OnDeactivated();
     }
 
@@ -282,13 +283,12 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         if (granted)
             return;
         CancelOperation();
-        StopPolling();
         _editor = new BotBehaviorEditor();
-        _autoReadToken = null;
+        _editor.Load(Context.BotBehaviorProfile);
         _selectedScopeIndex = 0;
         _selectedGroupIndex = 0;
         BuildParameters();
-        SetStatus("尚未读取局内值。进入房主对局后自动读取，修改后点击确认应用。", RuntimeStatusSeverity.Neutral);
+        SetStatus("请调整参数后点击确认并应用。没有房间时会保存配置，下一次开服时自动应用。", RuntimeStatusSeverity.Neutral);
         RaiseCommandStates();
     }
 
@@ -345,10 +345,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             Parameters = list;
             OnPropertyChanged(nameof(PendingCount));
             OnPropertyChanged(nameof(PendingText));
-            OnPropertyChanged(nameof(HasSnapshot));
-            OnPropertyChanged(nameof(SnapshotText));
             OnPropertyChanged(nameof(CanApplyNow));
-            OnPropertyChanged(nameof(CanReadNow));
         }
         finally
         {
@@ -381,11 +378,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             BotBehaviorCatalog.Get(pair.Key).IsValid(pair.Value)));
 
     private bool CanApply() =>
-        BehaviorSlidersAvailable && Hosting && !_busy && PendingCount > 0 && AllDraftsValid() &&
-        !string.IsNullOrWhiteSpace(InstanceDirectory) && _parameters.All(item => item.IsValid);
-
-    private bool CanRead() =>
-        BehaviorSlidersAvailable && Hosting && !_busy && !string.IsNullOrWhiteSpace(InstanceDirectory);
+        BehaviorSlidersAvailable && !_busy && PendingCount > 0 && AllDraftsValid() &&
+        (!Hosting || !string.IsNullOrWhiteSpace(InstanceDirectory)) && _parameters.All(item => item.IsValid);
 
     private BotPluginTargetInspection? TryInspectInstalledPlugin()
     {
@@ -405,38 +399,27 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             SetStatus("秒数输入无效，请输入大于或等于 0 的有限数字。", RuntimeStatusSeverity.Warning);
             return;
         }
+        var scope = CurrentScope;
+        var draft = _editor.Get(scope);
+        var changed = draft.Changed.ToDictionary(key => key, key => draft.Values[key]);
+        if (!Hosting)
+        {
+            PersistProfile(scope, changed);
+            _editor.Load(Context.BotBehaviorProfile);
+            BuildParameters();
+            SetStatus("Bot 行为配置已保存。下次创建在线或局域网房间时会自动应用。", RuntimeStatusSeverity.Success);
+            return;
+        }
+        PersistProfile(scope, changed);
         await RunOperationAsync(async (bridge, token) =>
         {
-            var scope = CurrentScope;
-            var draft = _editor.Get(scope);
-            var changed = draft.Changed.ToDictionary(key => key, key => draft.Values[key]);
             var snapshot = await bridge.ApplyAsync(scope, changed, token).ConfigureAwait(true);
             _editor.Reconcile(snapshot, scope);
+            _editor.Load(Context.BotBehaviorProfile);
             BuildParameters();
             SetStatus("游戏插件已确认应用。后续行为决策使用新参数，既有动作会在下一次决策时调整。",
                 RuntimeStatusSeverity.Success);
         }, "正在等待游戏插件确认，请保持对局运行。").ConfigureAwait(true);
-    }
-
-    private async Task ReadAsync()
-    {
-        if (!CanRead())
-            return;
-        if (_editor.Get(CurrentScope).Changed.Count > 0)
-        {
-            if (!await Context.Dialogs.ConfirmAsync(T("读取 Bot 行为"),
-                    T("读取局内值会替换当前范围尚未应用的草稿。继续？"), T("读取"), T("取消")).ConfigureAwait(true))
-                return;
-        }
-        await RunOperationAsync(async (bridge, token) =>
-        {
-            var snapshot = await bridge.ReadAsync(token).ConfigureAwait(true);
-            EnsureAccess(snapshot);
-            _editor.Reconcile(snapshot, CurrentScope);
-            BuildParameters();
-            SetStatus("已读取局内当前值。“双方”显示全局值，标记的项目表示至少一队另有覆盖。",
-                RuntimeStatusSeverity.Success);
-        }, "正在读取局内当前值...").ConfigureAwait(true);
     }
 
     private void RestoreDefaults()
@@ -451,7 +434,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             draft.Changed.Add(definition.Key);
         }
         BuildParameters();
-        SetStatus("当前范围的 20 项参数已恢复默认草稿。点击确认后在局内应用。", RuntimeStatusSeverity.Info);
+        SetStatus("当前范围的 20 项参数已恢复默认草稿。点击确认并应用后保存。", RuntimeStatusSeverity.Info);
         RaiseCommandStates();
     }
 
@@ -463,7 +446,6 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             return;
         InstanceDirectory = Path.GetFullPath(picked);
         PersistInstanceDirectory();
-        CheckSessionAndAutoRead();
         RaiseCommandStates();
     }
 
@@ -471,6 +453,13 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     {
         Context.Settings.BotServerInstancePath = InstanceDirectory.Trim();
         try { Context.SaveSettings(); } catch (Exception ex) { Context.Log.Warn("Could not persist bot instance directory: " + ex.Message); }
+    }
+
+    private void PersistProfile(string scope, IReadOnlyDictionary<string, string> changed)
+    {
+        var profile = Context.BotBehaviorProfile.Clone();
+        profile.Apply(scope, changed);
+        Context.SaveBotBehaviorProfile(profile);
     }
 
     private async Task RunOperationAsync(Func<BotBehaviorBridge, CancellationToken, Task> action, string status)
@@ -497,11 +486,11 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         }
         catch (OperationCanceledException)
         {
-            SetStatus("操作已取消，结果尚未确认。重新进入房主对局后读取当前值。", RuntimeStatusSeverity.Warning);
+            SetStatus("操作已取消，结果尚未确认。请在房间控制页再次确认并应用。", RuntimeStatusSeverity.Warning);
         }
         catch (TimeoutException)
         {
-            SetStatus("未收到游戏插件确认，结果尚未确认。请检查实例目录、插件是否已加载，并在对局运行时读取当前值。",
+            SetStatus("未收到游戏插件确认，结果尚未确认。请检查实例目录和插件是否已加载，然后重试。",
                 RuntimeStatusSeverity.Warning);
         }
         catch (Exception ex)
@@ -531,113 +520,73 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     private bool CheckHostGate(object? expectedToken) =>
         Hosting && ReferenceEquals(CurrentSessionToken(), expectedToken);
 
-    private void EnsureAccess(BotBehaviorSnapshot snapshot)
+    public void OnHostSessionChanged()
     {
-        if (!Hosting)
-            throw new OperationCanceledException();
+        RaiseCommandStates();
+        if (Hosting && Context.BotBehaviorProfile.IsConfigured && !string.IsNullOrWhiteSpace(InstanceDirectory))
+            _ = ApplyConfiguredToHostAsync();
     }
 
-    private async Task AutoReadAsync()
+    private async Task ApplyConfiguredToHostAsync()
     {
-        if (_busy || !Hosting)
+        if (_hostApplyCts is not null || !Hosting || !Context.BotBehaviorProfile.IsConfigured)
             return;
-        var token = CurrentSessionToken();
-        if (token is null || ReferenceEquals(token, _autoReadToken))
-            return;
-        _autoReadToken = token;
         PersistInstanceDirectory();
-        _busy = true;
-        var version = Interlocked.Increment(ref _operationVersion);
-        _operationCts?.Dispose();
-        _operationCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
-        var cancel = _operationCts.Token;
-        RaiseCommandStates();
+        var expected = CurrentSessionToken();
+        using var local = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        _hostApplyCts = local;
         try
         {
-            _contextBotLaunchSessionPrepare();
-            var snapshot = await new BotBehaviorBridge(InstanceDirectory).ReadAsync(cancel).ConfigureAwait(true);
-            if (!CheckHostGate(token) || version != _operationVersion)
-                return;
-            _editor.Reconcile(snapshot);
-            BuildParameters();
-            SetStatus("已同步局内当前值，尚未应用的分队草稿已保留。", RuntimeStatusSeverity.Info);
+            for (var attempt = 0; attempt < 8; attempt++)
+            {
+                local.Token.ThrowIfCancellationRequested();
+                if (!CheckHostGate(expected))
+                    return;
+                try
+                {
+                    _contextBotLaunchSessionPrepare();
+                    var profile = Context.BotBehaviorProfile.Clone();
+                    var bridge = new BotBehaviorBridge(InstanceDirectory);
+                    await bridge.ApplyAsync("all", profile.All, local.Token).ConfigureAwait(true);
+                    await ApplyConfiguredTeamAsync(profile, "team1", profile.Team1Overrides, bridge, local.Token)
+                        .ConfigureAwait(true);
+                    await ApplyConfiguredTeamAsync(profile, "team2", profile.Team2Overrides, bridge, local.Token)
+                        .ConfigureAwait(true);
+                    SetStatus("已将保存的 Bot 行为配置应用到当前房间。", RuntimeStatusSeverity.Success);
+                    return;
+                }
+                catch (DirectoryNotFoundException) when (attempt < 7) { }
+                catch (TimeoutException) when (attempt < 7) { }
+                await Task.Delay(750, local.Token).ConfigureAwait(true);
+            }
+            SetStatus("当前房间暂未确认 Bot 行为配置，请在房间控制页点击确认并应用。", RuntimeStatusSeverity.Warning);
         }
         catch (OperationCanceledException)
         {
         }
-        catch (TimeoutException)
-        {
-            _autoReadToken = null;
-        }
         catch (Exception ex)
         {
-            _autoReadToken = null;
-            Context.Log.Warn("Automatic Bot behavior read failed: " + ex.Message);
+            Context.Log.Warn("Automatic Bot behavior apply failed: " + ex.Message);
+            SetStatus("当前房间未能自动应用 Bot 行为配置，请检查插件后重试。", RuntimeStatusSeverity.Warning);
         }
         finally
         {
-            if (version == _operationVersion)
-            {
-                _busy = false;
-                RaiseCommandStates();
-            }
-        }
-    }
-
-    private void CheckSessionAndAutoRead()
-    {
-        var token = CurrentSessionToken();
-        if (!Hosting)
-        {
-            if (_busy)
-                CancelOperation();
+            if (ReferenceEquals(_hostApplyCts, local))
+                _hostApplyCts = null;
             RaiseCommandStates();
+        }
+    }
+
+    private static async Task ApplyConfiguredTeamAsync(BotBehaviorProfile profile, string scope,
+        IReadOnlyCollection<string> overrides, BotBehaviorBridge bridge, CancellationToken token)
+    {
+        if (overrides.Count == 0)
             return;
-        }
-        if (!ReferenceEquals(token, _currentSessionToken))
-        {
-            _currentSessionToken = token;
-            _autoReadToken = null;
-        }
-        if (!ReferenceEquals(token, _autoReadToken) && !_busy && !string.IsNullOrWhiteSpace(InstanceDirectory))
-            _ = AutoReadAsync();
-        RaiseCommandStates();
-    }
-
-    private void StartPolling()
-    {
-        StopPolling();
-        _pollCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
-        var token = _pollCts.Token;
-        _ = Task.Run(async () =>
-        {
-            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
-            try
-            {
-                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
-                    Context.Dispatcher.Post(() => { if (_active) PollGate(); });
-            }
-            catch (OperationCanceledException)
-            {
-            }
-        }, token);
-    }
-
-    private void PollGate()
-    {
-        if (!Hosting && _busy)
-        {
-            CancelOperation();
-            SetStatus("操作已取消，结果尚未确认。重新进入房主对局后读取当前值。", RuntimeStatusSeverity.Warning);
-        }
-        CheckSessionAndAutoRead();
-    }
-
-    private void StopPolling()
-    {
-        try { _pollCts?.Cancel(); } catch { }
-        _pollCts?.Dispose();
-        _pollCts = null;
+        var values = profile.ValuesFor(scope)
+            .Where(pair => overrides.Contains(pair.Key, StringComparer.Ordinal))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+        if (values.Count > 0)
+            await bridge.ApplyAsync(scope, values, token).ConfigureAwait(true);
     }
 
     private void CancelOperation()
@@ -651,11 +600,9 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     private void RaiseCommandStates()
     {
         ApplyCommand.RaiseCanExecuteChanged();
-        ReadCommand.RaiseCanExecuteChanged();
         RestoreDefaultsCommand.RaiseCanExecuteChanged();
         ChooseDirectoryCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanApplyNow));
-        OnPropertyChanged(nameof(CanReadNow));
         OnPropertyChanged(nameof(PendingCount));
         OnPropertyChanged(nameof(PendingText));
         OnPropertyChanged(nameof(Hosting));
@@ -709,7 +656,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             return;
         _disposed = true;
         CancelOperation();
-        StopPolling();
+        try { _hostApplyCts?.Cancel(); } catch { }
+        _hostApplyCts?.Dispose();
         _operationCts?.Dispose();
         base.Dispose();
     }

@@ -17,6 +17,7 @@ public sealed class HostRoomSnapshot
 /// <summary>Memory-only online host session. Never persisted, never shared with guests.</summary>
 public sealed class HostRoomSession
 {
+    public event EventHandler? Changed;
     public HostRoomSnapshot? Current { get; private set; }
     public int Revision { get; private set; }
 
@@ -24,6 +25,7 @@ public sealed class HostRoomSession
     {
         ArgumentNullException.ThrowIfNull(settings);
         Current = new HostRoomSnapshot(++Revision, HostSettingsCopy.Clone(settings));
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void UpdateHosting(HostSettings settings)
@@ -38,6 +40,7 @@ public sealed class HostRoomSession
             return;
         Current = null;
         Revision++;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 }
 
@@ -207,6 +210,7 @@ public sealed record LanRoomSnapshot(
 /// <summary>Memory-only LAN host session with a close callback owned by the broadcaster.</summary>
 public sealed class LanRoomSession
 {
+    public event EventHandler? Changed;
     private Func<bool>? _closeRequest;
     private LanRoomSnapshot? _current;
 
@@ -219,6 +223,7 @@ public sealed class LanRoomSession
         Volatile.Write(ref _current, snapshot with { Settings = HostSettingsCopy.Clone(snapshot.Settings) });
         _closeRequest = closeRequest ?? throw new ArgumentNullException(nameof(closeRequest));
         Revision++;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void UpdateHosting(HostSettings settings)
@@ -229,6 +234,7 @@ public sealed class LanRoomSession
             return;
         Volatile.Write(ref _current, current with { Settings = HostSettingsCopy.Clone(settings) });
         Revision++;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public void Clear()
@@ -238,6 +244,7 @@ public sealed class LanRoomSession
             return;
         Volatile.Write(ref _current, null);
         Revision++;
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     public bool RequestClose()

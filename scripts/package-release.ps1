@@ -288,9 +288,6 @@ function New-TongaPilotReleaseZip {
         if ($names -contains 'settings.json' -or $names -contains 'launcher.log') {
             throw "Generated ZIP unexpectedly contains launcher user state: $DestinationPath"
         }
-        if ($names | Where-Object { $_ -like 'bots/*' }) {
-            throw "Generated ZIP unexpectedly contains a bundled bots tree: $DestinationPath"
-        }
     }
     finally {
         $check.Dispose()

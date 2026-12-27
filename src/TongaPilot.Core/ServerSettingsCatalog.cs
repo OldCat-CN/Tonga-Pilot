@@ -325,7 +325,7 @@ public static class ServerSettingsCatalog
     public static IEnumerable<ServerSettingDefinition> ExtensionsInGroup(ServerSettingGroup group) => Array.Empty<ServerSettingDefinition>();
     public static IEnumerable<ServerSettingDefinition> SupportedInGroup(ServerSettingGroup group) => InGroup(group);
     public static IEnumerable<ServerSettingDefinition> PanelInGroup(ServerSettingGroup group, bool roomSetup = false) =>
-        InGroup(group).Where(d => !roomSetup || d.Key is not (TicketCountScaleKey or RoundTimeLimitKey));
+        InGroup(group).Where(d => d.Key is not (TicketCountScaleKey or RoundTimeLimitKey));
 
     public static string DefaultRaw(ServerSettingDefinition definition)
     {

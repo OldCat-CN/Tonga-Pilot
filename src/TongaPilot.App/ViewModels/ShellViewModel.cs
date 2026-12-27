@@ -92,6 +92,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         _context.Runtime.CleanupSuggestedChanged += OnRuntimeStatusChanged;
         _context.JoinedRoom.Changed += OnSessionChanged;
         _context.LanJoinedRoom.Changed += OnSessionChanged;
+        _context.RoomSession.Changed += OnHostSessionChanged;
+        _context.LanSession.Changed += OnHostSessionChanged;
         _context.Localization.LanguageChanged += OnLanguageChanged;
         LanguageOptions = LauncherLocalization.SupportedLanguages.ToList();
         ThemeOptions = BuildThemeOptions();
@@ -530,6 +532,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private void OnSessionChanged(object? sender, EventArgs e) => RaiseNavigationState();
 
+    private void OnHostSessionChanged(object? sender, EventArgs e)
+    {
+        RaiseNavigationState();
+        BotBehavior.OnHostSessionChanged();
+    }
+
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         // Native language names do not change with the selected UI language.
@@ -580,6 +588,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Start.Bot.PropertyChanged -= OnBotPluginChanged;
         _context.JoinedRoom.Changed -= OnSessionChanged;
         _context.LanJoinedRoom.Changed -= OnSessionChanged;
+        _context.RoomSession.Changed -= OnHostSessionChanged;
+        _context.LanSession.Changed -= OnHostSessionChanged;
         _context.Localization.LanguageChanged -= OnLanguageChanged;
         foreach (var page in _pages.Values)
         {

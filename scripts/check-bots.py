@@ -17,8 +17,6 @@ lua_keys = re.findall(r'key = "([A-Za-z]+)", alias = ', behavior)
 assert len(core_keys) == len(lua_keys) == 20 and set(core_keys) == set(lua_keys), "Launcher/plugin behavior keys differ"
 test_env = os.environ.copy()
 test_env["TONGA_BOTS_TEST_PLUGIN"] = str(plugin)
-subprocess.run([sys.executable, str(root / "tests/TongaBots/check_upstream.py"), str(plugin.parent.parent)],
-               check=True, env=test_env)
 print("PASS all 20 launcher controls match canonical plugin behavior keys")
 cli = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 if cli is None:

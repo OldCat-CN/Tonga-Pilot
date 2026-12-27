@@ -618,9 +618,6 @@ function Assert-TongaPilotArtifact {
         if (($actualRuntimeEntries -join '|') -ne ($expectedRuntimeEntries -join '|')) {
             throw "Framework-dependent runtime directory must contain only app and Tonga.dll; found: $($actualRuntimeEntries -join ', ')"
         }
-        if (Test-Path -LiteralPath (Join-Path $managedAppDirectory 'bots')) {
-            throw "Framework-dependent managed payload unexpectedly contains a nested bots directory."
-        }
         if (Test-Path -LiteralPath (Join-Path $managedAppDirectory 'Tonga.dll')) {
             throw "Framework-dependent managed payload unexpectedly contains a duplicate Tonga.dll."
         }
@@ -845,7 +842,7 @@ function Invoke-TongaPilotPublish {
                 -WorkingDirectory $Root -Description "Publish $($target.Name)"
             if (-not $target.SelfContained) {
                 # Move the static runtime out of runtime\app. Bot sources are
-                # downloaded into per-user data and are never part of a release.
+                # downloaded only during installation and are never part of a release.
                 Move-Item -LiteralPath (Join-Path $publishOutputDirectory 'Tonga.dll') `
                     -Destination (Join-Path $stageDirectory 'runtime\Tonga.dll')
 

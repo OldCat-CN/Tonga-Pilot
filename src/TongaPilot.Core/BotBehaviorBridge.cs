@@ -32,9 +32,6 @@ public sealed class BotBehaviorBridge
         _timeout = timeout ?? DefaultTimeout;
     }
 
-    public Task<BotBehaviorSnapshot> ReadAsync(CancellationToken cancellationToken = default) =>
-        ExchangeAsync(null, cancellationToken);
-
     public async Task<IReadOnlyList<BotControlBot>> ListBotsAsync(CancellationToken cancellationToken = default)
     {
         var lines = await ExchangeCommandAsync("list\n", cancellationToken).ConfigureAwait(false);
@@ -115,7 +112,7 @@ public sealed class BotBehaviorBridge
         return ExchangeAsync(body, cancellationToken);
     }
 
-    private async Task<BotBehaviorSnapshot> ExchangeAsync(string? body, CancellationToken cancellationToken)
+    private async Task<BotBehaviorSnapshot> ExchangeAsync(string body, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(_data))
             throw new DirectoryNotFoundException("Bot plugin data directory is missing.");
@@ -123,9 +120,7 @@ public sealed class BotBehaviorBridge
         using var locked = new FileStream(Path.Combine(_data, "tpv-client.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var probe = Guid.NewGuid().ToString("N");
-        var snapshot = await RequestAsync(probe, "probe", "", cancellationToken).ConfigureAwait(false);
-        if (body is null)
-            return snapshot;
+        _ = await RequestAsync(probe, "probe", "", cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return await RequestAsync(Guid.NewGuid().ToString("N"), "apply " + probe, body, cancellationToken)
             .ConfigureAwait(false);

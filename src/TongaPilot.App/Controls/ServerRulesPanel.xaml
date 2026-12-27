@@ -59,10 +59,9 @@
 
         <ScrollViewer Grid.Row="5" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <StackPanel Spacing="2" Padding="0,0,4,0">
-                <StackPanel Spacing="4" Margin="0,0,0,8"
+                <StackPanel Spacing="0" Margin="0,0,0,0"
                             Visibility="{x:Bind ViewModel.IsRulesCategorySelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                    <TextBlock Text="{x:Bind ViewModel.TicketCountLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
-                    <Grid ColumnSpacing="8" MinHeight="34">
+                    <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170" />
                             <ColumnDefinition Width="*" />
@@ -75,7 +74,7 @@
                         <NumberBox Grid.Column="2" Minimum="0" Maximum="300" SmallChange="1"
                                    Value="{x:Bind ViewModel.TicketCountScale, Mode=TwoWay}" VerticalAlignment="Center" />
                     </Grid>
-                    <Grid ColumnSpacing="8" MinHeight="34">
+                    <Grid ColumnSpacing="8" MinHeight="34" Margin="0,2,0,1">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="170" />
                             <ColumnDefinition Width="*" />

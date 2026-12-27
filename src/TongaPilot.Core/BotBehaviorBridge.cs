@@ -112,6 +112,9 @@ public sealed class BotBehaviorBridge
         return ExchangeAsync(body, cancellationToken);
     }
 
+    public Task<BotBehaviorSnapshot> ReadAsync(CancellationToken cancellationToken = default) =>
+        ExchangeAsync(cancellationToken);
+
     private async Task<BotBehaviorSnapshot> ExchangeAsync(string body, CancellationToken cancellationToken)
     {
         if (!Directory.Exists(_data))
@@ -124,6 +127,17 @@ public sealed class BotBehaviorBridge
         cancellationToken.ThrowIfCancellationRequested();
         return await RequestAsync(Guid.NewGuid().ToString("N"), "apply " + probe, body, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    private async Task<BotBehaviorSnapshot> ExchangeAsync(CancellationToken cancellationToken)
+    {
+        if (!Directory.Exists(_data))
+            throw new DirectoryNotFoundException("Bot plugin data directory is missing.");
+        // An OS file lock also serializes requests from multiple launcher processes.
+        using var locked = new FileStream(Path.Combine(_data, "tpv-client.lock"),
+            FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        var probe = Guid.NewGuid().ToString("N");
+        return await RequestAsync(probe, "probe", "", cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<string[]> ExchangeCommandAsync(string body, CancellationToken cancellationToken)

@@ -193,6 +193,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     {
         _instanceDirectory = ResolveInitialInstanceDirectory();
         ApplyCommand = new AsyncRelayCommand(ApplyAsync, CanApply, HandleError);
+        ReadCommand = new AsyncRelayCommand(ReadAsync, CanRead, HandleError);
         RestoreDefaultsCommand = new RelayCommand(RestoreDefaults, () => !_busy);
         ChooseDirectoryCommand = new AsyncRelayCommand(ChooseDirectoryAsync, () => !_busy, HandleError);
         _editor.Load(Context.BotBehaviorProfile);
@@ -201,6 +202,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     }
 
     public AsyncRelayCommand ApplyCommand { get; }
+    public AsyncRelayCommand ReadCommand { get; }
     public RelayCommand RestoreDefaultsCommand { get; }
     public AsyncRelayCommand ChooseDirectoryCommand { get; }
     public string Subtitle => T("20 项行为控制 · 确认后保存配置 · 下次在线或局域网开服时自动应用");
@@ -209,6 +211,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string ScopeLabel => T("调整范围");
     public string GroupLabel => T("行为分类");
     public string ApplyLabel => T("确认并应用");
+    public string ReadLabel => T("读取局内当前值");
     public string RestoreDefaultsLabel => T("恢复默认");
     public string InstanceTooltip => T("选择 bfv.exe 所在目录；使用独立服务器实例时，选择该实例目录。插件位于此目录的 plugins 文件夹内。");
     public IReadOnlyList<BotScopeChoice> ScopeChoices { get => _scopeChoices; private set => SetProperty(ref _scopeChoices, value); }
@@ -260,6 +263,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool IsBusy => _busy;
     public bool CanApplyNow => CanApply();
+    public bool CanReadNow => CanRead();
+    public bool ShowReadCurrentButton => Hosting;
     public bool BehaviorSlidersAvailable =>
         TryInspectInstalledPlugin() is { InstanceDirectory: var instance } inspection &&
         BotPluginInstaller.SupportsBehaviorControl(Path.Combine(instance, "plugins", "Tonga-Bots"));
@@ -381,6 +386,9 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         BehaviorSlidersAvailable && !_busy && PendingCount > 0 && AllDraftsValid() &&
         (!Hosting || !string.IsNullOrWhiteSpace(InstanceDirectory)) && _parameters.All(item => item.IsValid);
 
+    private bool CanRead() =>
+        Hosting && !_busy && !string.IsNullOrWhiteSpace(InstanceDirectory);
+
     private BotPluginTargetInspection? TryInspectInstalledPlugin()
     {
         var instance = InstanceDirectory.Trim();
@@ -420,6 +428,28 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
             SetStatus("游戏插件已确认应用。后续行为决策使用新参数，既有动作会在下一次决策时调整。",
                 RuntimeStatusSeverity.Success);
         }, "正在等待游戏插件确认，请保持对局运行。").ConfigureAwait(true);
+    }
+
+    private async Task ReadAsync()
+    {
+        if (!CanRead())
+            return;
+        if (_editor.Get(CurrentScope).Changed.Count > 0)
+        {
+            if (!await Context.Dialogs.ConfirmAsync(T("读取 Bot 行为"),
+                    T("读取局内值会替换当前范围尚未应用的草稿。继续？"), T("读取"), T("取消"))
+                    .ConfigureAwait(true))
+                return;
+        }
+
+        await RunOperationAsync(async (bridge, token) =>
+        {
+            var snapshot = await bridge.ReadAsync(token).ConfigureAwait(true);
+            _editor.Reconcile(snapshot, CurrentScope);
+            BuildParameters();
+            SetStatus("已读取局内当前值。“双方”显示全局值，标记的项目表示至少一队另有覆盖。",
+                RuntimeStatusSeverity.Success);
+        }, "正在读取局内当前值...").ConfigureAwait(true);
     }
 
     private void RestoreDefaults()
@@ -600,9 +630,12 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     private void RaiseCommandStates()
     {
         ApplyCommand.RaiseCanExecuteChanged();
+        ReadCommand.RaiseCanExecuteChanged();
         RestoreDefaultsCommand.RaiseCanExecuteChanged();
         ChooseDirectoryCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanApplyNow));
+        OnPropertyChanged(nameof(CanReadNow));
+        OnPropertyChanged(nameof(ShowReadCurrentButton));
         OnPropertyChanged(nameof(PendingCount));
         OnPropertyChanged(nameof(PendingText));
         OnPropertyChanged(nameof(Hosting));

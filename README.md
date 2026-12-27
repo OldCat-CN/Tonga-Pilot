@@ -194,7 +194,8 @@ TongaPilot.sln
 ---
 
 ## 致谢
-  - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — 人机插件与上游行为逻辑来源，插件由用户在启动器中下载
+  - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — 人机插件原版仓库，上游行为逻辑来源
+  - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — 在原版基础上针对本启动器完成适配的版本，插件由用户在启动器中下载
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
 

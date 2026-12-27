@@ -197,7 +197,8 @@ The design and development documents below are written in Simplified Chinese.
 
 ## Acknowledgements
 
-- [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — source of the bot plugin and upstream behavior logic, downloaded by the user through the launcher
+- [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — original bot plugin repository and source of the upstream behavior logic
+- [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — the original repository adapted for this launcher; the plugin is downloaded by the user through the launcher
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
 

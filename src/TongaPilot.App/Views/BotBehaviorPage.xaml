@@ -6,13 +6,10 @@
     xmlns:models="using:TongaPilot.ViewModels"
     x:Class="TongaPilot.Views.BotBehaviorPage">
     <UserControl.Resources>
-        <LinearGradientBrush x:Key="BotCardFaceBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#EE061622" Offset="0" />
-            <GradientStop Color="#E4020A11" Offset="1" />
-        </LinearGradientBrush>
-        <LinearGradientBrush x:Key="BotChangedCardFaceBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#EE171719" Offset="0" />
-            <GradientStop Color="#E6030D14" Offset="1" />
+        <LinearGradientBrush x:Key="BotPaneFaceBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#EE04111B" Offset="0" />
+            <GradientStop Color="#EC020A11" Offset="0.55" />
+            <GradientStop Color="#EB020910" Offset="1" />
         </LinearGradientBrush>
         <LinearGradientBrush x:Key="BotContextFaceBrush" StartPoint="0,0" EndPoint="1,0">
             <GradientStop Color="#EE03101A" Offset="0" />
@@ -22,15 +19,38 @@
             <GradientStop Color="#F2031019" Offset="0" />
             <GradientStop Color="#EB020B12" Offset="1" />
         </LinearGradientBrush>
-        <SolidColorBrush x:Key="BotChangedBorderBrush" Color="#B8FFCB7D" />
-        <SolidColorBrush x:Key="BotPendingFillBrush" Color="#14FFCB7D" />
-        <SolidColorBrush x:Key="BotPendingBorderBrush" Color="#66FFCB7D" />
+        <LinearGradientBrush x:Key="BotRowChangedBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#16FFCB7D" Offset="0" />
+            <GradientStop Color="#05FFCB7D" Offset="0.56" />
+            <GradientStop Color="#00FFCB7D" Offset="0.9" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="BotTabActiveFillBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#2A00E0F4" Offset="0" />
+            <GradientStop Color="#130097B3" Offset="1" />
+        </LinearGradientBrush>
+        <SolidColorBrush x:Key="BotTransparentBrush" Color="Transparent" />
         <SolidColorBrush x:Key="BotRuleBrush" Color="#3D00CEE8" />
+        <SolidColorBrush x:Key="BotPaneRuleBrush" Color="#3000CEE8" />
+        <SolidColorBrush x:Key="BotRowRuleBrush" Color="#2200CEE8" />
         <SolidColorBrush x:Key="BotSliderTrackBrush" Color="#284653" />
-        <local:BoolToBrushConverter x:Key="BotCardFill" TrueBrush="{StaticResource BotChangedCardFaceBrush}"
-                                    FalseBrush="{StaticResource BotCardFaceBrush}" />
-        <local:BoolToBrushConverter x:Key="BotCardStroke" TrueBrush="{StaticResource BotChangedBorderBrush}"
-                                    FalseBrush="{StaticResource TongaCardBorderBrush}" />
+        <SolidColorBrush x:Key="BotPillFillBrush" Color="#1200E0F4" />
+        <SolidColorBrush x:Key="BotPillBorderBrush" Color="#5200E0F4" />
+        <SolidColorBrush x:Key="BotPillTextBrush" Color="#73E5F2" />
+        <SolidColorBrush x:Key="BotTabIdleFillBrush" Color="#66030D16" />
+        <SolidColorBrush x:Key="BotTabIdleBorderBrush" Color="#2200CEE8" />
+        <SolidColorBrush x:Key="BotTabActiveBorderBrush" Color="#941BD8EE" />
+        <SolidColorBrush x:Key="BotTabIdleTextBrush" Color="#8FB7C7" />
+        <SolidColorBrush x:Key="BotTabIdleCountBrush" Color="#668FA1" />
+        <local:BoolToBrushConverter x:Key="BotTabFill" TrueBrush="{StaticResource BotTabActiveFillBrush}"
+                                    FalseBrush="{StaticResource BotTabIdleFillBrush}" />
+        <local:BoolToBrushConverter x:Key="BotTabBorder" TrueBrush="{StaticResource BotTabActiveBorderBrush}"
+                                    FalseBrush="{StaticResource BotTabIdleBorderBrush}" />
+        <local:BoolToBrushConverter x:Key="BotTabForeground" TrueBrush="{StaticResource TongaTextPrimaryBrush}"
+                                    FalseBrush="{StaticResource BotTabIdleTextBrush}" />
+        <local:BoolToBrushConverter x:Key="BotTabCountBrush" TrueBrush="{StaticResource TongaAccentBrush}"
+                                    FalseBrush="{StaticResource BotTabIdleCountBrush}" />
+        <local:BoolToBrushConverter x:Key="BotRowChanged" TrueBrush="{StaticResource BotRowChangedBrush}"
+                                    FalseBrush="{StaticResource BotTransparentBrush}" />
         <local:BoolToBrushConverter x:Key="BotDraftValueBrush" TrueBrush="{StaticResource TongaWarningBrush}"
                                     FalseBrush="{StaticResource TongaTextPrimaryBrush}" />
         <local:BoolToBrushConverter x:Key="BotSliderForeground" TrueBrush="{StaticResource TongaWarningBrush}"
@@ -38,105 +58,85 @@
         <local:BoolToBrushConverter x:Key="BotPendingTextBrush" TrueBrush="{StaticResource TongaWarningBrush}"
                                     FalseBrush="{StaticResource TongaTextMutedBrush}" />
 
-        <DataTemplate x:Key="BotParameterCardTemplate" x:DataType="models:BotParameterViewModel">
-            <controls:HudFrame HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                               Fill="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotCardFill}}"
-                               Stroke="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotCardStroke}}"
-                               StrokeThickness="1" Cut="8" ShowDecorations="False"
-                               Padding="8,5,8,4">
-                <Grid RowSpacing="0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-
-                    <Grid Grid.Row="0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Grid.Column="0" Text="{x:Bind Title, Mode=OneWay}"
-                                   FontSize="13.2" FontWeight="SemiBold" LineHeight="16"
-                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                   Foreground="{StaticResource TongaTextPrimaryBrush}" />
-                        <Border Grid.Column="1" Margin="4,0,0,0" Padding="4,1,4,1"
-                                HorizontalAlignment="Right" VerticalAlignment="Top"
-                                Background="{StaticResource BotPendingFillBrush}"
-                                BorderBrush="{StaticResource BotPendingBorderBrush}" BorderThickness="1"
-                                Visibility="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{x:Bind PendingLabel, Mode=OneWay}" FontSize="8.5" LineHeight="11"
-                                       Foreground="{StaticResource TongaWarningBrush}" />
-                        </Border>
-                    </Grid>
-
-                    <TextBlock Grid.Row="1" Text="{x:Bind EffectText, Mode=OneWay}"
-                               Margin="0,1.5,0,0" FontSize="9.4" LineHeight="12"
-                               Foreground="{StaticResource TongaTextSecondaryBrush}"
-                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                               ToolTipService.ToolTip="{x:Bind EffectText, Mode=OneWay}" />
-
-                    <StackPanel Grid.Row="2" Orientation="Horizontal" Spacing="4"
-                                Margin="0,3,0,0" Visibility="{x:Bind IsSeconds, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="{x:Bind SecondsPlaceholder, Mode=OneWay}" FontSize="9" LineHeight="12"
-                                   Foreground="{StaticResource TongaTextMutedBrush}" VerticalAlignment="Center" />
-                        <TextBox Width="48" Height="22" MinHeight="0" Padding="4,0"
-                                 FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10" TextAlignment="Right"
-                                 Text="{x:Bind SecondsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                 ToolTipService.ToolTip="{x:Bind SecondsErrorHint, Mode=OneWay}"
-                                 VerticalAlignment="Center" />
-                        <TextBlock Text="{x:Bind SecondsLabel, Mode=OneWay}" FontSize="9" LineHeight="12"
-                                   Foreground="{StaticResource TongaTextMutedBrush}" VerticalAlignment="Center" />
-                        <TextBlock Text="!" FontWeight="Bold" FontSize="11" Foreground="{StaticResource TongaErrorBrush}"
-                                   Visibility="{x:Bind HasSecondsError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                   VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind SecondsErrorHint, Mode=OneWay}" />
+        <DataTemplate x:Key="BotGroupTabTemplate" x:DataType="models:BotGroupTabViewModel">
+            <Button Command="{x:Bind SelectCommand}" Height="30" MinHeight="0" Padding="12,0,12,0"
+                    Background="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BotTabFill}}"
+                    BorderBrush="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BotTabBorder}}"
+                    Foreground="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BotTabForeground}}"
+                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+                <Grid>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" HorizontalAlignment="Center">
+                        <TextBlock Text="{x:Bind Title, Mode=OneWay}" FontSize="13" LineHeight="16"
+                                   Foreground="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BotTabForeground}}" />
+                        <TextBlock Text="{x:Bind CountText}" FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10.5"
+                                   LineHeight="13" VerticalAlignment="Center"
+                                   Foreground="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BotTabCountBrush}}" />
                     </StackPanel>
+                    <Border Height="2" VerticalAlignment="Bottom" Margin="8,0,8,0" Background="{StaticResource TongaAccentBrush}"
+                            Visibility="{x:Bind IsSelected, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
+            </Button>
+        </DataTemplate>
 
-                    <Grid Grid.Row="4" ColumnSpacing="6" Margin="0,2,0,0">
+        <DataTemplate x:Key="BotCurrentRowTemplate" x:DataType="models:BotParameterViewModel">
+            <Border x:Name="BotCurrentRow" BorderBrush="{StaticResource BotRowRuleBrush}" BorderThickness="0,0,0,1"
+                    Background="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotRowChanged}}">
+                <Grid>
+                    <Border Width="2" HorizontalAlignment="Left" Background="{StaticResource TongaWarningBrush}"
+                            Visibility="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <Grid Padding="22,0,24,0" ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="71" />
                             <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="88" />
                         </Grid.ColumnDefinitions>
-                        <StackPanel Grid.Column="0" VerticalAlignment="Bottom">
-                            <TextBlock Text="{x:Bind CurrentValueLabel, Mode=OneWay}" FontSize="8.5" LineHeight="10"
-                                       Foreground="{StaticResource TongaTextMutedBrush}" />
-                            <TextBlock Text="{x:Bind CurrentValueText, Mode=OneWay}" Margin="0,1,0,0"
-                                       FontFamily="{StaticResource TongaDisplayFontFamily}"
-                                       FontSize="{x:Bind CurrentValueFontSize, Mode=OneWay}"
-                                       FontWeight="SemiBold" LineHeight="21"
-                                       Foreground="{StaticResource TongaTextPrimaryBrush}"
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind Title, Mode=OneWay}" FontSize="15.3" FontWeight="SemiBold" LineHeight="20"
                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                       ToolTipService.ToolTip="{x:Bind CurrentValueText, Mode=OneWay}" />
+                                       Foreground="{StaticResource TongaTextPrimaryBrush}" />
+                            <TextBlock Text="{x:Bind EffectText, Mode=OneWay}" Margin="0,3,0,0" FontSize="11.5" LineHeight="15"
+                                       Foreground="{StaticResource TongaTextSecondaryBrush}" TextWrapping="NoWrap"
+                                       TextTrimming="CharacterEllipsis" ToolTipService.ToolTip="{x:Bind EffectText, Mode=OneWay}" />
                         </StackPanel>
-                        <Grid Grid.Column="1" VerticalAlignment="Bottom">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <Grid Grid.Row="0">
-                                <TextBlock Text="{x:Bind DraftValueLabel, Mode=OneWay}" FontSize="8.5" LineHeight="10"
-                                           Foreground="{StaticResource TongaTextMutedBrush}" VerticalAlignment="Bottom"
-                                           Margin="0,0,0,1" />
-                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                                            Spacing="2">
-                                    <TextBlock Text="{x:Bind DraftValueText, Mode=OneWay}"
-                                               FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="16"
-                                               FontWeight="SemiBold" LineHeight="17"
-                                               Foreground="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotDraftValueBrush}}"
-                                               TextWrapping="NoWrap" />
-                                    <TextBlock Text="{x:Bind DeltaText, Mode=OneWay}" FontFamily="{StaticResource TongaMonoFontFamily}"
-                                               FontSize="8.5" LineHeight="11" Foreground="{StaticResource TongaWarningBrush}"
-                                               VerticalAlignment="Bottom" Margin="0,0,0,1" />
-                                </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind CurrentValueText, Mode=OneWay}" HorizontalAlignment="Right"
+                                       FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="{x:Bind CurrentValueFontSize, Mode=OneWay}"
+                                       FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}"
+                                       TextWrapping="NoWrap" />
+                            <TextBlock Text="{x:Bind CurrentStateLabel, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,1,0,0"
+                                       FontSize="9" LineHeight="11" Foreground="{StaticResource TongaTextMutedBrush}" />
+                            <TextBlock Text="{x:Bind AfterSaveText, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,1,0,0"
+                                       FontSize="9.5" LineHeight="13" Foreground="{StaticResource TongaWarningBrush}"
+                                       Visibility="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        </StackPanel>
+                    </Grid>
+                </Grid>
+            </Border>
+        </DataTemplate>
+
+        <DataTemplate x:Key="BotDraftRowTemplate" x:DataType="models:BotParameterViewModel">
+            <Border x:Name="BotDraftRow" BorderBrush="{StaticResource BotRowRuleBrush}" BorderThickness="0,0,0,1"
+                    Background="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotRowChanged}}">
+                <Grid>
+                    <Border Width="2" HorizontalAlignment="Left" Background="{StaticResource TongaWarningBrush}"
+                            Visibility="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <Grid Padding="22,0,24,0" ColumnSpacing="14">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="88" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center">
+                            <Grid Height="16">
+                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" FontSize="11.7" LineHeight="15"
+                                           Foreground="{StaticResource TongaTextSecondaryBrush}" VerticalAlignment="Center"
+                                           TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{x:Bind DeltaText, Mode=OneWay}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                           FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10" LineHeight="13"
+                                           Foreground="{StaticResource TongaWarningBrush}" />
                             </Grid>
-                            <Slider Grid.Row="1" Margin="0,2,0,0" Height="18" MinWidth="0" MinHeight="0"
-                                    Minimum="0" Maximum="100"
-                                    StepFrequency="{x:Bind Definition.Step}"
-                                    TickFrequency="{x:Bind Definition.TickFrequency}"
-                                    TickPlacement="None" IsThumbToolTipEnabled="False"
-                                    Value="{x:Bind SliderValue, Mode=TwoWay}"
+                            <Slider Margin="0,4,0,0" Height="22" MinWidth="0" MinHeight="0"
+                                    Minimum="0" Maximum="100" StepFrequency="{x:Bind Definition.Step}"
+                                    TickFrequency="{x:Bind Definition.TickFrequency}" TickPlacement="None"
+                                    IsThumbToolTipEnabled="False" Value="{x:Bind SliderValue, Mode=TwoWay}"
                                     Foreground="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotSliderForeground}}"
                                     Background="{StaticResource BotSliderTrackBrush}"
                                     AutomationProperties.Name="{x:Bind Title, Mode=OneWay}"
@@ -154,19 +154,43 @@
                                     <SolidColorBrush x:Key="SliderOuterThumbBackground" Color="Transparent" />
                                     <SolidColorBrush x:Key="SliderThumbBorderBrush" Color="Transparent" />
                                     <x:Double x:Key="SliderTrackThemeHeight">4</x:Double>
-                                    <x:Double x:Key="SliderHorizontalHeight">18</x:Double>
+                                    <x:Double x:Key="SliderHorizontalHeight">22</x:Double>
                                     <x:Double x:Key="SliderPreContentMargin">0</x:Double>
                                     <x:Double x:Key="SliderPostContentMargin">0</x:Double>
-                                    <x:Double x:Key="SliderHorizontalThumbWidth">18</x:Double>
-                                    <x:Double x:Key="SliderHorizontalThumbHeight">18</x:Double>
-                                    <x:Double x:Key="SliderInnerThumbWidth">10</x:Double>
-                                    <x:Double x:Key="SliderInnerThumbHeight">10</x:Double>
+                                    <x:Double x:Key="SliderHorizontalThumbWidth">20</x:Double>
+                                    <x:Double x:Key="SliderHorizontalThumbHeight">20</x:Double>
+                                    <x:Double x:Key="SliderInnerThumbWidth">12</x:Double>
+                                    <x:Double x:Key="SliderInnerThumbHeight">12</x:Double>
                                 </Slider.Resources>
                             </Slider>
-                        </Grid>
+                            <StackPanel Orientation="Horizontal" Spacing="4" Margin="0,3,0,0"
+                                        Visibility="{x:Bind IsSeconds, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                <TextBlock Text="{x:Bind SecondsPlaceholder, Mode=OneWay}" FontSize="9" LineHeight="12"
+                                           Foreground="{StaticResource TongaTextMutedBrush}" VerticalAlignment="Center" />
+                                <TextBox Width="56" Height="22" MinHeight="0" Padding="4,0"
+                                         FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10" TextAlignment="Right"
+                                         Text="{x:Bind SecondsText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         ToolTipService.ToolTip="{x:Bind SecondsErrorHint, Mode=OneWay}"
+                                         VerticalAlignment="Center" />
+                                <TextBlock Text="{x:Bind SecondsLabel, Mode=OneWay}" FontSize="9" LineHeight="12"
+                                           Foreground="{StaticResource TongaTextMutedBrush}" VerticalAlignment="Center" />
+                                <TextBlock Text="!" FontWeight="Bold" FontSize="11" Foreground="{StaticResource TongaErrorBrush}"
+                                           Visibility="{x:Bind HasSecondsError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                           VerticalAlignment="Center" ToolTipService.ToolTip="{x:Bind SecondsErrorHint, Mode=OneWay}" />
+                            </StackPanel>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                            <TextBlock Text="{x:Bind DraftValueText, Mode=OneWay}" HorizontalAlignment="Right"
+                                       FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="{x:Bind DraftValueFontSize, Mode=OneWay}"
+                                       FontWeight="SemiBold" TextWrapping="NoWrap"
+                                       Foreground="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotDraftValueBrush}}" />
+                            <TextBlock Text="{x:Bind DraftStateLabel, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,1,0,0"
+                                       FontSize="9" LineHeight="11"
+                                       Foreground="{x:Bind IsChanged, Mode=OneWay, Converter={StaticResource BotPendingTextBrush}}" />
+                        </StackPanel>
                     </Grid>
                 </Grid>
-            </controls:HudFrame>
+            </Border>
         </DataTemplate>
     </UserControl.Resources>
 
@@ -184,9 +208,15 @@
                 <Grid Grid.Row="0" Height="38">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}"
                                VerticalAlignment="Center" />
-                    <TextBlock Text="{x:Bind ViewModel.OverviewLabel, Mode=OneWay}" FontSize="11.5"
-                               Foreground="{StaticResource TongaTextMutedBrush}" HorizontalAlignment="Right"
-                               VerticalAlignment="Center" />
+                    <ItemsControl x:Name="BotGroupTabs" ItemsSource="{x:Bind ViewModel.GroupTabs, Mode=OneWay}"
+                                  ItemTemplate="{StaticResource BotGroupTabTemplate}" HorizontalAlignment="Right"
+                                  VerticalAlignment="Bottom" Margin="0,0,0,1">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" Spacing="5" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                    </ItemsControl>
                 </Grid>
 
                 <controls:HudFrame Grid.Row="1" Height="48" Cut="11" Padding="14,0,10,0" ShowDecorations="False"
@@ -254,133 +284,89 @@
                     </Grid>
                 </controls:HudFrame>
 
-                <Grid x:Name="BotBehaviorBoard" Grid.Row="2" ColumnSpacing="9">
+                <Grid x:Name="BotComparisonBoard" Grid.Row="2" ColumnSpacing="11">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="456" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
 
-                    <Grid x:Name="StrategicColumn" Grid.Column="0">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Height="24" Margin="0,0,0,5" Padding="0,0,1,2"
-                                BorderBrush="{StaticResource BotRuleBrush}" BorderThickness="0,0,0,1">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <TextBlock Text="01" FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10.5"
-                                               Foreground="{StaticResource TongaAccentBrush}" />
-                                    <TextBlock Text="{x:Bind ViewModel.StrategicTitle, Mode=OneWay}"
-                                               FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="14.5"
-                                               FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}" />
-                                </StackPanel>
-                                <TextBlock Text="{x:Bind ViewModel.StrategicCountText, Mode=OneWay}" FontSize="10"
-                                           Foreground="{StaticResource TongaTextMutedBrush}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ItemsControl x:Name="StrategicItems" Grid.Row="1" ItemsSource="{x:Bind ViewModel.StrategicParameters, Mode=OneWay}"
-                                      ItemTemplate="{StaticResource BotParameterCardTemplate}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <controls:EqualStackPanel Spacing="5" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                    </Grid>
+                    <controls:HudFrame x:Name="CurrentPane" Grid.Column="0" Cut="16" Padding="0"
+                                       ShowDecorations="False" Fill="{StaticResource BotPaneFaceBrush}"
+                                       Stroke="{StaticResource TongaCardBorderBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="48" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0" BorderBrush="{StaticResource BotPaneRuleBrush}" BorderThickness="0,0,0,1"
+                                    Padding="22,0,24,0">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.CurrentPaneTitle, Mode=OneWay}"
+                                                   FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="16.5"
+                                                   FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}" />
+                                        <Border Padding="7,2,7,2" Background="{StaticResource BotPillFillBrush}"
+                                                BorderBrush="{StaticResource BotPillBorderBrush}" BorderThickness="1">
+                                            <TextBlock Text="{x:Bind ViewModel.CurrentReadOnlyTag, Mode=OneWay}" FontSize="9.5"
+                                                       LineHeight="11" Foreground="{StaticResource BotPillTextBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right"
+                                                VerticalAlignment="Center">
+                                        <Ellipse Width="5" Height="5" Fill="{StaticResource TongaSuccessBrush}" VerticalAlignment="Center" />
+                                        <TextBlock Text="{x:Bind ViewModel.CurrentSourceText, Mode=OneWay}" FontSize="10.5"
+                                                   LineHeight="14" Foreground="{StaticResource TongaTextSecondaryBrush}"
+                                                   TextWrapping="NoWrap" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <ItemsControl x:Name="CurrentRows" Grid.Row="1" ItemsSource="{x:Bind ViewModel.VisibleParameters, Mode=OneWay}"
+                                          ItemTemplate="{StaticResource BotCurrentRowTemplate}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <controls:EqualStackPanel Spacing="0" Slots="6" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                        </Grid>
+                    </controls:HudFrame>
 
-                    <Grid x:Name="CombatColumn" Grid.Column="1">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Height="24" Margin="0,0,0,5" Padding="0,0,1,2"
-                                BorderBrush="{StaticResource BotRuleBrush}" BorderThickness="0,0,0,1">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <TextBlock Text="02" FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10.5"
-                                               Foreground="{StaticResource TongaAccentBrush}" />
-                                    <TextBlock Text="{x:Bind ViewModel.CombatTitle, Mode=OneWay}"
-                                               FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="14.5"
-                                               FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}" />
-                                </StackPanel>
-                                <TextBlock Text="{x:Bind ViewModel.CombatCountText, Mode=OneWay}" FontSize="10"
-                                           Foreground="{StaticResource TongaTextMutedBrush}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ItemsControl x:Name="CombatItems" Grid.Row="1" ItemsSource="{x:Bind ViewModel.CombatParameters, Mode=OneWay}"
-                                      ItemTemplate="{StaticResource BotParameterCardTemplate}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <controls:EqualStackPanel Spacing="5" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                    </Grid>
-
-                    <Grid x:Name="SupportColumn" Grid.Column="2">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Height="24" Margin="0,0,0,5" Padding="0,0,1,2"
-                                BorderBrush="{StaticResource BotRuleBrush}" BorderThickness="0,0,0,1">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <TextBlock Text="03" FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10.5"
-                                               Foreground="{StaticResource TongaAccentBrush}" />
-                                    <TextBlock Text="{x:Bind ViewModel.SupportTitle, Mode=OneWay}"
-                                               FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="14.5"
-                                               FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}" />
-                                </StackPanel>
-                                <TextBlock Text="{x:Bind ViewModel.SupportCountText, Mode=OneWay}" FontSize="10"
-                                           Foreground="{StaticResource TongaTextMutedBrush}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ItemsControl x:Name="SupportItems" Grid.Row="1" ItemsSource="{x:Bind ViewModel.SupportParameters, Mode=OneWay}"
-                                      ItemTemplate="{StaticResource BotParameterCardTemplate}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <controls:EqualStackPanel Spacing="5" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                    </Grid>
-
-                    <Grid x:Name="SpawnColumn" Grid.Column="3">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="*" />
-                        </Grid.RowDefinitions>
-                        <Border Grid.Row="0" Height="24" Margin="0,0,0,5" Padding="0,0,1,2"
-                                BorderBrush="{StaticResource BotRuleBrush}" BorderThickness="0,0,0,1">
-                            <Grid>
-                                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                                    <TextBlock Text="04" FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="10.5"
-                                               Foreground="{StaticResource TongaAccentBrush}" />
-                                    <TextBlock Text="{x:Bind ViewModel.SpawnTitle, Mode=OneWay}"
-                                               FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="14.5"
-                                               FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}" />
-                                </StackPanel>
-                                <TextBlock Text="{x:Bind ViewModel.SpawnCountText, Mode=OneWay}" FontSize="10"
-                                           Foreground="{StaticResource TongaTextMutedBrush}" HorizontalAlignment="Right"
-                                           VerticalAlignment="Center" />
-                            </Grid>
-                        </Border>
-                        <ItemsControl x:Name="SpawnItems" Grid.Row="1" ItemsSource="{x:Bind ViewModel.SpawnParameters, Mode=OneWay}"
-                                      ItemTemplate="{StaticResource BotParameterCardTemplate}">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <controls:EqualStackPanel Spacing="5" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                        </ItemsControl>
-                    </Grid>
+                    <controls:HudFrame x:Name="DraftPane" Grid.Column="1" Cut="16" Padding="0"
+                                       ShowDecorations="False" Fill="{StaticResource BotPaneFaceBrush}"
+                                       Stroke="{StaticResource TongaCardBorderBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="48" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <Border Grid.Row="0" BorderBrush="{StaticResource BotPaneRuleBrush}" BorderThickness="0,0,0,1"
+                                    Padding="22,0,24,0">
+                                <Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="9" VerticalAlignment="Center">
+                                        <TextBlock Text="{x:Bind ViewModel.DraftPaneTitle, Mode=OneWay}"
+                                                   FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="16.5"
+                                                   FontWeight="SemiBold" Foreground="{StaticResource TongaTextPrimaryBrush}" />
+                                        <Border Padding="7,2,7,2" Background="{StaticResource BotPillFillBrush}"
+                                                BorderBrush="{StaticResource BotPillBorderBrush}" BorderThickness="1">
+                                            <TextBlock Text="{x:Bind ViewModel.DraftPaneTag, Mode=OneWay}" FontSize="9.5"
+                                                       LineHeight="11" Foreground="{StaticResource TongaTextMutedBrush}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="{x:Bind ViewModel.DraftPaneNote, Mode=OneWay}" HorizontalAlignment="Right"
+                                               VerticalAlignment="Center" FontSize="10.5" LineHeight="14"
+                                               Foreground="{StaticResource TongaTextSecondaryBrush}" TextWrapping="NoWrap" />
+                                </Grid>
+                            </Border>
+                            <ItemsControl x:Name="DraftRows" Grid.Row="1" ItemsSource="{x:Bind ViewModel.VisibleParameters, Mode=OneWay}"
+                                          ItemTemplate="{StaticResource BotDraftRowTemplate}">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <controls:EqualStackPanel Spacing="0" Slots="6" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                            </ItemsControl>
+                        </Grid>
+                    </controls:HudFrame>
                 </Grid>
 
                 <controls:HudFrame Grid.Row="3" Height="42" Cut="10" Padding="14,0,8,0" ShowDecorations="False"

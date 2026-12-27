@@ -877,65 +877,78 @@ public sealed partial class MainWindow : Window
                 if (WantsDetail("bot-layout") && page.PageId == PageIds.BotBehavior)
                 {
                     var botViewModel = ViewModel.BotBehavior;
-                    if (featureRoot.FindName("BotBehaviorBoard") is not Grid botBoard ||
-                        botBoard.ColumnDefinitions.Count != 4 ||
+                    if (featureRoot.FindName("BotComparisonBoard") is not Grid botComparison ||
+                        botComparison.ColumnDefinitions.Count != 2 ||
+                        featureRoot.FindName("CurrentPane") is not Controls.HudFrame currentPane ||
+                        featureRoot.FindName("DraftPane") is not Controls.HudFrame draftPane ||
+                        featureRoot.FindName("CurrentRows") is not ItemsControl currentRows ||
+                        featureRoot.FindName("DraftRows") is not ItemsControl draftRows ||
+                        featureRoot.FindName("BotGroupTabs") is not ItemsControl groupTabs ||
                         featureRoot.FindName("PageScroller") is not ScrollViewer botScroller ||
                         featureRoot.FindName("PageContent") is not Grid botContent)
                         throw new InvalidOperationException(
-                            "The Bot behavior board must use four category columns in a single scrollable page.");
+                            "The Bot behavior page must use the two-pane comparison board with category tabs.");
 
-                    var botColumns = new (string ColumnName, string ItemsName, int Count, string Title)[]
+                    if (botViewModel.GroupTabs.Count != 4 || groupTabs.Items.Count != 4 ||
+                        botViewModel.StrategicParameters.Count != 6 || botViewModel.CombatParameters.Count != 5 ||
+                        botViewModel.SupportParameters.Count != 5 || botViewModel.SpawnParameters.Count != 4 ||
+                        !botViewModel.GroupTabs[0].IsSelected || botViewModel.SelectedGroupIndex != 0)
+                        throw new InvalidOperationException(
+                            "The Bot behavior page must start on the 6-control category with four category tabs and all 20 controls available.");
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        FindVisualDescendants<Button>(groupTabs).Count(button => button.ActualWidth > 0) == 4))
+                        throw new InvalidOperationException("The four Bot behavior category tabs did not realize.");
+
+                    var groupCounts = new[] { 6, 5, 5, 4 };
+                    for (var groupIndex = 0; groupIndex < groupCounts.Length; groupIndex++)
                     {
-                        ("StrategicColumn", "StrategicItems", 6, botViewModel.StrategicTitle),
-                        ("CombatColumn", "CombatItems", 5, botViewModel.CombatTitle),
-                        ("SupportColumn", "SupportItems", 5, botViewModel.SupportTitle),
-                        ("SpawnColumn", "SpawnItems", 4, botViewModel.SpawnTitle)
-                    };
-                    var realizedBotCards = new List<Controls.HudFrame>();
-                    for (var columnIndex = 0; columnIndex < botColumns.Length; columnIndex++)
-                    {
-                        var spec = botColumns[columnIndex];
-                        if (featureRoot.FindName(spec.ColumnName) is not Grid column ||
-                            featureRoot.FindName(spec.ItemsName) is not ItemsControl items ||
-                            items.Items.Count != spec.Count || Grid.GetColumn(column) != columnIndex)
-                            throw new InvalidOperationException(
-                                $"The Bot behavior category column '{spec.ColumnName}' is missing its {spec.Count} controls.");
+                        var expectedCount = groupCounts[groupIndex];
+                        botViewModel.GroupTabs[groupIndex].SelectCommand.Execute(null);
                         if (!await WaitForSmokeConditionAsync(() =>
                             {
-                                var cards = FindVisualDescendants<Controls.HudFrame>(items)
-                                    .Where(card => card.ActualHeight > 0).ToList();
-                                return cards.Count == spec.Count &&
-                                       FindVisualDescendants<Slider>(items).Count() == spec.Count;
+                                var currentRowsNow = FindVisualDescendants<Border>(currentRows)
+                                    .Where(row => row.Name == "BotCurrentRow" && row.ActualHeight > 0).ToList();
+                                var draftRowsNow = FindVisualDescendants<Border>(draftRows)
+                                    .Where(row => row.Name == "BotDraftRow" && row.ActualHeight > 0).ToList();
+                                return botViewModel.SelectedGroupIndex == groupIndex &&
+                                       botViewModel.GroupTabs.Count(tab => tab.IsSelected) == 1 &&
+                                       botViewModel.GroupTabs[groupIndex].IsSelected &&
+                                       currentRows.Items.Count == expectedCount && draftRows.Items.Count == expectedCount &&
+                                       botViewModel.VisibleParameters.Count == expectedCount &&
+                                       currentRowsNow.Count == expectedCount && draftRowsNow.Count == expectedCount &&
+                                       FindVisualDescendants<Slider>(draftRows).Count(slider => slider.ActualHeight > 0) == expectedCount;
                             }))
                             throw new InvalidOperationException(
-                                $"The Bot behavior category '{spec.Title}' did not realize its cards and sliders.");
-                        var cards = FindVisualDescendants<Controls.HudFrame>(items)
-                            .Where(card => card.ActualHeight > 0).ToList();
-                        for (var cardIndex = 0; cardIndex < cards.Count; cardIndex++)
+                                $"The Bot behavior category {groupIndex + 1} did not realize its aligned current and draft rows.");
+
+                        var currentRowElements = FindVisualDescendants<Border>(currentRows)
+                            .Where(row => row.Name == "BotCurrentRow" && row.ActualHeight > 0).ToList();
+                        var draftRowElements = FindVisualDescendants<Border>(draftRows)
+                            .Where(row => row.Name == "BotDraftRow" && row.ActualHeight > 0).ToList();
+                        if (Math.Abs(currentPane.ActualHeight - draftPane.ActualHeight) > 0.5 ||
+                            Math.Abs(currentRows.ActualHeight - draftRows.ActualHeight) > 0.5)
+                            throw new InvalidOperationException("The Bot behavior comparison panes must have matching heights.");
+                        for (var rowIndex = 0; rowIndex < expectedCount; rowIndex++)
                         {
-                            var top = cards[cardIndex].TransformToVisual(items).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-                            var bottom = top + cards[cardIndex].ActualHeight;
-                            if (top < -0.5 || bottom > items.ActualHeight + 0.5)
+                            var currentTop = currentRowElements[rowIndex].TransformToVisual(currentRows)
+                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            var draftTop = draftRowElements[rowIndex].TransformToVisual(draftRows)
+                                .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
+                            if (Math.Abs(currentTop - draftTop) > 0.5 ||
+                                Math.Abs(currentRowElements[rowIndex].ActualHeight - draftRowElements[rowIndex].ActualHeight) > 0.5 ||
+                                currentTop < -0.5 || currentTop + currentRowElements[rowIndex].ActualHeight > currentRows.ActualHeight + 0.5)
                                 throw new InvalidOperationException(
-                                    $"A Bot behavior card in '{spec.Title}' overflows its equal-height column.");
-                            if (cardIndex > 0)
-                            {
-                                var previous = cards[cardIndex - 1];
-                                var previousTop = previous.TransformToVisual(items).TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
-                                var gap = top - (previousTop + previous.ActualHeight);
-                                if (gap < 4.5 || gap > 5.5)
-                                    throw new InvalidOperationException(
-                                        $"Bot behavior cards in '{spec.Title}' must use a 5-DIP vertical gap (got {gap:0.##}).");
-                            }
+                                    $"Current and draft row {rowIndex + 1} in Bot behavior category {groupIndex + 1} are not aligned.");
                         }
-                        realizedBotCards.AddRange(cards);
+                        if (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
+                            botContent.ActualHeight > botScroller.ViewportHeight + 1)
+                            throw new InvalidOperationException(
+                                $"Bot behavior category {groupIndex + 1} must fit the default window without vertical scrolling.");
                     }
-                    if (realizedBotCards.Count != 20)
-                        throw new InvalidOperationException("The Bot behavior board must show all 20 controls at once.");
-                    if (botScroller.ExtentHeight > botScroller.ViewportHeight + 1 ||
-                        botContent.ActualHeight > botScroller.ViewportHeight + 1)
-                        throw new InvalidOperationException(
-                            "All 20 Bot behavior controls must fit the default window without vertical scrolling.");
+                    botViewModel.GroupTabs[0].SelectCommand.Execute(null);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                        botViewModel.SelectedGroupIndex == 0 && currentRows.Items.Count == 6 && draftRows.Items.Count == 6))
+                        throw new InvalidOperationException("The Bot behavior category tabs did not switch back to the first category.");
 
                     var firstBotParameter = botViewModel.StrategicParameters[0];
                     if (firstBotParameter.CurrentValueText != "50" || firstBotParameter.DraftValueText != "50" ||

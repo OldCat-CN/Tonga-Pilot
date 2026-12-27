@@ -12,10 +12,37 @@ public sealed record BotScopeChoice(string Scope, string Display)
     public override string ToString() => Display;
 }
 
+public sealed class BotGroupTabViewModel : ObservableObject
+{
+    private readonly string _titleSource;
+    private readonly Action<BotGroupTabViewModel> _select;
+    private bool _isSelected;
+
+    public BotGroupTabViewModel(int index, string titleSource, int count, Action<BotGroupTabViewModel> select)
+    {
+        Index = index;
+        _titleSource = titleSource;
+        Count = count;
+        _select = select;
+        SelectCommand = new RelayCommand(() => _select(this));
+    }
+
+    public int Index { get; }
+    public int Count { get; }
+    public string Title => T(_titleSource);
+    public string CountText => Count.ToString(CultureInfo.InvariantCulture);
+    public RelayCommand SelectCommand { get; }
+    public bool IsSelected { get => _isSelected; set => SetProperty(ref _isSelected, value); }
+    public void RefreshLocalization() => OnPropertyChanged(nameof(Title));
+
+    private static string T(string source) => LauncherLocalization.T(source);
+}
+
 public sealed class BotParameterViewModel : ObservableObject
 {
     private readonly Action<BotParameterViewModel> _edited;
     private readonly string _currentValue;
+    private readonly bool _isLiveCurrent;
     private string _value;
     private double _sliderValue;
     private string _secondsText;
@@ -23,11 +50,12 @@ public sealed class BotParameterViewModel : ObservableObject
     private bool _secondsValid = true;
 
     public BotParameterViewModel(BotBehaviorDefinition definition, string currentValue, string value, bool isChanged,
-        Action<BotParameterViewModel> edited)
+        bool isLiveCurrent, Action<BotParameterViewModel> edited)
     {
         Definition = definition;
         _edited = edited;
         _currentValue = currentValue;
+        _isLiveCurrent = isLiveCurrent;
         _value = value;
         _isChanged = isChanged;
         _secondsText = value;
@@ -40,13 +68,17 @@ public sealed class BotParameterViewModel : ObservableObject
     public string Value => _value;
     public string CurrentValue => _currentValue;
     public string CurrentValueText => Definition.DisplayCompact(_currentValue);
-    public double CurrentValueFontSize => Definition.IsOrder ? 14 : 20;
+    public double CurrentValueFontSize => Definition.IsOrder ? 16 : 26;
+    public double DraftValueFontSize => Definition.IsOrder ? 16 : 26;
     public string ValueText => Definition.Display(_value);
     public string DraftValueText => Definition.DisplayCompact(_value);
     public string EffectText => T(Definition.GetEffectSource(_currentValue, _value));
     public string CurrentValueLabel => T("当前值");
     public string DraftValueLabel => T("调整后");
     public string PendingLabel => T("待保存");
+    public string CurrentStateLabel => T(_isLiveCurrent ? "当前生效" : "已保存值");
+    public string AfterSaveText => F("保存后 → {0}", DraftValueText);
+    public string DraftStateLabel => IsChanged ? PendingLabel : DraftValueLabel;
     public string DefaultText => F("默认 {0}", Definition.Display(Definition.DefaultValue));
     public string SecondsLabel => T("秒");
     public string SecondsPlaceholder => T("精确秒数");
@@ -155,8 +187,11 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(DraftValueLabel));
         OnPropertyChanged(nameof(PendingLabel));
         OnPropertyChanged(nameof(CurrentValueText));
+        OnPropertyChanged(nameof(CurrentStateLabel));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(DraftValueText));
+        OnPropertyChanged(nameof(AfterSaveText));
+        OnPropertyChanged(nameof(DraftStateLabel));
         OnPropertyChanged(nameof(DefaultText));
         OnPropertyChanged(nameof(SecondsLabel));
         OnPropertyChanged(nameof(SecondsPlaceholder));
@@ -169,6 +204,9 @@ public sealed class BotParameterViewModel : ObservableObject
         OnPropertyChanged(nameof(CurrentValueText));
         OnPropertyChanged(nameof(ValueText));
         OnPropertyChanged(nameof(DraftValueText));
+        OnPropertyChanged(nameof(CurrentStateLabel));
+        OnPropertyChanged(nameof(AfterSaveText));
+        OnPropertyChanged(nameof(DraftStateLabel));
         OnPropertyChanged(nameof(EffectText));
         OnPropertyChanged(nameof(DeltaText));
         OnPropertyChanged(nameof(IsChanged));
@@ -191,6 +229,9 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     private BotBehaviorEditor _editor = new();
     private IReadOnlyList<BotScopeChoice> _scopeChoices = Array.Empty<BotScopeChoice>();
     private int _selectedScopeIndex;
+    private IReadOnlyList<BotGroupTabViewModel> _groupTabs = Array.Empty<BotGroupTabViewModel>();
+    private IReadOnlyList<BotParameterViewModel> _visibleParameters = Array.Empty<BotParameterViewModel>();
+    private int _selectedGroupIndex;
     private IReadOnlyList<BotParameterViewModel> _strategicParameters = Array.Empty<BotParameterViewModel>();
     private IReadOnlyList<BotParameterViewModel> _combatParameters = Array.Empty<BotParameterViewModel>();
     private IReadOnlyList<BotParameterViewModel> _supportParameters = Array.Empty<BotParameterViewModel>();
@@ -218,6 +259,9 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         ChooseDirectoryCommand = new AsyncRelayCommand(ChooseDirectoryAsync, () => !_busy, HandleError);
         _editor.Load(Context.BotBehaviorProfile);
         SetCurrentValuesFromProfile();
+        GroupTabs = BotBehaviorCatalog.All.GroupBy(definition => definition.Group)
+            .Select((group, index) => new BotGroupTabViewModel(index, group.Key, group.Count(), SelectGroup))
+            .ToList();
         BuildChoices();
         BuildParameters();
     }
@@ -236,6 +280,11 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string RestoreDefaultsLabel => T("恢复默认");
     public string DiscardLabel => T("放弃更改");
     public string CurrentSourceLabel => T("当前值来源");
+    public string CurrentPaneTitle => T("当前值");
+    public string CurrentReadOnlyTag => T("只读");
+    public string DraftPaneTitle => T("调整");
+    public string DraftPaneTag => T("草稿");
+    public string DraftPaneNote => T("拖动滑块只修改草稿，保存后才会生效");
     public string DraftHintText => T("当前值在保存前保持不变");
     public string PendingSummary => F("{0} 项待保存", PendingCount);
     public string CurrentSourceText => !Hosting
@@ -251,6 +300,9 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string SpawnCountText => F("{0} 项", SpawnParameters.Count);
     public string InstanceTooltip => T("选择 bfv.exe 所在目录；使用独立服务器实例时，选择该实例目录。插件位于此目录的 plugins 文件夹内。");
     public IReadOnlyList<BotScopeChoice> ScopeChoices { get => _scopeChoices; private set => SetProperty(ref _scopeChoices, value); }
+    public IReadOnlyList<BotGroupTabViewModel> GroupTabs { get => _groupTabs; private set => SetProperty(ref _groupTabs, value); }
+    public IReadOnlyList<BotParameterViewModel> VisibleParameters { get => _visibleParameters; private set => SetProperty(ref _visibleParameters, value); }
+    public int SelectedGroupIndex => _selectedGroupIndex;
     public IReadOnlyList<BotParameterViewModel> StrategicParameters { get => _strategicParameters; private set => SetProperty(ref _strategicParameters, value); }
     public IReadOnlyList<BotParameterViewModel> CombatParameters { get => _combatParameters; private set => SetProperty(ref _combatParameters, value); }
     public IReadOnlyList<BotParameterViewModel> SupportParameters { get => _supportParameters; private set => SetProperty(ref _supportParameters, value); }
@@ -317,6 +369,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         SetCurrentValuesFromProfile();
         _hasLiveSnapshot = false;
         _selectedScopeIndex = 0;
+        _selectedGroupIndex = 0;
         BuildParameters();
         SetStatus("调整后点击「保存并应用」。没有房间时只保存配置，下次开服自动生效。", RuntimeStatusSeverity.Neutral);
         RaiseCommandStates();
@@ -346,6 +399,29 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         _selectedScopeIndex = Math.Clamp(_selectedScopeIndex, 0, Math.Max(0, ScopeChoices.Count - 1));
     }
 
+    private void SelectGroup(BotGroupTabViewModel tab)
+    {
+        if (tab.Index < 0 || tab.Index >= GroupTabs.Count)
+            return;
+        _selectedGroupIndex = tab.Index;
+        RefreshVisibleParameters();
+    }
+
+    private void RefreshVisibleParameters()
+    {
+        _selectedGroupIndex = Math.Clamp(_selectedGroupIndex, 0, Math.Max(0, GroupTabs.Count - 1));
+        for (var index = 0; index < GroupTabs.Count; index++)
+            GroupTabs[index].IsSelected = index == _selectedGroupIndex;
+        VisibleParameters = _selectedGroupIndex switch
+        {
+            1 => CombatParameters,
+            2 => SupportParameters,
+            3 => SpawnParameters,
+            _ => StrategicParameters
+        };
+        OnPropertyChanged(nameof(SelectedGroupIndex));
+    }
+
     private void BuildParameters()
     {
         _updating = true;
@@ -360,12 +436,13 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
                     value = definition.DefaultValue;
                 var currentValue = current.TryGetValue(definition.Key, out var confirmed) ? confirmed : definition.DefaultValue;
                 return new BotParameterViewModel(definition, currentValue, value,
-                    draft.Changed.Contains(definition.Key), OnParameterEdited);
+                    draft.Changed.Contains(definition.Key), Hosting && _hasLiveSnapshot, OnParameterEdited);
             }).ToList();
             StrategicParameters = items.Where(item => item.Definition.Group == "战略与协同").ToList();
             CombatParameters = items.Where(item => item.Definition.Group == "战斗与生存").ToList();
             SupportParameters = items.Where(item => item.Definition.Group == "支援与载具").ToList();
             SpawnParameters = items.Where(item => item.Definition.Group == "出生与命令").ToList();
+            RefreshVisibleParameters();
             OnPropertyChanged(nameof(StrategicCountText));
             OnPropertyChanged(nameof(CombatCountText));
             OnPropertyChanged(nameof(SupportCountText));
@@ -390,6 +467,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         var draft = _editor.Get(CurrentScope);
         if (!item.IsValid)
         {
+            SetStatus("秒数输入无效，请输入大于或等于 0 的有限数字。", RuntimeStatusSeverity.Warning);
             RaiseCommandStates();
             return;
         }
@@ -400,6 +478,7 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         else
             draft.Changed.Add(item.Definition.Key);
         item.AcceptSnapshot(value, clearChanged: false);
+        SetStatus("草稿已更新，尚未保存。", RuntimeStatusSeverity.Info);
         OnPropertyChanged(nameof(PendingCount));
         OnPropertyChanged(nameof(PendingSummary));
         OnPropertyChanged(nameof(HasPendingChanges));
@@ -752,6 +831,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         {
             _updating = false;
         }
+        foreach (var tab in GroupTabs)
+            tab.RefreshLocalization();
         BuildParameters();
         foreach (var item in StrategicParameters.Concat(CombatParameters).Concat(SupportParameters).Concat(SpawnParameters))
             item.RefreshLocalization();
@@ -764,6 +845,11 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(RestoreDefaultsLabel));
         OnPropertyChanged(nameof(DiscardLabel));
         OnPropertyChanged(nameof(CurrentSourceLabel));
+        OnPropertyChanged(nameof(CurrentPaneTitle));
+        OnPropertyChanged(nameof(CurrentReadOnlyTag));
+        OnPropertyChanged(nameof(DraftPaneTitle));
+        OnPropertyChanged(nameof(DraftPaneTag));
+        OnPropertyChanged(nameof(DraftPaneNote));
         OnPropertyChanged(nameof(DraftHintText));
         OnPropertyChanged(nameof(PendingSummary));
         OnPropertyChanged(nameof(CurrentSourceText));

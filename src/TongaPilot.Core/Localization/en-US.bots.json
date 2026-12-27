@@ -388,5 +388,13 @@
   "当前房间暂未确认 Bot 行为配置，请在房间控制页点击保存并应用。": "The current room has not confirmed the Bot behavior profile. Click Save and apply from room control.",
   "已读取局内当前值。“双方”显示全局值；切换队伍可查看该队的独立覆盖。": "Current in-game values were read. Both teams shows the global value; switch to a team to view its override.",
   "操作已取消，结果尚未确认。请在房间控制页再次保存并应用。": "The operation was canceled and its outcome is unconfirmed. Save and apply again from room control.",
-  "已将保存的 Bot 行为配置应用到当前房间。": "The saved Bot behavior profile was applied to the current room."
+  "已将保存的 Bot 行为配置应用到当前房间。": "The saved Bot behavior profile was applied to the current room.",
+  "当前生效": "Active now",
+  "已保存值": "Saved value",
+  "保存后 → {0}": "After save → {0}",
+  "调整": "Adjust",
+  "草稿": "Draft",
+  "只读": "Read-only",
+  "拖动滑块只修改草稿，保存后才会生效": "Dragging edits the draft only; save to apply it.",
+  "草稿已更新，尚未保存。": "Draft updated; not saved yet."
 }

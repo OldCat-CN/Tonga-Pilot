@@ -957,6 +957,18 @@ internal static partial class Program
         Check(ServerRefreshRate.GetDisplayHertz(-1) is null,
             "a negative refresh-rate value must not be displayed");
 
+        var greenNat = ServerNatPresentation.For(0);
+        Check(greenNat is { Bars: 3, Tone: ServerBadgeTone.Success } &&
+              ServerNatPresentation.For(1) == greenNat,
+            "NAT types 0/1 must render as three success bars");
+        Check(ServerNatPresentation.For(2) is { Bars: 2, Tone: ServerBadgeTone.Warning } &&
+              ServerNatPresentation.For(3) is { Bars: 1, Tone: ServerBadgeTone.Danger },
+            "NAT types 2/3 must render as two warning bars and one danger bar");
+        Check(ServerNatPresentation.For(-1) is null &&
+              ServerNatPresentation.For(4) is null &&
+              ServerNatPresentation.For(null) is null,
+            "an unknown NAT value must stay missing instead of being displayed as a number");
+
         Check(HostLatencyProbe.TryParseHost("112.0.145.195", out var key, out var address) &&
               key == "112.0.145.195" &&
               address is not null &&

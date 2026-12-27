@@ -882,6 +882,29 @@ public sealed partial class MainWindow : Window
                      featureRoot.FindName("LanCreateButton") is not Button ||
                      featureRoot.FindName("LanBrowseButton") is not Button))
                     throw new InvalidOperationException("The dual-theater main menu is missing its theater frames or action buttons.");
+                if (WantsDetail("styles") && page.PageId == PageIds.OnlineList &&
+                    ViewModel.Pages.OfType<OnlineServersViewModel>().FirstOrDefault() is { } onlineServersSmoke)
+                {
+                    var natProbeRow = new ServerRowViewModel(new ServerInfo { Id = 1, Name = "NAT probe", NatType = 3 });
+                    var errorBrush = Microsoft.UI.Xaml.Application.Current.Resources["TongaErrorBrush"];
+                    onlineServersSmoke.PageItems.Add(natProbeRow);
+                    try
+                    {
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                FindVisualDescendant<Controls.NatSignalIndicator>(featureView) is { } indicator &&
+                                indicator.NatType == 3 &&
+                                indicator.VisibleBarCount == 1 &&
+                                !indicator.ShowsMissing &&
+                                ReferenceEquals(indicator.BarBrush, errorBrush) &&
+                                indicator.ActualHeight > 0))
+                            throw new InvalidOperationException(
+                                "The online server list must render NAT type 3 as one red signal bar.");
+                    }
+                    finally
+                    {
+                        onlineServersSmoke.PageItems.Remove(natProbeRow);
+                    }
+                }
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }

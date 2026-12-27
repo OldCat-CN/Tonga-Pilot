@@ -30,7 +30,10 @@ public sealed class ServerRowViewModel : ObservableObject
         BadgesText = string.Join(" · ", ServerRowPresentation.Badges(server).Select(badge => badge.Text));
         PlayersPrimary = ServerRowPresentation.PlayersPrimary(server);
         PlayersSecondary = ServerRowPresentation.PlayersSecondary(server);
-        NatText = server.NatType is >= 0 and <= 3 ? server.NatType.ToString() : "—";
+        NatType = server.NatType;
+        NatAccessibleText = ServerNatPresentation.For(server.NatType) is null
+            ? ServerNatPresentation.Missing
+            : server.NatType.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _ = LoadThumbnailAsync();
     }
 
@@ -42,7 +45,8 @@ public sealed class ServerRowViewModel : ObservableObject
     public string BadgesText { get; }
     public string PlayersPrimary { get; }
     public string PlayersSecondary { get; }
-    public string NatText { get; }
+    public int NatType { get; }
+    public string NatAccessibleText { get; }
     public ImageSource? Thumbnail { get => _thumbnail; private set => SetProperty(ref _thumbnail, value); }
     public string LatencyText { get => _latencyText; set => SetProperty(ref _latencyText, value); }
 

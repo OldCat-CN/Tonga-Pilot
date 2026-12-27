@@ -24,6 +24,12 @@ public sealed class LauncherSettings
     public string BfvPath { get; set; } = string.Empty;
     public string BotServerInstancePath { get; set; } = string.Empty;
     public string BotPluginRepositoryUrl { get; set; } = BotPluginRepository.DefaultUrl;
+    /// <summary>
+    /// Records that the 1.4.x default bot repository has been checked by this
+    /// version. Kept in settings.json so a later explicit choice of the old
+    /// repository is not rewritten again.
+    /// </summary>
+    public bool BotPluginRepositoryMigrated { get; set; }
     public string LauncherUpdateRepositoryUrl { get; set; } = LauncherUpdateRepository.DefaultUrl;
     public bool AutoCheckLauncherUpdates { get; set; } = true;
     public string TongaDllPath { get; set; } = string.Empty;
@@ -54,7 +60,7 @@ public sealed class LauncherSettings
         try
         {
             if (!File.Exists(path))
-                return new LauncherSettings();
+                return new LauncherSettings { BotPluginRepositoryMigrated = true };
             var json = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(path, Encoding.UTF8), JsonHelpers.PrettyOptions);
             var settings = json ?? new LauncherSettings();
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
@@ -68,14 +74,22 @@ public sealed class LauncherSettings
             {
                 settings.LaunchMethod = BfvLaunchOptions.DefaultSettingValue;
             }
-            settings.BotPluginRepositoryUrl = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl).Url;
+            var botPluginRepository = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl);
+            if (!settings.BotPluginRepositoryMigrated &&
+                string.Equals(botPluginRepository.Url, BotPluginRepository.LegacyDefaultUrl,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                botPluginRepository = BotPluginRepository.Default;
+            }
+            settings.BotPluginRepositoryUrl = botPluginRepository.Url;
+            settings.BotPluginRepositoryMigrated = true;
             settings.LauncherUpdateRepositoryUrl =
                 LauncherUpdateRepository.Resolve(settings.LauncherUpdateRepositoryUrl).Url;
             return settings;
         }
         catch
         {
-            return new LauncherSettings();
+            return new LauncherSettings { BotPluginRepositoryMigrated = true };
         }
     }
 

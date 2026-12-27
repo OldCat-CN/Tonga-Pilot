@@ -134,6 +134,70 @@ internal static partial class Program
             "custom GitHub repository is the only update source");
     }
 
+    private static Task BotPluginRepositoryLegacyMigrationTests()
+    {
+        var root = Path.Combine(Path.GetTempPath(),
+            "TongaPilotBotRepositoryMigration-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var path = Path.Combine(root, "settings.json");
+            File.WriteAllText(path, "{\"botPluginRepositoryUrl\":\"" +
+                BotPluginRepository.LegacyDefaultUrl + "\"}");
+            var migrated = LauncherSettings.Load(path);
+            Check(migrated.BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl &&
+                  migrated.BotPluginRepositoryMigrated,
+                "the legacy default bot repository must migrate to the current official repository");
+
+            migrated.Save(path);
+            var reloaded = LauncherSettings.Load(path);
+            Check(reloaded.BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl &&
+                  reloaded.BotPluginRepositoryMigrated,
+                "the migrated repository and marker must persist");
+
+            foreach (var legacy in new[]
+                     {
+                         "MarneBF/Tonga-Bots",
+                         "https://github.com/marnebf/tonga-bots.git/"
+                     })
+            {
+                File.WriteAllText(path,
+                    "{\"botPluginRepositoryUrl\":\"" + legacy + "\"}");
+                Check(LauncherSettings.Load(path).BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl,
+                    "legacy shorthand, casing and suffix variants must migrate");
+            }
+
+            foreach (var kept in new[]
+                     {
+                         "https://github.com/TestFork/Tonga-Bots",
+                         "https://cnb.cool/dm_tomhe/Tonga-Bots",
+                         BotPluginRepository.DefaultUrl
+                     })
+            {
+                File.WriteAllText(path,
+                    "{\"botPluginRepositoryUrl\":\"" + kept + "\"}");
+                var loaded = LauncherSettings.Load(path);
+                Check(loaded.BotPluginRepositoryUrl == kept && loaded.BotPluginRepositoryMigrated,
+                    "custom, mirror and current official repositories must not be rewritten");
+            }
+
+            File.WriteAllText(path, "{\"botPluginRepositoryUrl\":\"" +
+                BotPluginRepository.LegacyDefaultUrl + "\",\"botPluginRepositoryMigrated\":true}");
+            Check(LauncherSettings.Load(path).BotPluginRepositoryUrl == BotPluginRepository.LegacyDefaultUrl,
+                "a marked settings file must keep an explicit choice of the legacy repository");
+
+            File.WriteAllText(path, "{}");
+            Check(LauncherSettings.Load(path).BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl,
+                "settings without the repository field must use the current official repository");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
     private sealed class RepositoryRefHandler(string commit, List<string> requests) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,

@@ -87,6 +87,7 @@ internal static partial class Program
         await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
         await RunAsync("Bot room control bridge", BotControlBridgeTests);
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
+        await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);

@@ -21,6 +21,8 @@ namespace TongaPilot;
 public sealed partial class MainWindow : Window
 {
     private const uint WmGetMinMaxInfo = 0x0024;
+    private const int DwmwaCloak = 13;
+    private static readonly TimeSpan StartupCloakWatchdogDelay = TimeSpan.FromMilliseconds(1000);
     private const double MinimumLogicalWidth = 1040;
     private const double MinimumLogicalHeight = 680;
     private readonly LauncherContext _context;
@@ -36,6 +38,8 @@ public sealed partial class MainWindow : Window
     private bool _loaded;
     private bool _trackingFirstFrame;
     private int _renderedFrames;
+    private bool _startupCloakActive;
+    private bool _startupCloakReleaseFailureLogged;
     private bool _closeApproved;
     private bool _closeInProgress;
     private bool _smokeCompleted;
@@ -78,14 +82,18 @@ public sealed partial class MainWindow : Window
 
     public ShellViewModel ViewModel { get; }
     internal bool InitialViewPreparedBeforeActivation { get; }
+    internal bool StartupCloakApplied { get; private set; }
+    internal bool StartupCloakReleased { get; private set; }
 
     internal async Task<bool> WaitForFirstPresentedFrameAsync(TimeSpan timeout)
     {
         if (_firstFramePresented.Task.IsCompleted)
             return await _firstFramePresented.Task.ConfigureAwait(true);
         var completed = await Task.WhenAny(_firstFramePresented.Task, Task.Delay(timeout)).ConfigureAwait(true);
-        return completed == _firstFramePresented.Task &&
-            await _firstFramePresented.Task.ConfigureAwait(true);
+        if (completed == _firstFramePresented.Task)
+            return await _firstFramePresented.Task.ConfigureAwait(true);
+        ReleaseStartupCloak();
+        return false;
     }
 
     private void TrackFirstPresentedFrame()
@@ -94,6 +102,8 @@ public sealed partial class MainWindow : Window
             return;
         _trackingFirstFrame = true;
         CompositionTarget.Rendering += OnCompositionTargetRendering;
+        if (_startupCloakActive)
+            _ = ReleaseStartupCloakAfterWatchdogAsync();
     }
 
     private void OnCompositionTargetRendering(object? sender, object e)
@@ -102,9 +112,94 @@ public sealed partial class MainWindow : Window
         // callbacks gives the compositor a complete frame after Root.Loaded.
         if (++_renderedFrames < 2)
             return;
+        if (!ReleaseStartupCloak())
+            return;
         CompositionTarget.Rendering -= OnCompositionTargetRendering;
         _launch.MainWindowFirstFramePresented = true;
         _firstFramePresented.TrySetResult(true);
+    }
+
+    private void ApplyStartupCloak()
+    {
+        var hwnd = WindowNative.GetWindowHandle(this);
+        if (hwnd == 0)
+        {
+            _context.Log.Warn("Could not apply the main window startup cloak: the window handle is unavailable.");
+            return;
+        }
+        try
+        {
+            var cloaked = 1;
+            var result = DwmSetWindowAttribute(hwnd, DwmwaCloak, ref cloaked, sizeof(int));
+            if (result == 0)
+            {
+                _startupCloakActive = true;
+                StartupCloakApplied = true;
+            }
+            else
+            {
+                _context.Log.Warn($"Could not apply the main window startup cloak (HRESULT 0x{result:X8}).");
+            }
+        }
+        catch (Exception ex)
+        {
+            try { _context.Log.Warn("Could not apply the main window startup cloak: " + ex.Message); } catch { }
+        }
+    }
+
+    internal bool ReleaseStartupCloak()
+    {
+        if (!_startupCloakActive)
+            return true;
+        try
+        {
+            var hwnd = WindowNative.GetWindowHandle(this);
+            var uncloaked = 0;
+            var result = hwnd == 0
+                ? -1
+                : DwmSetWindowAttribute(hwnd, DwmwaCloak, ref uncloaked, sizeof(int));
+            if (result == 0)
+            {
+                _startupCloakActive = false;
+                StartupCloakReleased = true;
+                return true;
+            }
+            if (!_startupCloakReleaseFailureLogged)
+            {
+                _startupCloakReleaseFailureLogged = true;
+                try
+                {
+                    _context.Log.Warn(
+                        $"Could not release the main window startup cloak (HRESULT 0x{result:X8}).");
+                }
+                catch { }
+            }
+        }
+        catch (Exception ex)
+        {
+            if (!_startupCloakReleaseFailureLogged)
+            {
+                _startupCloakReleaseFailureLogged = true;
+                try { _context.Log.Warn("Could not release the main window startup cloak: " + ex.Message); } catch { }
+            }
+        }
+        return false;
+    }
+
+    private async Task ReleaseStartupCloakAfterWatchdogAsync()
+    {
+        await Task.Delay(StartupCloakWatchdogDelay).ConfigureAwait(true);
+        if (!_startupCloakActive)
+            return;
+        if (ReleaseStartupCloak())
+        {
+            try
+            {
+                _context.Log.Warn(
+                    "The startup cloak watchdog released the main window before the first rendered frame signal completed.");
+            }
+            catch { }
+        }
     }
 
     private static string T(string source) => LauncherLocalization.T(source);
@@ -158,6 +253,11 @@ public sealed partial class MainWindow : Window
         {
             _appWindow.Resize(new SizeInt32(1280, 820));
         }
+
+        // Keep the still-hidden native window out of DWM until its first XAML
+        // frame is ready. Calling Activate alone makes its black client area
+        // visible before WinUI renders any content.
+        ApplyStartupCloak();
     }
 
     private async void OnRootLoaded(object sender, RoutedEventArgs e)
@@ -425,6 +525,7 @@ public sealed partial class MainWindow : Window
         _context.Localization.LanguageChanged -= OnLanguageChanged;
         _context.RequestAppClose = null;
         CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        _startupCloakActive = false;
         _firstFramePresented.TrySetResult(false);
         try { _themeService.Dispose(); } catch { }
         try { ViewModel.Dispose(); } catch { }
@@ -449,6 +550,10 @@ public sealed partial class MainWindow : Window
             var firstFramePresented = await WaitForFirstPresentedFrameAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
             if (!firstFramePresented || !_launch.MainWindowFirstFramePresented)
                 throw new InvalidOperationException("The main window first-frame presentation signal did not complete.");
+            if (!StartupCloakApplied)
+                throw new InvalidOperationException("The main window was not cloaked before activation.");
+            if (!StartupCloakReleased)
+                throw new InvalidOperationException("The main window remained DWM-cloaked after its first frame.");
             await Task.Delay(250);
             if (Root.XamlRoot is null || Root.ActualWidth <= 0 || Root.ActualHeight <= 0)
                 throw new InvalidOperationException("The WinUI root did not complete layout.");
@@ -789,4 +894,7 @@ public sealed partial class MainWindow : Window
 
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hWnd);
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
 }

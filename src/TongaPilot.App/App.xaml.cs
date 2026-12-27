@@ -43,10 +43,9 @@ public partial class App : Microsoft.UI.Xaml.Application
             _launch.Window = _window;
             _launch.Dialogs?.Attach(_window);
             _window.Activate();
-            // Activate only shows the native window. Keep the topmost loading
-            // window until the main XAML tree has actually reached the screen;
-            // otherwise the native black client area and its caption buttons
-            // can flash before the first HUD frame is presented.
+            // The main window is DWM-cloaked until its first XAML frame is
+            // ready; keep the topmost loading window until that handoff has
+            // revealed the fully rendered main window.
             var presented = await _window.WaitForFirstPresentedFrameAsync(MainWindowFirstFrameTimeout);
             if (!presented)
             {
@@ -73,6 +72,7 @@ public partial class App : Microsoft.UI.Xaml.Application
                 (_launch.IsSmokeTest ? e.Exception.ToString() : e.Exception.Message));
         }
         catch { }
+        try { _window?.ReleaseStartupCloak(); } catch { }
         try { _loadingWindow?.Close(); } catch { }
         e.Handled = true;
         if (_launch.IsSmokeTest)

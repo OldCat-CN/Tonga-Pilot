@@ -1,0 +1,75 @@
+name: CNB Mirror
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-mirror
+  cancel-in-progress: false
+
+env:
+  GIT_TERMINAL_PROMPT: "0"
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # CNB 只读镜像：仅同步 main 与全部 tag；不推其他分支，不强制覆盖分叉历史。
+      # 需要 GitHub Secrets 中的 CNB_TOKEN，且令牌具备 repo-code:rw。
+      - name: Mirror main and all tags to CNB
+        shell: bash
+        env:
+          CNB_TOKEN: ${{ secrets.CNB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${CNB_TOKEN}" ]]; then
+              echo "::error::Missing CNB_TOKEN secret."
+              exit 1
+          fi
+
+          repository="https://cnb.cool/OldCat-CN/Tonga-Pilot"
+          credential_file="$(mktemp)"
+          cleanup() {
+              rm -f "${credential_file}"
+          }
+          trap cleanup EXIT
+          chmod 600 "${credential_file}"
+
+          git config --local --unset-all credential.helper || true
+          git config --local credential.helper "store --file=${credential_file}"
+          printf 'protocol=https\nhost=cnb.cool\nusername=cnb\npassword=%s\n\n' "${CNB_TOKEN}" |
+              git credential approve
+
+          git remote add cnb "${repository}"
+          git config --local http.version HTTP/1.1
+
+          # main 只允许快进；CNB 侧不能出现与 GitHub 不同的提交历史。
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          git push cnb refs/remotes/origin/main:refs/heads/main
+
+          # 所有 tag 都是 release tag；逐个按原对象推送，不强制覆盖已有 tag。
+          git fetch --no-tags origin '+refs/tags/*:refs/tags/*'
+          git push cnb --tags
+
+          expected_main="$(git rev-parse refs/remotes/origin/main)"
+          actual_main="$(git ls-remote cnb refs/heads/main | awk '{print $1}')"
+          if [[ "${actual_main}" != "${expected_main}" ]]; then
+              echo "::error::CNB main does not match GitHub main after mirroring."
+              exit 1
+          fi
+          echo "Mirrored main (${expected_main}) and all tags to ${repository}."

@@ -54,6 +54,7 @@
 | [ui-smoke-test.ps1](ui-smoke-test.ps1) | 启动器 UI 冒烟测试 | 先构建所选配置，再对每个配置运行一次 UI 冒烟（依次检查启动页、设置页、帮助页） |
 | [publish.ps1](publish.ps1) | 发布发行版本 | 清理并发布 lite 多文件版和 full 单文件版；lite 同时编译并放入原生启动壳 |
 | [package-release.ps1](package-release.ps1) | 生成 GitHub Release 资产 | 使用 `dist\` 中已发布的两种版本和 `docs\releases\v<version>.md` 生成 ZIP、更新清单与校验和 |
+| [publish-cnb-release.ps1](publish-cnb-release.ps1) | 发布 CNB Release | 使用 `dist\release` 资产与 `CNB_TOKEN` 创建或更新 CNB 同名 Release 并上传附件 |
 | [verify.ps1](verify.ps1) | 完整验证流程 | 默认构建、测试、UI 冒烟 Debug 和 Release，并发布、校验两种发行版 |
 | [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
 | [check-environment.ps1](check-environment.ps1) | 检查构建环境 | 只读检查平台、PowerShell、SDK、运行时、版本和 `Tonga.dll` |
@@ -180,6 +181,20 @@
 ```
 
 > 打包不会创建或改写发布 tag。`NotesPath` 与当前项目版本不一致时，脚本不会自动改写说明中的版本标题；发布时请确认说明文件、发布文件和项目 `<Version>` 对应同一 release。
+
+### publish-cnb-release.ps1
+
+由 `.github/workflows/release.yml` 在 tag 发布验证后调用，读取 `dist\release` 中由 `package-release.ps1` 生成的两份 ZIP、`update-manifest.json` 和 `SHA256SUMS.txt`，校验版本、说明文件、文件名和 SHA-256 后，在 CNB 创建或更新同名 Release 并上传这四个附件。Release 正文使用 `docs\releases\v<version>.md`；脚本会先确认 CNB 上已有相同 tag（缺失时以 HTTPS 与 `CNB_TOKEN` 推送），不强制覆盖分叉的 tag 历史。附件已存在且大小一致时跳过，否则请求覆盖上传；上传后回读 Release，校验附件名称、大小以及接口提供的 SHA-256。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Tag` | 必填，`vMAJOR.MINOR.PATCH` 形式的发布 tag，必须与项目 `<Version>` 及说明文件一致 |
+| `-Repository` | CNB 仓库 slug，默认 `OldCat-CN/Tonga-Pilot` |
+| `-ApiEndpoint` | CNB OpenAPI 地址，默认 `https://api.cnb.cool` |
+| `-RepositoryUrl` | CNB Git 仓库地址，默认 `https://cnb.cool/OldCat-CN/Tonga-Pilot` |
+| `-ValidateOnly` | 只校验 tag、说明文件和本地资产，不访问 CNB，也不需要 `CNB_TOKEN` |
+
+运行前需要在环境中设置 `CNB_TOKEN`（GitHub Actions 中来自仓库 Secrets）；令牌需要 `repo-code:rw` 与 `repo-release:rw`。脚本不会输出令牌。
 
 ### verify.ps1
 

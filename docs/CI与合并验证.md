@@ -5,7 +5,8 @@
 ## 1. 工作流
 
 - `.github/workflows/ci.yml`：`pull_request` 指向 `main` 或 `workflow_dispatch` 手动触发；一个 `verify` job 在 `windows-latest` 上安装/使用 .NET `8.0.x`，运行 `./scripts/verify.ps1 -Configuration Release`，只验证实际交付的 Release 配置，不重复整套 Debug 构建、测试和 UI 冒烟。成功后上传 `dist/` 作为工件 7 天；失败时先把 `%TEMP%\TongaPilot.UiSmoke.last.txt` 指向的隔离冒烟日志复制到 `ci-failure-logs/`，再随构建、发布和测试目录中的 `launcher.log` 一起上传，便于定位具体断言。`verify.ps1` 每次只在一个构建配置的构建输出上运行 `full`（有 Release 时用 Release，否则用首个所选配置），其余构建配置和两个发布目录只运行 `core` 冒烟。
-- `.github/workflows/release.yml`：仅在 `v*.*.*` tag 推送时运行。先校验 tag 符合 `vX.Y.Z`、与 App csproj `<Version>` 一致，且 HEAD 是 `origin/main` 的祖先；随后运行默认参数的 `./scripts/verify.ps1`（完整验证 Debug 与 Release），写 `dist/SHA256SUMS.txt` 并上传 `dist/` 90 天。它不调用 `package-release.ps1`、不自动创建 GitHub Release；Release 资产仍由项目负责人手动发布。
+- `.github/workflows/release.yml`：仅在 `v*.*.*` tag 推送时运行。先校验 tag 符合 `vX.Y.Z`、与 App csproj `<Version>` 一致，且 HEAD 是 `origin/main` 的祖先；随后运行默认参数的 `./scripts/verify.ps1`（完整验证 Debug 与 Release），写 `dist/SHA256SUMS.txt` 并上传 `dist/` 90 天；随后运行 `./scripts/package-release.ps1` 生成 `dist/release`，并通过 `./scripts/publish-cnb-release.ps1` 在 CNB 创建或更新同名 Release，上传两份 ZIP、`update-manifest.json` 与 `SHA256SUMS.txt`，正文使用 `docs/releases/v<version>.md`。它不自动创建 GitHub Release；GitHub Release 资产仍由项目负责人手动发布。
+- `.github/workflows/cnb-sync.yml`：在 `main` push、任意 tag push 或 `workflow_dispatch` 手动触发时运行。它在 `ubuntu-latest` 上使用 HTTPS 和 GitHub Secrets 中的 `CNB_TOKEN`，将 `main`（仅快进）与全部 tag 推送到 CNB 只读镜像 `https://cnb.cool/OldCat-CN/Tonga-Pilot`；不同步其他分支，不强制覆盖 CNB 上分叉的历史。`CNB_TOKEN` 需要 `repo-code:rw`；Release 自动发布还需要 `repo-release:rw`。
 - 工作流不调用真实 BFV/RCON/LAN/更新源；WinUI 依赖从 NuGet 固定版本恢复。
 
 ## 2. `verify.ps1` 完整覆盖
@@ -52,6 +53,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1 -Config
 
 - 每个提交必须带已验证签名（SSH 签名，本地 `.git\ssh-allowed-signers` 验证）；未签名不得绕过，签名不可用时停止并报告需要的用户步骤。
 - 推送到当前分支上游；未经明确要求不推送到 `main` 或其它分支，不强推、不重写远端历史。PR 只在明确要求时创建。
+- `CNB_TOKEN` 只保存在 GitHub Actions Secrets 中；`main` 更新或正式 tag 推送后由 `CNB Mirror` 与发布工作流自动同步 CNB 镜像。GitHub Release 仍按原有流程由负责人手动发布，CNB Release 是自动镜像。
 - 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.5.0`。`docs\releases\` 仅记录已发布 tag 的正式说明，最新开发版本的变更要点与已完成验证写入 `docs\development\开发版本更新说明.md`。
 - CI `verify` 为合入 `main` 的必需检查；tag release 仍只在负责人确认 dist 与源码一致后手动创建。
 

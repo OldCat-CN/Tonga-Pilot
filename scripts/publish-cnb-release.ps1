@@ -308,8 +308,6 @@ $apiClient.Timeout = [TimeSpan]::FromMinutes(15)
 $apiClient.DefaultRequestHeaders.Authorization =
     New-Object System.Net.Http.Headers.AuthenticationHeaderValue('Bearer', $token)
 $apiClient.DefaultRequestHeaders.Accept.Add(
-    (New-Object System.Net.Http.Headers.MediaTypeWithQualityHeaderValue('application/vnd.cnb.api+json')))
-$apiClient.DefaultRequestHeaders.Accept.Add(
     (New-Object System.Net.Http.Headers.MediaTypeWithQualityHeaderValue('application/json')))
 
 $uploadClient = New-Object System.Net.Http.HttpClient

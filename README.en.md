@@ -21,7 +21,7 @@
 Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory. The frontend has been rewritten in WinUI 3 and supports Simplified Chinese and English.
 
 > [!NOTE]
-> **Version status**: latest release version `1.5.0` (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
+> **Version status**: latest release version [`1.5.0`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.0) (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 

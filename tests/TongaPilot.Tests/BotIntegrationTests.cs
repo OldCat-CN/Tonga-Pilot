@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Net;
 using System.Text;
 using TongaPilot.Core;
@@ -123,6 +124,13 @@ internal static partial class Program
               !BotPluginRepository.TryParse("https://user@github.com/TestFork/Tonga-Bots", out _) &&
               !BotPluginRepository.TryParse(" ", out _),
             "unsupported repository addresses are rejected");
+        Check(BotPluginRepository.Resolve(null).Url == BotPluginRepository.DefaultUrl,
+            "an unset repository uses the documented default");
+        var invalidResolveRejected = false;
+        try { BotPluginRepository.Resolve("https://github.com/TestFork/Tonga-Bots/tree/dev"); }
+        catch (FormatException) { invalidResolveRejected = true; }
+        Check(invalidResolveRejected,
+            "an unsupported repository address must not silently resolve to the official repository");
 
         const string commit = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
         var requests = new List<string>();
@@ -132,6 +140,18 @@ internal static partial class Program
         Check(check.Commit == commit && check.Source == "GitHub" && requests.Count == 1 &&
               requests[0] == "https://github.com/TestFork/Tonga-Bots.git/info/refs?service=git-upload-pack",
             "custom GitHub repository is the only update source");
+        var downloaded = await updater.DownloadLatestAsync(previousCheck: check);
+        try
+        {
+            Check(requests.Count == 2 &&
+                  requests[1] == "https://github.com/TestFork/Tonga-Bots/archive/" + commit + ".zip" &&
+                  File.Exists(Path.Combine(downloaded.PluginDirectory, "plugin.json")),
+                "one-click update downloads the checked commit from the same custom repository");
+        }
+        finally
+        {
+            try { Directory.Delete(downloaded.WorkingDirectory, true); } catch { }
+        }
     }
 
     private static Task BotPluginRepositoryLegacyMigrationTests()
@@ -189,6 +209,15 @@ internal static partial class Program
             File.WriteAllText(path, "{}");
             Check(LauncherSettings.Load(path).BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl,
                 "settings without the repository field must use the current official repository");
+
+            const string unsupportedBranchLink = "https://github.com/TestFork/Tonga-Bots/tree/dev";
+            File.WriteAllText(path, "{\"botPluginRepositoryUrl\":\"" + unsupportedBranchLink + "\"}");
+            var invalidConfigured = LauncherSettings.Load(path);
+            Check(invalidConfigured.BotPluginRepositoryUrl == unsupportedBranchLink,
+                "an invalid configured repository link must remain visible for correction instead of being replaced by the official source");
+            invalidConfigured.Save(path);
+            Check(LauncherSettings.Load(path).BotPluginRepositoryUrl == unsupportedBranchLink,
+                "saving settings must preserve an invalid repository link until it is corrected");
         }
         finally
         {
@@ -203,12 +232,31 @@ internal static partial class Program
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
-            requests.Add(request.RequestUri?.ToString() ?? string.Empty);
-            var line = commit + " refs/heads/main\n";
-            var body = "001e# service=git-upload-pack\n0000" + (line.Length + 4).ToString("x4") + line;
+            var url = request.RequestUri?.ToString() ?? string.Empty;
+            requests.Add(url);
+            if (url.Contains(".git/info/refs?", StringComparison.Ordinal))
+            {
+                var line = commit + " refs/heads/main\n";
+                var body = "001e# service=git-upload-pack\n0000" + (line.Length + 4).ToString("x4") + line;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(body, Encoding.ASCII, "text/plain")
+                });
+            }
+
+            using var memory = new MemoryStream();
+            using (var archive = new ZipArchive(memory, ZipArchiveMode.Create, leaveOpen: true))
+            {
+                foreach (var path in new[] { "plugin.json", "Server/init.lua", "Shared/Config.lua" })
+                {
+                    var entry = archive.CreateEntry("Tonga-Bots-main/" + path);
+                    using var writer = new StreamWriter(entry.Open(), Encoding.UTF8);
+                    writer.Write("test");
+                }
+            }
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
             {
-                Content = new StringContent(body, Encoding.ASCII, "text/plain")
+                Content = new ByteArrayContent(memory.ToArray())
             });
         }
     }

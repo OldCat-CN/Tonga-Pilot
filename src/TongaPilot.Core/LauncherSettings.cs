@@ -74,14 +74,28 @@ public sealed class LauncherSettings
             {
                 settings.LaunchMethod = BfvLaunchOptions.DefaultSettingValue;
             }
-            var botPluginRepository = BotPluginRepository.Resolve(settings.BotPluginRepositoryUrl);
-            if (!settings.BotPluginRepositoryMigrated &&
-                string.Equals(botPluginRepository.Url, BotPluginRepository.LegacyDefaultUrl,
-                    StringComparison.OrdinalIgnoreCase))
+            var botPluginRepositoryUrl = settings.BotPluginRepositoryUrl;
+            if (string.IsNullOrWhiteSpace(botPluginRepositoryUrl))
             {
-                botPluginRepository = BotPluginRepository.Default;
+                settings.BotPluginRepositoryUrl = BotPluginRepository.DefaultUrl;
             }
-            settings.BotPluginRepositoryUrl = botPluginRepository.Url;
+            else if (BotPluginRepository.TryParse(botPluginRepositoryUrl, out var botPluginRepository) &&
+                     botPluginRepository is not null)
+            {
+                if (!settings.BotPluginRepositoryMigrated &&
+                    string.Equals(botPluginRepository.Url, BotPluginRepository.LegacyDefaultUrl,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    botPluginRepository = BotPluginRepository.Default;
+                }
+                settings.BotPluginRepositoryUrl = botPluginRepository.Url;
+            }
+            else
+            {
+                // Keep an invalid user value visible so the update flow can report it instead of
+                // silently querying the official repository.
+                settings.BotPluginRepositoryUrl = botPluginRepositoryUrl.Trim();
+            }
             settings.BotPluginRepositoryMigrated = true;
             settings.LauncherUpdateRepositoryUrl =
                 LauncherUpdateRepository.Resolve(settings.LauncherUpdateRepositoryUrl).Url;

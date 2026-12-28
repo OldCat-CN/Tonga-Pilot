@@ -183,7 +183,13 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         NotifyAll();
         try
         {
-            var repository = BotPluginRepository.Resolve(_context.Settings.BotPluginRepositoryUrl);
+            if (!TryGetConfiguredRepository(out var repository))
+            {
+                SetInvalidRepositoryStatus();
+                _checkState = BotPluginCheckState.Failed;
+                NotifyAll();
+                return;
+            }
             var updater = new BotPluginUpdater(productVersion: _context.Version.Number, repositoryUrl: repository.Url);
             var check = await updater.CheckForUpdateAsync(_checkCts.Token).ConfigureAwait(true);
             if (version != _checkVersion || _disposed)
@@ -240,6 +246,12 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         CancelCheck();
         if (_checkState == BotPluginCheckState.Checking)
             _checkState = _latestCheck is null ? BotPluginCheckState.NotChecked : BotPluginCheckState.Succeeded;
+        if (!TryGetConfiguredRepository(out var repository))
+        {
+            SetInvalidRepositoryStatus();
+            NotifyAll();
+            return;
+        }
         if (BfvLocator.FindAllRunning().Count > 0)
         {
             await _context.Dialogs.ShowMessageAsync(T("更新人机插件"),
@@ -273,7 +285,6 @@ public sealed class BotPluginService : ObservableObject, IDisposable
 
         var wasInstalled = inspection.IsInstalled;
         var previousCheck = _latestCheck;
-        var repository = BotPluginRepository.Resolve(_context.Settings.BotPluginRepositoryUrl);
         _operationRunning = true;
         _successSource = null;
         _statusOverrideSource = previousCheck is null ? "正在检查更新…" : "正在从 {0} 下载…";
@@ -506,6 +517,24 @@ public sealed class BotPluginService : ObservableObject, IDisposable
 
     private static BotPluginTargetInspection InspectBotPluginTarget(string instance) =>
         BotPluginInstaller.InspectTarget(instance);
+
+    private bool TryGetConfiguredRepository(out BotPluginRepository repository)
+    {
+        if (BotPluginRepository.TryParse(_context.Settings.BotPluginRepositoryUrl, out var parsed) && parsed is not null)
+        {
+            repository = parsed;
+            return true;
+        }
+
+        repository = BotPluginRepository.Default;
+        return false;
+    }
+
+    private void SetInvalidRepositoryStatus()
+    {
+        _context.Log.Warn("Bot plugin update skipped because the configured repository address is invalid.");
+        SetOverride("人机仓库地址无效，请在设置中检查。", Array.Empty<object?>(), RuntimeStatusSeverity.Warning);
+    }
 
     private string ComputeDefaultStatusSource()
     {

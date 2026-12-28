@@ -72,6 +72,12 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
         return true;
     }
 
-    public static BotPluginRepository Resolve(string? value) =>
-        TryParse(value, out var repository) ? repository! : Default;
+    public static BotPluginRepository Resolve(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return Default;
+        if (TryParse(value, out var repository) && repository is not null)
+            return repository;
+        throw new FormatException("The configured Bot plugin repository address is invalid.");
+    }
 }

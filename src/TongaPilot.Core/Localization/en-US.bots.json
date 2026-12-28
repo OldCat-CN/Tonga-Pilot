@@ -138,6 +138,7 @@
   "安装失败，请检查启动器文件": "Installation failed. Check the launcher files.",
   "下载失败，请检查网络": "Download failed. Check the network.",
   "检查失败": "Update check failed",
+  "人机仓库地址无效，请在设置中检查。": "The bot repository address is invalid. Check it in Settings.",
   "更新完成": "Updated",
   "安装完成": "Installed",
   "本地": "Local",

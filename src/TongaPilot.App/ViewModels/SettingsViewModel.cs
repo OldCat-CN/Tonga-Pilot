@@ -423,8 +423,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return;
         }
 
-        var previousBot = BotPluginRepository.Resolve(Context.Settings.BotPluginRepositoryUrl);
-        var botChanged = !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase);
+        var botChanged = !BotPluginRepository.TryParse(Context.Settings.BotPluginRepositoryUrl, out var previousBot) ||
+                         previousBot is null ||
+                         !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase);
         if (botChanged && IsBotOperationRunning?.Invoke() == true)
         {
             await Context.Dialogs.ShowMessageAsync(T("人机仓库"),
@@ -614,7 +615,11 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             sb.AppendLine("Server rules profile: " + Context.Paths.ServerSettingsProfilePath);
             sb.AppendLine("Portable launcher mode: " + (Context.Paths.IsPortableLauncherData ? "yes" : "no"));
             sb.AppendLine("BFV path: " + (BfvPath.Trim().Length == 0 ? "(not set)" : BfvPath.Trim()));
-            sb.AppendLine("Bot plugin repository: " + BotPluginRepository.Resolve(Context.Settings.BotPluginRepositoryUrl).Url);
+            var botRepositoryText = BotPluginRepository.TryParse(Context.Settings.BotPluginRepositoryUrl,
+                out var botRepository) && botRepository is not null
+                ? botRepository.Url
+                : "invalid configuration";
+            sb.AppendLine("Bot plugin repository: " + botRepositoryText);
             sb.AppendLine("Launcher update repository: " + LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl).Url);
             sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
             sb.AppendLine("Running BFV: " + (running is null ? "no" :

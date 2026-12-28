@@ -46,7 +46,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
-- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin and custom code repositories; when upgrading from an older version, the old default repository is automatically switched to the current official repository (custom repositories are kept); the Start page action reads “Install bot plugin” or “Update bot plugin” according to the current installation state.
+- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin with a configurable GitHub/CNB repository root in Settings. Invalid addresses are reported and never silently fall back to the official repository. When upgrading from an older version, the old default repository is automatically switched to the current official repository (custom repositories are kept); the Start page action reads “Install bot plugin” or “Update bot plugin” according to the current installation state.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.
 

@@ -94,7 +94,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [x] Room settings synced with the official Battlefield V configuration; removed leftover Battlefield 1 settings
 - [x] 20 bot behavior controls and per-team application
 - [x] Launcher automatic updates
-- [x] Fixed vehicle list loading
+- [ ] Fixed vehicle list loading
 - [ ] Close room feature integration
 - [ ] Map rotation integration with in-game rotation
 - [ ] In-game room details page integration

@@ -157,6 +157,21 @@ internal static partial class Program
         Check(threw, "StartHostAsync must reject an unauthenticated host action");
     }
 
+    private static async Task ApplicationPlayerActionGate()
+    {
+        Check(LauncherAccessPolicy.CanRequestPlayerControl(false, true, true, true),
+            "an idle authenticated host with a selected player must be able to request a player action");
+        Check(!LauncherAccessPolicy.CanRequestPlayerControl(true, true, true, true),
+            "the player action command gate must reject new requests while an action is busy");
+        Check(LauncherAccessPolicy.CanControlSelectedPlayer(true, true, true),
+            "in-flight player action validation must not be blocked by the busy flag the action sets itself");
+        Check(!LauncherAccessPolicy.CanControlSelectedPlayer(false, true, true) &&
+              !LauncherAccessPolicy.CanControlSelectedPlayer(true, false, true) &&
+              !LauncherAccessPolicy.CanControlSelectedPlayer(true, true, false),
+            "player action validation must require a selected player, authenticated RCON and a hosted room");
+        await Task.CompletedTask;
+    }
+
     private static async Task ApplicationGuestIsolation()
     {
         await using var app = new TempApplication();

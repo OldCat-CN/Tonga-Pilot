@@ -104,6 +104,7 @@ internal static partial class Program
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
         await RunAsync("application navigation cancel preserves history", ApplicationNavigationCancel);
         await RunAsync("application access gate rejects unauthenticated and host-only actions", ApplicationAccessGate);
+        await RunAsync("application player actions allow in-flight validation after their busy gate is set", ApplicationPlayerActionGate);
         await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
         await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
         await RunAsync("application language theme and profile compatibility", ApplicationPreferenceCompatibility);

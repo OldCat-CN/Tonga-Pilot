@@ -296,7 +296,13 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         return string.Empty;
     }
 
-    private bool CanUseSelectedPlayer() => !_busy && _selectedPlayer is not null && _context.IsRconAuthenticated && _context.IsHosting;
+    private bool CanUseSelectedPlayer() =>
+        LauncherAccessPolicy.CanRequestPlayerControl(_busy, _selectedPlayer is not null,
+            _context.IsRconAuthenticated, _context.IsHosting);
+
+    private bool CanControlSelectedPlayer() =>
+        LauncherAccessPolicy.CanControlSelectedPlayer(_selectedPlayer is not null,
+            _context.IsRconAuthenticated, _context.IsHosting);
 
     private async Task SwitchTeamAsync()
     {
@@ -329,7 +335,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         {
             if (!await _context.Runtime.EnsureRuntimeAsync().ConfigureAwait(true))
                 return;
-            if (!CanUseSelectedPlayer())
+            // _busy already prevents re-entry; only the live player, RCON and host
+            // preconditions may reject the action after the confirmation dialog.
+            if (!CanControlSelectedPlayer())
                 return;
             await _context.Runtime.SendRconAsync(command, _context.Lifetime).ConfigureAwait(true);
             _context.Log.Info($"Room {source} command sent for player='{playerName}'.");

@@ -70,6 +70,9 @@ jobs:
               [string]$release.body,
               [System.Text.UTF8Encoding]::new($false))
           $releaseName = ([string]$release.name).Replace("`r", ' ').Replace("`n", ' ')
+          if ([string]::IsNullOrWhiteSpace($releaseName) -or $releaseName -eq $tag) {
+              $releaseName = "Tonga-Pilot $($tag.Substring(1))"
+          }
           $isPrerelease = if ([bool]$release.prerelease) { 'true' } else { 'false' }
           $isLatest = if ($latestTag -eq $tag) { 'true' } else { 'false' }
           Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Value @(

@@ -14,7 +14,6 @@ public sealed record MapRotationEntry(string Level, string Mode, int Rounds)
 public sealed record MapRotationSnapshot(
     MapRotationEntry Current,
     int CurrentRound,
-    int CurrentMatch,
     IReadOnlyList<MapRotationEntry> Queue);
 
 /// <summary>
@@ -29,8 +28,11 @@ public sealed record MapRotationPlan(
 /// <summary>
 /// Memory-only rotation state shared by the rotation page and both host
 /// consoles. The primary slot is always present and editable; the queue only
-/// holds optional follow-up maps. A queued map becomes primary only after a
-/// successful advance that completes the primary's configured cycle.
+/// holds optional follow-up maps in circular order. Every advance starts one
+/// round (a single match); the game swaps sides for each new match. A finished
+/// map returns to the queue tail so every map keeps cycling with its own
+/// configured round count. A queued map becomes primary only after a successful
+/// advance that completes the primary's configured cycle.
 /// </summary>
 public sealed class MapRotationState
 {
@@ -38,9 +40,7 @@ public sealed class MapRotationState
     private readonly List<MapRotationEntry> _queue = new();
     private MapRotationEntry _current;
     private int _currentRound = 1;
-    private int _currentMatch = 1;
     private long _revision;
-    private const int MatchesPerRound = 2;
 
     public MapRotationState(MapRotationEntry primary)
     {
@@ -124,7 +124,6 @@ public sealed class MapRotationState
             _queue.Clear();
             _current = normalized;
             _currentRound = 1;
-            _currentMatch = 1;
             _revision++;
         }
         Changed?.Invoke(this, EventArgs.Empty);
@@ -153,8 +152,6 @@ public sealed class MapRotationState
             {
                 _current = normalized;
                 _currentRound = nextRound;
-                if (mapChanged)
-                    _currentMatch = 1;
                 _revision++;
                 changed = true;
             }
@@ -176,35 +173,29 @@ public sealed class MapRotationState
         {
             var current = _current;
             var round = _currentRound;
-            var match = _currentMatch;
             var queue = new List<MapRotationEntry>(_queue);
 
             if (SameMap(current, baseHost.Level, baseHost.Mode))
             {
-                if (match < MatchesPerRound)
-                {
-                    match++;
-                }
-                else if (round < current.NormalizedRounds)
+                if (round < current.NormalizedRounds)
                 {
                     round++;
-                    match = 1;
                 }
                 else if (queue.Count > 0)
                 {
+                    var finished = current;
                     current = queue[0];
                     queue.RemoveAt(0);
+                    queue.Add(finished);
                     round = 1;
-                    match = 1;
                 }
                 else
                 {
                     round = 1;
-                    match = 1;
                 }
             }
 
-            var next = new MapRotationSnapshot(current, round, match, queue.ToArray());
+            var next = new MapRotationSnapshot(current, round, queue.ToArray());
             return new MapRotationPlan(_revision, next, BuildHost(baseHost, current));
         }
     }
@@ -219,7 +210,6 @@ public sealed class MapRotationState
                 return false;
             _current = plan.Next.Current;
             _currentRound = plan.Next.CurrentRound;
-            _currentMatch = plan.Next.CurrentMatch;
             _queue.Clear();
             _queue.AddRange(plan.Next.Queue);
             _revision++;
@@ -229,7 +219,7 @@ public sealed class MapRotationState
     }
 
     private MapRotationSnapshot BuildSnapshot() =>
-        new(_current, _currentRound, _currentMatch, _queue.ToArray());
+        new(_current, _currentRound, _queue.ToArray());
 
     private static MapRotationEntry NormalizeEntry(MapRotationEntry entry)
     {

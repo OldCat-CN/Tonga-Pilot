@@ -886,6 +886,13 @@ internal static partial class Program
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
+            Check(LauncherLocalization.F("{0} · 第 {1} / {2} 回合", "Conquest", 2, 3) ==
+                  "Conquest · Round 2 / 3" &&
+                  LauncherLocalization.T("后续轮换（可选 · 循环）") ==
+                  "Follow-up Rotation (Optional · Loops)" &&
+                  LauncherLocalization.T("主地图始终保留且可编辑；每个回合进行一局，开始下一回合时由游戏自动换边。后续轮换可以为空，非空队列会按顺序循环轮换。") ==
+                  "The primary map stays present and editable; each round plays one match, and the game swaps sides automatically on Start Next Round. The follow-up rotation may be empty, and a non-empty queue cycles in order.",
+                "map rotation one-round and looping text was not translated");
             Check(LauncherLocalization.T("游戏加载中") == "Game Loading" &&
                   LauncherLocalization.T("开局预览") == "Starting Map Preview" &&
                   LauncherLocalization.T(
@@ -895,7 +902,11 @@ internal static partial class Program
             Check(LauncherLocalization.T("下一个空位") == "Next empty slot" &&
                   LauncherLocalization.F("已排 {0} 张 · 可继续添加", 2) == "Queued: 2 · Add more" &&
                   LauncherLocalization.F("{0} 张地图", 2) == "2 map(s)" &&
-                  LauncherLocalization.T("重复当前地图") == "Repeat Current Map",
+                  LauncherLocalization.T("重复当前地图") == "Repeat Current Map" &&
+                  LauncherLocalization.T("循环回队首") == "Loop to Queue Start" &&
+                  LauncherLocalization.F("待轮换 {0} 张 · 循环", 2) == "2 map(s) pending · Loops" &&
+                  LauncherLocalization.T("后续轮换为空，将重复当前地图。") ==
+                  "The follow-up rotation is empty; the current map repeats.",
                 "rotation summary and empty-slot text was not translated");
             Check(LauncherLocalization.F("首次发现 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
                   "First seen 09:08:07" &&
@@ -2582,7 +2593,7 @@ internal static partial class Program
         var state = new MapRotationState(new MapRotationEntry(arras, "Conquest0", 2));
         var opening = state.Snapshot;
         Check(opening.Current.Level == arras && opening.Current.NormalizedRounds == 2 &&
-              opening.CurrentRound == 1 && opening.CurrentMatch == 1 && opening.Queue.Count == 0,
+              opening.CurrentRound == 1 && opening.Queue.Count == 0,
             "a new rotation state must start with a non-empty primary map and an empty queue");
         state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 2));
         Check(state.Queue.Count == 1 && state.Snapshot.Current.Level == arras,
@@ -2602,89 +2613,101 @@ internal static partial class Program
         catch (ArgumentException) { rejected = true; }
         Check(rejected, "an empty primary map edit must be rejected");
 
-        var matchPlan = state.PrepareNextHost(initialHost);
-        Check(matchPlan.Host.Level == arras && matchPlan.Next.CurrentMatch == 2 &&
-              matchPlan.Next.CurrentRound == 1 && matchPlan.Next.Queue.Count == 1 &&
-              state.Snapshot.CurrentMatch == 1 && state.Queue.Count == 1,
-            "preparing the next host must advance only the plan");
-        Check(state.CommitNextHost(matchPlan) && state.Snapshot.CurrentMatch == 2,
-            "committing the plan must advance the primary match");
-        var roundPlan = state.PrepareNextHost(matchPlan.Host);
-        Check(roundPlan.Host.Level == arras && roundPlan.Next.CurrentRound == 2 &&
-              roundPlan.Next.CurrentMatch == 1,
-            "completing both side-swap matches must advance the configured round");
-        Check(state.CommitNextHost(roundPlan), "the round plan was not committed");
-        var lastRoundPlan = state.PrepareNextHost(roundPlan.Host);
-        Check(lastRoundPlan.Next.Current.Level == arras &&
-              lastRoundPlan.Next.CurrentRound == 2 && lastRoundPlan.Next.CurrentMatch == 2,
-            "the last configured round must still receive its side-swap match");
-        Check(state.CommitNextHost(lastRoundPlan), "the last-round plan was not committed");
-        var promotedPlan = state.PrepareNextHost(lastRoundPlan.Host);
+        var secondRoundPlan = state.PrepareNextHost(initialHost);
+        Check(secondRoundPlan.Host.Level == arras && secondRoundPlan.Next.CurrentRound == 2 &&
+              secondRoundPlan.Next.Queue.Count == 1 && state.Snapshot.CurrentRound == 1 &&
+              state.Queue.Count == 1,
+            "preparing the next host must advance one round without mutating state or popping the queue");
+        Check(state.CommitNextHost(secondRoundPlan) && state.Snapshot.CurrentRound == 2,
+            "committing the plan must advance the primary round");
+
+        var promotedPlan = state.PrepareNextHost(secondRoundPlan.Host);
         Check(promotedPlan.Host.Level == rotterdam && promotedPlan.Next.Current.Level == rotterdam &&
-              promotedPlan.Next.CurrentRound == 1 && promotedPlan.Next.CurrentMatch == 1 &&
-              promotedPlan.Next.Queue.Count == 0,
-            "completing the primary cycle must promote the queue head into an equally valid primary slot");
+              promotedPlan.Next.CurrentRound == 1 && promotedPlan.Next.Queue.Count == 1 &&
+              promotedPlan.Next.Queue[0].Level == arras &&
+              promotedPlan.Next.Queue[0].NormalizedRounds == 2,
+            "completing the configured rounds must rotate the finished map to the queue tail and promote the queue head with round 1");
         Check(state.CommitNextHost(promotedPlan), "the promoted map plan was not committed");
-        var promotedSwap = state.PrepareNextHost(promotedPlan.Host);
-        Check(promotedSwap.Host.Level == rotterdam && promotedSwap.Next.CurrentMatch == 2,
-            "the promoted map must keep its own side-swap round");
-        Check(state.CommitNextHost(promotedSwap), "the promoted map swap was not committed");
-        var promotedRound = state.PrepareNextHost(promotedSwap.Host);
-        Check(promotedRound.Next.CurrentRound == 2 && promotedRound.Next.CurrentMatch == 1 &&
-              promotedRound.Host.Level == rotterdam,
-            "a promoted map must keep its configured round count");
-        Check(state.CommitNextHost(promotedRound), "the promoted map round was not committed");
-        var promotedLast = state.PrepareNextHost(promotedRound.Host);
-        Check(promotedLast.Next.CurrentRound == 2 && promotedLast.Next.CurrentMatch == 2,
-            "a promoted map must complete its last configured round");
-        Check(state.CommitNextHost(promotedLast), "the promoted map's last round was not committed");
-        var looped = state.PrepareNextHost(promotedLast.Host);
-        Check(looped.Host.Level == rotterdam && looped.Next.Current.Level == rotterdam &&
-              looped.Next.CurrentRound == 1 && looped.Next.CurrentMatch == 1 &&
-              looped.Next.Queue.Count == 0,
-            "an exhausted follow-up queue must repeat the current primary map cycle");
-        Check(state.CommitNextHost(looped), "the repeated primary plan was not committed");
+        Check(state.Snapshot.Current.Level == rotterdam && state.Snapshot.Queue.Count == 1 &&
+              state.Snapshot.Queue[0].Level == arras,
+            "the promoted map must become current and retain the finished map in the queue");
+
+        var promotedSecondRound = state.PrepareNextHost(promotedPlan.Host);
+        Check(promotedSecondRound.Host.Level == rotterdam && promotedSecondRound.Next.CurrentRound == 2 &&
+              promotedSecondRound.Next.Queue.Count == 1 &&
+              promotedSecondRound.Next.Queue[0].Level == arras &&
+              promotedSecondRound.Next.Queue[0].NormalizedRounds == 2,
+            "the promoted map must keep its own configured round count");
+        Check(state.CommitNextHost(promotedSecondRound),
+            "the promoted map second-round plan was not committed");
+
+        var loopedPlan = state.PrepareNextHost(promotedSecondRound.Host);
+        Check(loopedPlan.Host.Level == arras && loopedPlan.Next.Current.Level == arras &&
+              loopedPlan.Next.CurrentRound == 1 && loopedPlan.Next.Queue.Count == 1 &&
+              loopedPlan.Next.Queue[0].Level == rotterdam &&
+              loopedPlan.Next.Queue[0].NormalizedRounds == 2,
+            "finishing the follow-up map must wrap to the original map and keep every round count");
+        Check(state.CommitNextHost(loopedPlan), "the wrapped map plan was not committed");
+
+        state.Reset(new MapRotationEntry(arras, "Conquest0", 1));
+        state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 1));
+        state.Enqueue(new MapRotationEntry(hamada, "Conquest0", 1));
+        var circularHost = state.BuildInitialHost(host);
+        var expected = new[] { rotterdam, hamada, arras, rotterdam, hamada };
+        foreach (var level in expected)
+        {
+            var plan = state.PrepareNextHost(circularHost);
+            Check(plan.Host.Level == level && plan.Next.Current.Level == level &&
+                  plan.Next.CurrentRound == 1,
+                "a multi-map rotation must advance through every entry in cyclic order");
+            Check(state.CommitNextHost(plan), "the circular rotation plan was not committed");
+            circularHost = plan.Host;
+        }
+        Check(state.Snapshot.Current.Level == hamada &&
+              state.Snapshot.Queue.Select(entry => entry.Level).SequenceEqual(new[] { arras, rotterdam }),
+            "the circular queue must keep the remaining order after multiple wraps");
 
         state.Reset(new MapRotationEntry(arras, "Conquest0", 2));
         state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 2));
         var actualHost = state.BuildInitialHost(host);
-        var actualSwap = state.PrepareNextHost(actualHost);
-        Check(state.CommitNextHost(actualSwap), "the pre-edit side-swap plan was not committed");
-        Check(state.UpdateCurrent(new MapRotationEntry(rotterdam, "Conquest0", 2)) &&
-              state.Snapshot.Current.Level == rotterdam &&
-              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1 &&
-              state.Snapshot.Queue.Count == 1,
+        var actualSecondRound = state.PrepareNextHost(actualHost);
+        Check(state.CommitNextHost(actualSecondRound), "the pre-edit second-round plan was not committed");
+        Check(state.UpdateCurrent(new MapRotationEntry(hamada, "Conquest0", 2)) &&
+              state.Snapshot.Current.Level == hamada &&
+              state.Snapshot.CurrentRound == 1 &&
+              state.Snapshot.Queue.Count == 1 && state.Snapshot.Queue[0].Level == rotterdam,
             "editing the primary map must start its cycle at round 1 without touching the queue");
-        var pendingEditPlan = state.PrepareNextHost(actualSwap.Host);
-        Check(pendingEditPlan.Host.Level == rotterdam &&
-              pendingEditPlan.Next.Current.Level == rotterdam &&
-              pendingEditPlan.Next.CurrentRound == 1 && pendingEditPlan.Next.CurrentMatch == 1 &&
+        var pendingEditPlan = state.PrepareNextHost(actualSecondRound.Host);
+        Check(pendingEditPlan.Host.Level == hamada &&
+              pendingEditPlan.Next.Current.Level == hamada &&
+              pendingEditPlan.Next.CurrentRound == 1 &&
               pendingEditPlan.Next.Queue.Count == 1 &&
-              state.Snapshot.CurrentMatch == 1,
+              pendingEditPlan.Next.Queue[0].Level == rotterdam &&
+              state.Snapshot.CurrentRound == 1,
             "a pending primary edit must be sent before the cycle advances again");
         Check(state.CommitNextHost(pendingEditPlan), "the pending primary edit plan was not committed");
         var stalePlan = state.PrepareNextHost(pendingEditPlan.Host);
-        Check(state.UpdateCurrent(new MapRotationEntry(rotterdam, "Conquest0", 3)),
+        Check(state.UpdateCurrent(new MapRotationEntry(hamada, "Conquest0", 3)),
             "a round-only primary edit should update the working state");
         Check(!state.CommitNextHost(stalePlan) &&
-              state.Snapshot.Current.NormalizedRounds == 3 && state.Snapshot.CurrentMatch == 1,
+              state.Snapshot.Current.NormalizedRounds == 3 && state.Snapshot.CurrentRound == 1,
             "a stale plan must not overwrite a later primary edit");
 
         state.Reset(new MapRotationEntry(arras, "Conquest0", 3));
         var roundsHost = state.BuildInitialHost(host);
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 2; i++)
         {
             var plan = state.PrepareNextHost(roundsHost);
             Check(state.CommitNextHost(plan), "the round-progress plan was not committed");
             roundsHost = plan.Host;
         }
-        Check(state.Snapshot.CurrentRound == 3 && state.Snapshot.CurrentMatch == 1,
+        Check(state.Snapshot.CurrentRound == 3,
             "the fixture must reach round 3 before testing round-count edits");
         Check(state.UpdateCurrent(new MapRotationEntry(arras, "Conquest0", 2)) &&
-              state.Snapshot.CurrentRound == 2 && state.Snapshot.CurrentMatch == 1,
+              state.Snapshot.CurrentRound == 2,
             "changing only rounds must preserve progress and clamp it to the new total");
         Check(state.UpdateCurrent(new MapRotationEntry(arras, "Conquest0", 1)) &&
-              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+              state.Snapshot.CurrentRound == 1,
             "a lower round total must clamp the current round");
         state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 1));
         state.ClearQueue();
@@ -2693,7 +2716,7 @@ internal static partial class Program
             "clearing the follow-up queue must keep the primary map");
         state.Reset(new MapRotationEntry(hamada, "Conquest0", 1));
         Check(state.Snapshot.Current.Level == hamada && state.Snapshot.Queue.Count == 0 &&
-               state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+               state.Snapshot.CurrentRound == 1,
             "resetting to a saved primary must clear the queue and progress");
         return Task.CompletedTask;
     }

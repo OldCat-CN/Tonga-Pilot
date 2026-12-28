@@ -66,8 +66,10 @@ public sealed class RoomRotationQueueViewModel : ObservableObject, IDisposable
     }
 
     public string Title => LauncherLocalization.T("地图轮换");
-    public string CountText => LauncherLocalization.F("待轮换 {0} 张", _queueCount);
-    public string EmptyText => LauncherLocalization.T("后续轮换为空，当前地图周期结束后会重复当前地图。");
+    public string CountText => HasQueueItems
+        ? LauncherLocalization.F("待轮换 {0} 张 · 循环", _queueCount)
+        : LauncherLocalization.F("待轮换 {0} 张", _queueCount);
+    public string EmptyText => LauncherLocalization.T("后续轮换为空，将重复当前地图。");
     public bool HasQueueItems => _queueCount > 0;
     public bool HasNoQueueItems => !HasQueueItems;
     public IReadOnlyList<RotationPreviewItemViewModel> Items

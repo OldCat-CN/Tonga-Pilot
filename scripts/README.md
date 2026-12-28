@@ -201,7 +201,7 @@
 
 ### reset-cnb-releases.ps1
 
-由 `.github/workflows/cnb-release-reset.yml` 在手动 `workflow_dispatch` 并输入 `RESET` 后调用，读取 `CNB_TOKEN`，列出并删除 `OldCat-CN/Tonga-Pilot` 的全部 CNB Release，再确认列表为空；不删除 Git 分支或 tag，也不影响 GitHub Release。用于按版本从低到高重新回填 CNB Release。
+由 `.github/workflows/cnb-release-reset.yml` 在手动 `workflow_dispatch` 并输入 `RESET` 后调用，读取 `CNB_TOKEN`，列出并删除 `OldCat-CN/Tonga-Pilot` 的全部 CNB Release，再确认列表为空；不删除 Git 分支或 tag，也不影响 GitHub Release。用于清理后按版本从低到高逐个重新回填 CNB Release；CNB 页面按发布时间倒序展示。
 
 | 参数 | 说明 |
 | --- | --- |

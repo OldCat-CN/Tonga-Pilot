@@ -30,6 +30,12 @@
 .PARAMETER ValidateOnly
     Validate the tag, release notes and local packaged assets only. No Git push
     or CNB API request is made, and CNB_TOKEN is not required.
+
+.PARAMETER Backfill
+    Publish assets downloaded from an existing GitHub Release. This accepts the
+    legacy framework-dependent/self-contained ZIP names as well as the current
+    lite/full names, and does not require the tag to match the project version
+    or the checked-out HEAD commit.
 #>
 [CmdletBinding()]
 param(
@@ -42,7 +48,9 @@ param(
 
     [string]$RepositoryUrl = 'https://cnb.cool/OldCat-CN/Tonga-Pilot',
 
-    [switch]$ValidateOnly
+    [switch]$ValidateOnly,
+
+    [switch]$Backfill
 )
 
 $ErrorActionPreference = 'Stop'
@@ -107,7 +115,7 @@ $version = $Matches['version']
 
 $root = Get-TongaPilotRoot -ScriptDirectory $PSScriptRoot
 $projectVersion = Get-TongaPilotVersion -Root $root
-if ($projectVersion -ne $version) {
+if (-not $Backfill -and $projectVersion -ne $version) {
     throw "Release tag version $version does not match project version $projectVersion."
 }
 
@@ -123,14 +131,35 @@ $assetsDirectory = Join-Path (Join-Path $root 'dist') 'release'
 if (-not (Test-Path -LiteralPath $assetsDirectory -PathType Container)) {
     throw "Release assets directory not found: $assetsDirectory. Run scripts/package-release.ps1 first."
 }
-$expectedAssets = @(
-    "Tonga-Pilot-$version-win-x64-lite.zip",
-    "Tonga-Pilot-$version-win-x64-full.zip",
-    'update-manifest.json',
-    'SHA256SUMS.txt'
-)
 $assetFiles = @(Get-ChildItem -LiteralPath $assetsDirectory -File | Sort-Object Name)
 $assetNames = @($assetFiles | ForEach-Object { $_.Name })
+
+$currentZips = @(
+    "Tonga-Pilot-$version-win-x64-lite.zip",
+    "Tonga-Pilot-$version-win-x64-full.zip"
+)
+$legacyZips = @(
+    "Tonga-Pilot-$version-win-x64-framework-dependent.zip",
+    "Tonga-Pilot-$version-win-x64-self-contained.zip"
+)
+$zipPairs = @()
+$zipPairs += ,$currentZips
+if ($Backfill) {
+    $zipPairs += ,$legacyZips
+}
+$zipNames = @($assetNames | Where-Object { $_.EndsWith('.zip', [System.StringComparison]::OrdinalIgnoreCase) } | Sort-Object)
+$matchedZips = $null
+foreach ($pair in $zipPairs) {
+    $pairSorted = @($pair | Sort-Object)
+    if ($zipNames.Count -eq 2 -and (($zipNames -join '|') -eq ($pairSorted -join '|'))) {
+        $matchedZips = $pair
+        break
+    }
+}
+if ($null -eq $matchedZips) {
+    throw "Release assets directory contains an unexpected ZIP set: $($zipNames -join ', ')"
+}
+$expectedAssets = @(@($matchedZips) + @('update-manifest.json', 'SHA256SUMS.txt') | Sort-Object)
 $unexpectedAssets = @($assetNames | Where-Object { $expectedAssets -notcontains $_ })
 if ($assetFiles.Count -ne $expectedAssets.Count -or $unexpectedAssets.Count -gt 0) {
     throw "Release assets directory must contain exactly: $($expectedAssets -join ', '). Found: $($assetNames -join ', ')"
@@ -138,6 +167,37 @@ if ($assetFiles.Count -ne $expectedAssets.Count -or $unexpectedAssets.Count -gt 
 foreach ($expected in $expectedAssets) {
     if ($assetNames -notcontains $expected) {
         throw "Required release asset is missing: $expected"
+    }
+}
+
+$manifestPath = Join-Path $assetsDirectory 'update-manifest.json'
+try {
+    $manifest = [System.IO.File]::ReadAllText($manifestPath, [System.Text.Encoding]::UTF8) | ConvertFrom-Json
+}
+catch {
+    throw "Unable to parse update-manifest.json: $($_.Exception.Message)"
+}
+$manifestVersionProperty = $manifest.PSObject.Properties['version']
+$manifestTagProperty = $manifest.PSObject.Properties['tag']
+$manifestAssetsProperty = $manifest.PSObject.Properties['assets']
+if ($null -eq $manifestVersionProperty -or [string]$manifestVersionProperty.Value -ne $version) {
+    throw "update-manifest.json version does not match release tag $Tag."
+}
+if ($null -eq $manifestTagProperty -or [string]$manifestTagProperty.Value -ne $Tag) {
+    throw "update-manifest.json tag does not match release tag $Tag."
+}
+$manifestAssetNames = @()
+if ($null -ne $manifestAssetsProperty -and $null -ne $manifestAssetsProperty.Value) {
+    foreach ($manifestAsset in @($manifestAssetsProperty.Value)) {
+        $fileProperty = $manifestAsset.PSObject.Properties['file']
+        if ($null -ne $fileProperty -and -not [string]::IsNullOrWhiteSpace([string]$fileProperty.Value)) {
+            $manifestAssetNames += [string]$fileProperty.Value
+        }
+    }
+}
+foreach ($zipName in $matchedZips) {
+    if ($manifestAssetNames -notcontains $zipName) {
+        throw "update-manifest.json does not reference packaged asset: $zipName"
     }
 }
 
@@ -169,10 +229,14 @@ foreach ($line in [System.IO.File]::ReadAllLines($checksumPath, [System.Text.Enc
     }
     $checksumNames += $name
 }
-foreach ($listed in @(
-    "Tonga-Pilot-$version-win-x64-lite.zip",
-    "Tonga-Pilot-$version-win-x64-full.zip",
-    'update-manifest.json')) {
+$unexpectedChecksums = @($checksumNames | Where-Object { $_ -eq 'SHA256SUMS.txt' -or $expectedAssets -notcontains $_ })
+if ($unexpectedChecksums.Count -gt 0) {
+    throw "SHA256SUMS.txt contains unexpected entries: $($unexpectedChecksums -join ', ')"
+}
+foreach ($listed in $expectedAssets) {
+    if ($listed -eq 'SHA256SUMS.txt') {
+        continue
+    }
     if ($checksumNames -notcontains $listed) {
         throw "SHA256SUMS.txt does not cover required release asset: $listed"
     }
@@ -193,7 +257,7 @@ $tagCommit = ([string](@(Invoke-GitCapture @('rev-parse', "$Tag^{commit}")) | Se
 if ([string]::IsNullOrWhiteSpace($localTag) -or [string]::IsNullOrWhiteSpace($tagCommit)) {
     throw "Tag $Tag is not available in the local checkout."
 }
-if ($tagCommit -ne $headCommit) {
+if (-not $Backfill -and $tagCommit -ne $headCommit) {
     throw "Tag $Tag does not point at the checked-out HEAD commit."
 }
 

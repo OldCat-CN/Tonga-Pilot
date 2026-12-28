@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读和装备禁用部署修复的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读、装备禁用部署修复、房主规则和运行时阵营读取的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定，后续阶段增加玩家队伍同步和运行时阵营读取。
 
 ## 基线
 
@@ -198,7 +198,26 @@ tools\TongaLanPatch\test_lan_runtime.exe
 
 [build_roster_runtime.py](build_roster_runtime.py) 在第五阶段输出上追加 [roster_runtime.c](roster_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5` 的运行时；输出大小仍为 9,444,352 字节，SHA-256 为 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`。
 
+- 第七阶段通过 [build_factions_runtime.py](build_factions_runtime.py) 在第六阶段输出上追加 [factions_runtime.c](factions_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A` 的运行时；输出为大小 9,447,424 字节、SHA-256 `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914` 的最终运行时。
+
 - `playerstats` 的发送函数 RVA `0x264180` 有三条调用路径。`0x26A403` 路径原本就在统计消息后发送同一玩家的 `switchteam`；`0x269D4E` 和 `0x26AA78` 只发送统计。补丁将后两条调用改接 `roster_stats_via_rsi`，先执行原统计发送，再从同一玩家对象读取当前 `m_TeamId`，调用现有 `switchteam` 发送函数 RVA `0x2675A0`。
 - `switchteam` 完成发送后的 RVA `0x267795` 原指令改为进入 `roster_after_team_send`。补发的发送会在这里直接走函数正常收尾返回，不输出“assigned to team”日志，也不调用被包装的原生换边函数；正常游戏换边路径保持原行为。
 - 补发只使用当前线程标记；`.tgstate` 尾部最后 8 字节保存拥有补发的线程 ID，不新增绝对重定位或节。构建脚本校验两条统计调用路径、发送后入口、原始字节、输出大小与最终哈希。
 - 离线测试：`gcc -O2 -Wall -Werror -o <临时exe> tools/TongaLanPatch/test_roster_runtime.c` 后运行，预期输出 `roster runtime hook tests passed`。测试覆盖先统计后补发、当前线程标记、空玩家、空名称和非法队伍编号。补丁不修改 `playerstats` 格式、不新增启动器命令，也不改变正常 `switchteam`、`removeplayer` 的处理。
+
+## 运行时阵营读取
+
+[build_factions_runtime.py](build_factions_runtime.py) 在第六阶段输出上追加 [factions_runtime.c](factions_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A` 的运行时；输出为大小 9,447,424 字节、SHA-256 `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914` 的运行时。本次构建使用 w64devkit GCC 14.2.0；不同编译器版本可能生成不同字节。构建脚本校验完整输入哈希、两处调用点的原始指令与目标、PE 节布局和允许变更的字节范围；注入代码只使用 RIP 相对重定位，不新增 IAT 或基址重定位。
+
+```powershell
+python -B tools\TongaLanPatch\build_factions_runtime.py `
+  --base <verified-roster-Tonga.dll> `
+  --output runtime\Tonga.dll `
+  --compiler <path-to-x86_64-w64-mingw32-gcc.exe>
+```
+
+- 服务端 ScriptManager 的插件加载调用点 RVA `0x262DC2`（原目标 `0x2ED9B0`）改接 `fac_script_manager_ready_hook`。原加载完成后，管理器已发布到运行时根对象，钩子创建新的 Lua 线程并设置 sandbox、`REALM` 和 `SCRIPT_NAME`，再以运行时自带的 Luau 编译、加载及调用接口安装只读辅助脚本。脚本订阅 `Level:Loaded` 和 `Player:LevelLoaded`，从 `Game:GetMapName()`、`ResourceManager:SearchForDataContainer` 和 `LevelData` 进入 `LevelDescription.Components`，匹配 `typeInfo.name == 'VeniceGameplayLevelDescriptionComponent'` 后读取 `DefaultTeam1Faction`、`DefaultTeam2Faction`。
+- 辅助脚本通过 C 回调把关卡路径和两个数值写入 `.tgstate` 尾部新增的零初始化状态。`clientstate` 构造时的 `json_copy` 调用点 RVA `0x168FA`（原目标 `0x0FBE50`）改接 `fac_clientstate_hook`；只有缓存有效且当前 JSON 的 `m_Level` 与缓存关卡在 ASCII 不区分大小写下相等时，才向待复制对象添加整数 `m_Team1Faction`、`m_Team2Faction`。其他地图、加载阶段或缓存失效时不添加字段，启动器回退中性队伍编号。
+- 补丁不输出本地化阵营名称，也不修改地图、会话、LAN、设置、玩家统计或报名流程；数值到阵营名称的映射由启动器本地化目录负责。
+
+实机验证在 BFV 3635338 和随附运行时上完成：进入 Arras 时 `clientstate` 返回 `m_Team1Faction=3`、`m_Team2Faction=2`，切换到 Iwo Jima 后更新为 `m_Team1Faction=4`、`m_Team2Faction=1`，与游戏内实际队伍阵营一致；EAAC 与临时 `lan-mode.bin` 在验证结束后均已恢复。

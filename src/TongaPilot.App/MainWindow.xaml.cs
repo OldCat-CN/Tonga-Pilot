@@ -1466,9 +1466,9 @@ public sealed partial class MainWindow : Window
                                 return botViewModel.CurrentScope == "team1" && botViewModel.PendingCount == 0 &&
                                        saved.CurrentValueText == "90" && saved.DraftValueText == "90" &&
                                        saved.IsTeamIndependent && !saved.IsMixed &&
-                                       botViewModel.DraftPaneNote.Contains("同盟国", StringComparison.Ordinal);
+                                       botViewModel.DraftPaneNote.Contains("队伍 1", StringComparison.Ordinal);
                             }))
-                            throw new InvalidOperationException("Saving an Allied-only Bot behavior value did not mark the team-specific current value.");
+                            throw new InvalidOperationException("Saving a Team 1-only Bot behavior value did not mark the team-specific current value.");
                         botViewModel.SelectedScopeIndex = 2;
                         if (!await WaitForSmokeConditionAsync(() =>
                                 botViewModel.CurrentScope == "team2" &&
@@ -1481,9 +1481,9 @@ public sealed partial class MainWindow : Window
                                 var saved = botViewModel.StrategicParameters[0];
                                 return botViewModel.CurrentScope == "team2" && botViewModel.PendingCount == 0 &&
                                        saved.CurrentValueText == "60" && saved.IsTeamIndependent &&
-                                       botViewModel.DraftPaneNote.Contains("轴心国", StringComparison.Ordinal);
+                                       botViewModel.DraftPaneNote.Contains("队伍 2", StringComparison.Ordinal);
                             }))
-                            throw new InvalidOperationException("Saving an Axis-only Bot behavior value did not keep the team scopes independent.");
+                            throw new InvalidOperationException("Saving a Team 2-only Bot behavior value did not keep the team scopes independent.");
                         botViewModel.SelectedScopeIndex = 0;
                         if (!await WaitForSmokeConditionAsync(() =>
                             {

@@ -46,6 +46,7 @@ internal static partial class Program
         await RunAsync("LAN loopback directory handshake", LanLoopbackDirectory);
         await RunAsync("LAN runtime session file", LanRuntimeSessionFile);
         await RunAsync("RCON room roster push parsing", RconRoomRosterParsing);
+        await RunAsync("runtime faction labels", RuntimeFactionLabels);
         await RunAsync("log remote-control port", LogRemoteControlPort);
         await RunAsync("Steam metadata parsing", SteamMetadata);
         await RunAsync("API paging and de-duplication", ApiPaging);
@@ -1368,12 +1369,42 @@ internal static partial class Program
             ["command"] = "clientstate",
             ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
             ["m_LevelName"] = "Iwo Jima",
-            ["m_Mode"] = "Breakthrough0"
+            ["m_Mode"] = "Breakthrough0",
+            ["m_Team1Faction"] = "4",
+            ["m_Team2Faction"] = "1"
         })), "clientstate must track the current level");
         Check(roster.CurrentLevel == "Levels/MP/MP_IwoJima/MP_IwoJima",
             "clientstate level was not retained");
         Check(roster.CurrentMode == "Breakthrough0",
             "clientstate mode was not retained");
+        Check(roster.Team1FactionId == 4 && roster.Team2FactionId == 1,
+            "runtime team faction ids were not retained");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_Mode"] = "Breakthrough0",
+            ["m_Team1Faction"] = "0",
+            ["m_Team2Faction"] = "999"
+        })), "invalid runtime faction ids must be cleared");
+        Check(roster.Team1FactionId is null && roster.Team2FactionId is null,
+            "invalid runtime faction ids must not become labels");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_Mode"] = "Breakthrough0",
+            ["m_Team1Faction"] = "4",
+            ["m_Team2Faction"] = "1"
+        })), "runtime faction ids must be accepted again after an invalid push");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_Mode"] = "Breakthrough0"
+        })), "a clientstate without faction fields must clear old faction values");
+        Check(roster.Team1FactionId is null && roster.Team2FactionId is null,
+            "missing runtime faction fields must fall back instead of keeping stale ids");
         Check(!roster.Apply(new RconMessage(new JsonObject
         {
             ["command"] = "modlist",
@@ -1387,9 +1418,44 @@ internal static partial class Program
 
         roster.Clear();
         Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0 &&
-              roster.CurrentLevel is null && roster.CurrentMode is null,
+              roster.CurrentLevel is null && roster.CurrentMode is null &&
+              roster.Team1FactionId is null && roster.Team2FactionId is null,
             "clearing the roster left state behind");
         Check(changedEvents > 1, "clearing a populated roster must raise a change event");
+        return Task.CompletedTask;
+    }
+
+    private static Task RuntimeFactionLabels()
+    {
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(MapFactions.FactionName(3, 1) == "德军",
+                "Arras TeamId 1 must map from its runtime German faction id");
+            Check(MapFactions.FactionName(2, 2) == "英军",
+                "Arras TeamId 2 must map from its runtime British faction id");
+            Check(MapFactions.FactionName(4, 1) == "美军" && MapFactions.FactionName(1, 2) == "日军",
+                "Pacific runtime faction ids must map to US and Japanese labels");
+            Check(MapFactions.FactionName(5, 2) == "美军",
+                "the second US faction id must share the US label");
+            Check(MapFactions.FactionName(null, 1) == "队伍 1" &&
+                  MapFactions.FactionName(null, 2) == "队伍 2" &&
+                  MapFactions.FactionName(99, 2) == "队伍 2",
+                "missing or unknown runtime faction ids must use neutral team labels");
+            Check(MapFactions.TeamName(1) == "队伍 1" && MapFactions.TeamName(2) == "队伍 2",
+                "neutral team labels must use stable team numbers");
+
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(MapFactions.FactionName(2, 2) == "British forces" &&
+                  MapFactions.FactionName(null, 1) == "Team 1",
+                "runtime faction labels must localize into English");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
+
         return Task.CompletedTask;
     }
 

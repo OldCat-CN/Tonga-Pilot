@@ -78,7 +78,7 @@ internal static partial class Program
             Check(await bridge.RemoveBotsAsync(3, 0, stop.Token) == new BotControlRemoval(1, 0, 1),
                 "balanced bot removal accepts a partial result");
             Check(await bridge.RemoveBotsAsync(32, 2, stop.Token) == new BotControlRemoval(0, 0, 0),
-                "empty Axis roster returns zero");
+                "empty Team 2 roster returns zero");
             foreach (var (count, team) in new[] { (1, 2), (4, 0) })
             {
                 rejected = false;

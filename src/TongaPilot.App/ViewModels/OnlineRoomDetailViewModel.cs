@@ -96,8 +96,8 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public string PlayersSummary => _server is null ? string.Empty :
         F("在线 {0} 人 · 名单 {1} 人", _server.CurrentPlayers,
             _team1Players.Count + _team2Players.Count + _otherPlayerCount);
-    public string Team1Title => MapFactions.FactionName(_server?.MapName, 1);
-    public string Team2Title => MapFactions.FactionName(_server?.MapName, 2);
+    public string Team1Title => MapFactions.TeamName(1);
+    public string Team2Title => MapFactions.TeamName(2);
     public IReadOnlyList<RoomRuleGroup> LeftRuleGroups => _ruleColumns.Left;
     public IReadOnlyList<RoomRuleGroup> RightRuleGroups => _ruleColumns.Right;
     public IReadOnlyList<PublicPlayerRow> Team1Players => _team1Players;

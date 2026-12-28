@@ -46,6 +46,9 @@ internal static partial class Program
     private static Task BotBehaviorCatalogTests()
     {
         Check(BotBehaviorCatalog.All.Count == 20, "20 bot behavior controls");
+        Check(BotBehaviorCatalog.ScopeTitle("team1") == "队伍 1" &&
+              BotBehaviorCatalog.ScopeTitle("team2") == "队伍 2",
+            "bot behavior team scopes must use stable team numbers");
         foreach (var d in BotBehaviorCatalog.All)
         {
             Check(d.FromPosition(50) == d.DefaultValue && d.ToPosition(d.DefaultValue) == 50,

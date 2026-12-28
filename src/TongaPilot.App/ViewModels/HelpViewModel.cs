@@ -179,7 +179,7 @@ public sealed class HelpViewModel : LocalizedViewModelBase
                   "• 卸载后“本地”显示“未安装”、状态显示“已卸载”；现有配置、data 数据和其他 modlist 条目会保留。")),
             new(L("页面与按钮"),
                 L("• 顶部“服务器实例目录”为只读显示；顶部仅在目录与调整范围之间有一条竖线，字段标签与值左右排列。\n" +
-                  "• 调整范围：双方、队伍 1（同盟国）、队伍 2（轴心国）；单队页只修改该队的覆盖，当前值不同于全局时标“本队独立”。\n" +
+                  "• 调整范围：双方、队伍 1、队伍 2；单队页只修改该队的覆盖，当前值不同于全局时标“本队独立”。\n" +
                   "• 双方页只显示两队相同的当前值；两队当前值不同时显示“— / 双方不一致”，不显示增减量，仍可在右侧设置统一目标，保存并应用确认后两队一起变为目标值。\n" +
                   "• 左卡带“实时”标记；滑块只修改草稿。出现“待保存”后点击“保存并应用”，成功才写入并同步当前值；“实时”标记不表示拖动时即时变化。\n" +
                   "• 四个分类页签切换：战略与协同 6 项、战斗与生存 5 项、支援与载具 5 项、出生与命令 4 项。\n" +
@@ -198,12 +198,12 @@ public sealed class HelpViewModel : LocalizedViewModelBase
         }
         sections.Add(new HelpSection(L("20 项行为参数"), builder.ToString().Trim()));
         sections.Add(new HelpSection(L("Bot 数量管理"),
-            L("• 新增 Bot：选择数量（1–32）和目标队伍（均衡分配、同盟国、轴心国）；每队总人数含真人不超过 32。\n" +
+            L("• 新增 Bot：选择数量（1–32）和目标队伍（均衡分配、队伍 1、队伍 2）；每队总人数含真人不超过 32。\n" +
               "• 移除 Bot：选择移除数量和目标队伍；实际移除数量以插件回报为准。\n" +
               "• 这些操作只在房主对局中可用。")));
         sections.Add(new HelpSection(L("游戏内命令"),
             L("• 在聊天框输入 `!bots behavior help` 查看完整命令。\n" +
-              "• 例如 `!bots behavior set team1 battle 80` 提高同盟国交火欲望；`!bots behavior reset team1 all` 清除该队所有单项覆盖。\n" +
+              "• 例如 `!bots behavior set team1 battle 80` 提高队伍 1 交火欲望；`!bots behavior reset team1 all` 清除该队所有单项覆盖。\n" +
               "• 开放公共房间前，请在插件配置中设置管理员。")));
         return sections;
     }

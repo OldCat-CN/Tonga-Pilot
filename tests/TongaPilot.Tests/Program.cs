@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
+using TongaPilot.Application.Services;
 using TongaPilot.Core;
 
 namespace TongaPilot.Tests;
@@ -1141,6 +1142,14 @@ internal static partial class Program
             port = ((IPEndPoint)probe.LocalEndPoint!).Port;
         }
 
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotLanHostFlow-" + Guid.NewGuid().ToString("N"));
+        var paths = new AppPaths(
+            Path.Combine(root, "roaming"),
+            Path.Combine(root, "local"),
+            Path.Combine(root, "launcher"),
+            Path.Combine(root, "launcher"));
+        Directory.CreateDirectory(paths.RoamingDirectory);
+
         var presence = new LanRoomPresence(
             "Levels/MP/MP_Rotterdam/MP_Rotterdam",
             "Conquest0",
@@ -1150,12 +1159,8 @@ internal static partial class Program
             PasswordRequired: false,
             PlayersKnown: true,
             SpectatorAllowed: true);
-        using var host = new LanDirectoryHost(
-            hostAdapter,
-            "Tonga-Pilot loopback room",
-            LanWire.GamePort,
-            port,
-            () => presence);
+        using var host = LanHostFlow.CreateDirectoryHost(
+            paths, hostAdapter, "Tonga-Pilot loopback room", () => presence, port);
         using var browser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, null, port);
         try
         {
@@ -1180,11 +1185,24 @@ internal static partial class Program
             if (found is not null)
             {
                 Check(found.Room.Id.Length == LanWire.RoomIdLength, "the discovered room id has the wrong length");
+                Check(found.Room.Id == host.Room.Id, "the discovered room id differs from the host room id");
                 Check(found.Room.IsDirectJoinable, "the discovered room is not marked directly joinable");
                 Check(found.Room.Presence == presence,
                     "the discovered room did not carry the advertised map/mode/player metadata");
                 Check(found.LatencyMs is >= 0,
                     "the discovered room did not carry the measured LL1 query/offer latency");
+
+                var hostSession = File.ReadAllBytes(LanRuntimeMode.GetConfigPath(paths));
+                var expectedMaterial = LanRuntimeMode.DeriveMaterial(found.Room.Id, found.Room.GamePort);
+                Check(hostSession.Length == LanRuntimeMode.ConfigSize &&
+                      BinaryPrimitives.ReadUInt32LittleEndian(hostSession.AsSpan(0)) == 0x314E414C &&
+                      BinaryPrimitives.ReadUInt32LittleEndian(hostSession.AsSpan(48)) == LanRuntimeMode.HostFlag,
+                    "the LAN host session file was not armed for the directory room");
+                Check(hostSession.Length == LanRuntimeMode.ConfigSize &&
+                      hostSession.AsSpan(16, 16).SequenceEqual(expectedMaterial.Key) &&
+                      hostSession.AsSpan(32, 16).SequenceEqual(expectedMaterial.Iv) &&
+                      BinaryPrimitives.ReadUInt32LittleEndian(hostSession.AsSpan(52)) == expectedMaterial.ServerId,
+                    "the host LAN session material does not match the advertised room id");
 
                 var revision = browser.Revision;
                 var firstSeenUtc = found.FirstSeenUtc;
@@ -1259,6 +1277,7 @@ internal static partial class Program
         {
             browser.Dispose();
             host.Dispose();
+            try { Directory.Delete(root, true); } catch { }
         }
     }
 

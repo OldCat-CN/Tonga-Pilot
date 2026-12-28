@@ -43,12 +43,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
               throw "Unable to download GitHub Release assets for $tag."
           }
+          $latestTag = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($latestTag)) {
+              throw "Unable to determine the latest GitHub Release for $env:GITHUB_REPOSITORY."
+          }
+          $isLatest = if ($latestTag -eq $tag) { 'true' } else { 'false' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Value "CNB_RELEASE_MAKE_LATEST=$isLatest" -Encoding utf8
 
       # 回填已存在的 GitHub Release：正文来自当前仓库的 docs\releases\v<version>.md，
       # 附件原样取自 GitHub Release；脚本会校验更新清单、校验和与附件名，并跳过已存在的同大小附件。
+      # 只有 GitHub 当前 latest Release 对应的 tag 才会把 CNB Release 标记为 latest。
       - name: Publish CNB Release
         shell: pwsh
         env:
           CNB_TOKEN: ${{ secrets.CNB }}
           RELEASE_TAG: ${{ inputs.tag }}
-        run: ./scripts/publish-cnb-release.ps1 -Tag $env:RELEASE_TAG -Backfill
+        run: |
+          $params = @{ Tag = $env:RELEASE_TAG; Backfill = $true }
+          if ($env:CNB_RELEASE_MAKE_LATEST -ne 'true') {
+              $params.NotLatest = $true
+          }
+          ./scripts/publish-cnb-release.ps1 @params

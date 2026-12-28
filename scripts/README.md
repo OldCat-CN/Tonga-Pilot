@@ -184,7 +184,7 @@
 
 ### publish-cnb-release.ps1
 
-由 `.github/workflows/release.yml` 在 tag 发布验证后调用，读取 `dist\release` 中由 `package-release.ps1` 生成的两份 ZIP、`update-manifest.json` 和 `SHA256SUMS.txt`，校验版本、说明文件、文件名和 SHA-256 后，在 CNB 创建或更新同名 Release 并上传这四个附件。Release 正文使用 `docs\releases\v<version>.md`；源仓库为 SHA-256 时脚本不会直接推送 SHA-256 tag，而是等待 `CNB Mirror` 写入 SHA-1 派生 tag（最多等待 10 分钟）；SHA-1 仓库则在缺少 tag 时以 HTTPS 与 `CNB_TOKEN` 推送，不强制覆盖分叉的 tag 历史。附件已存在且大小一致时跳过，否则请求覆盖上传；上传后回读 Release，校验附件名称、大小以及接口提供的 SHA-256。`-Backfill` 由 `.github/workflows/cnb-backfill.yml` 用于回填已有 GitHub Release：允许旧的 framework-dependent/self-contained ZIP 名称，不要求 tag 与当前项目版本或 HEAD 一致。
+由 `.github/workflows/release.yml` 在 tag 发布验证后调用，读取 `dist\release` 中由 `package-release.ps1` 生成的两份 ZIP、`update-manifest.json` 和 `SHA256SUMS.txt`，校验版本、说明文件、文件名和 SHA-256 后，在 CNB 创建或更新同名 Release 并上传这四个附件。Release 正文使用 `docs\releases\v<version>.md`；源仓库为 SHA-256 时脚本不会直接推送 SHA-256 tag，而是等待 `CNB Mirror` 写入 SHA-1 派生 tag（最多等待 10 分钟）；SHA-1 仓库则在缺少 tag 时以 HTTPS 与 `CNB_TOKEN` 推送，不强制覆盖分叉的 tag 历史。附件已存在且大小一致时跳过，否则请求覆盖上传；上传后回读 Release，校验附件名称、大小以及接口提供的 SHA-256。`-Backfill` 由 `.github/workflows/cnb-backfill.yml` 用于回填已有 GitHub Release：允许旧的 framework-dependent/self-contained ZIP 名称，不要求 tag 与当前项目版本或 HEAD 一致；回填工作流只在 tag 是 GitHub 当前 latest Release 时标记 CNB latest，其他版本传入 `-NotLatest`。
 
 | 参数 | 说明 |
 | --- | --- |
@@ -194,6 +194,7 @@
 | `-RepositoryUrl` | CNB Git 仓库地址，默认 `https://cnb.cool/OldCat-CN/Tonga-Pilot` |
 | `-ValidateOnly` | 只校验 tag、说明文件和本地资产，不访问 CNB，也不需要 `CNB_TOKEN` |
 | `-Backfill` | 回填已有 GitHub Release 的资产；接受当前 lite/full 或旧 framework-dependent/self-contained ZIP 名称，不要求 tag 与当前项目版本或 HEAD 一致 |
+| `-NotLatest` | 不把 CNB Release 标记为最新版本；回填历史版本时使用 |
 
 运行前需要在环境中设置 `CNB_TOKEN`（GitHub Actions 中来自仓库 Secret `CNB`）；令牌需要 `repo-code:rw` 与 `repo-release:rw`。脚本不会输出令牌。
 

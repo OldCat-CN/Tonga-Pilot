@@ -36,6 +36,10 @@
     legacy framework-dependent/self-contained ZIP names as well as the current
     lite/full names, and does not require the tag to match the project version
     or the checked-out HEAD commit.
+
+.PARAMETER NotLatest
+    Do not mark the CNB Release as latest. Used when backfilling historical
+    releases so the latest release remains the current GitHub latest release.
 #>
 [CmdletBinding()]
 param(
@@ -50,7 +54,9 @@ param(
 
     [switch]$ValidateOnly,
 
-    [switch]$Backfill
+    [switch]$Backfill,
+
+    [switch]$NotLatest
 )
 
 $ErrorActionPreference = 'Stop'
@@ -302,6 +308,7 @@ $apiBase = $ApiEndpoint.TrimEnd('/') + '/' + $Repository.Trim('/') + '/-/release
 $releaseUri = $apiBase + '/tags/' + $Tag
 $releaseBody = [System.IO.File]::ReadAllText($notesPath, [System.Text.Encoding]::UTF8).Trim()
 $releaseName = "Tonga-Pilot $version"
+$makeLatestValue = if ($NotLatest) { 'false' } else { 'true' }
 
 $apiClient = New-Object System.Net.Http.HttpClient
 $apiClient.Timeout = [TimeSpan]::FromMinutes(15)
@@ -404,14 +411,14 @@ function Send-CnbAssetUpload {
 try {
     $release = Invoke-CnbApi -Method 'GET' -Uri $releaseUri -AllowNotFound
     if ($null -eq $release) {
-        $release = Invoke-CnbApi -Method 'POST' -Uri $apiBase -Payload ([ordered]@{
+        $null = Invoke-CnbApi -Method 'POST' -Uri $apiBase -Payload ([ordered]@{
             tag_name         = $Tag
             target_commitish = $Tag
             name             = $releaseName
             body             = $releaseBody
             draft            = $false
             prerelease       = $false
-            make_latest      = 'true'
+            make_latest      = $makeLatestValue
         })
         Write-Host "Created CNB Release $Tag."
     }
@@ -420,16 +427,21 @@ try {
         if ([string]::IsNullOrWhiteSpace($releaseId)) {
             throw "CNB Release response for $Tag does not contain an id."
         }
-        $release = Invoke-CnbApi -Method 'PATCH' -Uri ($apiBase + '/' + $releaseId) -Payload ([ordered]@{
+        $null = Invoke-CnbApi -Method 'PATCH' -Uri ($apiBase + '/' + $releaseId) -Payload ([ordered]@{
             name        = $releaseName
             body        = $releaseBody
             draft       = $false
             prerelease  = $false
-            make_latest = 'true'
+            make_latest = $makeLatestValue
         })
         Write-Host "Updated CNB Release $Tag."
     }
 
+    # PATCH responses may omit the id/assets; always read the release back.
+    $release = Invoke-CnbApi -Method 'GET' -Uri $releaseUri
+    if ($null -eq $release) {
+        throw "CNB Release $Tag was not found after create or update."
+    }
     $releaseId = [string]$release.id
     if ([string]::IsNullOrWhiteSpace($releaseId)) {
         throw "CNB Release response for $Tag does not contain an id."

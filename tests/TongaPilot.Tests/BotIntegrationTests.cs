@@ -1,4 +1,5 @@
 using System.Net;
+using System.IO.Compression;
 using System.Text;
 using TongaPilot.Core;
 
@@ -116,6 +117,14 @@ internal static partial class Program
               cnb.ArchiveUrl("abc") == "https://cnb.cool/team/sub/Tonga-Bots/-/git/archive/abc.zip" &&
               cnb.ArchiveUrl(null) == "https://cnb.cool/team/sub/Tonga-Bots/-/git/archive/refs/heads/main.zip",
             "CNB HTTPS repositories support nested groups and source-specific archive URLs");
+        Check(BotPluginRepository.TryParseMirror(
+                  "https://cnb.cool/OldCat-CN/Tonga-Bots.git", out var defaultMirror) &&
+              defaultMirror is { IsOfficialCnbMirror: true, IsGitHub: false, Name: "CNB" } &&
+              defaultMirror.Url == BotPluginRepository.DefaultCnbMirrorUrl &&
+              BotPluginRepository.ResolveMirror("https://github.com/mkswel/Tonga-Bots") is null &&
+              BotPluginRepository.ResolveMirror("OldCat-CN/Tonga-Bots") is null &&
+              BotPluginRepository.ResolveMirror(" ") is null,
+            "the default bot CNB mirror should be OldCat-CN and the mirror field should accept only CNB HTTPS URLs");
         Check(!BotPluginRepository.TryParse("http://github.com/TestFork/Tonga-Bots", out _) &&
               !BotPluginRepository.TryParse("https://github.com/TestFork/Tonga-Bots/tree/main", out _) &&
               !BotPluginRepository.TryParse("https://gitlab.com/TestFork/Tonga-Bots", out _) &&
@@ -132,6 +141,124 @@ internal static partial class Program
         Check(check.Commit == commit && check.Source == "GitHub" && requests.Count == 1 &&
               requests[0] == "https://github.com/TestFork/Tonga-Bots.git/info/refs?service=git-upload-pack",
             "custom GitHub repository is the only update source");
+    }
+
+    private static async Task BotPluginMirrorFallbackTests()
+    {
+        const string commit = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+        var primary = BotPluginRepository.Default;
+        var mirror = BotPluginRepository.DefaultCnbMirror;
+        var primaryOnline = false;
+        var requests = new List<string>();
+        var archive = BuildBotPluginArchive();
+        var handler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            requests.Add(uri);
+            if (uri == primary.RefsUrl)
+                return primaryOnline
+                    ? new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(BuildGitRefAdvertisement((commit, "refs/heads/main")),
+                            Encoding.ASCII, "application/x-git-upload-pack-advertisement")
+                    }
+                    : new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (uri == mirror.RefsUrl)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(BuildGitRefAdvertisement((commit, "refs/heads/main")),
+                        Encoding.ASCII, "application/x-git-upload-pack-advertisement")
+                };
+            if (uri == primary.ArchiveUrl(commit))
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (uri == mirror.ArchiveUrl(commit))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(archive) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var client = new HttpClient(handler);
+        var updater = new BotPluginUpdater(
+            client,
+            repositoryUrl: primary.Url,
+            mirrorUrl: mirror.Url);
+        var check = await updater.CheckForUpdateAsync();
+        Check(check.Commit == commit && check.Source == "CNB" && check.UsedMirror &&
+              requests.Count(uri => uri == primary.RefsUrl) == 1 &&
+              requests.Count(uri => uri == mirror.RefsUrl) == 1,
+            "a failed GitHub bot check should use the configured CNB mirror and report that source");
+
+        primaryOnline = true;
+        requests.Clear();
+        BotPluginUpdateResult? downloadedMirrorFirst = null;
+        BotPluginUpdateResult? downloadedAfterGitHubFailure = null;
+        try
+        {
+            downloadedMirrorFirst = await updater.DownloadLatestAsync(previousCheck: check);
+            Check(downloadedMirrorFirst.UsedMirror && downloadedMirrorFirst.Source == "CNB" &&
+                  downloadedMirrorFirst.Commit == commit &&
+                  File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "plugin.json")) &&
+                  requests.Contains(mirror.ArchiveUrl(commit)) &&
+                  !requests.Contains(primary.ArchiveUrl(commit)),
+                "a check served by the CNB mirror should download its fixed commit from that mirror");
+
+            requests.Clear();
+            var githubCheck = new BotPluginUpdateCheck(commit, "GitHub", primary.Url);
+            downloadedAfterGitHubFailure = await updater.DownloadLatestAsync(previousCheck: githubCheck);
+            var primaryArchiveIndex = requests.IndexOf(primary.ArchiveUrl(commit));
+            var mirrorArchiveIndex = requests.IndexOf(mirror.ArchiveUrl(commit));
+            Check(downloadedAfterGitHubFailure.UsedMirror && downloadedAfterGitHubFailure.Source == "CNB" &&
+                  downloadedAfterGitHubFailure.Commit == commit &&
+                  File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "plugin.json")) &&
+                  primaryArchiveIndex >= 0 && mirrorArchiveIndex > primaryArchiveIndex,
+                "a failed GitHub archive download should retry the same fixed commit on the CNB mirror");
+        }
+        finally
+        {
+            foreach (var result in new[] { downloadedMirrorFirst, downloadedAfterGitHubFailure })
+            {
+                if (result is not null)
+                {
+                    try { Directory.Delete(result.WorkingDirectory, recursive: true); } catch { }
+                }
+            }
+        }
+
+        var offlineClient = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)));
+        var noMirror = new BotPluginUpdater(offlineClient, repositoryUrl: primary.Url, mirrorUrl: "");
+        var failed = false;
+        try
+        {
+            await noMirror.CheckForUpdateAsync();
+        }
+        catch (IOException)
+        {
+            failed = true;
+        }
+        finally
+        {
+            offlineClient.Dispose();
+        }
+        Check(failed, "a blank bot mirror should disable fallback");
+    }
+
+    private static byte[] BuildBotPluginArchive()
+    {
+        using var output = new MemoryStream();
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, text) in new[]
+                     {
+                         ("plugin.json", "{\"Name\":\"Tonga-Bots\"}\n"),
+                         ("README.md", "# Bot plugin\n"),
+                         ("Server/init.lua", "-- fixture\n"),
+                         ("Shared/Config.lua", "return {}\n")
+                     })
+            {
+                var entry = zip.CreateEntry("Tonga-Bots-fixture/" + name);
+                using var stream = entry.Open();
+                stream.Write(Encoding.UTF8.GetBytes(text));
+            }
+        }
+        return output.ToArray();
     }
 
     private static Task BotPluginRepositoryLegacyMigrationTests()
@@ -189,6 +316,13 @@ internal static partial class Program
             File.WriteAllText(path, "{}");
             Check(LauncherSettings.Load(path).BotPluginRepositoryUrl == BotPluginRepository.DefaultUrl,
                 "settings without the repository field must use the current official repository");
+            Check(LauncherSettings.Load(path).BotPluginMirrorUrl == BotPluginRepository.DefaultCnbMirrorUrl,
+                "old official bot settings without a mirror field should use the default CNB mirror");
+
+            File.WriteAllText(path,
+                "{\"botPluginRepositoryUrl\":\"https://github.com/TestFork/Tonga-Bots\"}");
+            Check(LauncherSettings.Load(path).BotPluginMirrorUrl.Length == 0,
+                "a custom primary bot repository must not inherit the official CNB mirror");
         }
         finally
         {

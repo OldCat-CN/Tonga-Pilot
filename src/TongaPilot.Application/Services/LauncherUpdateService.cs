@@ -14,10 +14,16 @@ namespace TongaPilot.Application.Services;
 /// </summary>
 public sealed class LauncherUpdateService : ObservableObject, IDisposable
 {
+    private static readonly TimeSpan SourceAttemptTimeout = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan DownloadResponseTimeout = TimeSpan.FromSeconds(20);
     private readonly LauncherContext _context;
     private readonly HttpClient _http;
+    private readonly bool _ownsHttpClient;
     private readonly DispatcherQueueRunner _dispatcher;
     private LauncherUpdateRepository _repository;
+    private LauncherUpdateRepository? _mirror;
+    private LauncherUpdateRepository _activeSource;
+    private bool _usedMirror;
     private LauncherUpdateCacheEntry? _cache;
     private LauncherReleaseManifest? _manifest;
     private LauncherReleaseAsset? _asset;
@@ -41,13 +47,17 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     private int _checkVersion;
     private bool _disposed;
 
-    public LauncherUpdateService(LauncherContext context)
+    public LauncherUpdateService(LauncherContext context, HttpClient? httpClient = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
         _dispatcher = new DispatcherQueueRunner(context.Dispatcher);
-        _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd(context.Version.UserAgent);
+        _ownsHttpClient = httpClient is null;
+        _http = httpClient ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+        if (_ownsHttpClient)
+            _http.DefaultRequestHeaders.UserAgent.ParseAdd(context.Version.UserAgent);
         _repository = LauncherUpdateRepository.Resolve(context.Settings.LauncherUpdateRepositoryUrl);
+        _mirror = LauncherUpdateRepository.ResolveMirror(context.Settings.LauncherUpdateMirrorUrl);
+        _activeSource = _repository;
         LoadCacheForRepository();
         _context.Localization.LanguageChanged += OnLanguageChanged;
     }
@@ -56,10 +66,12 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     public Func<bool>? ExternalBusyCheck { get; set; }
 
     public LauncherUpdateRepository Repository => _repository;
+    public bool IsUsingMirror => _usedMirror;
     public string CurrentVersionText => _context.Version.Display;
     public string LatestVersionText =>
         _manifest is null ? "—" : "v" + _manifest.Version;
-    public string SourceLabel => $"{_repository.Name} · {_repository.OwnerRepository}";
+    public string SourceLabel =>
+        $"{(_usedMirror ? T("CNB 镜像") : _repository.Name)} · {_activeSource.OwnerRepository}";
     public bool CanOpenRelease => !_running;
     public bool CanCheck => !_checking && !_running;
     public bool CanUpdate => !_checking && !_running && _updateAvailable && _asset is not null && _manifest is not null &&
@@ -151,18 +163,16 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         RefreshNotesDocument();
     }
 
-    public void ResetForRepository(string repositoryUrl)
+    public void ResetForRepository(string repositoryUrl, string? mirrorUrl = null)
     {
         if (_running)
             return;
         CancelCheck();
         var repository = LauncherUpdateRepository.Resolve(repositoryUrl);
-        if (string.Equals(repository.Url, _repository.Url, StringComparison.OrdinalIgnoreCase) &&
-            _repository.Url == repository.Url)
-        {
-            // Same URL: no reset.
-        }
         _repository = repository;
+        _mirror = LauncherUpdateRepository.ResolveMirror(mirrorUrl);
+        _activeSource = _repository;
+        _usedMirror = false;
         _state = UpdateState.Idle;
         _statusOverrideSource = null;
         _detailSource = null;
@@ -210,19 +220,25 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         _checkCts = CancellationTokenSource.CreateLinkedTokenSource(_context.Lifetime);
         _checkCts.CancelAfter(TimeSpan.FromSeconds(20));
         _checking = true;
+        _usedMirror = false;
+        _activeSource = _repository;
         _state = UpdateState.Checking;
         _statusOverrideSource = null;
         _statusSeverity = RuntimeStatusSeverity.Neutral;
         NotifyAll();
         try
         {
-            var client = new LauncherUpdateClient(_http, _repository);
             var cache = _cache;
-            var check = await client.FetchLatestAsync(cache, _checkCts.Token).ConfigureAwait(true);
+            var fetched = await FetchLatestWithFallbackAsync(cache, _checkCts.Token).ConfigureAwait(true);
+            var check = fetched.Check;
             if (version != _checkVersion || _disposed)
                 return;
+            _activeSource = fetched.Source;
+            _usedMirror = !string.Equals(_activeSource.Url, _repository.Url, StringComparison.OrdinalIgnoreCase);
             if (cache is not null && check.Manifest.Version.CompareTo(cache.Manifest.Version) < 0)
             {
+                _activeSource = _repository;
+                _usedMirror = false;
                 _manifest = cache.Manifest;
                 _asset = _manifest.FindAsset(_context.Version.UpdateFlavor);
                 _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
@@ -237,8 +253,13 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
 
             var change = LauncherUpdateCache.Classify(cache, check);
             var now = DateTimeOffset.UtcNow;
-            var entry = new LauncherUpdateCacheEntry(_repository.Url, check.Manifest, check.ManifestJson,
-                check.ManifestUpdatedAtUtc, check.ETag, now);
+            var entry = new LauncherUpdateCacheEntry(
+                _repository.Url,
+                check.Manifest,
+                check.ManifestJson,
+                _usedMirror ? null : check.ManifestUpdatedAtUtc,
+                _usedMirror ? null : check.ETag,
+                now);
             if (change is LauncherUpdateCacheChange.NoCache or LauncherUpdateCacheChange.Updated)
             {
                 if (LauncherUpdateCache.TrySave(_context.Paths.LauncherUpdateCachePath, entry))
@@ -257,7 +278,8 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
             _statusOverrideSource = null;
             _statusSeverity = RuntimeStatusSeverity.Neutral;
             _context.Log.Info($"Launcher update check: remote {check.Manifest.Version}, current {_context.Version.Number}, " +
-                              $"flavor {_context.Version.UpdateFlavor ?? "(unknown)"}, updateAvailable={_updateAvailable}, notModified={check.IsNotModified}.");
+                              $"flavor {_context.Version.UpdateFlavor ?? "(unknown)"}, source={_activeSource.Url}, " +
+                              $"updateAvailable={_updateAvailable}, notModified={check.IsNotModified}.");
         }
         catch (OperationCanceledException) when (version != _checkVersion || _disposed)
         {
@@ -348,9 +370,8 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         {
             var downloads = Path.Combine(_context.Paths.LauncherUpdateDownloadsDirectory, manifest.Version.ToString());
             var archivePath = Path.Combine(downloads, asset.FileName);
-            var client = new LauncherUpdateClient(_http, _repository);
             var progress = new Progress<LauncherUpdateDownloadProgress>(value => OnDownloadProgress(value, asset.Size));
-            await client.DownloadAndVerifyAsync(manifest, asset, archivePath, progress, token).ConfigureAwait(true);
+            await DownloadVerifiedWithFallbackAsync(manifest, asset, archivePath, progress, token).ConfigureAwait(true);
             _state = UpdateState.Verifying;
             _detailSource = null;
             _progressPercent = 100;
@@ -465,7 +486,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
             return;
         try
         {
-            await _context.Dialogs.OpenUrlAsync(_repository.ReleasesUrl).ConfigureAwait(true);
+            await _context.Dialogs.OpenUrlAsync(_activeSource.ReleasesUrl).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -501,11 +522,109 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        if (_manifest is null)
-            return;
-        _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
-        RefreshNotesDocument();
+        if (_manifest is not null)
+        {
+            _notes = _manifest.ResolveNotes(_context.Localization.CurrentLanguage);
+            RefreshNotesDocument();
+        }
         NotifyAll();
+    }
+
+    private async Task<(LauncherUpdateCheckResult Check, LauncherUpdateRepository Source)>
+        FetchLatestWithFallbackAsync(LauncherUpdateCacheEntry? cache, CancellationToken cancellationToken)
+    {
+        var sources = new List<(LauncherUpdateRepository Repository, LauncherUpdateCacheEntry? Cache)>
+        {
+            (_repository, cache)
+        };
+        if (_mirror is not null &&
+            !string.Equals(_mirror.Url, _repository.Url, StringComparison.OrdinalIgnoreCase))
+            sources.Add((_mirror, null));
+
+        var errors = new List<string>();
+        foreach (var (source, cached) in sources)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            attempt.CancelAfter(SourceAttemptTimeout);
+            try
+            {
+                var client = new LauncherUpdateClient(_http, source);
+                var check = await client.FetchLatestAsync(cached, attempt.Token).ConfigureAwait(false);
+                return (check, source);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (OperationCanceledException)
+            {
+                errors.Add($"{source.Name}: timed out after {(int)SourceAttemptTimeout.TotalSeconds} seconds");
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException)
+            {
+                errors.Add($"{source.Name}: {ex.Message}");
+            }
+        }
+
+        throw new IOException("Could not read the launcher update manifest from the configured update sources. " +
+                              string.Join(" | ", errors));
+    }
+
+    private async Task DownloadVerifiedWithFallbackAsync(
+        LauncherReleaseManifest manifest,
+        LauncherReleaseAsset asset,
+        string destinationPath,
+        IProgress<LauncherUpdateDownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var hasDistinctMirror = _mirror is not null &&
+                                !string.Equals(_mirror.Url, _repository.Url, StringComparison.OrdinalIgnoreCase);
+        var sources = new List<LauncherUpdateRepository>();
+        if (_usedMirror && hasDistinctMirror)
+        {
+            sources.Add(_mirror!);
+            sources.Add(_repository);
+        }
+        else
+        {
+            sources.Add(_repository);
+            if (hasDistinctMirror)
+                sources.Add(_mirror!);
+        }
+
+        var errors = new List<string>();
+        foreach (var source in sources)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                var client = new LauncherUpdateClient(_http, source);
+                await client.DownloadAndVerifyAsync(
+                        manifest, asset, destinationPath, progress, cancellationToken, DownloadResponseTimeout)
+                    .ConfigureAwait(false);
+                _activeSource = source;
+                _usedMirror = !string.Equals(source.Url, _repository.Url, StringComparison.OrdinalIgnoreCase);
+                return;
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                errors.Add($"{source.Name}: no download response within {(int)DownloadResponseTimeout.TotalSeconds} seconds");
+                _context.Log.Warn($"Launcher update package response from {source.Url} timed out.");
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException)
+            {
+                errors.Add($"{source.Name}: {ex.Message}");
+                _context.Log.Warn($"Launcher update package download from {source.Url} failed: {ex.Message}");
+            }
+        }
+
+        throw new IOException("Could not download a verified launcher update package from the configured update sources. " +
+                              string.Join(" | ", errors));
     }
 
     private void NotifyAll() => RaiseAllPropertiesChanged();
@@ -531,7 +650,8 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
             catch { }
         }
         _operationCts?.Dispose();
-        _http.Dispose();
+        if (_ownsHttpClient)
+            _http.Dispose();
         _helperProcess?.Dispose();
     }
 

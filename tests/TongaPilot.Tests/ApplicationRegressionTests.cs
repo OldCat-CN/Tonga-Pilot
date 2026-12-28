@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
@@ -566,5 +569,65 @@ internal static partial class Program
         Check(app.Dialogs.OpenedUrls.Count == 1 &&
               app.Dialogs.OpenedUrls[0] == LauncherUpdateRepository.Default.ReleasesUrl,
             "the manifest-independent release action must open the configured repository's releases list");
+    }
+
+    private static async Task ApplicationLauncherUpdateUsesCnbMirror()
+    {
+        await using var app = new TempApplication();
+        var primary = LauncherUpdateRepository.Default;
+        var mirror = LauncherUpdateRepository.DefaultCnbMirror;
+        var manifestJson = BuildLauncherUpdateManifestJson(
+            "1.4.0", "v1.4.0", new string('A', 64), new string('B', 64), "cached mirror notes");
+        var refs = BuildGitRefAdvertisement(
+            ("1111111111111111111111111111111111111111", "refs/heads/main"),
+            ("2222222222222222222222222222222222222222", "refs/tags/v1.4.0"));
+        var requests = new List<string>();
+        var handler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            requests.Add(uri);
+            if (uri == primary.ManifestUrl)
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (uri == mirror.TagsRefsUrl)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(refs, Encoding.ASCII, "application/x-git-upload-pack-advertisement")
+                };
+            if (uri == mirror.ManifestUrlForTag("v1.4.0"))
+                return JsonResponse(manifestJson);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using (var http = new HttpClient(handler))
+        using (var update = new LauncherUpdateService(app.Context, http))
+        {
+            await update.CheckAsync();
+            Check(update.LatestVersionText == "v1.4.0" &&
+                  update.IsUsingMirror &&
+                  update.SourceLabel == "CNB 镜像 · OldCat-CN/Tonga-Pilot" &&
+                  requests.Count(uri => uri == primary.ManifestUrl) == 1 &&
+                  requests.Contains(mirror.TagsRefsUrl) &&
+                  requests.Contains(mirror.ManifestUrlForTag("v1.4.0")),
+                "a failed GitHub launcher check should use the configured CNB mirror and expose its source");
+            await update.OpenReleaseAsync();
+            Check(app.Dialogs.OpenedUrls.LastOrDefault() == mirror.ReleasesUrl,
+                "the release-page action should follow the source that actually supplied the manifest");
+        }
+
+        var boundaryRequests = new List<string>();
+        var boundaryHandler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            boundaryRequests.Add(uri);
+            if (uri == primary.ManifestUrl)
+                return JsonResponse("{");
+            return JsonResponse(manifestJson);
+        });
+        using var boundaryHttp = new HttpClient(boundaryHandler);
+        using var boundary = new LauncherUpdateService(app.Context, boundaryHttp);
+        await boundary.CheckAsync();
+        Check(!boundary.IsUsingMirror &&
+              boundaryRequests.Count == 1 &&
+              boundaryRequests[0] == primary.ManifestUrl,
+            "a malformed primary manifest should fail closed instead of falling back to another source");
     }
 }

@@ -14,7 +14,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _bfvPath;
     private string _tongaDllPath;
     private string _botPluginRepositoryUrl;
+    private string _botPluginMirrorUrl;
     private string _launcherUpdateRepositoryUrl;
+    private string _launcherUpdateMirrorUrl;
     private bool _autoCheckLauncherUpdates;
     private string _controlHost;
     private double _controlPort;
@@ -22,7 +24,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _rconPassword;
     private bool _showRconPassword;
     private string _botRepositoryError = string.Empty;
+    private string _botMirrorError = string.Empty;
     private string _launcherUpdateRepositoryError = string.Empty;
+    private string _launcherUpdateMirrorError = string.Empty;
     private string _dllHashText = string.Empty;
     private string _dllSourceText = string.Empty;
     private string _statusMessage = string.Empty;
@@ -38,7 +42,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _tongaDllPath = context.Settings.TongaDllPath;
         _dllExplicit = context.Settings.TongaDllPathExplicit;
         _botPluginRepositoryUrl = context.Settings.BotPluginRepositoryUrl;
+        _botPluginMirrorUrl = context.Settings.BotPluginMirrorUrl;
         _launcherUpdateRepositoryUrl = context.Settings.LauncherUpdateRepositoryUrl;
+        _launcherUpdateMirrorUrl = context.Settings.LauncherUpdateMirrorUrl;
         _autoCheckLauncherUpdates = context.Settings.AutoCheckLauncherUpdates;
         _controlHost = string.IsNullOrWhiteSpace(context.Settings.ControlHost) ? "127.0.0.1" : context.Settings.ControlHost;
         _controlPort = context.Settings.ControlPort;
@@ -64,8 +70,12 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         DisconnectCommand = new AsyncRelayCommand(DisconnectAsync, () => Context.IsRconAuthenticated && !_loading, HandleCommandError);
         ResetBotRepositoryCommand = new RelayCommand(() => BotPluginRepositoryUrl = BotPluginRepository.DefaultUrl,
             () => !_loading);
+        ResetBotMirrorCommand = new RelayCommand(() => BotPluginMirrorUrl = BotPluginRepository.DefaultCnbMirrorUrl,
+            () => !_loading);
         ResetLauncherUpdateRepositoryCommand = new RelayCommand(() =>
             LauncherUpdateRepositoryUrl = LauncherUpdateRepository.DefaultUrl, () => !_loading);
+        ResetLauncherUpdateMirrorCommand = new RelayCommand(() =>
+            LauncherUpdateMirrorUrl = LauncherUpdateRepository.DefaultCnbMirrorUrl, () => !_loading);
 
         Context.Runtime.AccessChanged += OnAccessChanged;
         Context.Runtime.StatusChanged += OnRuntimeStatusChanged;
@@ -88,7 +98,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public AsyncRelayCommand ShowProtocolHelpCommand { get; }
     public AsyncRelayCommand DisconnectCommand { get; }
     public RelayCommand ResetBotRepositoryCommand { get; }
+    public RelayCommand ResetBotMirrorCommand { get; }
     public RelayCommand ResetLauncherUpdateRepositoryCommand { get; }
+    public RelayCommand ResetLauncherUpdateMirrorCommand { get; }
 
     // Wired by the shell to the bot/update services.
     public Func<bool>? IsBotOperationRunning { get; set; }
@@ -127,6 +139,26 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         {
             if (SetProperty(ref _launcherUpdateRepositoryUrl, value ?? string.Empty))
                 LauncherUpdateRepositoryError = string.Empty;
+        }
+    }
+
+    public string LauncherUpdateMirrorUrl
+    {
+        get => _launcherUpdateMirrorUrl;
+        set
+        {
+            if (SetProperty(ref _launcherUpdateMirrorUrl, value ?? string.Empty))
+                LauncherUpdateMirrorError = string.Empty;
+        }
+    }
+
+    public string BotPluginMirrorUrl
+    {
+        get => _botPluginMirrorUrl;
+        set
+        {
+            if (SetProperty(ref _botPluginMirrorUrl, value ?? string.Empty))
+                BotMirrorError = string.Empty;
         }
     }
 
@@ -180,6 +212,18 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
 
     public bool HasBotRepositoryError => !string.IsNullOrEmpty(_botRepositoryError);
 
+    public string BotMirrorError
+    {
+        get => _botMirrorError;
+        private set
+        {
+            if (SetProperty(ref _botMirrorError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasBotMirrorError));
+        }
+    }
+
+    public bool HasBotMirrorError => !string.IsNullOrEmpty(_botMirrorError);
+
     public string LauncherUpdateRepositoryError
     {
         get => _launcherUpdateRepositoryError;
@@ -191,6 +235,18 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     }
 
     public bool HasLauncherUpdateRepositoryError => !string.IsNullOrEmpty(_launcherUpdateRepositoryError);
+
+    public string LauncherUpdateMirrorError
+    {
+        get => _launcherUpdateMirrorError;
+        private set
+        {
+            if (SetProperty(ref _launcherUpdateMirrorError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasLauncherUpdateMirrorError));
+        }
+    }
+
+    public bool HasLauncherUpdateMirrorError => !string.IsNullOrEmpty(_launcherUpdateMirrorError);
 
     public string DllHashText
     {
@@ -227,8 +283,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string PageSubtitle => T("配置启动器行为、游戏路径、连接参数与诊断信息。");
     public string SectionLaunchUpdate => T("启动器更新");
     public string UpdateRepositoryLabel => T("更新仓库");
+    public string CnbMirrorLabel => T("CNB 镜像仓库");
     public string RestoreDefaultLabel => T("恢复默认");
-    public string UpdateRepositoryHint => T("仅支持 GitHub 正式 Release；更新包含可执行文件，请只使用可信仓库。");
+    public string UpdateRepositoryHint => T("优先访问 GitHub 正式 Release；GitHub 不可访问时再尝试 CNB 镜像。更新包含可执行文件，请只使用可信仓库。");
+    public string MirrorHint => T("GitHub 不可访问时启用；留空可禁用回退。");
     public string AutoCheckLabel => T("启动时自动检查更新");
     public string SectionEnvironment => T("环境与连接");
     public string BfvPathLabel => T("bfv.exe 路径");
@@ -237,7 +295,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string DllPathLabel => T("Tonga.dll 路径");
     public string UseDefaultLabel => T("使用默认版本");
     public string BotRepositoryLabel => T("人机仓库");
-    public string BotRepositoryHint => T("仅支持 GitHub 或 CNB 上的 Tonga-Bots 仓库。");
+    public string BotRepositoryHint => T("仅支持 GitHub 或 CNB 上的 Tonga-Bots 仓库；主仓库为 GitHub 时，不可访问才尝试 CNB 镜像。");
     public string ControlHostLabel => T("控制主机");
     public string ControlPortLabel => T("端口（0=自动）");
     public string RconTimeoutLabel => T("RCON 认证超时（秒）");
@@ -254,6 +312,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string ImportLegacyLabel => T("导入 Tonga.cfg 主机默认值");
     public string ReloadConfigLabel => T("重新加载 Tonga.cfg");
     public string SaveSettingsLabel => T("保存启动器设置");
+    public string SaveChangesLabel => T("保存修改");
     public string CopyDiagnosticsLabel => T("复制诊断信息");
     public string OpenDataLabel => T("打开 TONGA 数据目录");
     public string OpenLauncherDirectoryLabel => T("打开启动器目录");
@@ -269,7 +328,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             TongaDllPath = Context.Settings.TongaDllPath;
             _dllExplicit = Context.Settings.TongaDllPathExplicit;
             BotPluginRepositoryUrl = Context.Settings.BotPluginRepositoryUrl;
+            BotPluginMirrorUrl = Context.Settings.BotPluginMirrorUrl;
             LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
+            LauncherUpdateMirrorUrl = Context.Settings.LauncherUpdateMirrorUrl;
             AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
             ControlHost = string.IsNullOrWhiteSpace(Context.Settings.ControlHost) ? "127.0.0.1" : Context.Settings.ControlHost;
             ControlPort = Context.Settings.ControlPort;
@@ -411,10 +472,28 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private async Task SaveSettingsAsync()
     {
         BotRepositoryError = string.Empty;
+        BotMirrorError = string.Empty;
         LauncherUpdateRepositoryError = string.Empty;
+        LauncherUpdateMirrorError = string.Empty;
         if (!BotPluginRepository.TryParse(BotPluginRepositoryUrl, out var botRepository) || botRepository is null)
         {
             BotRepositoryError = T("请输入有效的 GitHub 或 CNB 仓库地址");
+            return;
+        }
+        var botMirror = BotPluginRepository.ResolveMirror(BotPluginMirrorUrl);
+        if (!string.IsNullOrWhiteSpace(BotPluginMirrorUrl) && botMirror is null)
+        {
+            BotMirrorError = T("请输入有效的 CNB 镜像仓库地址，或将镜像留空");
+            return;
+        }
+        if (botRepository.IsCnb && botMirror is not null)
+        {
+            BotMirrorError = T("主仓库已使用 CNB，请将镜像留空。");
+            return;
+        }
+        if (!botRepository.IsOfficial && botMirror?.IsOfficialCnbMirror == true)
+        {
+            BotMirrorError = T("自定义主仓库需要填写对应的 CNB 镜像，或将镜像留空");
             return;
         }
         if (!LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var updateRepository) || updateRepository is null)
@@ -422,9 +501,23 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             LauncherUpdateRepositoryError = T("请输入有效的 GitHub 仓库地址");
             return;
         }
+        var updateMirror = LauncherUpdateRepository.ResolveMirror(LauncherUpdateMirrorUrl);
+        if (!string.IsNullOrWhiteSpace(LauncherUpdateMirrorUrl) && updateMirror is null)
+        {
+            LauncherUpdateMirrorError = T("请输入有效的 CNB 镜像仓库地址，或将镜像留空");
+            return;
+        }
+        if (!updateRepository.IsOfficial && updateMirror?.IsOfficialCnbMirror == true)
+        {
+            LauncherUpdateMirrorError = T("自定义主仓库需要填写对应的 CNB 镜像，或将镜像留空");
+            return;
+        }
 
         var previousBot = BotPluginRepository.Resolve(Context.Settings.BotPluginRepositoryUrl);
-        var botChanged = !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase);
+        var previousBotMirror = BotPluginRepository.ResolveMirror(Context.Settings.BotPluginMirrorUrl);
+        var botChanged = !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase) ||
+                         !string.Equals(previousBotMirror?.Url ?? string.Empty, botMirror?.Url ?? string.Empty,
+                             StringComparison.OrdinalIgnoreCase);
         if (botChanged && IsBotOperationRunning?.Invoke() == true)
         {
             await Context.Dialogs.ShowMessageAsync(T("人机仓库"),
@@ -432,7 +525,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return;
         }
         var previousUpdate = LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl);
-        var updateChanged = !string.Equals(previousUpdate.Url, updateRepository.Url, StringComparison.OrdinalIgnoreCase);
+        var previousUpdateMirror = LauncherUpdateRepository.ResolveMirror(Context.Settings.LauncherUpdateMirrorUrl);
+        var updateChanged = !string.Equals(previousUpdate.Url, updateRepository.Url, StringComparison.OrdinalIgnoreCase) ||
+                            !string.Equals(previousUpdateMirror?.Url ?? string.Empty, updateMirror?.Url ?? string.Empty,
+                                StringComparison.OrdinalIgnoreCase);
         if (updateChanged && IsLauncherUpdateOperationRunning?.Invoke() == true)
         {
             await Context.Dialogs.ShowMessageAsync(T("更新仓库"),
@@ -448,14 +544,18 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             settings.TongaDllPath = TongaDllPath.Trim();
             settings.TongaDllPathExplicit = _dllExplicit;
             settings.BotPluginRepositoryUrl = botRepository.Url;
+            settings.BotPluginMirrorUrl = botMirror?.Url ?? string.Empty;
             settings.LauncherUpdateRepositoryUrl = updateRepository.Url;
+            settings.LauncherUpdateMirrorUrl = updateMirror?.Url ?? string.Empty;
             settings.AutoCheckLauncherUpdates = AutoCheckLauncherUpdates;
             settings.ControlHost = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
             settings.ControlPort = (int)Math.Round(ControlPort);
             settings.RconAuthTimeoutSeconds = (int)Math.Round(RconAuthTimeoutSeconds);
             Context.SaveSettings();
             BotPluginRepositoryUrl = botRepository.Url;
+            BotPluginMirrorUrl = settings.BotPluginMirrorUrl;
             LauncherUpdateRepositoryUrl = updateRepository.Url;
+            LauncherUpdateMirrorUrl = settings.LauncherUpdateMirrorUrl;
             ControlHost = settings.ControlHost;
             StatusMessage = T("设置已保存。");
             _statusSeverity = RuntimeStatusSeverity.Success;
@@ -615,7 +715,11 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             sb.AppendLine("Portable launcher mode: " + (Context.Paths.IsPortableLauncherData ? "yes" : "no"));
             sb.AppendLine("BFV path: " + (BfvPath.Trim().Length == 0 ? "(not set)" : BfvPath.Trim()));
             sb.AppendLine("Bot plugin repository: " + BotPluginRepository.Resolve(Context.Settings.BotPluginRepositoryUrl).Url);
+            sb.AppendLine("Bot plugin CNB mirror: " +
+                          (BotPluginRepository.ResolveMirror(Context.Settings.BotPluginMirrorUrl)?.Url ?? "(disabled)"));
             sb.AppendLine("Launcher update repository: " + LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl).Url);
+            sb.AppendLine("Launcher update CNB mirror: " +
+                          (LauncherUpdateRepository.ResolveMirror(Context.Settings.LauncherUpdateMirrorUrl)?.Url ?? "(disabled)"));
             sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
             sb.AppendLine("Running BFV: " + (running is null ? "no" :
                 $"PID {running.Pid}, Tonga.dll={running.TongaModuleState}, EAAC={BfvLocator.IsEaacActive()}"));

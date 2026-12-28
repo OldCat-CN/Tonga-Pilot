@@ -89,6 +89,7 @@ internal static partial class Program
         await RunAsync("Bot room control bridge", BotControlBridgeTests);
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
+        await RunAsync("bot plugin CNB mirror fallback", BotPluginMirrorFallbackTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
@@ -96,6 +97,7 @@ internal static partial class Program
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
         await RunAsync("release notes markdown subset", ReleaseNotesMarkdownSubset);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
+        await RunAsync("launcher update CNB mirror client", LauncherUpdateCnbMirrorClient);
         await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
         await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
@@ -113,6 +115,7 @@ internal static partial class Program
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
+        await RunAsync("application launcher update uses CNB mirror", ApplicationLauncherUpdateUsesCnbMirror);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -814,6 +817,12 @@ internal static partial class Program
                   LauncherLocalization.T("正在检测插件…") == "Inspecting plugin…" &&
                   LauncherLocalization.T("插件需要修复") == "Plugin needs repair",
                 "one-click Bot update text was not translated");
+            Check(LauncherLocalization.T("CNB 镜像仓库") == "CNB mirror repository" &&
+                  LauncherLocalization.T("保存修改") == "Save Changes" &&
+                  LauncherLocalization.T("CNB 镜像") == "CNB mirror" &&
+                  LauncherLocalization.T("已是最新（CNB 镜像）") == "Up to date (CNB mirror)" &&
+                  LauncherLocalization.T("发现更新（CNB 镜像）") == "Update available (CNB mirror)",
+                "CNB mirror and settings-save labels were not translated");
             Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&
                   LauncherLocalization.T("清理后台进程？") == "Clean Up Background Processes?" &&
                   LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==
@@ -2820,6 +2829,16 @@ internal static partial class Program
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(_handler(request));
+        }
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }
 }

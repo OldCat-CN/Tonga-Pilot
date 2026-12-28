@@ -703,6 +703,12 @@ public sealed partial class MainWindow : Window
                     validatedInputCount += ValidateInputTextCentering(view, "shell page '" + id + "'");
                 if (id == PageIds.Settings && WantsDetail("settings-layout"))
                 {
+                    if (shellRoot.FindName("HeaderSaveButton") is not Button headerSave ||
+                        !ReferenceEquals(headerSave.Command, ViewModel.Settings.SaveSettingsCommand) ||
+                        !Equals(headerSave.Content, ViewModel.Settings.SaveChangesLabel) ||
+                        headerSave.HorizontalAlignment != HorizontalAlignment.Right)
+                        throw new InvalidOperationException(
+                            "The Settings header must keep one right-aligned Save Changes action bound to the shared save command.");
                     if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
                         operationsGrid.ColumnDefinitions.Count != 4 ||
                         operationsGrid.RowDefinitions.Count != 2 ||

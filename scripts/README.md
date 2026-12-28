@@ -195,7 +195,7 @@
 | `-ValidateOnly` | 只校验 tag、说明文件和本地资产，不访问 CNB，也不需要 `CNB_TOKEN` |
 | `-Backfill` | 回填已有 GitHub Release 的资产；接受当前 lite/full 或旧 framework-dependent/self-contained ZIP 名称，不要求 tag 与当前项目版本或 HEAD 一致 |
 
-运行前需要在环境中设置 `CNB_TOKEN`（GitHub Actions 中来自仓库 Secrets）；令牌需要 `repo-code:rw` 与 `repo-release:rw`。脚本不会输出令牌。
+运行前需要在环境中设置 `CNB_TOKEN`（GitHub Actions 中来自仓库 Secret `CNB_TOKEN`，兼容现有的 `CNB` Secret）；令牌需要 `repo-code:rw` 与 `repo-release:rw`。脚本不会输出令牌。
 
 ### verify.ps1
 

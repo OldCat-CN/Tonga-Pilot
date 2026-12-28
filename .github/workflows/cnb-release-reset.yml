@@ -1,0 +1,35 @@
+name: CNB Release Reset
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type RESET to delete all CNB Releases (tags remain)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # 仅删除 CNB Release，不删除 Git tag；用于按版本顺序整体重建镜像。
+      # 需要仓库 Secret CNB，且令牌具备 repo-release:rw。
+      - name: Delete all CNB Releases
+        shell: pwsh
+        env:
+          CNB_TOKEN: ${{ secrets.CNB }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          if ($env:CONFIRM -ne 'RESET') {
+              throw 'Set the confirm input to RESET before deleting CNB Releases.'
+          }
+          ./scripts/reset-cnb-releases.ps1

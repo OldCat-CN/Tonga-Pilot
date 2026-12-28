@@ -55,6 +55,7 @@
 | [publish.ps1](publish.ps1) | 发布发行版本 | 清理并发布 lite 多文件版和 full 单文件版；lite 同时编译并放入原生启动壳 |
 | [package-release.ps1](package-release.ps1) | 生成 GitHub Release 资产 | 使用 `dist\` 中已发布的两种版本和 `docs\releases\v<version>.md` 生成 ZIP、更新清单与校验和 |
 | [publish-cnb-release.ps1](publish-cnb-release.ps1) | 发布 CNB Release | 使用 `dist\release` 资产与 `CNB_TOKEN` 创建或更新 CNB 同名 Release 并上传附件 |
+| [reset-cnb-releases.ps1](reset-cnb-releases.ps1) | 清空 CNB Release | 在确认后删除全部 CNB Release，保留 Git 分支与 tag，用于按顺序重建镜像 |
 | [verify.ps1](verify.ps1) | 完整验证流程 | 默认构建、测试、UI 冒烟 Debug 和 Release，并发布、校验两种发行版 |
 | [clean.ps1](clean.ps1) | 清理构建输出 | 对 Debug、Release 执行 `dotnet clean` |
 | [check-environment.ps1](check-environment.ps1) | 检查构建环境 | 只读检查平台、PowerShell、SDK、运行时、版本和 `Tonga.dll` |
@@ -197,6 +198,17 @@
 | `-NotLatest` | 不把 CNB Release 标记为最新版本；回填历史版本时使用 |
 
 运行前需要在环境中设置 `CNB_TOKEN`（GitHub Actions 中来自仓库 Secret `CNB`）；令牌需要 `repo-code:rw` 与 `repo-release:rw`。脚本不会输出令牌。
+
+### reset-cnb-releases.ps1
+
+由 `.github/workflows/cnb-release-reset.yml` 在手动 `workflow_dispatch` 并输入 `RESET` 后调用，读取 `CNB_TOKEN`，列出并删除 `OldCat-CN/Tonga-Pilot` 的全部 CNB Release，再确认列表为空；不删除 Git 分支或 tag，也不影响 GitHub Release。用于按版本从低到高重新回填 CNB Release。
+
+| 参数 | 说明 |
+| --- | --- |
+| `-Repository` | CNB 仓库 slug，默认 `OldCat-CN/Tonga-Pilot` |
+| `-ApiEndpoint` | CNB OpenAPI 地址，默认 `https://api.cnb.cool` |
+
+运行前需要在环境中设置 `CNB_TOKEN`（GitHub Actions 中来自仓库 Secret `CNB`）；令牌需要 `repo-release:rw`。脚本不会输出令牌。
 
 ### verify.ps1
 

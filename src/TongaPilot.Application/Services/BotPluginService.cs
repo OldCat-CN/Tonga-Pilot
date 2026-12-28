@@ -184,13 +184,14 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         try
         {
             var repository = BotPluginRepository.Resolve(_context.Settings.BotPluginRepositoryUrl);
-            var updater = new BotPluginUpdater(productVersion: _context.Version.Number, repositoryUrl: repository.Url);
+            var updater = CreateUpdater(repository);
             var check = await updater.CheckForUpdateAsync(_checkCts.Token).ConfigureAwait(true);
             if (version != _checkVersion || _disposed)
                 return;
             _latestCheck = check;
             _checkState = BotPluginCheckState.Succeeded;
-            _context.Log.Info($"Bot plugin update check: upstream {check.Commit} from {check.Source}.");
+            _context.Log.Info($"Bot plugin update check: upstream {check.Commit} from {check.Source}" +
+                              $"{(check.UsedMirror ? " (configured CNB mirror)" : string.Empty)}.");
             SetOverride(null, null, RuntimeStatusSeverity.Neutral);
         }
         catch (OperationCanceledException)
@@ -291,9 +292,10 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         {
             _acceptProgress = true;
             var progress = new Progress<BotPluginUpdateProgress>(value => OnProgress(operation, value));
-            var updater = new BotPluginUpdater(productVersion: _context.Version.Number, repositoryUrl: repository.Url);
+            var updater = CreateUpdater(repository);
             downloaded = await updater.DownloadLatestAsync(progress, cancellation.Token, previousCheck).ConfigureAwait(true);
-            _latestCheck = new BotPluginUpdateCheck(downloaded.Commit, downloaded.Source, repository.Url);
+            _latestCheck = new BotPluginUpdateCheck(downloaded.Commit, downloaded.Source, repository.Url,
+                downloaded.UsedMirror);
             _checkState = BotPluginCheckState.Succeeded;
             _acceptProgress = false;
             if (BfvLocator.FindAllRunning().Count > 0)
@@ -528,7 +530,17 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         var commit = _inspection.InstallIdentity?.UpstreamCommit;
         if (string.IsNullOrWhiteSpace(commit))
             return "提交未知";
-        return _latestCheck?.HasUpdateFor(commit) == true ? "发现更新" : "已是最新";
+        var status = _latestCheck?.HasUpdateFor(commit) == true ? "发现更新" : "已是最新";
+        return _latestCheck?.UsedMirror == true ? status + "（CNB 镜像）" : status;
+    }
+
+    private BotPluginUpdater CreateUpdater(BotPluginRepository repository)
+    {
+        var mirror = BotPluginRepository.ResolveMirror(_context.Settings.BotPluginMirrorUrl);
+        return new BotPluginUpdater(
+            productVersion: _context.Version.Number,
+            repositoryUrl: repository.Url,
+            mirrorUrl: mirror?.Url);
     }
 
     private void SetOverride(string? source, object?[]? args, RuntimeStatusSeverity severity)

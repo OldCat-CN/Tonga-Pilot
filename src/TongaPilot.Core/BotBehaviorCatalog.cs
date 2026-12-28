@@ -404,8 +404,8 @@ public static class BotBehaviorCatalog
     public static string ScopeTitle(string scope) => scope switch
     {
         "all" => "双方",
-        "team1" => "队伍 1（同盟国）",
-        "team2" => "队伍 2（轴心国）",
+        "team1" => "队伍 1",
+        "team2" => "队伍 2",
         _ => throw new ArgumentException("Invalid bot behavior scope.", nameof(scope))
     };
 }

@@ -18,9 +18,9 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     private bool _joining;
     private bool _active;
     private bool _loading;
-    private int _loadVersion;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _refreshCts;
+    private readonly OnlineRoomDetailRequestGate _detailRequests = new();
     private string _detailStatusSource = string.Empty;
     private object?[] _detailStatusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _detailStatusSeverity = RuntimeStatusSeverity.Neutral;
@@ -96,8 +96,8 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
     public string PlayersSummary => _server is null ? string.Empty :
         F("在线 {0} 人 · 名单 {1} 人", _server.CurrentPlayers,
             _team1Players.Count + _team2Players.Count + _otherPlayerCount);
-    public string Team1Title => MapFactions.FactionName(_server?.MapName, 1);
-    public string Team2Title => MapFactions.FactionName(_server?.MapName, 2);
+    public string Team1Title => MapFactions.TeamName(1);
+    public string Team2Title => MapFactions.TeamName(2);
     public IReadOnlyList<RoomRuleGroup> LeftRuleGroups => _ruleColumns.Left;
     public IReadOnlyList<RoomRuleGroup> RightRuleGroups => _ruleColumns.Right;
     public IReadOnlyList<PublicPlayerRow> Team1Players => _team1Players;
@@ -237,6 +237,7 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         {
             StopRefreshLoop();
             CancelLoad();
+            SetLoading(false);
         }
     }
 
@@ -245,6 +246,8 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         var current = Context.OnlineDetail.Current;
         if (current is null)
         {
+            CancelLoad();
+            SetLoading(false);
             _server = null;
             _shownRoomId = 0;
             _unavailable = false;
@@ -256,6 +259,8 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         }
         if (_server is null || current.Id != _server.Id)
         {
+            CancelLoad();
+            SetLoading(false);
             _shownRoomId = current.Id;
             _unavailable = false;
             _server = current;
@@ -272,32 +277,34 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         var snapshot = _server;
         if (snapshot is null || _loading)
             return;
-        _loading = true;
-        OnPropertyChanged(nameof(IsLoading));
+        SetLoading(true);
         CancelLoad();
         _loadCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
-        var version = Interlocked.Increment(ref _loadVersion);
         var roomId = snapshot.Id;
+        var version = _detailRequests.Begin(roomId);
         SetDetailStatus("正在读取房间详情...");
         try
         {
-            var detail = await Context.Api.GetServerAsync(roomId, _loadCts.Token).ConfigureAwait(true);
-            if (version != _loadVersion || !_active)
+            var result = await JoinFlows.RefreshOnlineServerAsync(Context.Api, roomId, _loadCts.Token)
+                .ConfigureAwait(true);
+            if (!_detailRequests.IsCurrent(version, roomId) || !_active || _server?.Id != roomId)
                 return;
-            if (detail is null)
+            if (result.Status == OnlineServerRefreshStatus.Unavailable)
             {
                 _unavailable = true;
                 SetDetailStatus("房间已下线。", RuntimeStatusSeverity.Warning);
             }
-            else
+            else if (result.Status == OnlineServerRefreshStatus.Available && result.Server is not null)
             {
                 _unavailable = false;
-                _server = detail;
-                Context.OnlineDetail.Select(detail);
-                Context.JoinedRoom.RefreshDirectoryInfo(detail);
-                RebuildDisplays();
-                _ = UpdateMapThumbnailAsync(detail.MapName);
+                ApplyServerDetail(result.Server);
                 SetDetailStatus(string.Empty);
+            }
+            else
+            {
+                Context.Log.Warn($"Could not refresh online room #{roomId}: {result.Error}");
+                SetDetailStatus("无法刷新房间详情，显示上次数据。", RuntimeStatusSeverity.Warning);
+                return;
             }
             RaiseAllPropertiesChanged();
             RaiseCommandStates();
@@ -305,21 +312,20 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         catch (OperationCanceledException)
         {
         }
-        catch (Exception ex)
-        {
-            if (version != _loadVersion)
-                return;
-            Context.Log.Warn($"Could not refresh online room #{roomId}: {ex.Message}");
-            SetDetailStatus("无法刷新房间详情，显示上次数据。", RuntimeStatusSeverity.Warning);
-        }
         finally
         {
-            if (version == _loadVersion)
-            {
-                _loading = false;
-                OnPropertyChanged(nameof(IsLoading));
-            }
+            if (_detailRequests.IsCurrent(version, roomId))
+                SetLoading(false);
         }
+    }
+
+    private void ApplyServerDetail(ServerInfo detail)
+    {
+        _server = detail;
+        Context.OnlineDetail.Select(detail);
+        Context.JoinedRoom.RefreshDirectoryInfo(detail);
+        RebuildDisplays();
+        _ = UpdateMapThumbnailAsync(detail.MapName);
     }
 
     private void RebuildDisplays()
@@ -405,26 +411,75 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
         var server = _server;
         if (server is null || !CanJoin || _joining)
             return;
-        var password = string.Empty;
-        if (server.Password)
-        {
-            var entered = await Context.Dialogs.PromptAsync(T("服务器密码"),
-                F("房间 #{0} 需要密码。请输入服务器密码：", server.Id), password: true).ConfigureAwait(true);
-            if (entered is null)
-                return;
-            password = entered;
-        }
-        var message = spectator
-            ? F("以旁观者加入房间？\n\n#{0} {1}", server.Id, server.Name)
-            : F("加入房间？\n\n#{0} {1}", server.Id, server.Name);
-        if (!await Context.Dialogs.ConfirmAsync(T("确认加入"), message,
-                spectator ? T("观战") : T("参战"), T("取消")).ConfigureAwait(true))
-            return;
         _joining = true;
         RaiseCommandStates();
         try
         {
-            await JoinFlows.JoinOnlineAsync(Context, server, spectator, password).ConfigureAwait(true);
+            var roomId = server.Id;
+            CancelLoad();
+            _loadCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+            var version = _detailRequests.Begin(roomId);
+            SetLoading(true);
+            SetDetailStatus("正在确认房间状态...");
+            OnlineServerRefreshResult result;
+            try
+            {
+                result = await JoinFlows.RefreshOnlineServerAsync(Context.Api, roomId, _loadCts.Token)
+                    .ConfigureAwait(true);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            finally
+            {
+                if (_detailRequests.IsCurrent(version, roomId))
+                    SetLoading(false);
+            }
+            if (!_detailRequests.IsCurrent(version, roomId) || _server is null || _server.Id != roomId)
+                return;
+            if (result.Status == OnlineServerRefreshStatus.Unavailable)
+            {
+                _unavailable = true;
+                SetDetailStatus("房间已下线。", RuntimeStatusSeverity.Warning);
+                RaiseAllPropertiesChanged();
+                RaiseCommandStates();
+                await Context.Dialogs.ShowMessageAsync("Tonga-Pilot",
+                    F("房间 #{0} 当前不可用。", roomId), UserMessageKind.Warning).ConfigureAwait(true);
+                return;
+            }
+            if (result.Status != OnlineServerRefreshStatus.Available || result.Server is null)
+            {
+                Context.Log.Warn($"Could not verify online room #{roomId} before joining: {result.Error}");
+                SetDetailStatus("无法确认房间当前状态，显示上次数据。", RuntimeStatusSeverity.Warning);
+                await Context.Dialogs.ShowMessageAsync(T("确认加入"),
+                    T("无法确认房间当前状态，请稍后重试。"), UserMessageKind.Warning).ConfigureAwait(true);
+                return;
+            }
+
+            var fresh = result.Server;
+            _unavailable = false;
+            ApplyServerDetail(fresh);
+            SetDetailStatus(string.Empty);
+            RaiseAllPropertiesChanged();
+            RaiseCommandStates();
+
+            var password = string.Empty;
+            if (fresh.Password)
+            {
+                var entered = await Context.Dialogs.PromptAsync(T("服务器密码"),
+                    F("房间 #{0} 需要密码。请输入服务器密码：", fresh.Id), password: true).ConfigureAwait(true);
+                if (entered is null)
+                    return;
+                password = entered;
+            }
+            var message = spectator
+                ? F("以旁观者加入房间？\n\n#{0} {1}", fresh.Id, fresh.Name)
+                : F("加入房间？\n\n#{0} {1}", fresh.Id, fresh.Name);
+            if (!await Context.Dialogs.ConfirmAsync(T("确认加入"), message,
+                    spectator ? T("观战") : T("参战"), T("取消")).ConfigureAwait(true))
+                return;
+            await JoinFlows.JoinOnlineAsync(Context, fresh, spectator, password).ConfigureAwait(true);
         }
         finally
         {
@@ -509,10 +564,18 @@ public sealed class OnlineRoomDetailViewModel : LocalizedViewModelBase
 
     private void CancelLoad()
     {
+        _detailRequests.Cancel();
         try { _loadCts?.Cancel(); } catch { }
         _loadCts?.Dispose();
         _loadCts = null;
-        Interlocked.Increment(ref _loadVersion);
+    }
+
+    private void SetLoading(bool loading)
+    {
+        if (_loading == loading)
+            return;
+        _loading = loading;
+        OnPropertyChanged(nameof(IsLoading));
     }
 
     protected override void RefreshLocalization()

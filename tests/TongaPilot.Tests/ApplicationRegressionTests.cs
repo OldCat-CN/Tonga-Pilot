@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
@@ -152,6 +155,21 @@ internal static partial class Program
         try { await context.Runtime.StartHostAsync(new HostSettings(), ServerSettingsProfile.CreateDefault()); }
         catch (InvalidOperationException) { threw = true; }
         Check(threw, "StartHostAsync must reject an unauthenticated host action");
+    }
+
+    private static async Task ApplicationPlayerActionGate()
+    {
+        Check(LauncherAccessPolicy.CanRequestPlayerControl(false, true, true, true),
+            "an idle authenticated host with a selected player must be able to request a player action");
+        Check(!LauncherAccessPolicy.CanRequestPlayerControl(true, true, true, true),
+            "the player action command gate must reject new requests while an action is busy");
+        Check(LauncherAccessPolicy.CanControlSelectedPlayer(true, true, true),
+            "in-flight player action validation must not be blocked by the busy flag the action sets itself");
+        Check(!LauncherAccessPolicy.CanControlSelectedPlayer(false, true, true) &&
+              !LauncherAccessPolicy.CanControlSelectedPlayer(true, false, true) &&
+              !LauncherAccessPolicy.CanControlSelectedPlayer(true, true, false),
+            "player action validation must require a selected player, authenticated RCON and a hosted room");
+        await Task.CompletedTask;
     }
 
     private static async Task ApplicationGuestIsolation()
@@ -566,5 +584,120 @@ internal static partial class Program
         Check(app.Dialogs.OpenedUrls.Count == 1 &&
               app.Dialogs.OpenedUrls[0] == LauncherUpdateRepository.Default.ReleasesUrl,
             "the manifest-independent release action must open the configured repository's releases list");
+    }
+
+    private static async Task ApplicationLauncherUpdateUsesCnbMirror()
+    {
+        await using var app = new TempApplication();
+        var primary = LauncherUpdateRepository.Default;
+        var mirror = LauncherUpdateRepository.DefaultCnbMirror;
+        var manifestJson = BuildLauncherUpdateManifestJson(
+            "1.4.0", "v1.4.0", new string('A', 64), new string('B', 64), "cached mirror notes");
+        var refs = BuildGitRefAdvertisement(
+            ("1111111111111111111111111111111111111111", "refs/heads/main"),
+            ("2222222222222222222222222222222222222222", "refs/tags/v1.4.0"));
+        var requests = new List<string>();
+        var handler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            requests.Add(uri);
+            if (uri == primary.ManifestUrl)
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+            if (uri == mirror.TagsRefsUrl)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(refs, Encoding.ASCII, "application/x-git-upload-pack-advertisement")
+                };
+            if (uri == mirror.ManifestUrlForTag("v1.4.0"))
+                return JsonResponse(manifestJson);
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using (var http = new HttpClient(handler))
+        using (var update = new LauncherUpdateService(app.Context, http))
+        {
+            await update.CheckAsync();
+            Check(update.LatestVersionText == "v1.4.0" &&
+                  update.IsUsingMirror &&
+                  update.SourceLabel == "CNB 镜像 · OldCat-CN/Tonga-Pilot" &&
+                  requests.Count(uri => uri == primary.ManifestUrl) == 1 &&
+                  requests.Contains(mirror.TagsRefsUrl) &&
+                  requests.Contains(mirror.ManifestUrlForTag("v1.4.0")),
+                "a failed GitHub launcher check should use the configured CNB mirror and expose its source");
+            await update.OpenReleaseAsync();
+            Check(app.Dialogs.OpenedUrls.LastOrDefault() == mirror.ReleasesUrl,
+                "the release-page action should follow the source that actually supplied the manifest");
+        }
+
+        var boundaryRequests = new List<string>();
+        var boundaryHandler = new StubHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            boundaryRequests.Add(uri);
+            if (uri == primary.ManifestUrl)
+                return JsonResponse("{");
+            return JsonResponse(manifestJson);
+        });
+        using var boundaryHttp = new HttpClient(boundaryHandler);
+        using var boundary = new LauncherUpdateService(app.Context, boundaryHttp);
+        await boundary.CheckAsync();
+        Check(!boundary.IsUsingMirror &&
+              boundaryRequests.Count == 1 &&
+              boundaryRequests[0] == primary.ManifestUrl,
+            "a malformed primary manifest should fail closed instead of falling back to another source");
+    }
+
+    private static async Task ApplicationOnlineJoinRefreshUsesLatestPassword()
+    {
+        var requests = new List<string>();
+        var handler = new StubHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            requests.Add(path);
+            if (path.EndsWith("/7", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":7,\"name\":\"Fresh\",\"password\":true," +
+                    "\"ipAddress\":\"203.0.113.7\",\"port\":25200," +
+                    "\"rotation\":[{\"map\":\"Levels/MP/MP_Arras/MP_Arras\"}]}}");
+            }
+            if (path.EndsWith("/8", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+        var cached = new ServerInfo { Id = 7, Name = "Stale", Password = false };
+
+        var refreshed = await JoinFlows.RefreshOnlineServerAsync(api, cached.Id);
+        Check(refreshed.Status == OnlineServerRefreshStatus.Available &&
+              refreshed.Server is { Id: 7, Password: true } &&
+              requests.Count == 1 && requests[0].EndsWith("/7", StringComparison.Ordinal),
+            "joining must read the latest room detail instead of reusing the cached password flag");
+
+        var unavailable = await JoinFlows.RefreshOnlineServerAsync(api, 8);
+        Check(unavailable.Status == OnlineServerRefreshStatus.Unavailable && unavailable.Server is null,
+            "a missing room must stop the join flow before prompting");
+
+        var failed = await JoinFlows.RefreshOnlineServerAsync(api, 9);
+        Check(failed.Status == OnlineServerRefreshStatus.Failed && failed.Server is null &&
+              !string.IsNullOrWhiteSpace(failed.Error),
+            "a failed room refresh must be reported instead of falling back to the cached password flag");
+    }
+
+    private static Task ApplicationOnlineRoomDetailRequestGate()
+    {
+        var gate = new OnlineRoomDetailRequestGate();
+        var firstRoom = gate.Begin(1);
+        Check(gate.IsCurrent(firstRoom, 1), "the newest room detail request must be accepted");
+        gate.Cancel();
+        Check(!gate.IsCurrent(firstRoom, 1), "a cancelled room detail request must be rejected");
+
+        var staleRequest = gate.Begin(1);
+        var currentRequest = gate.Begin(2);
+        Check(!gate.IsCurrent(staleRequest, 1) &&
+              gate.IsCurrent(currentRequest, 2) &&
+              !gate.IsCurrent(currentRequest, 1),
+            "a late response from a previously selected room must not replace the current room");
+        return Task.CompletedTask;
     }
 }

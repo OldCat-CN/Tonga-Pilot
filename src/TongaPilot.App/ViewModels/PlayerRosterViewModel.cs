@@ -90,8 +90,8 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             return T("玩家队伍随运行时状态自动同步；换边与踢出会立即影响当前房间。");
         }
     }
-    public string Team1Title => MapFactions.FactionName(CurrentLevel, 1);
-    public string Team2Title => MapFactions.FactionName(CurrentLevel, 2);
+    public string Team1Title => MapFactions.FactionName(_context.RoomRoster.Team1FactionId, 1);
+    public string Team2Title => MapFactions.FactionName(_context.RoomRoster.Team2FactionId, 2);
     public string Team1CountText => $"{Team1Players.Count}";
     public string Team2CountText => $"{Team2Players.Count}";
     public string UnassignedTitle => T("未分队或旁观");
@@ -191,7 +191,8 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(CanOpenBotBehavior));
         var snapshot = _context.RoomRoster.Snapshot();
         var hasData = _context.RoomRoster.LastUpdateUtc is not null;
-        var signature = BuildSnapshotSignature(hasData, CurrentLevel, _context.RoomRoster.CurrentMode, snapshot);
+        var signature = BuildSnapshotSignature(hasData, CurrentLevel, _context.RoomRoster.CurrentMode,
+            _context.RoomRoster.Team1FactionId, _context.RoomRoster.Team2FactionId, snapshot);
         if (string.Equals(signature, _lastSnapshotSignature, StringComparison.Ordinal))
             return;
 
@@ -245,12 +246,16 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         bool hasData,
         string level,
         string? mode,
+        int? team1Faction,
+        int? team2Faction,
         IReadOnlyList<RconRoomPlayer> snapshot)
     {
         var builder = new StringBuilder();
         builder.Append(hasData ? '1' : '0').Append('\n')
             .Append(level).Append('\n')
-            .Append(mode ?? string.Empty).Append('\n');
+            .Append(mode ?? string.Empty).Append('\n')
+            .Append(team1Faction?.ToString() ?? "-").Append('|')
+            .Append(team2Faction?.ToString() ?? "-").Append('\n');
         foreach (var player in snapshot)
         {
             builder.Append(player.Name.ToLowerInvariant()).Append('|')
@@ -296,7 +301,13 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         return string.Empty;
     }
 
-    private bool CanUseSelectedPlayer() => !_busy && _selectedPlayer is not null && _context.IsRconAuthenticated && _context.IsHosting;
+    private bool CanUseSelectedPlayer() =>
+        LauncherAccessPolicy.CanRequestPlayerControl(_busy, _selectedPlayer is not null,
+            _context.IsRconAuthenticated, _context.IsHosting);
+
+    private bool CanControlSelectedPlayer() =>
+        LauncherAccessPolicy.CanControlSelectedPlayer(_selectedPlayer is not null,
+            _context.IsRconAuthenticated, _context.IsHosting);
 
     private async Task SwitchTeamAsync()
     {
@@ -329,7 +340,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         {
             if (!await _context.Runtime.EnsureRuntimeAsync().ConfigureAwait(true))
                 return;
-            if (!CanUseSelectedPlayer())
+            // _busy already prevents re-entry; only the live player, RCON and host
+            // preconditions may reject the action after the confirmation dialog.
+            if (!CanControlSelectedPlayer())
                 return;
             await _context.Runtime.SendRconAsync(command, _context.Lifetime).ConfigureAwait(true);
             _context.Log.Info($"Room {source} command sent for player='{playerName}'.");
@@ -355,7 +368,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             return;
         var selection = await _context.Dialogs.PromptBotActionAsync(T("新增 Bot"),
             T("新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。"),
-            T("新增 Bot"), new[] { T("均衡分配"), T("同盟国"), T("轴心国") }).ConfigureAwait(true);
+            T("新增 Bot"), new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
         if (selection is null)
             return;
         var count = selection.Count;
@@ -380,7 +393,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             return;
         var selection = await _context.Dialogs.PromptBotActionAsync(T("移除 Bot"),
             T("只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。"),
-            T("移除 Bot"), new[] { T("均衡分配"), T("同盟国"), T("轴心国") }).ConfigureAwait(true);
+            T("移除 Bot"), new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
         if (selection is null)
             return;
         var count = selection.Count;
@@ -388,13 +401,13 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         await RunBotActionAsync("移除 Bot", async bridge =>
         {
             var result = await bridge.RemoveBotsAsync(count, teamChoice, _context.Lifetime).ConfigureAwait(true);
-            SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（同盟国 {3}，轴心国 {4}）",
+            SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（队伍 1 {3}，队伍 2 {4}）",
                 DateTime.Now, result.Removed, count, result.Team1Removed, result.Team2Removed);
             if (result.Removed < count)
             {
                 await _context.Dialogs.ShowMessageAsync(T("房间控制"),
                     result.Removed == 0 ? T("所选队伍没有可移除的 Bot，或游戏未能移除 Bot。") :
-                        F("请求移除 {0} 个 Bot，实际移除 {1} 个（同盟国 {2}，轴心国 {3}）。",
+                        F("请求移除 {0} 个 Bot，实际移除 {1} 个（队伍 1 {2}，队伍 2 {3}）。",
                             count, result.Removed, result.Team1Removed, result.Team2Removed),
                     UserMessageKind.Information).ConfigureAwait(true);
             }

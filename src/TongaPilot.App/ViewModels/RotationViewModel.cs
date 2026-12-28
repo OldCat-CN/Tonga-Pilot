@@ -85,7 +85,7 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     public RelayCommand CancelEditCommand { get; }
     public AsyncRelayCommand JoinQueueCommand { get; }
     public RelayCommand ClearQueueCommand { get; }
-    public string Subtitle => T("主地图始终保留且可编辑；后续轮换可以留空，开始下一回合会按顺序推进。");
+    public string Subtitle => T("主地图始终保留且可编辑；每个回合进行一局，开始下一回合时由游戏自动换边。后续轮换可以为空，非空队列会按顺序循环轮换。");
     public string RotationTitle => T("轮换设置");
     public string AddQueueTitle => T("添加后续轮换项");
     public string ModeLabel => T("游戏模式");
@@ -96,16 +96,18 @@ public sealed class RotationViewModel : LocalizedViewModelBase
     public string EditPrimaryLabel => T("修改");
     public string SavePrimaryLabel => T("保存修改");
     public string CancelEditLabel => T("取消");
-    public string QueueTitle => T("后续轮换（可选）");
+    public string QueueTitle => T("后续轮换（可选 · 循环）");
     public string QueueSummaryText => _queueItems.Count == 0
-        ? T("队列为空 · 当前地图将循环")
+        ? T("队列为空 · 仅重复当前地图")
         : _queueItems.Count > VisibleQueueSlots
             ? F("已排 {0} 张 · 向下滚动查看全部", _queueItems.Count)
             : F("已排 {0} 张 · 可继续添加", _queueItems.Count);
     public string StatsCycleLabel => T("当前周期");
     public string StatsQueueLabel => T("后续队列");
     public string StatsTailLabel => T("队尾行为");
-    public string StatsTailValue => T("重复当前地图");
+    public string StatsTailValue => _queueItems.Count == 0
+        ? T("重复当前地图")
+        : T("循环回队首");
     public string StatsCycleValue => F("{0} · {1} 回合",
         MapCatalog.ModeDisplayName(Context.MapRotation.Snapshot.Current.Mode),
         Context.MapRotation.Snapshot.Current.NormalizedRounds);
@@ -288,8 +290,8 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         }
         else if (hasActiveRoom)
         {
-            PrimaryRoundText = F("{0} · 第 {1} / {2} 回合 · 换边第 {3} / 2 局",
-                modeText, snapshot.CurrentRound, primary.NormalizedRounds, snapshot.CurrentMatch);
+            PrimaryRoundText = F("{0} · 第 {1} / {2} 回合",
+                modeText, snapshot.CurrentRound, primary.NormalizedRounds);
         }
         else
         {
@@ -311,6 +313,7 @@ public sealed class RotationViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(QueueSummaryText));
         OnPropertyChanged(nameof(StatsCycleValue));
         OnPropertyChanged(nameof(StatsQueueValue));
+        OnPropertyChanged(nameof(StatsTailValue));
         LoadThumbnailsAsync(primary.Level, items);
     }
 

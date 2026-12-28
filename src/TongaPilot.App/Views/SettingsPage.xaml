@@ -13,11 +13,15 @@
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
                     <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.PageSubtitle, Mode=OneWay}"
                                Style="{StaticResource TongaPageSubtitle}" VerticalAlignment="Bottom"
                                Margin="0,0,0,5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    <Button x:Name="HeaderSaveButton" Grid.Column="2" Content="{x:Bind ViewModel.SaveChangesLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.SaveSettingsCommand}" Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,3" MinWidth="116" />
                 </Grid>
                 <controls:HudFrame Style="{StaticResource TongaCard}" Margin="0,22,0,16"
                         Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
@@ -40,7 +44,20 @@
                         </Grid>
                         <TextBlock Text="{x:Bind ViewModel.LauncherUpdateRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
                                    TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasLauncherUpdateRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.CnbMirrorLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.LauncherUpdateMirrorUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetLauncherUpdateMirrorCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.LauncherUpdateMirrorError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasLauncherUpdateMirrorError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.UpdateRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        <TextBlock Text="{x:Bind ViewModel.MirrorHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                         <CheckBox Content="{x:Bind ViewModel.AutoCheckLabel, Mode=OneWay}"
                                   IsChecked="{x:Bind ViewModel.AutoCheckLauncherUpdates, Mode=TwoWay}" />
                     </StackPanel>
@@ -93,7 +110,20 @@
                         </Grid>
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
                                    TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.CnbMirrorLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Text="{x:Bind ViewModel.BotPluginMirrorUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetBotMirrorCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.BotMirrorError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotMirrorError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        <TextBlock Text="{x:Bind ViewModel.MirrorHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
 
                         <Grid ColumnSpacing="12" RowSpacing="8">
                             <Grid.ColumnDefinitions>

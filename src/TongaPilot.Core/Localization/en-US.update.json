@@ -53,6 +53,13 @@
   "更新检查": "Update checks",
   "启动时自动检查更新": "Check for launcher updates on startup",
   "仅支持 GitHub 正式 Release；更新包含可执行文件，请只使用可信仓库。": "GitHub stable Releases only. Updates include executable files; use only a trusted repository.",
+  "CNB 镜像仓库": "CNB mirror repository",
+  "GitHub 不可访问时启用；留空可禁用回退。": "Used when GitHub is unreachable. Leave empty to disable fallback.",
+  "优先访问 GitHub 正式 Release；GitHub 不可访问时再尝试 CNB 镜像。更新包含可执行文件，请只使用可信仓库。": "GitHub stable Releases are tried first; the CNB mirror is used when GitHub is unreachable. Updates include executable files; use only trusted repositories.",
+  "请输入有效的 CNB 镜像仓库地址，或将镜像留空": "Enter a valid CNB mirror repository URL, or leave the mirror empty.",
+  "自定义主仓库需要填写对应的 CNB 镜像，或将镜像留空": "Enter the matching CNB mirror for a custom primary repository, or leave the mirror empty.",
+  "主仓库已使用 CNB，请将镜像留空。": "The primary repository already uses CNB. Leave the mirror empty.",
+  "CNB 镜像": "CNB mirror",
   "请输入有效的 GitHub 仓库地址（owner/repo 或 HTTPS）。": "Enter a valid GitHub repository (owner/repo or HTTPS).",
   "启动器更新操作进行中，请完成后再更换更新仓库。": "A launcher update is in progress. Finish it before changing the update repository."
 }

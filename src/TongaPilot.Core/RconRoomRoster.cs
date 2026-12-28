@@ -19,9 +19,9 @@ public sealed record RconRoomPlayer(
 /// Thread-safe cache of the host roster built from unsolicited TONGA control
 /// messages. The runtime currently reports playerstats (name and player
 /// counters), switchteam (name and team id) and removeplayer (name); it does
-/// not expose a synchronous full-roster query. The clientstate push is only
-/// used to retain the current level/mode for team/faction labels, never to
-/// invent player data or a team assignment.
+/// not expose a synchronous full-roster query. Clientstate retains the current
+/// level/mode and, when the runtime supplies it, the real numeric BFFactionId
+/// for each team. It never invents player data or a team assignment.
 /// </summary>
 public sealed class RconRoomRoster
 {
@@ -31,6 +31,8 @@ public sealed class RconRoomRoster
     private DateTimeOffset? _lastUpdateUtc;
     private string? _currentLevel;
     private string? _currentMode;
+    private int? _team1FactionId;
+    private int? _team2FactionId;
 
     public event EventHandler? Changed;
 
@@ -73,17 +75,43 @@ public sealed class RconRoomRoster
         }
     }
 
+    /// <summary>
+    /// Numeric BFV BFFactionId for TeamId 1 from the latest clientstate push,
+    /// or null when the runtime did not provide a match for the current level.
+    /// </summary>
+    public int? Team1FactionId
+    {
+        get
+        {
+            lock (_gate)
+                return _team1FactionId;
+        }
+    }
+
+    /// <summary>Numeric BFV BFFactionId for TeamId 2 from the latest clientstate push.</summary>
+    public int? Team2FactionId
+    {
+        get
+        {
+            lock (_gate)
+                return _team2FactionId;
+        }
+    }
+
     public void Clear()
     {
         var changed = false;
         lock (_gate)
         {
             changed = _players.Count > 0 || _lastUpdateUtc is not null ||
-                _currentLevel is not null || _currentMode is not null;
+                _currentLevel is not null || _currentMode is not null ||
+                _team1FactionId is not null || _team2FactionId is not null;
             _players.Clear();
             _lastUpdateUtc = null;
             _currentLevel = null;
             _currentMode = null;
+            _team1FactionId = null;
+            _team2FactionId = null;
         }
         if (changed)
             Changed?.Invoke(this, EventArgs.Empty);
@@ -188,6 +216,11 @@ public sealed class RconRoomRoster
                     changed |= !string.Equals(_currentMode, trimmed, StringComparison.OrdinalIgnoreCase);
                     _currentMode = trimmed;
                 }
+                var team1Faction = ReadFaction(payload["m_Team1Faction"]);
+                var team2Faction = ReadFaction(payload["m_Team2Faction"]);
+                changed |= _team1FactionId != team1Faction || _team2FactionId != team2Faction;
+                _team1FactionId = team1Faction;
+                _team2FactionId = team2Faction;
             }
 
             if (applicable)
@@ -232,6 +265,14 @@ public sealed class RconRoomRoster
     {
         var text = ReadText(node);
         return int.TryParse(text, out var team) ? team : null;
+    }
+
+    private static int? ReadFaction(JsonNode? node)
+    {
+        var text = ReadText(node);
+        return int.TryParse(text, out var faction) && faction is > 0 and <= 255
+            ? faction
+            : null;
     }
 
     private static string? ReadText(JsonNode? node)

@@ -39,7 +39,84 @@ internal static partial class Program
               !LauncherUpdateRepository.TryParse("https://github.com/OldCat-CN/Tonga-Pilot/releases", out _) &&
               !LauncherUpdateRepository.TryParse("https://github.com/OldCat-CN/Tonga-Pilot?token=x", out _),
             "non-GitHub, insecure, extra-path and query repositories should be rejected");
+        Check(LauncherUpdateRepository.TryParseMirror(
+                  "https://cnb.cool/OldCat-CN/Tonga-Pilot.git/", out var cnbMirror) &&
+              cnbMirror is { IsCnb: true, IsOfficialCnbMirror: true, Name: "CNB" } &&
+              cnbMirror.ManifestUrlForTag("v1.4.0") ==
+                  "https://cnb.cool/OldCat-CN/Tonga-Pilot/-/releases/download/v1.4.0/update-manifest.json" &&
+              cnbMirror.AssetUrl("v1.4.0", "Tonga-Pilot-1.4.0-win-x64-full.zip") ==
+                  "https://cnb.cool/OldCat-CN/Tonga-Pilot/-/releases/download/v1.4.0/Tonga-Pilot-1.4.0-win-x64-full.zip" &&
+              cnbMirror.ReleasesUrl == "https://cnb.cool/OldCat-CN/Tonga-Pilot/-/releases",
+            "a CNB mirror should normalize and use tag-scoped release URLs");
+        Check(!LauncherUpdateRepository.TryParseMirror("OldCat-CN/Tonga-Pilot", out _) &&
+              !LauncherUpdateRepository.TryParseMirror("https://github.com/OldCat-CN/Tonga-Pilot", out _) &&
+              !LauncherUpdateRepository.TryParseMirror("http://cnb.cool/OldCat-CN/Tonga-Pilot", out _) &&
+              !LauncherUpdateRepository.TryParseMirror("https://cnb.cool/OldCat-CN/Tonga-Pilot/-/releases", out _) &&
+              LauncherUpdateRepository.ResolveMirror(" " ) is null,
+            "CNB mirror parsing should reject other hosts, shorthand, insecure URLs and extra release paths");
         return Task.CompletedTask;
+    }
+
+    private static async Task LauncherUpdateCnbMirrorClient()
+    {
+        var runtimeHash = new string('A', 64);
+        var payload = Encoding.UTF8.GetBytes("verified update package");
+        var assetHash = Convert.ToHexString(SHA256.HashData(payload));
+        var json = BuildLauncherUpdateManifestJson(
+            "1.4.1", "v1.4.1", runtimeHash, assetHash, "mirrored notes")
+            .Replace("update.zip", "Tonga-Pilot-1.4.1-win-x64-framework-dependent.zip", StringComparison.Ordinal);
+        var manifest = LauncherReleaseManifest.Parse(json);
+        var asset = manifest.FindAsset("framework-dependent")!;
+        var repository = LauncherUpdateRepository.ResolveMirror(
+            LauncherUpdateRepository.DefaultCnbMirrorUrl)!;
+        var refs = BuildGitRefAdvertisement(
+            ("1111111111111111111111111111111111111111", "refs/heads/main"),
+            ("2222222222222222222222222222222222222222", "refs/tags/v1.4.2"),
+            ("3333333333333333333333333333333333333333", "refs/tags/v1.4.1"));
+        var requested = new List<string>();
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCnbUpdate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var handler = new StubHandler(request =>
+            {
+                var uri = request.RequestUri!.AbsoluteUri;
+                requested.Add(uri);
+                if (uri == repository.TagsRefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(refs, Encoding.ASCII, "application/x-git-upload-pack-advertisement")
+                    };
+                if (uri == repository.ManifestUrlForTag("v1.4.2"))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                if (uri == repository.ManifestUrlForTag("v1.4.1"))
+                    return JsonResponse(json);
+                if (uri == repository.AssetUrl(manifest.Tag, asset.FileName))
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            });
+            using var http = new HttpClient(handler);
+            var client = new LauncherUpdateClient(http, repository);
+            var check = await client.FetchLatestAsync();
+            Check(check.Manifest.Version == LauncherSemanticVersion.Parse("1.4.1") &&
+                  requested.Count(uri => uri == repository.ManifestUrlForTag("v1.4.2")) == 1 &&
+                  requested.IndexOf(repository.ManifestUrlForTag("v1.4.2")) <
+                      requested.IndexOf(repository.ManifestUrlForTag("v1.4.1")) &&
+                  check.IsNotModified == false,
+                "CNB release discovery should inspect public version tags and skip a tag without release assets");
+
+            var destination = Path.Combine(root, asset.FileName);
+            await client.DownloadAndVerifyAsync(check.Manifest,
+                check.Manifest.FindAsset("framework-dependent")!, destination);
+            Check(File.Exists(destination) &&
+                  File.ReadAllBytes(destination).AsSpan().SequenceEqual(payload) &&
+                  requested.Contains(repository.AssetUrl(check.Manifest.Tag, asset.FileName)),
+                "CNB downloads should use the same tag and verified manifest asset");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
     }
 
     private static Task LauncherUpdateManifestValidation()
@@ -232,6 +309,28 @@ internal static partial class Program
             Check(failed && !File.Exists(Path.Combine(root, "bad.zip")) &&
                   !File.Exists(Path.Combine(root, "bad.zip.part")),
                 "a SHA-256 mismatch should fail and remove the partial file");
+
+            using var hangingHttp = new HttpClient(new HangingHandler())
+            {
+                Timeout = Timeout.InfiniteTimeSpan
+            };
+            var hangingClient = new LauncherUpdateClient(hangingHttp, repository);
+            var timedOut = false;
+            try
+            {
+                await hangingClient.DownloadAndVerifyAsync(
+                    manifest,
+                    asset,
+                    Path.Combine(root, "timed-out.zip"),
+                    responseTimeout: TimeSpan.FromMilliseconds(50));
+            }
+            catch (OperationCanceledException)
+            {
+                timedOut = true;
+            }
+            Check(timedOut && !File.Exists(Path.Combine(root, "timed-out.zip")) &&
+                  !File.Exists(Path.Combine(root, "timed-out.zip.part")),
+                "a stalled download response should time out without leaving partial output");
         }
         finally
         {
@@ -641,12 +740,56 @@ internal static partial class Program
                 "launcher update settings did not round-trip");
             var defaults = new LauncherSettings();
             Check(defaults.LauncherUpdateRepositoryUrl == LauncherUpdateRepository.DefaultUrl &&
+                  defaults.LauncherUpdateMirrorUrl == LauncherUpdateRepository.DefaultCnbMirrorUrl &&
+                  defaults.BotPluginMirrorUrl == BotPluginRepository.DefaultCnbMirrorUrl &&
                   defaults.AutoCheckLauncherUpdates,
-                "launcher update settings should default to the official repository and auto-check");
+                "launcher update settings should default to the official repository, CNB mirrors and auto-check");
 
             File.WriteAllText(path, "{\"launcherUpdateRepositoryUrl\":\"https://cnb.cool/example/Tonga-Pilot\"}");
             Check(LauncherSettings.Load(path).LauncherUpdateRepositoryUrl == LauncherUpdateRepository.DefaultUrl,
                 "an unsupported launcher update repository should fall back to the official repository");
+            Check(LauncherSettings.Load(path).LauncherUpdateMirrorUrl == LauncherUpdateRepository.DefaultCnbMirrorUrl,
+                "a missing mirror in an old official settings file should use the default CNB mirror");
+
+            File.WriteAllText(path,
+                "{\"launcherUpdateRepositoryUrl\":\"https://github.com/example/Tonga-Pilot\"}");
+            Check(LauncherSettings.Load(path).LauncherUpdateMirrorUrl.Length == 0,
+                "a custom primary update repository must not inherit the official CNB mirror");
+
+            File.WriteAllText(path,
+                "{\"launcherUpdateMirrorUrl\":\"\",\"botPluginMirrorUrl\":\"\"}");
+            Check(LauncherSettings.Load(path).LauncherUpdateMirrorUrl.Length == 0 &&
+                  LauncherSettings.Load(path).BotPluginMirrorUrl.Length == 0,
+                "explicitly empty mirror settings should persist and disable fallback");
+
+            var roundTrip = new LauncherSettings
+            {
+                LauncherUpdateRepositoryUrl = "https://github.com/example/Tonga-Pilot",
+                LauncherUpdateMirrorUrl = "https://cnb.cool/example/Tonga-Pilot",
+                BotPluginRepositoryUrl = "https://github.com/example/Tonga-Bots",
+                BotPluginMirrorUrl = "https://cnb.cool/example/Tonga-Bots"
+            };
+            roundTrip.Save(path);
+            var loadedMirrors = LauncherSettings.Load(path);
+            Check(loadedMirrors.LauncherUpdateMirrorUrl == "https://cnb.cool/example/Tonga-Pilot" &&
+                  loadedMirrors.BotPluginMirrorUrl == "https://cnb.cool/example/Tonga-Bots",
+                "custom CNB mirrors should round-trip");
+
+            File.WriteAllText(path,
+                "{\"launcherUpdateRepositoryUrl\":\"https://github.com/example/Tonga-Pilot\"," +
+                "\"launcherUpdateMirrorUrl\":\"" + LauncherUpdateRepository.DefaultCnbMirrorUrl + "\"," +
+                "\"botPluginRepositoryUrl\":\"https://github.com/example/Tonga-Bots\"," +
+                "\"botPluginMirrorUrl\":\"" + BotPluginRepository.DefaultCnbMirrorUrl + "\"}");
+            var mismatched = LauncherSettings.Load(path);
+            Check(mismatched.LauncherUpdateMirrorUrl.Length == 0 &&
+                  mismatched.BotPluginMirrorUrl.Length == 0,
+                "custom primary repositories must not load with the official project's CNB mirror");
+
+            File.WriteAllText(path,
+                "{\"botPluginRepositoryUrl\":\"https://cnb.cool/example/Tonga-Bots\"," +
+                "\"botPluginMirrorUrl\":\"https://cnb.cool/example/Tonga-Bots-mirror\"}");
+            Check(LauncherSettings.Load(path).BotPluginMirrorUrl.Length == 0,
+                "a CNB bot primary should not keep a redundant fallback mirror");
         }
         finally
         {
@@ -681,6 +824,21 @@ internal static partial class Program
                $"\"runtimeSha256\":\"{runtimeHash}\",{notesProperty}{notesI18nProperty}" +
                "\"assets\":[{\"flavor\":\"framework-dependent\",\"file\":\"update.zip\"," +
                $"\"size\":{Encoding.UTF8.GetByteCount("verified update package")},\"sha256\":\"{assetHash}\"}}]}}";
+    }
+
+    private static string BuildGitRefAdvertisement(params (string Commit, string Ref)[] refs)
+    {
+        var builder = new StringBuilder();
+        builder.Append("001e# service=git-upload-pack\n0000");
+        foreach (var (commit, reference) in refs)
+        {
+            var line = commit + " " + reference + "\n";
+            builder.Append((Encoding.ASCII.GetByteCount(line) + 4).ToString("x4"));
+            builder.Append(line);
+        }
+
+        builder.Append("0000");
+        return builder.ToString();
     }
 
     private static void WriteLitePayload(string destination, string label)

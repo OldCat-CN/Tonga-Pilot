@@ -183,23 +183,31 @@ public static class ServerRowPresentation
 
 public static class MapFactions
 {
-    public static string FactionName(string? levelPath, int teamId)
+    /// <summary>
+    /// Turns a numeric BFFactionId reported by the runtime into a country label.
+    /// Team 1 and Team 2 are not fixed to one side of the war, so the level name
+    /// must never be used to guess this mapping. Unknown or missing ids fall back
+    /// to the neutral team number.
+    /// </summary>
+    public static string FactionName(int? factionId, int teamId)
     {
-        var definition = BattlefieldMapCatalog.FindForDisplay(levelPath);
-        var (first, second) = definition?.Teams switch
+        var faction = factionId switch
         {
-            BattlefieldTeams.UnitedStatesJapan => ("美军", "日军"),
-            BattlefieldTeams.UnitedStatesGermany => ("美军", "德军"),
-            BattlefieldTeams.UnitedKingdomGermany => ("英军", "德军"),
-            _ => ("同盟国", "轴心国")
+            1 => "日军",
+            2 => "英军",
+            3 => "德军",
+            4 or 5 => "美军",
+            _ => null
         };
-        return teamId switch
-        {
-            1 => LauncherLocalization.T(first),
-            2 => LauncherLocalization.T(second),
-            _ => LauncherLocalization.T("未知")
-        };
+        return faction is null ? TeamName(teamId) : LauncherLocalization.T(faction);
     }
+
+    public static string TeamName(int teamId) => teamId switch
+    {
+        1 => LauncherLocalization.T("队伍 1"),
+        2 => LauncherLocalization.T("队伍 2"),
+        _ => LauncherLocalization.T("未知")
+    };
 }
 
 public sealed record MapChoice(string? Value, string Display)

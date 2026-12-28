@@ -243,7 +243,6 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 return;
             _fallbackHost = host;
             var directoryHost = default(LanDirectoryHost);
-            var roomId = default(string);
             var created = false;
             var broadcastRules = Context.ServerSettingsProfile.Clone();
             HostStartResult result;
@@ -252,14 +251,12 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 result = await Rules.StartHostAsync(host, () =>
                 {
                     StopLanHostBroadcast(null);
-                    roomId = LanWire.NewRoomId();
                     broadcastRules = Context.ServerSettingsProfile.Clone();
-                    directoryHost = new LanDirectoryHost(adapter, host.ServerName,
-                        presenceProvider: () => BuildPresence(host, broadcastRules));
+                    directoryHost = LanHostFlow.CreateDirectoryHost(Context.Paths, adapter, host.ServerName,
+                        () => BuildPresence(host, broadcastRules));
                     _directoryHost = directoryHost;
-                    _activeRoomId = roomId;
+                    _activeRoomId = directoryHost.Room.Id;
                     _activeAdapter = adapter;
-                    LanRuntimeMode.ArmHost(Context.Paths, roomId, LanWire.GamePort, host.ServerName);
                     directoryHost.Start();
                     created = true;
                     Context.RoomRoster.Clear();

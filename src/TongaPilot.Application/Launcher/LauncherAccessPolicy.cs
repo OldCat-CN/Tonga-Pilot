@@ -20,6 +20,12 @@ public static class LauncherAccessPolicy
     public static bool CanManageBotBehavior(bool rconAuthenticated, bool hosting) =>
         rconAuthenticated && hosting;
 
+    public static bool CanControlSelectedPlayer(bool hasSelectedPlayer, bool rconAuthenticated, bool hosting) =>
+        hasSelectedPlayer && rconAuthenticated && hosting;
+
+    public static bool CanRequestPlayerControl(bool busy, bool hasSelectedPlayer, bool rconAuthenticated, bool hosting) =>
+        !busy && CanControlSelectedPlayer(hasSelectedPlayer, rconAuthenticated, hosting);
+
     public static bool CanEnterPage(
         string pageId,
         bool featureUnlocked,

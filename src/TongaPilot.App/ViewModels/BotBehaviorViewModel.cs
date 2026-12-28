@@ -290,8 +290,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public string DraftPaneTag => T("草稿");
     public string DraftPaneNote => CurrentScope switch
     {
-        "team1" => T("拖动滑块只修改草稿；保存后仅应用到同盟国"),
-        "team2" => T("拖动滑块只修改草稿；保存后仅应用到轴心国"),
+        "team1" => T("拖动滑块只修改草稿；保存后仅应用到队伍 1"),
+        "team2" => T("拖动滑块只修改草稿；保存后仅应用到队伍 2"),
         "all" when VisibleParameters.Any(item => item.IsMixed) =>
             T("拖动滑块只修改草稿；保存后会把双方统一到目标值"),
         _ => T("拖动滑块只修改草稿，保存后才会生效")

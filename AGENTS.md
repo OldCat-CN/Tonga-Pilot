@@ -22,7 +22,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Startup/` | 原生 Win32 lite 引导器：启动前检查可用 .NET、显示系统任务对话框，启动 `runtime\app\TongaPilotLauncher.exe` 并透传参数；普通启动交接后退出，`--ui-smoke-test` 与 `--apply-update` 等待子进程并回传退出码；仅由 lite 发布构建 |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（68 项 Core + 15 项应用层回归，共 83 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（73 项 Core + 15 项应用层回归，共 88 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |

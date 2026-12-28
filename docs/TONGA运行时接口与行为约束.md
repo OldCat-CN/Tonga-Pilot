@@ -59,7 +59,7 @@
 | 征服 | `Conquest0` 21 |
 | 火线风暴 | `DakarSolo0`、`DakarDuo0`、`DakarSquad0` 各 1，均为半岛 `DK_Norway` |
 
-- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。随附运行时对只发送 `playerstats` 的两条路径补发同一玩家当前的 `switchteam`，因此自动和手动进入下一回合后的统计更新也会刷新队伍，而不再只依赖原生换边回调触发消息。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 作为当前地图/模式，用于映射队伍标记（`TeamId=1` 为同盟国，`TeamId=2` 为轴心国；具体阵营由关卡资源决定，普通路径与美军变体分别映射）。未收到或无法识别时只显示中性的“同盟国/轴心国”，不得跨运行时版本把这些字段当作固定契约。
+- 在线和局域网房间控制页的共用玩家面板解析以下推送字段：`playerstats` 的 `m_Name`、`m_Rank`、`m_Kills`、`m_Deaths`、`m_Score`、`m_Latency`；`switchteam` 的 `m_Name`、`m_TeamId`；`removeplayer` 的 `m_Name`。观察不到同步查询完整玩家名单的命令，因此名单只依赖推送；`playerstats` 不携带队伍，队伍只在收到 `switchteam` 后更新。随附运行时对只发送 `playerstats` 的两条路径补发同一玩家当前的 `switchteam`，因此自动和手动进入下一回合后的统计更新也会刷新队伍，而不再只依赖原生换边回调触发消息。面板还读取 `clientstate` 的 `m_Level`、`m_Mode` 和可选的 `m_Team1Faction`、`m_Team2Faction`。随附运行时在关卡加载后从 `LevelData.LevelDescription` 的 `VeniceGameplayLevelDescriptionComponent` 读取真实 `DefaultTeam1Faction` / `DefaultTeam2Faction`，仅当缓存关卡路径与当前 `m_Level` 一致时才附带这两个整数字段。启动器按数值映射阵营（1 日军、2 英军、3 德军、4/5 美军），不按地图名推断；缺失、非法或未知值只显示中性的“队伍 1/队伍 2”，不得跨运行时版本把这些字段当作固定契约。
 - 房间参数卡的地图预览以已提交的房间目标为主来源，只有归一化后与目标关卡一致的 `clientstate` 才确认“当前地图”；进图或开始下一回合后的大厅/加载阶段值（如 `FrontEnd`）不得覆盖目标缩略图、地图名和模式。
 - 协议字段、命令集合和 greeting 形态可能随 TONGA 版本变化；不要把固定地址、固定端口或固定消息形态当成跨版本契约。
 - 在线加入命令没有与 `client` 一一对应的成功回复。启动器显示“已发送加入请求”或“已发送观战请求”，保持本地会话用于退出和控制台导航，不据此宣称游戏已经连接。
@@ -75,7 +75,7 @@
 
 ## 4. 公共目录与外部服务
 
-- 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。启动器通过 `TongaApiClient.GetServerPageAsync` 按页读取并校验分页元数据：`DefaultPageSize=50`，先显示第 1 页（50 项、按房间号去重），再在后台顺序加载后续页直到 `hasNext=false`，每页到达都合并到本地已加载集合并更新筛选项/分页；本地不设页数上限，只有服务端分页结束或请求失败才停止。当前详情响应的顶层 `settings`/`playerList` 可能也在 `details` 中重复出现；`playerList` 条目只有 `name` 和 `team`，已知 1/2 分列，其他队伍单独显示。详情顶层 `rotation` 与 `modList` 可能是对象数组、旧字符串或缺失，`ServerInfo` 以 `JsonElement` 原样接收而不参与业务消费，避免详情反序列化因数组形状失败；列表接口不带二者。`settings` 使用公共字段名，子弹伤害、兵力、重生和载具重生为倍率，回合时限直接使用百分比；准备阶段键为 `misc/disable pre-round`（旧 `preround` 不作为当前字段）。详情页可见时每 30 秒刷新并保留最近成功数据。`RoomRulePresentation` 以启动器 49 项 BFV 定义、分组和单位发起读取：`PublicRoomSettingsCatalog` 只把 31 条已确认旧版别名映射到对应 BFV 键（含套件交叉命名和 `weapons/class gadgets`→`Gadgets_EnableGadgets`、`weapons/explosives`→`Gadgets_EnableExplosives` 的分组迁移），不得仅按 Tonga 分组同名猜值；未映射或无值的项显示 `——`，不用本地 profile 推断。加入后公共目录不会因此补充击杀、阵亡或延迟字段。
+- 公共目录基址为 `https://api.marne.io/`，服务器列表接口为 `/v2/games/bfv/servers`，支持分页；房间详情按房间号查询。启动器通过 `TongaApiClient.GetServerPageAsync` 按页读取并校验分页元数据：`DefaultPageSize=50`，先显示第 1 页（50 项、按房间号去重），再在后台顺序加载后续页直到 `hasNext=false`，每页到达都合并到本地已加载集合并更新筛选项/分页；本地不设页数上限，只有服务端分页结束或请求失败才停止。当前详情响应的顶层 `settings`/`playerList` 可能也在 `details` 中重复出现；`playerList` 条目只有 `name` 和 `team`，已知 1/2 分列，其他队伍单独显示；顶层与 `details` 的 `playerList` 可能是空字符串（无名单）或数组，非数组形状按无名单处理，空字符串不会导致详情解析失败。详情顶层 `rotation` 与 `modList` 可能是对象数组、旧字符串或缺失，`ServerInfo` 以 `JsonElement` 原样接收而不参与业务消费，避免详情反序列化因数组形状失败；列表接口不带二者。`settings` 使用公共字段名，子弹伤害、兵力、重生和载具重生为倍率，回合时限直接使用百分比；准备阶段键为 `misc/disable pre-round`（旧 `preround` 不作为当前字段）。详情页可见时每 30 秒刷新并保留最近成功数据；点击参战或观战时先按房间号重新读取最新详情并按最新 `password` 状态询问，读取失败或房间已下线时停止加入。切换房间时取消上一房间的在途详情请求，响应还必须匹配当前请求版本和房间号，避免旧房间详情覆盖新房间。`RoomRulePresentation` 以启动器 49 项 BFV 定义、分组和单位发起读取：`PublicRoomSettingsCatalog` 只把 31 条已确认旧版别名映射到对应 BFV 键（含套件交叉命名和 `weapons/class gadgets`→`Gadgets_EnableGadgets`、`weapons/explosives`→`Gadgets_EnableExplosives` 的分组迁移），不得仅按 Tonga 分组同名猜值；未映射或无值的项显示 `——`，不用本地 profile 推断。加入后公共目录不会因此补充击杀、阵亡或延迟字段。
 - 运行时或官方工具还可能使用 `rendezvous.marne.io`、服务器身份文件和请求签名等机制；启动器自身只实现公共目录读取和本地控制，不实现私有会合、私有中继或请求签名。0.10.0 LAN 模式由随附运行时补丁使用本地会话密钥绕过 Rendezvous，不是启动器实现了 Rendezvous 协议。
 - `tonga://<房间号>/<0 或 1>` 由启动器解析为房间链接；启动器不注册系统协议处理程序，也不读写 `HKCU\Software\Classes\tonga`。
 - Longa/LongaLocal/Friends 等外部工具只作为兼容性背景：它们仍依赖 TONGA 官方会合或服务，不代表离线运行方式；启动器不复用其私有 TUN/路由代码。
@@ -110,7 +110,7 @@
 
 ## Bot 插件控制
 
-0.20.7 的房间面板通过本机文件桥接发送 `add <数量> <队伍>` 或 `remove <数量> <队伍>`。队伍编号 0、1、2 依次对应均衡分配、同盟国、轴心国。移除回复为 `removed=总数|同盟国数量|轴心国数量`，启动器校验合计值与指定阵营。旧版单参数 `remove <ID>` 仅供兼容。
+0.20.7 的房间面板通过本机文件桥接发送 `add <数量> <队伍>` 或 `remove <数量> <队伍>`。队伍编号 0、1、2 依次对应均衡分配、队伍 1、队伍 2。移除回复为 `removed=总数|队伍 1 数量|队伍 2 数量`，启动器校验合计值与指定队伍。旧版单参数 `remove <ID>` 仅供兼容。
 
 0.20.8 在按数量移除前检查目标插件的 LauncherBridge 和 BotManager 是否调用及实现 RemoveCount。检测到旧版时不发送请求，也不会将移除数量作为 ID 重试。该检查针对磁盘上的源码，已加载的插件仍需退出 BFV 并重新开局才能更新。
 

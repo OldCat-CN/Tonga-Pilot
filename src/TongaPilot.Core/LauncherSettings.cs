@@ -24,6 +24,7 @@ public sealed class LauncherSettings
     public string BfvPath { get; set; } = string.Empty;
     public string BotServerInstancePath { get; set; } = string.Empty;
     public string BotPluginRepositoryUrl { get; set; } = BotPluginRepository.DefaultUrl;
+    public string BotPluginMirrorUrl { get; set; } = BotPluginRepository.DefaultCnbMirrorUrl;
     /// <summary>
     /// Records that the 1.4.x default bot repository has been checked by this
     /// version. Kept in settings.json so a later explicit choice of the old
@@ -31,6 +32,7 @@ public sealed class LauncherSettings
     /// </summary>
     public bool BotPluginRepositoryMigrated { get; set; }
     public string LauncherUpdateRepositoryUrl { get; set; } = LauncherUpdateRepository.DefaultUrl;
+    public string LauncherUpdateMirrorUrl { get; set; } = LauncherUpdateRepository.DefaultCnbMirrorUrl;
     public bool AutoCheckLauncherUpdates { get; set; } = true;
     public string TongaDllPath { get; set; } = string.Empty;
     public bool TongaDllPathExplicit { get; set; }
@@ -61,8 +63,15 @@ public sealed class LauncherSettings
         {
             if (!File.Exists(path))
                 return new LauncherSettings { BotPluginRepositoryMigrated = true };
-            var json = JsonSerializer.Deserialize<LauncherSettings>(File.ReadAllText(path, Encoding.UTF8), JsonHelpers.PrettyOptions);
-            var settings = json ?? new LauncherSettings();
+            var text = File.ReadAllText(path, Encoding.UTF8);
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
+            var hasBotMirror = root.ValueKind == JsonValueKind.Object &&
+                               root.TryGetProperty("botPluginMirrorUrl", out _);
+            var hasLauncherMirror = root.ValueKind == JsonValueKind.Object &&
+                                    root.TryGetProperty("launcherUpdateMirrorUrl", out _);
+            var settings = JsonSerializer.Deserialize<LauncherSettings>(text, JsonHelpers.PrettyOptions) ??
+                           new LauncherSettings();
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
                 settings.RconAuthTimeoutSeconds = RconClient.DefaultAuthenticationTimeoutSeconds;
             settings.RoomListPageSize = NormalizeRoomListPageSize(settings.RoomListPageSize);
@@ -83,8 +92,29 @@ public sealed class LauncherSettings
             }
             settings.BotPluginRepositoryUrl = botPluginRepository.Url;
             settings.BotPluginRepositoryMigrated = true;
+            settings.BotPluginMirrorUrl = hasBotMirror
+                ? BotPluginRepository.ResolveMirror(settings.BotPluginMirrorUrl)?.Url ?? string.Empty
+                : botPluginRepository.IsOfficial
+                    ? BotPluginRepository.DefaultCnbMirrorUrl
+                    : string.Empty;
             settings.LauncherUpdateRepositoryUrl =
                 LauncherUpdateRepository.Resolve(settings.LauncherUpdateRepositoryUrl).Url;
+            settings.LauncherUpdateMirrorUrl = hasLauncherMirror
+                ? LauncherUpdateRepository.ResolveMirror(settings.LauncherUpdateMirrorUrl)?.Url ?? string.Empty
+                : settings.LauncherUpdateRepositoryUrl == LauncherUpdateRepository.DefaultUrl
+                    ? LauncherUpdateRepository.DefaultCnbMirrorUrl
+                    : string.Empty;
+            if (botPluginRepository.IsCnb)
+                settings.BotPluginMirrorUrl = string.Empty;
+            if (!botPluginRepository.IsOfficial &&
+                string.Equals(settings.BotPluginMirrorUrl, BotPluginRepository.DefaultCnbMirrorUrl,
+                    StringComparison.OrdinalIgnoreCase))
+                settings.BotPluginMirrorUrl = string.Empty;
+            if (!string.Equals(settings.LauncherUpdateRepositoryUrl, LauncherUpdateRepository.DefaultUrl,
+                    StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(settings.LauncherUpdateMirrorUrl, LauncherUpdateRepository.DefaultCnbMirrorUrl,
+                    StringComparison.OrdinalIgnoreCase))
+                settings.LauncherUpdateMirrorUrl = string.Empty;
             return settings;
         }
         catch

@@ -10,14 +10,18 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
 {
     public const string DefaultUrl = "https://github.com/mkswel/Tonga-Bots";
     public const string LegacyDefaultUrl = "https://github.com/MarneBF/Tonga-Bots";
-    public const string OfficialCnbMirrorUrl = "https://cnb.cool/dm_tomhe/Tonga-Bots";
+    public const string DefaultCnbMirrorUrl = "https://cnb.cool/OldCat-CN/Tonga-Bots";
     public const string Branch = "main";
 
     public static BotPluginRepository Default { get; } = Resolve(DefaultUrl);
-    public static BotPluginRepository OfficialCnbMirror { get; } = Resolve(OfficialCnbMirrorUrl);
+    public static BotPluginRepository DefaultCnbMirror { get; } = ResolveMirror(DefaultCnbMirrorUrl)!;
 
     public bool IsOfficial => string.Equals(Url, DefaultUrl, StringComparison.OrdinalIgnoreCase);
-    public string Name => Host == "github.com" ? "GitHub" : "CNB";
+    public bool IsOfficialCnbMirror =>
+        string.Equals(Url, DefaultCnbMirrorUrl, StringComparison.OrdinalIgnoreCase);
+    public bool IsGitHub => Host == "github.com";
+    public bool IsCnb => Host == "cnb.cool";
+    public string Name => IsGitHub ? "GitHub" : "CNB";
 
     public string RefsUrl => Url + ".git/info/refs?service=git-upload-pack";
 
@@ -30,6 +34,14 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
             : Url + "/-/git/archive/" + commit + ".zip";
 
     public static bool TryParse(string? value, out BotPluginRepository? repository)
+        => TryParseCore(value, allowShorthand: true, cnbOnly: false, out repository);
+
+    /// <summary>Parses an optional CNB mirror; empty input disables fallback.</summary>
+    public static bool TryParseMirror(string? value, out BotPluginRepository? repository)
+        => TryParseCore(value, allowShorthand: false, cnbOnly: true, out repository);
+
+    private static bool TryParseCore(string? value, bool allowShorthand, bool cnbOnly,
+        out BotPluginRepository? repository)
     {
         repository = null;
         var text = value?.Trim();
@@ -38,7 +50,8 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
 
         if (!text.Contains("://", StringComparison.Ordinal))
         {
-            if (!Regex.IsMatch(text, @"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant))
+            if (!allowShorthand ||
+                !Regex.IsMatch(text, @"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", RegexOptions.CultureInvariant))
                 return false;
             text = "https://github.com/" + text;
         }
@@ -52,7 +65,7 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
             return false;
 
         var host = uri.Host.ToLowerInvariant();
-        if (host is not ("github.com" or "cnb.cool"))
+        if (host is not ("github.com" or "cnb.cool") || cnbOnly && host != "cnb.cool")
             return false;
 
         var segments = uri.AbsolutePath.Trim('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
@@ -64,7 +77,7 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
             return false;
         if (host == "github.com" && segments.Length != 2)
             return false;
-        if (host == "cnb.cool" && segments.Length < 2)
+        if (host == "cnb.cool" && (segments.Length < 2 || segments.Any(segment => segment == "-")))
             return false;
 
         var path = string.Join('/', segments);
@@ -74,4 +87,7 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
 
     public static BotPluginRepository Resolve(string? value) =>
         TryParse(value, out var repository) ? repository! : Default;
+
+    public static BotPluginRepository? ResolveMirror(string? value) =>
+        TryParseMirror(value, out var repository) ? repository : null;
 }

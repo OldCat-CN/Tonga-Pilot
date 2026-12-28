@@ -10,10 +10,11 @@ public sealed record BotPluginUpdateResult(
     string Snapshot,
     string Source,
     string PluginDirectory,
-    string WorkingDirectory);
+    string WorkingDirectory,
+    bool UsedMirror = false);
 
 public sealed record BotPluginUpdateCheck(string Commit, string Source,
-    string? Repository = null)
+    string? Repository = null, bool UsedMirror = false)
 {
     public bool HasUpdateFor(string? installedCommit) =>
         !string.IsNullOrWhiteSpace(installedCommit) &&
@@ -50,29 +51,28 @@ public sealed class BotPluginUpdater
     public BotPluginUpdater(
         HttpClient? client = null,
         string? productVersion = null,
-        string? repositoryUrl = null)
+        string? repositoryUrl = null,
+        string? mirrorUrl = null)
     {
         _client = client ?? SharedClient;
         _productVersion = productVersion;
         _repository = BotPluginRepository.Resolve(repositoryUrl);
-        _downloadSources = BuildSources(_repository);
+        _downloadSources = BuildSources(_repository, BotPluginRepository.ResolveMirror(mirrorUrl));
     }
 
-    private sealed record Source(string Name, BotPluginRepository Repository)
+    private sealed record Source(string Name, BotPluginRepository Repository, bool IsMirror)
     {
         public string RefsUrl => Repository.RefsUrl;
         public string ArchiveUrl(string commit) => Repository.ArchiveUrl(commit);
     }
 
-    private static Source[] BuildSources(BotPluginRepository repository)
+    private static Source[] BuildSources(BotPluginRepository repository, BotPluginRepository? mirror)
     {
-        var primary = new Source(repository.Name, repository);
-        if (!repository.IsOfficial)
-            return [primary];
-        return [
-            primary,
-            new Source(BotPluginRepository.OfficialCnbMirror.Name, BotPluginRepository.OfficialCnbMirror)
-        ];
+        var sources = new List<Source> { new(repository.Name, repository, IsMirror: false) };
+        if (repository.IsGitHub && mirror is not null &&
+            !string.Equals(repository.Url, mirror.Url, StringComparison.OrdinalIgnoreCase))
+            sources.Add(new Source(mirror.Name, mirror, IsMirror: true));
+        return sources.ToArray();
     }
 
     /// <summary>
@@ -89,7 +89,7 @@ public sealed class BotPluginUpdater
             try
             {
                 var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                return new(commit, source.Name, _repository.Url);
+                return new(commit, source.Name, _repository.Url, source.IsMirror);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -130,7 +130,7 @@ public sealed class BotPluginUpdater
             var files = ReadPluginFiles(incoming);
             var snapshot = ComputeSnapshot(files);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(latest.Commit, snapshot, downloaded.Source, incoming, working);
+            return new(latest.Commit, snapshot, downloaded.Source, incoming, working, downloaded.IsMirror);
         }
         catch
         {
@@ -150,7 +150,7 @@ public sealed class BotPluginUpdater
             string.Equals(source.Name, check.Source, StringComparison.OrdinalIgnoreCase));
     }
 
-    private async Task<(string Source, long Bytes)> DownloadAndExtractLatestAsync(
+    private async Task<(string Source, bool IsMirror, long Bytes)> DownloadAndExtractLatestAsync(
         string destination,
         string commit,
         string? preferredSource,
@@ -176,7 +176,7 @@ public sealed class BotPluginUpdater
                 progress?.Report(new(BotPluginUpdateStage.Verifying, source.Name,
                     archive.LongLength, archive.LongLength));
                 await ExtractPluginAsync(archive, destination, token).ConfigureAwait(false);
-                return (source.Name, archive.LongLength);
+                return (source.Name, source.IsMirror, archive.LongLength);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {

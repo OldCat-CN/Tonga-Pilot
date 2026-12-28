@@ -58,11 +58,24 @@
                                         <TextBlock Text="{x:Bind ViewModel.PrimaryLaunchLabel, Mode=OneWay}" FontFamily="Bahnschrift"
                                                    FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
                                     </controls:LaunchSegmentButton>
-                                    <Grid Grid.Column="1" Background="{StaticResource TongaPrimaryBrush}" IsHitTestVisible="False">
-                                        <Border Height="1" VerticalAlignment="Top" Background="{StaticResource TongaAccentBorderBrush}" />
-                                        <Border Width="1" Margin="0,7" HorizontalAlignment="Center"
-                                                Background="{StaticResource TongaAccentBorderBrush}" Opacity="0.6" />
-                                        <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource TongaAccentBorderBrush}" />
+                                    <Grid Grid.Column="1" IsHitTestVisible="False">
+                                        <Grid x:Name="LaunchDividerNormalFace"
+                                              Opacity="{x:Bind LaunchMainButton.IsEnabled, Mode=OneWay, Converter={StaticResource LaunchEnabledOpacity}}">
+                                            <Grid x:Name="LaunchDividerNormalFill" Background="{StaticResource TongaPrimaryBrush}" />
+                                            <Border x:Name="LaunchDividerNormalEdge" Height="1" VerticalAlignment="Top"
+                                                    Background="{StaticResource TongaAccentBorderBrush}" />
+                                            <Border Width="1" Margin="0,7" HorizontalAlignment="Center"
+                                                    Background="{StaticResource TongaAccentBorderBrush}" Opacity="0.6" />
+                                            <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource TongaAccentBorderBrush}" />
+                                        </Grid>
+                                        <Grid x:Name="LaunchDividerDisabledFace"
+                                              Opacity="{x:Bind LaunchMainButton.IsEnabled, Mode=OneWay, Converter={StaticResource LaunchDisabledOpacity}}">
+                                            <Grid x:Name="LaunchDividerDisabledFill" Background="#08161F" />
+                                            <Border x:Name="LaunchDividerDisabledEdge" Height="1" VerticalAlignment="Top"
+                                                    Background="#1D3A48" />
+                                            <Border Width="1" Margin="0,7" HorizontalAlignment="Center" Background="#1D3A48" />
+                                            <Border Height="1" VerticalAlignment="Bottom" Background="#1D3A48" />
+                                        </Grid>
                                     </Grid>
                                     <controls:LaunchSegmentButton x:Name="LaunchMenuButton" Grid.Column="2" Click="OnLaunchMenuClick"
                                             Style="{StaticResource TongaLaunchMenuButton}" MinWidth="0" MinHeight="0" Padding="0"

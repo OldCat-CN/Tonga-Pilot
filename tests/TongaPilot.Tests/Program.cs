@@ -12,6 +12,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
+using TongaPilot.Application.Services;
 using TongaPilot.Core;
 
 namespace TongaPilot.Tests;
@@ -45,12 +46,14 @@ internal static partial class Program
         await RunAsync("LAN loopback directory handshake", LanLoopbackDirectory);
         await RunAsync("LAN runtime session file", LanRuntimeSessionFile);
         await RunAsync("RCON room roster push parsing", RconRoomRosterParsing);
+        await RunAsync("runtime faction labels", RuntimeFactionLabels);
         await RunAsync("log remote-control port", LogRemoteControlPort);
         await RunAsync("Steam metadata parsing", SteamMetadata);
         await RunAsync("API paging and de-duplication", ApiPaging);
         await RunAsync("API second-page partial result", ApiPartial);
         await RunAsync("API detail endpoint", ApiDetail);
         await RunAsync("public room detail projection", PublicRoomDetailProjection);
+        await RunAsync("public room detail empty player-list compatibility", PublicRoomDetailPlayerListCompatibility);
         await RunAsync("public room detail identity and shape", ApiDetailIdentity);
         await RunAsync("API first-page failure", ApiFailure);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
@@ -89,6 +92,7 @@ internal static partial class Program
         await RunAsync("Bot room control bridge", BotControlBridgeTests);
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
+        await RunAsync("bot plugin CNB mirror fallback", BotPluginMirrorFallbackTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
@@ -96,12 +100,14 @@ internal static partial class Program
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
         await RunAsync("release notes markdown subset", ReleaseNotesMarkdownSubset);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
+        await RunAsync("launcher update CNB mirror client", LauncherUpdateCnbMirrorClient);
         await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
         await RunAsync("launcher update applier apply and rollback", LauncherUpdateApplierApplyAndRollback);
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
         await RunAsync("application navigation cancel preserves history", ApplicationNavigationCancel);
         await RunAsync("application access gate rejects unauthenticated and host-only actions", ApplicationAccessGate);
+        await RunAsync("application player actions allow in-flight validation after their busy gate is set", ApplicationPlayerActionGate);
         await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
         await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
         await RunAsync("application language theme and profile compatibility", ApplicationPreferenceCompatibility);
@@ -113,6 +119,9 @@ internal static partial class Program
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
+        await RunAsync("application launcher update uses CNB mirror", ApplicationLauncherUpdateUsesCnbMirror);
+        await RunAsync("application online join refreshes the latest room password", ApplicationOnlineJoinRefreshUsesLatestPassword);
+        await RunAsync("application online room detail gate rejects stale rooms", ApplicationOnlineRoomDetailRequestGate);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -814,6 +823,12 @@ internal static partial class Program
                   LauncherLocalization.T("正在检测插件…") == "Inspecting plugin…" &&
                   LauncherLocalization.T("插件需要修复") == "Plugin needs repair",
                 "one-click Bot update text was not translated");
+            Check(LauncherLocalization.T("CNB 镜像仓库") == "CNB mirror repository" &&
+                  LauncherLocalization.T("保存修改") == "Save Changes" &&
+                  LauncherLocalization.T("CNB 镜像") == "CNB mirror" &&
+                  LauncherLocalization.T("已是最新（CNB 镜像）") == "Up to date (CNB mirror)" &&
+                  LauncherLocalization.T("发现更新（CNB 镜像）") == "Update available (CNB mirror)",
+                "CNB mirror and settings-save labels were not translated");
             Check(LauncherLocalization.T("清理后台进程") == "Clean Up Background Processes" &&
                   LauncherLocalization.T("清理后台进程？") == "Clean Up Background Processes?" &&
                   LauncherLocalization.T("不会结束 Steam，也不会结束 EAAC 服务。") ==
@@ -874,6 +889,13 @@ internal static partial class Program
                   LauncherLocalization.F("{0}  ·  {1} 回合", "Conquest", 2) == "Conquest  ·  2 round(s)" &&
                   LauncherLocalization.T("轮转队列") == "Rotation Queue",
                 "map rotation preview text was not translated");
+            Check(LauncherLocalization.F("{0} · 第 {1} / {2} 回合", "Conquest", 2, 3) ==
+                  "Conquest · Round 2 / 3" &&
+                  LauncherLocalization.T("后续轮换（可选 · 循环）") ==
+                  "Follow-up Rotation (Optional · Loops)" &&
+                  LauncherLocalization.T("主地图始终保留且可编辑；每个回合进行一局，开始下一回合时由游戏自动换边。后续轮换可以为空，非空队列会按顺序循环轮换。") ==
+                  "The primary map stays present and editable; each round plays one match, and the game swaps sides automatically on Start Next Round. The follow-up rotation may be empty, and a non-empty queue cycles in order.",
+                "map rotation one-round and looping text was not translated");
             Check(LauncherLocalization.T("游戏加载中") == "Game Loading" &&
                   LauncherLocalization.T("开局预览") == "Starting Map Preview" &&
                   LauncherLocalization.T(
@@ -883,7 +905,11 @@ internal static partial class Program
             Check(LauncherLocalization.T("下一个空位") == "Next empty slot" &&
                   LauncherLocalization.F("已排 {0} 张 · 可继续添加", 2) == "Queued: 2 · Add more" &&
                   LauncherLocalization.F("{0} 张地图", 2) == "2 map(s)" &&
-                  LauncherLocalization.T("重复当前地图") == "Repeat Current Map",
+                  LauncherLocalization.T("重复当前地图") == "Repeat Current Map" &&
+                  LauncherLocalization.T("循环回队首") == "Loop to Queue Start" &&
+                  LauncherLocalization.F("待轮换 {0} 张 · 循环", 2) == "2 map(s) pending · Loops" &&
+                  LauncherLocalization.T("后续轮换为空，将重复当前地图。") ==
+                  "The follow-up rotation is empty; the current map repeats.",
                 "rotation summary and empty-slot text was not translated");
             Check(LauncherLocalization.F("首次发现 {0:HH:mm:ss}", new DateTime(2026, 12, 26, 9, 8, 7)) ==
                   "First seen 09:08:07" &&
@@ -1131,6 +1157,14 @@ internal static partial class Program
             port = ((IPEndPoint)probe.LocalEndPoint!).Port;
         }
 
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotLanHostFlow-" + Guid.NewGuid().ToString("N"));
+        var paths = new AppPaths(
+            Path.Combine(root, "roaming"),
+            Path.Combine(root, "local"),
+            Path.Combine(root, "launcher"),
+            Path.Combine(root, "launcher"));
+        Directory.CreateDirectory(paths.RoamingDirectory);
+
         var presence = new LanRoomPresence(
             "Levels/MP/MP_Rotterdam/MP_Rotterdam",
             "Conquest0",
@@ -1140,12 +1174,8 @@ internal static partial class Program
             PasswordRequired: false,
             PlayersKnown: true,
             SpectatorAllowed: true);
-        using var host = new LanDirectoryHost(
-            hostAdapter,
-            "Tonga-Pilot loopback room",
-            LanWire.GamePort,
-            port,
-            () => presence);
+        using var host = LanHostFlow.CreateDirectoryHost(
+            paths, hostAdapter, "Tonga-Pilot loopback room", () => presence, port);
         using var browser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, null, port);
         try
         {
@@ -1170,11 +1200,24 @@ internal static partial class Program
             if (found is not null)
             {
                 Check(found.Room.Id.Length == LanWire.RoomIdLength, "the discovered room id has the wrong length");
+                Check(found.Room.Id == host.Room.Id, "the discovered room id differs from the host room id");
                 Check(found.Room.IsDirectJoinable, "the discovered room is not marked directly joinable");
                 Check(found.Room.Presence == presence,
                     "the discovered room did not carry the advertised map/mode/player metadata");
                 Check(found.LatencyMs is >= 0,
                     "the discovered room did not carry the measured LL1 query/offer latency");
+
+                var hostSession = File.ReadAllBytes(LanRuntimeMode.GetConfigPath(paths));
+                var expectedMaterial = LanRuntimeMode.DeriveMaterial(found.Room.Id, found.Room.GamePort);
+                Check(hostSession.Length == LanRuntimeMode.ConfigSize &&
+                      BinaryPrimitives.ReadUInt32LittleEndian(hostSession.AsSpan(0)) == 0x314E414C &&
+                      BinaryPrimitives.ReadUInt32LittleEndian(hostSession.AsSpan(48)) == LanRuntimeMode.HostFlag,
+                    "the LAN host session file was not armed for the directory room");
+                Check(hostSession.Length == LanRuntimeMode.ConfigSize &&
+                      hostSession.AsSpan(16, 16).SequenceEqual(expectedMaterial.Key) &&
+                      hostSession.AsSpan(32, 16).SequenceEqual(expectedMaterial.Iv) &&
+                      BinaryPrimitives.ReadUInt32LittleEndian(hostSession.AsSpan(52)) == expectedMaterial.ServerId,
+                    "the host LAN session material does not match the advertised room id");
 
                 var revision = browser.Revision;
                 var firstSeenUtc = found.FirstSeenUtc;
@@ -1249,6 +1292,7 @@ internal static partial class Program
         {
             browser.Dispose();
             host.Dispose();
+            try { Directory.Delete(root, true); } catch { }
         }
     }
 
@@ -1339,12 +1383,42 @@ internal static partial class Program
             ["command"] = "clientstate",
             ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
             ["m_LevelName"] = "Iwo Jima",
-            ["m_Mode"] = "Breakthrough0"
+            ["m_Mode"] = "Breakthrough0",
+            ["m_Team1Faction"] = "4",
+            ["m_Team2Faction"] = "1"
         })), "clientstate must track the current level");
         Check(roster.CurrentLevel == "Levels/MP/MP_IwoJima/MP_IwoJima",
             "clientstate level was not retained");
         Check(roster.CurrentMode == "Breakthrough0",
             "clientstate mode was not retained");
+        Check(roster.Team1FactionId == 4 && roster.Team2FactionId == 1,
+            "runtime team faction ids were not retained");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_Mode"] = "Breakthrough0",
+            ["m_Team1Faction"] = "0",
+            ["m_Team2Faction"] = "999"
+        })), "invalid runtime faction ids must be cleared");
+        Check(roster.Team1FactionId is null && roster.Team2FactionId is null,
+            "invalid runtime faction ids must not become labels");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_Mode"] = "Breakthrough0",
+            ["m_Team1Faction"] = "4",
+            ["m_Team2Faction"] = "1"
+        })), "runtime faction ids must be accepted again after an invalid push");
+        Check(roster.Apply(new RconMessage(new JsonObject
+        {
+            ["command"] = "clientstate",
+            ["m_Level"] = "Levels/MP/MP_IwoJima/MP_IwoJima",
+            ["m_Mode"] = "Breakthrough0"
+        })), "a clientstate without faction fields must clear old faction values");
+        Check(roster.Team1FactionId is null && roster.Team2FactionId is null,
+            "missing runtime faction fields must fall back instead of keeping stale ids");
         Check(!roster.Apply(new RconMessage(new JsonObject
         {
             ["command"] = "modlist",
@@ -1358,9 +1432,44 @@ internal static partial class Program
 
         roster.Clear();
         Check(roster.LastUpdateUtc is null && roster.Snapshot().Count == 0 &&
-              roster.CurrentLevel is null && roster.CurrentMode is null,
+              roster.CurrentLevel is null && roster.CurrentMode is null &&
+              roster.Team1FactionId is null && roster.Team2FactionId is null,
             "clearing the roster left state behind");
         Check(changedEvents > 1, "clearing a populated roster must raise a change event");
+        return Task.CompletedTask;
+    }
+
+    private static Task RuntimeFactionLabels()
+    {
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(MapFactions.FactionName(3, 1) == "德军",
+                "Arras TeamId 1 must map from its runtime German faction id");
+            Check(MapFactions.FactionName(2, 2) == "英军",
+                "Arras TeamId 2 must map from its runtime British faction id");
+            Check(MapFactions.FactionName(4, 1) == "美军" && MapFactions.FactionName(1, 2) == "日军",
+                "Pacific runtime faction ids must map to US and Japanese labels");
+            Check(MapFactions.FactionName(5, 2) == "美军",
+                "the second US faction id must share the US label");
+            Check(MapFactions.FactionName(null, 1) == "队伍 1" &&
+                  MapFactions.FactionName(null, 2) == "队伍 2" &&
+                  MapFactions.FactionName(99, 2) == "队伍 2",
+                "missing or unknown runtime faction ids must use neutral team labels");
+            Check(MapFactions.TeamName(1) == "队伍 1" && MapFactions.TeamName(2) == "队伍 2",
+                "neutral team labels must use stable team numbers");
+
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(MapFactions.FactionName(2, 2) == "British forces" &&
+                  MapFactions.FactionName(null, 1) == "Team 1",
+                "runtime faction labels must localize into English");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -1728,6 +1837,37 @@ internal static partial class Program
             "nested details fallback was not parsed");
         Check(PublicRoomSettingsCatalog.TryGetBoolean(nested!.EffectiveSettings, hud, out var nestedHud) && nestedHud,
             "nested settings fallback value was wrong");
+    }
+
+    private static async Task PublicRoomDetailPlayerListCompatibility()
+    {
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/62680"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":62680,\"name\":\"Password Room\",\"password\":true," +
+                    "\"playerList\":\"\",\"details\":{\"playerList\":\"\"}}}");
+            }
+            if (request.RequestUri!.AbsolutePath.EndsWith("/12"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":12,\"name\":\"Nested\",\"playerList\":\"\",\"details\":{" +
+                    "\"playerList\":[{\"name\":\"NestedPlayer\",\"team\":2}]}}}");
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+
+        var empty = await api.GetServerAsync(62680);
+        Check(empty is not null && empty.Password && empty.EffectivePlayerList.Count == 0,
+            "an empty-string player list must not fail the detail; the password flag must stay readable");
+
+        var nested = await api.GetServerAsync(12);
+        Check(nested is not null && nested.EffectivePlayerList.Count == 1 &&
+              nested.EffectivePlayerList[0].Name == "NestedPlayer" && nested.EffectivePlayerList[0].Team == 2,
+            "an empty top-level player list must still fall back to a nested array");
     }
 
     private static async Task ApiDetailIdentity()
@@ -2487,7 +2627,7 @@ internal static partial class Program
         var state = new MapRotationState(new MapRotationEntry(arras, "Conquest0", 2));
         var opening = state.Snapshot;
         Check(opening.Current.Level == arras && opening.Current.NormalizedRounds == 2 &&
-              opening.CurrentRound == 1 && opening.CurrentMatch == 1 && opening.Queue.Count == 0,
+              opening.CurrentRound == 1 && opening.Queue.Count == 0,
             "a new rotation state must start with a non-empty primary map and an empty queue");
         state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 2));
         Check(state.Queue.Count == 1 && state.Snapshot.Current.Level == arras,
@@ -2507,89 +2647,101 @@ internal static partial class Program
         catch (ArgumentException) { rejected = true; }
         Check(rejected, "an empty primary map edit must be rejected");
 
-        var matchPlan = state.PrepareNextHost(initialHost);
-        Check(matchPlan.Host.Level == arras && matchPlan.Next.CurrentMatch == 2 &&
-              matchPlan.Next.CurrentRound == 1 && matchPlan.Next.Queue.Count == 1 &&
-              state.Snapshot.CurrentMatch == 1 && state.Queue.Count == 1,
-            "preparing the next host must advance only the plan");
-        Check(state.CommitNextHost(matchPlan) && state.Snapshot.CurrentMatch == 2,
-            "committing the plan must advance the primary match");
-        var roundPlan = state.PrepareNextHost(matchPlan.Host);
-        Check(roundPlan.Host.Level == arras && roundPlan.Next.CurrentRound == 2 &&
-              roundPlan.Next.CurrentMatch == 1,
-            "completing both side-swap matches must advance the configured round");
-        Check(state.CommitNextHost(roundPlan), "the round plan was not committed");
-        var lastRoundPlan = state.PrepareNextHost(roundPlan.Host);
-        Check(lastRoundPlan.Next.Current.Level == arras &&
-              lastRoundPlan.Next.CurrentRound == 2 && lastRoundPlan.Next.CurrentMatch == 2,
-            "the last configured round must still receive its side-swap match");
-        Check(state.CommitNextHost(lastRoundPlan), "the last-round plan was not committed");
-        var promotedPlan = state.PrepareNextHost(lastRoundPlan.Host);
+        var secondRoundPlan = state.PrepareNextHost(initialHost);
+        Check(secondRoundPlan.Host.Level == arras && secondRoundPlan.Next.CurrentRound == 2 &&
+              secondRoundPlan.Next.Queue.Count == 1 && state.Snapshot.CurrentRound == 1 &&
+              state.Queue.Count == 1,
+            "preparing the next host must advance one round without mutating state or popping the queue");
+        Check(state.CommitNextHost(secondRoundPlan) && state.Snapshot.CurrentRound == 2,
+            "committing the plan must advance the primary round");
+
+        var promotedPlan = state.PrepareNextHost(secondRoundPlan.Host);
         Check(promotedPlan.Host.Level == rotterdam && promotedPlan.Next.Current.Level == rotterdam &&
-              promotedPlan.Next.CurrentRound == 1 && promotedPlan.Next.CurrentMatch == 1 &&
-              promotedPlan.Next.Queue.Count == 0,
-            "completing the primary cycle must promote the queue head into an equally valid primary slot");
+              promotedPlan.Next.CurrentRound == 1 && promotedPlan.Next.Queue.Count == 1 &&
+              promotedPlan.Next.Queue[0].Level == arras &&
+              promotedPlan.Next.Queue[0].NormalizedRounds == 2,
+            "completing the configured rounds must rotate the finished map to the queue tail and promote the queue head with round 1");
         Check(state.CommitNextHost(promotedPlan), "the promoted map plan was not committed");
-        var promotedSwap = state.PrepareNextHost(promotedPlan.Host);
-        Check(promotedSwap.Host.Level == rotterdam && promotedSwap.Next.CurrentMatch == 2,
-            "the promoted map must keep its own side-swap round");
-        Check(state.CommitNextHost(promotedSwap), "the promoted map swap was not committed");
-        var promotedRound = state.PrepareNextHost(promotedSwap.Host);
-        Check(promotedRound.Next.CurrentRound == 2 && promotedRound.Next.CurrentMatch == 1 &&
-              promotedRound.Host.Level == rotterdam,
-            "a promoted map must keep its configured round count");
-        Check(state.CommitNextHost(promotedRound), "the promoted map round was not committed");
-        var promotedLast = state.PrepareNextHost(promotedRound.Host);
-        Check(promotedLast.Next.CurrentRound == 2 && promotedLast.Next.CurrentMatch == 2,
-            "a promoted map must complete its last configured round");
-        Check(state.CommitNextHost(promotedLast), "the promoted map's last round was not committed");
-        var looped = state.PrepareNextHost(promotedLast.Host);
-        Check(looped.Host.Level == rotterdam && looped.Next.Current.Level == rotterdam &&
-              looped.Next.CurrentRound == 1 && looped.Next.CurrentMatch == 1 &&
-              looped.Next.Queue.Count == 0,
-            "an exhausted follow-up queue must repeat the current primary map cycle");
-        Check(state.CommitNextHost(looped), "the repeated primary plan was not committed");
+        Check(state.Snapshot.Current.Level == rotterdam && state.Snapshot.Queue.Count == 1 &&
+              state.Snapshot.Queue[0].Level == arras,
+            "the promoted map must become current and retain the finished map in the queue");
+
+        var promotedSecondRound = state.PrepareNextHost(promotedPlan.Host);
+        Check(promotedSecondRound.Host.Level == rotterdam && promotedSecondRound.Next.CurrentRound == 2 &&
+              promotedSecondRound.Next.Queue.Count == 1 &&
+              promotedSecondRound.Next.Queue[0].Level == arras &&
+              promotedSecondRound.Next.Queue[0].NormalizedRounds == 2,
+            "the promoted map must keep its own configured round count");
+        Check(state.CommitNextHost(promotedSecondRound),
+            "the promoted map second-round plan was not committed");
+
+        var loopedPlan = state.PrepareNextHost(promotedSecondRound.Host);
+        Check(loopedPlan.Host.Level == arras && loopedPlan.Next.Current.Level == arras &&
+              loopedPlan.Next.CurrentRound == 1 && loopedPlan.Next.Queue.Count == 1 &&
+              loopedPlan.Next.Queue[0].Level == rotterdam &&
+              loopedPlan.Next.Queue[0].NormalizedRounds == 2,
+            "finishing the follow-up map must wrap to the original map and keep every round count");
+        Check(state.CommitNextHost(loopedPlan), "the wrapped map plan was not committed");
+
+        state.Reset(new MapRotationEntry(arras, "Conquest0", 1));
+        state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 1));
+        state.Enqueue(new MapRotationEntry(hamada, "Conquest0", 1));
+        var circularHost = state.BuildInitialHost(host);
+        var expected = new[] { rotterdam, hamada, arras, rotterdam, hamada };
+        foreach (var level in expected)
+        {
+            var plan = state.PrepareNextHost(circularHost);
+            Check(plan.Host.Level == level && plan.Next.Current.Level == level &&
+                  plan.Next.CurrentRound == 1,
+                "a multi-map rotation must advance through every entry in cyclic order");
+            Check(state.CommitNextHost(plan), "the circular rotation plan was not committed");
+            circularHost = plan.Host;
+        }
+        Check(state.Snapshot.Current.Level == hamada &&
+              state.Snapshot.Queue.Select(entry => entry.Level).SequenceEqual(new[] { arras, rotterdam }),
+            "the circular queue must keep the remaining order after multiple wraps");
 
         state.Reset(new MapRotationEntry(arras, "Conquest0", 2));
         state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 2));
         var actualHost = state.BuildInitialHost(host);
-        var actualSwap = state.PrepareNextHost(actualHost);
-        Check(state.CommitNextHost(actualSwap), "the pre-edit side-swap plan was not committed");
-        Check(state.UpdateCurrent(new MapRotationEntry(rotterdam, "Conquest0", 2)) &&
-              state.Snapshot.Current.Level == rotterdam &&
-              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1 &&
-              state.Snapshot.Queue.Count == 1,
+        var actualSecondRound = state.PrepareNextHost(actualHost);
+        Check(state.CommitNextHost(actualSecondRound), "the pre-edit second-round plan was not committed");
+        Check(state.UpdateCurrent(new MapRotationEntry(hamada, "Conquest0", 2)) &&
+              state.Snapshot.Current.Level == hamada &&
+              state.Snapshot.CurrentRound == 1 &&
+              state.Snapshot.Queue.Count == 1 && state.Snapshot.Queue[0].Level == rotterdam,
             "editing the primary map must start its cycle at round 1 without touching the queue");
-        var pendingEditPlan = state.PrepareNextHost(actualSwap.Host);
-        Check(pendingEditPlan.Host.Level == rotterdam &&
-              pendingEditPlan.Next.Current.Level == rotterdam &&
-              pendingEditPlan.Next.CurrentRound == 1 && pendingEditPlan.Next.CurrentMatch == 1 &&
+        var pendingEditPlan = state.PrepareNextHost(actualSecondRound.Host);
+        Check(pendingEditPlan.Host.Level == hamada &&
+              pendingEditPlan.Next.Current.Level == hamada &&
+              pendingEditPlan.Next.CurrentRound == 1 &&
               pendingEditPlan.Next.Queue.Count == 1 &&
-              state.Snapshot.CurrentMatch == 1,
+              pendingEditPlan.Next.Queue[0].Level == rotterdam &&
+              state.Snapshot.CurrentRound == 1,
             "a pending primary edit must be sent before the cycle advances again");
         Check(state.CommitNextHost(pendingEditPlan), "the pending primary edit plan was not committed");
         var stalePlan = state.PrepareNextHost(pendingEditPlan.Host);
-        Check(state.UpdateCurrent(new MapRotationEntry(rotterdam, "Conquest0", 3)),
+        Check(state.UpdateCurrent(new MapRotationEntry(hamada, "Conquest0", 3)),
             "a round-only primary edit should update the working state");
         Check(!state.CommitNextHost(stalePlan) &&
-              state.Snapshot.Current.NormalizedRounds == 3 && state.Snapshot.CurrentMatch == 1,
+              state.Snapshot.Current.NormalizedRounds == 3 && state.Snapshot.CurrentRound == 1,
             "a stale plan must not overwrite a later primary edit");
 
         state.Reset(new MapRotationEntry(arras, "Conquest0", 3));
         var roundsHost = state.BuildInitialHost(host);
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 2; i++)
         {
             var plan = state.PrepareNextHost(roundsHost);
             Check(state.CommitNextHost(plan), "the round-progress plan was not committed");
             roundsHost = plan.Host;
         }
-        Check(state.Snapshot.CurrentRound == 3 && state.Snapshot.CurrentMatch == 1,
+        Check(state.Snapshot.CurrentRound == 3,
             "the fixture must reach round 3 before testing round-count edits");
         Check(state.UpdateCurrent(new MapRotationEntry(arras, "Conquest0", 2)) &&
-              state.Snapshot.CurrentRound == 2 && state.Snapshot.CurrentMatch == 1,
+              state.Snapshot.CurrentRound == 2,
             "changing only rounds must preserve progress and clamp it to the new total");
         Check(state.UpdateCurrent(new MapRotationEntry(arras, "Conquest0", 1)) &&
-              state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+              state.Snapshot.CurrentRound == 1,
             "a lower round total must clamp the current round");
         state.Enqueue(new MapRotationEntry(rotterdam, "Conquest0", 1));
         state.ClearQueue();
@@ -2598,7 +2750,7 @@ internal static partial class Program
             "clearing the follow-up queue must keep the primary map");
         state.Reset(new MapRotationEntry(hamada, "Conquest0", 1));
         Check(state.Snapshot.Current.Level == hamada && state.Snapshot.Queue.Count == 0 &&
-               state.Snapshot.CurrentRound == 1 && state.Snapshot.CurrentMatch == 1,
+               state.Snapshot.CurrentRound == 1,
             "resetting to a saved primary must clear the queue and progress");
         return Task.CompletedTask;
     }
@@ -2820,6 +2972,16 @@ internal static partial class Program
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             return Task.FromResult(_handler(request));
+        }
+    }
+
+    private sealed class HangingHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return new HttpResponseMessage(HttpStatusCode.OK);
         }
     }
 }

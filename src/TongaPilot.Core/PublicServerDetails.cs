@@ -19,6 +19,7 @@ public sealed class PublicServerDetails
     public PublicServerSettings? Settings { get; set; }
 
     [JsonPropertyName("playerList")]
+    [JsonConverter(typeof(PublicPlayerListJsonConverter))]
     public List<PublicServerPlayer>? PlayerList { get; set; }
 }
 

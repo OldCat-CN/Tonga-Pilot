@@ -703,6 +703,12 @@ public sealed partial class MainWindow : Window
                     validatedInputCount += ValidateInputTextCentering(view, "shell page '" + id + "'");
                 if (id == PageIds.Settings && WantsDetail("settings-layout"))
                 {
+                    if (shellRoot.FindName("HeaderSaveButton") is not Button headerSave ||
+                        !ReferenceEquals(headerSave.Command, ViewModel.Settings.SaveSettingsCommand) ||
+                        !Equals(headerSave.Content, ViewModel.Settings.SaveChangesLabel) ||
+                        headerSave.HorizontalAlignment != HorizontalAlignment.Right)
+                        throw new InvalidOperationException(
+                            "The Settings header must keep one right-aligned Save Changes action bound to the shared save command.");
                     if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
                         operationsGrid.ColumnDefinitions.Count != 4 ||
                         operationsGrid.RowDefinitions.Count != 2 ||
@@ -1460,9 +1466,9 @@ public sealed partial class MainWindow : Window
                                 return botViewModel.CurrentScope == "team1" && botViewModel.PendingCount == 0 &&
                                        saved.CurrentValueText == "90" && saved.DraftValueText == "90" &&
                                        saved.IsTeamIndependent && !saved.IsMixed &&
-                                       botViewModel.DraftPaneNote.Contains("同盟国", StringComparison.Ordinal);
+                                       botViewModel.DraftPaneNote.Contains("队伍 1", StringComparison.Ordinal);
                             }))
-                            throw new InvalidOperationException("Saving an Allied-only Bot behavior value did not mark the team-specific current value.");
+                            throw new InvalidOperationException("Saving a Team 1-only Bot behavior value did not mark the team-specific current value.");
                         botViewModel.SelectedScopeIndex = 2;
                         if (!await WaitForSmokeConditionAsync(() =>
                                 botViewModel.CurrentScope == "team2" &&
@@ -1475,9 +1481,9 @@ public sealed partial class MainWindow : Window
                                 var saved = botViewModel.StrategicParameters[0];
                                 return botViewModel.CurrentScope == "team2" && botViewModel.PendingCount == 0 &&
                                        saved.CurrentValueText == "60" && saved.IsTeamIndependent &&
-                                       botViewModel.DraftPaneNote.Contains("轴心国", StringComparison.Ordinal);
+                                       botViewModel.DraftPaneNote.Contains("队伍 2", StringComparison.Ordinal);
                             }))
-                            throw new InvalidOperationException("Saving an Axis-only Bot behavior value did not keep the team scopes independent.");
+                            throw new InvalidOperationException("Saving a Team 2-only Bot behavior value did not keep the team scopes independent.");
                         botViewModel.SelectedScopeIndex = 0;
                         if (!await WaitForSmokeConditionAsync(() =>
                             {
@@ -1874,6 +1880,20 @@ public sealed partial class MainWindow : Window
                 launchMain, "main", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Bottom | Controls.HudSegmentEdges.Left);
             var menuFaces = await RealizeLaunchSegmentAsync(
                 launchMenu, "launch-method", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Right | Controls.HudSegmentEdges.Bottom);
+            if (startRoot.FindName("LaunchDividerNormalFace") is not Grid dividerNormalFace ||
+                startRoot.FindName("LaunchDividerDisabledFace") is not Grid dividerDisabledFace ||
+                startRoot.FindName("LaunchDividerNormalFill") is not Grid dividerNormalFill ||
+                startRoot.FindName("LaunchDividerNormalEdge") is not Border dividerNormalEdge ||
+                startRoot.FindName("LaunchDividerDisabledFill") is not Grid dividerDisabledFill ||
+                startRoot.FindName("LaunchDividerDisabledEdge") is not Border dividerDisabledEdge)
+                throw new InvalidOperationException(
+                    "The launch split button must keep its state-aware divider faces.");
+            if (!BrushesEqual(dividerNormalFill.Background, mainFaces.Normal.Fill) ||
+                !BrushesEqual(dividerNormalEdge.Background, mainFaces.Normal.Stroke) ||
+                !BrushesEqual(dividerDisabledFill.Background, mainFaces.Disabled.Fill) ||
+                !BrushesEqual(dividerDisabledEdge.Background, mainFaces.Disabled.Stroke))
+                throw new InvalidOperationException(
+                    "The launch divider must use the same normal and disabled fills and strokes as the segment faces.");
             var segmentRoot = FindVisualDescendantByName<Grid>(launchMain, "LaunchSegmentRoot");
             if (segmentRoot is null ||
                 !VisualStateManager.GetVisualStateGroups(segmentRoot).OfType<VisualStateGroup>()
@@ -1883,6 +1903,10 @@ public sealed partial class MainWindow : Window
                 throw new InvalidOperationException(
                     "The launch segment state faces must use the 140ms HUD hover transition.");
 
+            if (!await WaitForSmokeConditionAsync(() =>
+                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01))
+                throw new InvalidOperationException(
+                    "The launch divider did not follow the enabled launch segments.");
             if (!VisualStateManager.GoToState(launchMain, "Normal", false) ||
                 !VisualStateManager.GoToState(launchMenu, "Normal", false) ||
                 !await WaitForSmokeConditionAsync(() =>
@@ -1938,6 +1962,17 @@ public sealed partial class MainWindow : Window
                         BrushesEqual(check.Presenter.Foreground, check.Button.Foreground)))
                     throw new InvalidOperationException($"{check.Label} did not clear its state faces.");
             }
+
+            launchMain.IsEnabled = false;
+            if (!await WaitForSmokeConditionAsync(() =>
+                    dividerNormalFace.Opacity <= 0.01 && dividerDisabledFace.Opacity >= 0.99))
+                throw new InvalidOperationException(
+                    "A disabled launch action must switch the shared divider to its disabled face.");
+            launchMain.IsEnabled = true;
+            if (!await WaitForSmokeConditionAsync(() =>
+                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01))
+                throw new InvalidOperationException(
+                    "The launch divider did not recover from its disabled face.");
 
             launchMenu.IsEnabled = false;
             if (!await WaitForSmokeConditionAsync(() => menuFaces.Disabled.Opacity >= 0.99))

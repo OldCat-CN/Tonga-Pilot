@@ -82,7 +82,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Settings.OnBotRepositoryChangedAsync = () => Start.Bot.OnRepositoryChangedAsync();
         Settings.OnLauncherUpdateRepositoryChangedAsync = async () =>
         {
-            Start.Update.ResetForRepository(context.Settings.LauncherUpdateRepositoryUrl);
+            Start.Update.ResetForRepository(
+                context.Settings.LauncherUpdateRepositoryUrl,
+                context.Settings.LauncherUpdateMirrorUrl);
             await Start.Update.CheckAsync(manual: true);
         };
         Settings.OnAutoCheckEnabledAsync = () => Start.Update.CheckAsync(manual: false);

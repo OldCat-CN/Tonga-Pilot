@@ -11,6 +11,32 @@ public static class JoinFlows
 {
     public static event EventHandler? JoinedRoomRequested;
 
+    /// <summary>
+    /// Reads the room's current public detail instead of trusting a cached list
+    /// row. Callers use this before prompting for a join password so a room
+    /// that has added or removed its password is handled with the latest state.
+    /// </summary>
+    public static async Task<OnlineServerRefreshResult> RefreshOnlineServerAsync(
+        TongaApiClient api, int roomId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        try
+        {
+            var server = await api.GetServerAsync(roomId, cancellationToken).ConfigureAwait(false);
+            return server is null
+                ? new OnlineServerRefreshResult(OnlineServerRefreshStatus.Unavailable, null, null)
+                : new OnlineServerRefreshResult(OnlineServerRefreshStatus.Available, server, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            return new OnlineServerRefreshResult(OnlineServerRefreshStatus.Failed, null, ex.Message);
+        }
+    }
+
     public static async Task<bool> JoinOnlineAsync(LauncherContext context, ServerInfo server, bool spectator,
         string password)
     {
@@ -131,6 +157,16 @@ public static class JoinFlows
         }
     }
 }
+
+public enum OnlineServerRefreshStatus
+{
+    Available,
+    Unavailable,
+    Failed
+}
+
+public sealed record OnlineServerRefreshResult(
+    OnlineServerRefreshStatus Status, ServerInfo? Server, string? Error);
 
 public enum LinkOutcome
 {

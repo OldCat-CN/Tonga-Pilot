@@ -645,4 +645,59 @@ internal static partial class Program
               boundaryRequests[0] == primary.ManifestUrl,
             "a malformed primary manifest should fail closed instead of falling back to another source");
     }
+
+    private static async Task ApplicationOnlineJoinRefreshUsesLatestPassword()
+    {
+        var requests = new List<string>();
+        var handler = new StubHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            requests.Add(path);
+            if (path.EndsWith("/7", StringComparison.Ordinal))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":7,\"name\":\"Fresh\",\"password\":true," +
+                    "\"ipAddress\":\"203.0.113.7\",\"port\":25200," +
+                    "\"rotation\":[{\"map\":\"Levels/MP/MP_Arras/MP_Arras\"}]}}");
+            }
+            if (path.EndsWith("/8", StringComparison.Ordinal))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+        var cached = new ServerInfo { Id = 7, Name = "Stale", Password = false };
+
+        var refreshed = await JoinFlows.RefreshOnlineServerAsync(api, cached.Id);
+        Check(refreshed.Status == OnlineServerRefreshStatus.Available &&
+              refreshed.Server is { Id: 7, Password: true } &&
+              requests.Count == 1 && requests[0].EndsWith("/7", StringComparison.Ordinal),
+            "joining must read the latest room detail instead of reusing the cached password flag");
+
+        var unavailable = await JoinFlows.RefreshOnlineServerAsync(api, 8);
+        Check(unavailable.Status == OnlineServerRefreshStatus.Unavailable && unavailable.Server is null,
+            "a missing room must stop the join flow before prompting");
+
+        var failed = await JoinFlows.RefreshOnlineServerAsync(api, 9);
+        Check(failed.Status == OnlineServerRefreshStatus.Failed && failed.Server is null &&
+              !string.IsNullOrWhiteSpace(failed.Error),
+            "a failed room refresh must be reported instead of falling back to the cached password flag");
+    }
+
+    private static Task ApplicationOnlineRoomDetailRequestGate()
+    {
+        var gate = new OnlineRoomDetailRequestGate();
+        var firstRoom = gate.Begin(1);
+        Check(gate.IsCurrent(firstRoom, 1), "the newest room detail request must be accepted");
+        gate.Cancel();
+        Check(!gate.IsCurrent(firstRoom, 1), "a cancelled room detail request must be rejected");
+
+        var staleRequest = gate.Begin(1);
+        var currentRequest = gate.Begin(2);
+        Check(!gate.IsCurrent(staleRequest, 1) &&
+              gate.IsCurrent(currentRequest, 2) &&
+              !gate.IsCurrent(currentRequest, 1),
+            "a late response from a previously selected room must not replace the current room");
+        return Task.CompletedTask;
+    }
 }

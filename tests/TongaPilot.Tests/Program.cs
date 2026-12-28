@@ -119,6 +119,8 @@ internal static partial class Program
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
         await RunAsync("application launcher update uses CNB mirror", ApplicationLauncherUpdateUsesCnbMirror);
+        await RunAsync("application online join refreshes the latest room password", ApplicationOnlineJoinRefreshUsesLatestPassword);
+        await RunAsync("application online room detail gate rejects stale rooms", ApplicationOnlineRoomDetailRequestGate);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

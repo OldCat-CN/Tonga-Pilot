@@ -30,46 +30,67 @@ jobs:
           persist-credentials: false
 
       # CNB 只读镜像：仅同步 main 与全部 tag；不推其他分支，不强制覆盖分叉历史。
-      # 需要 GitHub Secrets 中的 CNB_TOKEN，且令牌具备 repo-code:rw。
-      - name: Mirror main and all tags to CNB
+      # 当前 GitHub 仓库使用 SHA-256 对象格式，CNB 只接受 SHA-1；这里生成
+      # SHA-1 派生镜像。分支/tag 名称与文件内容保持一致，但 commit/tag 哈希不同，
+      # 原提交签名不在 CNB 侧验证。需要仓库 Secret CNB，且令牌具备 repo-code:rw。
+      - name: Mirror main and all tags to CNB as a SHA-1 derived mirror
         shell: bash
         env:
-          CNB_TOKEN: ${{ secrets.CNB_TOKEN || secrets.CNB }}
+          CNB_TOKEN: ${{ secrets.CNB }}
         run: |
           set -euo pipefail
           if [[ -z "${CNB_TOKEN}" ]]; then
-              echo "::error::Missing CNB_TOKEN secret."
+              echo "::error::Missing CNB secret."
               exit 1
           fi
 
           repository="https://cnb.cool/OldCat-CN/Tonga-Pilot"
-          credential_file="$(mktemp)"
+          work_dir="$(mktemp -d)"
+          credential_file="${work_dir}/git-credentials"
           cleanup() {
-              rm -f "${credential_file}"
+              rm -rf "${work_dir}"
           }
           trap cleanup EXIT
+          chmod 700 "${work_dir}"
+          : > "${credential_file}"
           chmod 600 "${credential_file}"
 
-          git config --local --unset-all credential.helper || true
-          git config --local credential.helper "store --file=${credential_file}"
           printf 'protocol=https\nhost=cnb.cool\nusername=cnb\npassword=%s\n\n' "${CNB_TOKEN}" |
-              git credential approve
+              git -c 'credential.helper=' -c "credential.helper=store --file=${credential_file}" credential approve
 
-          git remote add cnb "${repository}"
-          git config --local http.version HTTP/1.1
-
-          # main 只允许快进；CNB 侧不能出现与 GitHub 不同的提交历史。
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          git push cnb refs/remotes/origin/main:refs/heads/main
-
-          # 所有 tag 都是 release tag；逐个按原对象推送，不强制覆盖已有 tag。
           git fetch --no-tags origin '+refs/tags/*:refs/tags/*'
-          git push cnb --tags
 
-          expected_main="$(git rev-parse refs/remotes/origin/main)"
-          actual_main="$(git ls-remote cnb refs/heads/main | awk '{print $1}')"
+          # git fast-export 只导出 main 与所有 release tag；fast-import 在新对象库中
+          # 以 SHA-1 重新写入，提交作者、时间、说明与文件内容保持不变。
+          converted="$(mktemp -d "${work_dir}/converted.XXXXXX")"
+          git init --bare --object-format=sha1 -q "${converted}"
+          git -C "${converted}" symbolic-ref HEAD refs/heads/main
+          tag_refs=()
+          while IFS= read -r tag_ref; do
+              tag_refs+=("${tag_ref}")
+          done < <(git for-each-ref --format='%(refname)' refs/tags)
+          git fast-export refs/remotes/origin/main "${tag_refs[@]}" |
+              git -C "${converted}" fast-import --quiet
+
+          git -C "${converted}" config credential.helper "store --file=${credential_file}"
+          git -C "${converted}" config http.version HTTP/1.1
+          git -C "${converted}" remote add cnb "${repository}"
+          git -C "${converted}" push cnb refs/remotes/origin/main:refs/heads/main
+          git -C "${converted}" push cnb --tags
+
+          expected_main="$(git -C "${converted}" rev-parse refs/remotes/origin/main)"
+          actual_main="$(git ls-remote "${repository}" refs/heads/main | awk '{print $1}')"
           if [[ "${actual_main}" != "${expected_main}" ]]; then
-              echo "::error::CNB main does not match GitHub main after mirroring."
+              echo "::error::CNB main does not match the converted GitHub main after mirroring."
               exit 1
           fi
-          echo "Mirrored main (${expected_main}) and all tags to ${repository}."
+          for tag_ref in "${tag_refs[@]}"; do
+              expected_tag="$(git -C "${converted}" rev-parse "${tag_ref}")"
+              actual_tag="$(git ls-remote "${repository}" "${tag_ref}" | awk '{print $1}')"
+              if [[ "${actual_tag}" != "${expected_tag}" ]]; then
+                  echo "::error::CNB ${tag_ref} does not match the converted GitHub tag after mirroring."
+                  exit 1
+              fi
+          done
+          echo "Mirrored SHA-1 derived main (${expected_main}) and ${#tag_refs[@]} tags to ${repository}."

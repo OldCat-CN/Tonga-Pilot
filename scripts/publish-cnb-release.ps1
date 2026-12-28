@@ -252,6 +252,7 @@ if ([string]::IsNullOrWhiteSpace($token)) {
 }
 
 $localTag = ([string](@(Invoke-GitCapture @('rev-parse', "refs/tags/$Tag")) | Select-Object -First 1)).Trim()
+$sourceObjectFormat = ([string](@(Invoke-GitCapture @('rev-parse', '--show-object-format')) | Select-Object -First 1)).Trim()
 $headCommit = ([string](@(Invoke-GitCapture @('rev-parse', 'HEAD^{commit}')) | Select-Object -First 1)).Trim()
 $tagCommit = ([string](@(Invoke-GitCapture @('rev-parse', "$Tag^{commit}")) | Select-Object -First 1)).Trim()
 if ([string]::IsNullOrWhiteSpace($localTag) -or [string]::IsNullOrWhiteSpace($tagCommit)) {
@@ -262,7 +263,25 @@ if (-not $Backfill -and $tagCommit -ne $headCommit) {
 }
 
 $remoteTag = Get-CnbTagHash -TagName $Tag
-if ([string]::IsNullOrWhiteSpace($remoteTag)) {
+if ($sourceObjectFormat -eq 'sha256') {
+    # CNB accepts only SHA-1. CNB Mirror converts main and all tags into a
+    # SHA-1 derived mirror, so this tag cannot be pushed from the local
+    # SHA-256 object store. Wait for the mirror workflow to publish it.
+    if ([string]::IsNullOrWhiteSpace($remoteTag)) {
+        Write-Host "Waiting for CNB Mirror to publish the SHA-1 derived tag $Tag."
+        for ($attempt = 0; $attempt -lt 60; $attempt++) {
+            Start-Sleep -Seconds 10
+            $remoteTag = Get-CnbTagHash -TagName $Tag
+            if (-not [string]::IsNullOrWhiteSpace($remoteTag)) {
+                break
+            }
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($remoteTag)) {
+        throw "CNB tag $Tag is not available after waiting for CNB Mirror. Publish the SHA-1 derived mirror before creating the CNB Release."
+    }
+}
+elseif ([string]::IsNullOrWhiteSpace($remoteTag)) {
     $credentialHelper = '!f() { echo username=cnb; echo "password=$CNB_TOKEN"; }; f'
     Write-Host "Tag $Tag is not on CNB yet; pushing the tag."
     & git -C $root -c 'credential.helper=' -c "credential.helper=$credentialHelper" push $RepositoryUrl "refs/tags/${Tag}:refs/tags/${Tag}"
@@ -275,7 +294,7 @@ if ([string]::IsNullOrWhiteSpace($remoteTag)) {
     }
     $remoteTag = Get-CnbTagHash -TagName $Tag
 }
-if ($remoteTag -ne $localTag) {
+if ($sourceObjectFormat -ne 'sha256' -and $remoteTag -ne $localTag) {
     throw "CNB tag $Tag points to $remoteTag, expected $localTag. Refusing to overwrite mirrored history."
 }
 

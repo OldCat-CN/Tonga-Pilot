@@ -18,7 +18,7 @@
   简体中文 | <a href="README.en.md">English</a>
 </p>
 
-Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录；局域网联机则使用随附运行时。前端以 WinUI 3 重写，保留原有深色 HUD / Sci-Fi FUI 界面、透明指令轨、切角卡片与按钮、启动加载动画、HUD 弹窗、页面布局与背景，并支持简体中文与 English。
+Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录。前端以 WinUI 3 重写，并支持简体中文与 English。
 
 > [!NOTE]
 > **版本状态**：最新 release 版本 `1.5.0`（详见 [版本更新说明](docs/releases/版本更新说明.md)）。

@@ -44,6 +44,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
+  - After saving server rules, use **Start next round** in room controls to apply them. With a bot plugin that supports server equipment rules, bots follow the applied class, weapon and gadget restrictions when deploying.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror; when the primary repository is on GitHub, the CNB mirror is tried only if GitHub is unreachable, and the source actually used is shown; when upgrading from an older version, the old default repository is automatically switched to the current official repository (custom repositories are kept); the Start page action reads “Install bot plugin” or “Update bot plugin” according to the current installation state.

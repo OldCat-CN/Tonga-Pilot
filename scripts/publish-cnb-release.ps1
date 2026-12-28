@@ -40,6 +40,16 @@
 .PARAMETER NotLatest
     Do not mark the CNB Release as latest. Used when backfilling historical
     releases so the latest release remains the current GitHub latest release.
+
+.PARAMETER NotesPath
+    Optional Markdown file to use as the CNB Release body instead of
+    docs\releases\v<version>.md. Used to mirror the current GitHub Release body.
+
+.PARAMETER ReleaseName
+    Optional CNB Release title override. Defaults to Tonga-Pilot <version>.
+
+.PARAMETER Prerelease
+    Mark the CNB Release as a pre-release.
 #>
 [CmdletBinding()]
 param(
@@ -56,7 +66,13 @@ param(
 
     [switch]$Backfill,
 
-    [switch]$NotLatest
+    [switch]$NotLatest,
+
+    [string]$NotesPath = '',
+
+    [string]$ReleaseName = '',
+
+    [switch]$Prerelease
 )
 
 $ErrorActionPreference = 'Stop'
@@ -125,12 +141,22 @@ if (-not $Backfill -and $projectVersion -ne $version) {
     throw "Release tag version $version does not match project version $projectVersion."
 }
 
-$notesPath = Join-Path (Join-Path $root 'docs\releases') "$Tag.md"
-if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) {
-    $notesPath = Join-Path (Join-Path $root 'docs\releases') "$version.md"
+if (-not [string]::IsNullOrWhiteSpace($NotesPath)) {
+    $notesPath = if ([System.IO.Path]::IsPathRooted($NotesPath)) {
+        [System.IO.Path]::GetFullPath($NotesPath)
+    }
+    else {
+        [System.IO.Path]::GetFullPath((Join-Path $root $NotesPath))
+    }
+}
+else {
+    $notesPath = Join-Path (Join-Path $root 'docs\releases') "$Tag.md"
+    if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) {
+        $notesPath = Join-Path (Join-Path $root 'docs\releases') "$version.md"
+    }
 }
 if (-not (Test-Path -LiteralPath $notesPath -PathType Leaf)) {
-    throw "Release notes file not found for ${Tag}: docs/releases/$Tag.md"
+    throw "Release notes file not found for ${Tag}: $notesPath"
 }
 
 $assetsDirectory = Join-Path (Join-Path $root 'dist') 'release'
@@ -307,8 +333,14 @@ if ($sourceObjectFormat -ne 'sha256' -and $remoteTag -ne $localTag) {
 $apiBase = $ApiEndpoint.TrimEnd('/') + '/' + $Repository.Trim('/') + '/-/releases'
 $releaseUri = $apiBase + '/tags/' + $Tag
 $releaseBody = [System.IO.File]::ReadAllText($notesPath, [System.Text.Encoding]::UTF8).Trim()
-$releaseName = "Tonga-Pilot $version"
+$releaseName = if ([string]::IsNullOrWhiteSpace($ReleaseName)) {
+    "Tonga-Pilot $version"
+}
+else {
+    $ReleaseName.Trim()
+}
 $makeLatestValue = if ($NotLatest) { 'false' } else { 'true' }
+$prereleaseValue = [bool]$Prerelease.IsPresent
 
 $apiClient = New-Object System.Net.Http.HttpClient
 $apiClient.Timeout = [TimeSpan]::FromMinutes(15)
@@ -417,7 +449,7 @@ try {
             name             = $releaseName
             body             = $releaseBody
             draft            = $false
-            prerelease       = $false
+            prerelease       = $prereleaseValue
             make_latest      = $makeLatestValue
         })
         Write-Host "Created CNB Release $Tag."
@@ -431,7 +463,7 @@ try {
             name        = $releaseName
             body        = $releaseBody
             draft       = $false
-            prerelease  = $false
+            prerelease  = $prereleaseValue
             make_latest = $makeLatestValue
         })
         Write-Host "Updated CNB Release $Tag."
@@ -452,8 +484,24 @@ try {
         $file = @($assetFiles | Where-Object { $_.Name -eq $name } | Select-Object -First 1)[0]
         $existing = $existingAssets[$name]
         if ($null -ne $existing -and [long]$existing.size -eq [long]$file.Length) {
-            Write-Host "CNB Release asset already present with matching size: $name"
-            continue
+            $sameContent = $true
+            $hashAlgoProperty = $existing.PSObject.Properties['hash_algo']
+            $hashValueProperty = $existing.PSObject.Properties['hash_value']
+            if ($null -ne $hashAlgoProperty -and
+                $null -ne $hashValueProperty -and
+                -not [string]::IsNullOrWhiteSpace([string]$hashAlgoProperty.Value) -and
+                ([string]$hashAlgoProperty.Value).ToLowerInvariant() -eq 'sha256' -and
+                -not [string]::IsNullOrWhiteSpace([string]$hashValueProperty.Value)) {
+                $localHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+                $sameContent = [string]::Equals(
+                    $localHash,
+                    [string]$hashValueProperty.Value,
+                    [System.StringComparison]::OrdinalIgnoreCase)
+            }
+            if ($sameContent) {
+                Write-Host "CNB Release asset already present with matching SHA-256: $name"
+                continue
+            }
         }
 
         $upload = Invoke-CnbApi -Method 'POST' -Uri ($apiBase + '/' + $releaseId + '/asset-upload-url') -Payload ([ordered]@{

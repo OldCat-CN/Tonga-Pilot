@@ -32,8 +32,8 @@ jobs:
           dotnet-version: 8.0.x
 
       # release tag 只由项目负责人手动创建。这里先验证 tag 格式、与项目版本一致，
-      # 且指向已经合入 main 的提交；本工作流不创建 GitHub Release，
-      # 但会把同一套发布资产自动镜像为该 tag 的 CNB Release。
+      # 且指向已经合入 main 的提交；本工作流只生成验证产物，不创建或发布 Release。
+      # GitHub Release 手动发布后的 CNB 镜像由 CNB Release Sync 工作流负责。
       - name: Validate release tag
         shell: pwsh
         run: |
@@ -88,15 +88,3 @@ jobs:
           path: dist/
           if-no-files-found: error
           retention-days: 90
-
-      # CNB 镜像发布：与 GitHub Release 使用相同的 ZIP、更新清单和校验和。
-      # 需要 GitHub Secrets 中的 CNB_TOKEN，且令牌具备 repo-code:rw 与 repo-release:rw。
-      - name: Package CNB release assets
-        shell: pwsh
-        run: ./scripts/package-release.ps1
-
-      - name: Publish CNB Release
-        shell: pwsh
-        env:
-          CNB_TOKEN: ${{ secrets.CNB }}
-        run: ./scripts/publish-cnb-release.ps1 -Tag $env:GITHUB_REF_NAME

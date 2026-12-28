@@ -1,0 +1,98 @@
+name: CNB Release Sync
+
+on:
+  release:
+    types:
+      - published
+      - edited
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub Release tag to mirror to CNB (for example v1.4.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cnb-release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - name: Check out default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+
+      # GitHub Release 是 CNB Release 的唯一镜像来源：正文、标题、prerelease
+      # 和附件均取当前 GitHub Release。仅最新 GitHub Release 标记 CNB latest。
+      - name: Download GitHub Release assets and metadata
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') {
+              throw "Release tag must use vMAJOR.MINOR.PATCH: $tag"
+          }
+          $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $null -eq $release) {
+              throw "Unable to read GitHub Release metadata for $tag."
+          }
+          if ([bool]$release.draft) {
+              throw "Release $tag is still a draft."
+          }
+          $assetsDirectory = Join-Path (Join-Path (Get-Location).Path 'dist') 'release'
+          New-Item -ItemType Directory -Path $assetsDirectory -Force | Out-Null
+          gh release download $tag --repo $env:GITHUB_REPOSITORY --dir $assetsDirectory --clobber
+          if ($LASTEXITCODE -ne 0) {
+              throw "Unable to download GitHub Release assets for $tag."
+          }
+
+          $latestTag = (gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name).Trim()
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($latestTag)) {
+              throw "Unable to determine the latest GitHub Release for $env:GITHUB_REPOSITORY."
+          }
+
+          $bodyPath = Join-Path ([System.IO.Path]::GetTempPath()) "tonga-pilot-release-body-$tag.md"
+          [System.IO.File]::WriteAllText(
+              $bodyPath,
+              [string]$release.body,
+              [System.Text.UTF8Encoding]::new($false))
+          $releaseName = ([string]$release.name).Replace("`r", ' ').Replace("`n", ' ')
+          $isPrerelease = if ([bool]$release.prerelease) { 'true' } else { 'false' }
+          $isLatest = if ($latestTag -eq $tag) { 'true' } else { 'false' }
+          Add-Content -LiteralPath $env:GITHUB_ENV -Encoding utf8 -Value @(
+              "CNB_RELEASE_BODY_PATH=$bodyPath",
+              "CNB_RELEASE_NAME=$releaseName",
+              "CNB_RELEASE_PRERELEASE=$isPrerelease",
+              "CNB_RELEASE_MAKE_LATEST=$isLatest")
+
+      - name: Publish CNB Release
+        shell: pwsh
+        env:
+          CNB_TOKEN: ${{ secrets.CNB }}
+        run: |
+          $params = @{
+              Tag = $env:RELEASE_TAG
+              Backfill = $true
+              NotesPath = $env:CNB_RELEASE_BODY_PATH
+              ReleaseName = $env:CNB_RELEASE_NAME
+          }
+          if ($env:CNB_RELEASE_PRERELEASE -eq 'true') {
+              $params.Prerelease = $true
+          }
+          if ($env:CNB_RELEASE_MAKE_LATEST -ne 'true') {
+              $params.NotLatest = $true
+          }
+          ./scripts/publish-cnb-release.ps1 @params

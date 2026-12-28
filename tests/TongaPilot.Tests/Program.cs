@@ -53,6 +53,7 @@ internal static partial class Program
         await RunAsync("API second-page partial result", ApiPartial);
         await RunAsync("API detail endpoint", ApiDetail);
         await RunAsync("public room detail projection", PublicRoomDetailProjection);
+        await RunAsync("public room detail empty player-list compatibility", PublicRoomDetailPlayerListCompatibility);
         await RunAsync("public room detail identity and shape", ApiDetailIdentity);
         await RunAsync("API first-page failure", ApiFailure);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
@@ -1836,6 +1837,37 @@ internal static partial class Program
             "nested details fallback was not parsed");
         Check(PublicRoomSettingsCatalog.TryGetBoolean(nested!.EffectiveSettings, hud, out var nestedHud) && nestedHud,
             "nested settings fallback value was wrong");
+    }
+
+    private static async Task PublicRoomDetailPlayerListCompatibility()
+    {
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/62680"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":62680,\"name\":\"Password Room\",\"password\":true," +
+                    "\"playerList\":\"\",\"details\":{\"playerList\":\"\"}}}");
+            }
+            if (request.RequestUri!.AbsolutePath.EndsWith("/12"))
+            {
+                return JsonResponse(
+                    "{\"data\":{\"id\":12,\"name\":\"Nested\",\"playerList\":\"\",\"details\":{" +
+                    "\"playerList\":[{\"name\":\"NestedPlayer\",\"team\":2}]}}}");
+            }
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        });
+        using var http = new HttpClient(handler) { BaseAddress = new Uri("https://api.test/") };
+        var api = new TongaApiClient(http, new Uri("https://api.test/"));
+
+        var empty = await api.GetServerAsync(62680);
+        Check(empty is not null && empty.Password && empty.EffectivePlayerList.Count == 0,
+            "an empty-string player list must not fail the detail; the password flag must stay readable");
+
+        var nested = await api.GetServerAsync(12);
+        Check(nested is not null && nested.EffectivePlayerList.Count == 1 &&
+              nested.EffectivePlayerList[0].Name == "NestedPlayer" && nested.EffectivePlayerList[0].Team == 2,
+            "an empty top-level player list must still fall back to a nested array");
     }
 
     private static async Task ApiDetailIdentity()

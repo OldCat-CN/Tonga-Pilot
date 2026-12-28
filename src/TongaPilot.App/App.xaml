@@ -131,6 +131,8 @@
             <local:InverseBoolToVisibilityConverter x:Key="InverseBoolToVisibility" />
             <local:InverseBooleanConverter x:Key="InverseBool" />
             <local:RuntimeSeverityToBrushConverter x:Key="SeverityToBrush" />
+            <local:BoolToDoubleConverter x:Key="LaunchEnabledOpacity" TrueValue="1" FalseValue="0" />
+            <local:BoolToDoubleConverter x:Key="LaunchDisabledOpacity" TrueValue="0" FalseValue="1" />
             <local:BoolToBrushConverter x:Key="LatestUpdateBrush"
                                         TrueBrush="{StaticResource TongaSuccessBrush}"
                                         FalseBrush="{StaticResource TongaTextPrimaryBrush}" />

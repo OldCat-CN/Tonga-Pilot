@@ -1880,6 +1880,20 @@ public sealed partial class MainWindow : Window
                 launchMain, "main", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Bottom | Controls.HudSegmentEdges.Left);
             var menuFaces = await RealizeLaunchSegmentAsync(
                 launchMenu, "launch-method", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Right | Controls.HudSegmentEdges.Bottom);
+            if (startRoot.FindName("LaunchDividerNormalFace") is not Grid dividerNormalFace ||
+                startRoot.FindName("LaunchDividerDisabledFace") is not Grid dividerDisabledFace ||
+                startRoot.FindName("LaunchDividerNormalFill") is not Grid dividerNormalFill ||
+                startRoot.FindName("LaunchDividerNormalEdge") is not Border dividerNormalEdge ||
+                startRoot.FindName("LaunchDividerDisabledFill") is not Grid dividerDisabledFill ||
+                startRoot.FindName("LaunchDividerDisabledEdge") is not Border dividerDisabledEdge)
+                throw new InvalidOperationException(
+                    "The launch split button must keep its state-aware divider faces.");
+            if (!BrushesEqual(dividerNormalFill.Background, mainFaces.Normal.Fill) ||
+                !BrushesEqual(dividerNormalEdge.Background, mainFaces.Normal.Stroke) ||
+                !BrushesEqual(dividerDisabledFill.Background, mainFaces.Disabled.Fill) ||
+                !BrushesEqual(dividerDisabledEdge.Background, mainFaces.Disabled.Stroke))
+                throw new InvalidOperationException(
+                    "The launch divider must use the same normal and disabled fills and strokes as the segment faces.");
             var segmentRoot = FindVisualDescendantByName<Grid>(launchMain, "LaunchSegmentRoot");
             if (segmentRoot is null ||
                 !VisualStateManager.GetVisualStateGroups(segmentRoot).OfType<VisualStateGroup>()
@@ -1889,6 +1903,10 @@ public sealed partial class MainWindow : Window
                 throw new InvalidOperationException(
                     "The launch segment state faces must use the 140ms HUD hover transition.");
 
+            if (!await WaitForSmokeConditionAsync(() =>
+                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01))
+                throw new InvalidOperationException(
+                    "The launch divider did not follow the enabled launch segments.");
             if (!VisualStateManager.GoToState(launchMain, "Normal", false) ||
                 !VisualStateManager.GoToState(launchMenu, "Normal", false) ||
                 !await WaitForSmokeConditionAsync(() =>
@@ -1944,6 +1962,17 @@ public sealed partial class MainWindow : Window
                         BrushesEqual(check.Presenter.Foreground, check.Button.Foreground)))
                     throw new InvalidOperationException($"{check.Label} did not clear its state faces.");
             }
+
+            launchMain.IsEnabled = false;
+            if (!await WaitForSmokeConditionAsync(() =>
+                    dividerNormalFace.Opacity <= 0.01 && dividerDisabledFace.Opacity >= 0.99))
+                throw new InvalidOperationException(
+                    "A disabled launch action must switch the shared divider to its disabled face.");
+            launchMain.IsEnabled = true;
+            if (!await WaitForSmokeConditionAsync(() =>
+                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01))
+                throw new InvalidOperationException(
+                    "The launch divider did not recover from its disabled face.");
 
             launchMenu.IsEnabled = false;
             if (!await WaitForSmokeConditionAsync(() => menuFaces.Disabled.Opacity >= 0.99))

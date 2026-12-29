@@ -1277,6 +1277,7 @@ public sealed partial class MainWindow : Window
                     var compactRules = page.PageId == PageIds.OnlineSetup
                         ? ViewModel.Pages.OfType<OnlineHostViewModel>().First().Rules
                         : ViewModel.Pages.OfType<LanHostViewModel>().First().Rules;
+                    await VerifyHostSettingsBindingsAsync(featureRoot, compactRules);
                     if (featureRoot.FindName("RulesHost") is not ContentControl rulesHost ||
                         rulesHost.Content is not Controls.ServerRulesPanel compactRulesPanel ||
                         !ReferenceEquals(compactRulesPanel.ViewModel, compactRules) ||

@@ -88,7 +88,7 @@
 
 - `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`%APPDATA%\TONGA\Profiles`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。启动器的规则、房间默认值和日志不依赖迁移这些运行时文件。
 - `%APPDATA%\TONGA\lan-mode.bin` 是 0.10.0 启动器与 LAN 补丁运行时共享的 312 字节短期会话文件：启动器写入（15 分钟过期），运行时在工作线程启动时读取；在线 Rendezvous 路径不会读取或写入该文件。
-- `Tonga.cfg` 的 `preround` 兼容视图继续按 `NO_PREROUND` 语义解析，1 表示禁用准备阶段。当前准备阶段默认值保存于 `LauncherRoomProfile.DisablePreRound`，通过 `m_DisablePreRound` 随房间发送。运行中的独立切换沿用 `consolecmd` 的 `Game.DisablePreRound 1/0`。该值不占用 49 项规则字段。
+- `Tonga.cfg` 的 `preround` 兼容视图继续按 `NO_PREROUND` 语义解析，1 表示禁用准备阶段。当前准备阶段默认值保存于 `LauncherRoomProfile.DisablePreRound`。创建在线或局域网房间以及开始下一回合时，统一流程先通过 `consolecmd` 发送 `Game.DisablePreRound 1/0`，再发送包含相同 `m_DisablePreRound` 的开图请求，显式覆盖同一游戏进程保留的值。所有请求在首个异步等待前捕获本次输入。仅保存本地设置不发送该指令，同步指令发送失败或取消时不继续开图。该值不占用 49 项规则字段，规则回读结果不代表独立房间参数的确认。
 - 服务器规则保存于 `%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`，schema 2 只保存 49 个原生键。六类数量为 4、10、12、5、5、13，44 项布尔与 5 项数值。旧 JSON 和文本别名仅用于输入迁移。启动器不自动读写旧 `ServerSettings.txt`，Core 保留文件兼容 API。未知自定义行仅供导出。`Tonga.cfg` 主机字段可在设置页显式导入，不导入加入密码和 RCON 密码。配置仅保留 RCON 凭据的窄写入，运行时数据根继续使用 `APPDATA`。
 - 规则目录没有机械巨兽、精英兵种、制式步枪、地图投票等战地一遗留项。旧运行时分组只供兼容显示，严格确认仅采用原生分类。运输载具使用陆上、水上两个独立节点，不合并为逻辑与。手榴弹仅占一个节点。配备总开关与爆炸物位于配备分类。旧两项 spotting 扩展从规则目录移除，小地图显示字段保留。完整键、类型、单位和迁移优先级见 [服务器设置字段映射](服务器设置字段映射.md)。
 - 在线和局域网房主“关闭房间”在清理启动器会话前发送 `consolecmd` `disconnect`，并等待运行时返回 `error`；若被拒绝则重试 TONGA 的 `Key Value` 形式 `disconnect 1`。两种命令形状都有离线测试；发送失败不会阻止启动器关闭房间。

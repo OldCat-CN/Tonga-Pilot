@@ -104,6 +104,9 @@ public static class RconCommands
 
     public static JsonObject RestartRound() => new() { ["command"] = "restartround" };
 
+    public static JsonObject SetDisablePreRound(bool disabled) =>
+        ConsoleCommand("Game.DisablePreRound " + Flag(disabled));
+
     public static JsonObject SwitchTeam(string player)
     {
         if (string.IsNullOrWhiteSpace(player))

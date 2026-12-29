@@ -63,6 +63,9 @@ internal static partial class Program
         await RunAsync("host start saves before server and then confirms rules", HostStartOrdering);
         await RunAsync("host start preserves preparation and post-send failure phases", HostStartFailures);
         await RunAsync("Host native rule snapshot", HostNativeRuleSnapshot);
+        await RunAsync("host recreation synchronizes pre-round in both directions", HostPreRoundRecreation);
+        await RunAsync("host pre-round synchronization captures input and honors cancellation", HostPreRoundSnapshotAndCancellation);
+        await RunAsync("recreated rooms capture every current host option", HostRecreationOptions);
         await RunAsync("RCON complete server rules readback confirmation", ServerRulesReadbackConfirmation);
         await RunAsync("RCON rejected password", RconAuthFailure);
         await RunAsync("Injection argument validation", InjectionValidation);

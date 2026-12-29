@@ -55,6 +55,10 @@ public sealed class LauncherContext : IAsyncDisposable
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(version.UserAgent);
         Api = new TongaApiClient(_http, new Uri(TongaApiClient.DefaultBaseUrl));
+        Presence = new PresenceService(
+            new PresenceClient(_http, version.Number),
+            dispatcher,
+            LifetimeSource.Token);
         Runtime = new LauncherRuntimeService(this, dialogs, startRuntimeMonitoring);
     }
 
@@ -69,6 +73,7 @@ public sealed class LauncherContext : IAsyncDisposable
     public LauncherLog Log { get; }
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }
+    public PresenceService Presence { get; }
     public CancellationTokenSource LifetimeSource { get; } = new();
     public CancellationToken Lifetime => LifetimeSource.Token;
     public DirectoryStatus DirectoryStatus { get; } = new();
@@ -258,6 +263,7 @@ public sealed class LauncherContext : IAsyncDisposable
             return;
         _disposed = true;
         try { LifetimeSource.Cancel(); } catch { }
+        try { await Presence.DisposeAsync(); } catch { }
         await Runtime.DisposeAsync();
         _http.Dispose();
         LifetimeSource.Dispose();

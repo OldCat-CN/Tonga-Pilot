@@ -54,6 +54,54 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Language support**: Supports Simplified Chinese and English.
 
 
+## Screenshots
+
+The screenshots below show the English interface; click an image to view it at full size.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/start-page.png"><img src="docs/assets/screenshots/en/start-page.png" alt="Start Page" width="100%"></a><br>
+      <sub>Start Page</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/main-menu.png"><img src="docs/assets/screenshots/en/main-menu.png" alt="Main Menu" width="100%"></a><br>
+      <sub>Main Menu</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/online-room-list.png"><img src="docs/assets/screenshots/en/online-room-list.png" alt="Online Room List" width="100%"></a><br>
+      <sub>Online Room List</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/lan-room-setup.png"><img src="docs/assets/screenshots/en/lan-room-setup.png" alt="LAN Room Setup" width="100%"></a><br>
+      <sub>LAN Room Setup</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/room-control.png"><img src="docs/assets/screenshots/en/room-control.png" alt="Room Control" width="100%"></a><br>
+      <sub>Room Control</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/game-mode-and-maps.png"><img src="docs/assets/screenshots/en/game-mode-and-maps.png" alt="Game Mode and Maps" width="100%"></a><br>
+      <sub>Game Mode and Maps</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/server-settings.png"><img src="docs/assets/screenshots/en/server-settings.png" alt="Server Settings" width="100%"></a><br>
+      <sub>Server Settings</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/bot-behavior.png"><img src="docs/assets/screenshots/en/bot-behavior.png" alt="Bot Behavior" width="100%"></a><br>
+      <sub>Bot Behavior</sub>
+    </td>
+  </tr>
+</table>
+
+
 ## Quick Start
 
 ### Requirements

@@ -54,6 +54,54 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **语言支持**：支持简体中文与 English。
 
 
+## 界面截图
+
+以下为简体中文界面的实际截图，点击图片可查看大图。
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/start-page.png"><img src="docs/assets/screenshots/start-page.png" alt="启动页" width="100%"></a><br>
+      <sub>启动页</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/main-menu.png"><img src="docs/assets/screenshots/main-menu.png" alt="主菜单" width="100%"></a><br>
+      <sub>主菜单</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/online-room-list.png"><img src="docs/assets/screenshots/online-room-list.png" alt="在线房间列表" width="100%"></a><br>
+      <sub>在线房间列表</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/lan-room-setup.png"><img src="docs/assets/screenshots/lan-room-setup.png" alt="局域网房间设置" width="100%"></a><br>
+      <sub>局域网房间设置</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/room-control.png"><img src="docs/assets/screenshots/room-control.png" alt="房间控制" width="100%"></a><br>
+      <sub>房间控制</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/game-mode-and-maps.png"><img src="docs/assets/screenshots/game-mode-and-maps.png" alt="游戏模式和地图" width="100%"></a><br>
+      <sub>游戏模式和地图</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/server-settings.png"><img src="docs/assets/screenshots/server-settings.png" alt="服务器设置" width="100%"></a><br>
+      <sub>服务器设置</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/bot-behavior.png"><img src="docs/assets/screenshots/bot-behavior.png" alt="Bot 行为控制" width="100%"></a><br>
+      <sub>Bot 行为控制</sub>
+    </td>
+  </tr>
+</table>
+
+
 ## 快速开始
 
 ### 环境要求

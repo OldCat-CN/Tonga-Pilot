@@ -104,6 +104,25 @@
                     </StackPanel>
                     <StackPanel x:Name="StatusActionStack" Grid.Column="1" Orientation="Horizontal" Spacing="8"
                                 VerticalAlignment="Center" Margin="0,0,0,3">
+                        <StackPanel x:Name="OnlineIndicator" Orientation="Horizontal" Spacing="6"
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.Name="{x:Bind ViewModel.OnlineIndicatorName, Mode=OneWay}">
+                            <Grid Width="12" Height="12" VerticalAlignment="Center">
+                                <Ellipse Width="12" Height="12" Fill="#4078F5FF"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Ellipse Width="6" Height="6" Fill="#78F5FF"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
+                            </Grid>
+                            <TextBlock x:Name="OnlineCountLabel" Text="{x:Bind ViewModel.OnlineCountLabel, Mode=OneWay}"
+                                       FontFamily="{StaticResource TongaBodyFontFamily}" FontSize="14"
+                                       Foreground="#9DEFFF" VerticalAlignment="Center" />
+                            <TextBlock x:Name="OnlineCountValue" Text="{x:Bind ViewModel.OnlineCountValue, Mode=OneWay}"
+                                       FontFamily="{StaticResource TongaDisplayFontFamily}" FontSize="14"
+                                       FontWeight="SemiBold" Foreground="#DFFDFF" VerticalAlignment="Center"
+                                       MinWidth="26" />
+                            <Border Width="1" Height="12" Background="#3800CEE8" Margin="2,0,0,0"
+                                    VerticalAlignment="Center" />
+                        </StackPanel>
                         <Button x:Name="HelpStatusButton" Click="OnHelpStatusClick" Content="帮助"
                                 Style="{StaticResource TongaPlainButton}" Foreground="{StaticResource TongaAccentBrush}"
                                 Padding="4,0" MinWidth="0" MinHeight="24" FontSize="14"

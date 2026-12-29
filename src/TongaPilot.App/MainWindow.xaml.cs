@@ -634,6 +634,18 @@ public sealed partial class MainWindow : Window
                     !ReferenceEquals(CmdBack.Style, topBarStyle) ||
                     ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
                     throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+                double StatusCenterY(FrameworkElement element) =>
+                    element.TransformToVisual(StatusFooter).TransformPoint(new Windows.Foundation.Point(0, 0)).Y +
+                    element.ActualHeight / 2;
+                var helpCenterY = StatusCenterY(HelpStatusButton);
+                if (OnlineIndicator.VerticalAlignment != VerticalAlignment.Center ||
+                    OnlineCountLabel.VerticalAlignment != VerticalAlignment.Center ||
+                    OnlineCountValue.VerticalAlignment != VerticalAlignment.Center ||
+                    Math.Abs(StatusCenterY(OnlineIndicator) - helpCenterY) > 1.5 ||
+                    Math.Abs(StatusCenterY(OnlineCountLabel) - helpCenterY) > 1.5 ||
+                    Math.Abs(StatusCenterY(OnlineCountValue) - helpCenterY) > 1.5)
+                    throw new InvalidOperationException(
+                        "The status-bar online indicator must stay vertically centered with the help row.");
                 var footerTop = StatusFooter.TransformToVisual(Root)
                     .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
                 var pageHostBottom = PageHost.TransformToVisual(Root)

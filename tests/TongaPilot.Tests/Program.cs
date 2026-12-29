@@ -57,6 +57,7 @@ internal static partial class Program
         await RunAsync("public room detail empty player-list compatibility", PublicRoomDetailPlayerListCompatibility);
         await RunAsync("public room detail identity and shape", ApiDetailIdentity);
         await RunAsync("API first-page failure", ApiFailure);
+        await RunAsync("presence heartbeat client", PresenceHeartbeatClient);
         await RunAsync("TCP listener lookup", TcpListenerLookup);
         await RunAsync("RCON auth, greeting, console and keepalive", RconHappyPath);
         await RunAsync("RCON auth-phase greeting handler", RconAuthMessageHandler);
@@ -127,6 +128,7 @@ internal static partial class Program
         await RunAsync("application online join refreshes the latest room password", ApplicationOnlineJoinRefreshUsesLatestPassword);
         await RunAsync("application online room detail gate rejects stale rooms", ApplicationOnlineRoomDetailRequestGate);
         await RunAsync("application LAN firewall preflight flow", ApplicationLanFirewallFlow);
+        await RunAsync("application presence backoff and availability", ApplicationPresenceBackoffAndAvailability);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

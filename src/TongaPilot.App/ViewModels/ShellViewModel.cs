@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Services;
@@ -98,6 +99,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         _context.Runtime.AccessChanged += OnAccessChanged;
         _context.Runtime.StatusChanged += OnRuntimeStatusChanged;
         _context.Runtime.CleanupSuggestedChanged += OnRuntimeStatusChanged;
+        _context.Presence.Changed += OnPresenceChanged;
         _context.JoinedRoom.Changed += OnSessionChanged;
         _context.LanJoinedRoom.Changed += OnSessionChanged;
         _context.RoomSession.Changed += OnHostSessionChanged;
@@ -161,6 +163,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public Brush GameStatusBrush => StatusBrush(_context.Runtime.GameStatusSeverity);
     public Brush RconStatusBrush => StatusBrush(_context.Runtime.RconStatusSeverity);
     public string VersionText => F("启动器版本: {0}", _context.Version.Display);
+    public string OnlineCountLabel => T("当前在线");
+    public string OnlineCountValue => _context.Presence.OnlineCount is int online
+        ? online.ToString("N0", CultureInfo.InvariantCulture)
+        : "—";
+    public string OnlineIndicatorName => OnlineCountLabel + ": " + OnlineCountValue;
     public string GitHubUrl => "https://github.com/OldCat-CN/Tonga-Pilot";
 
     private static Brush StatusBrush(RuntimeStatusSeverity severity) => new SolidColorBrush(severity switch
@@ -247,6 +254,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         PageChanged?.Invoke(this, EventArgs.Empty);
         if (!_launch.IsSmokeTest)
         {
+            _context.Presence.Start();
             await Start.InitializeAsync().ConfigureAwait(true);
         }
         if (TongaUri.TryFind(_launch.Arguments, out TongaLink link))
@@ -540,6 +548,12 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         RaiseNavigationState();
     }
 
+    private void OnPresenceChanged()
+    {
+        OnPropertyChanged(nameof(OnlineCountValue));
+        OnPropertyChanged(nameof(OnlineIndicatorName));
+    }
+
     private void OnBotPluginChanged(object? sender, PropertyChangedEventArgs e)
     {
         MainMenu.RefreshBotBehaviorAvailability();
@@ -600,6 +614,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         _context.Runtime.AccessChanged -= OnAccessChanged;
         _context.Runtime.StatusChanged -= OnRuntimeStatusChanged;
         _context.Runtime.CleanupSuggestedChanged -= OnRuntimeStatusChanged;
+        _context.Presence.Changed -= OnPresenceChanged;
         Start.Bot.PropertyChanged -= OnBotPluginChanged;
         _context.JoinedRoom.Changed -= OnSessionChanged;
         _context.LanJoinedRoom.Changed -= OnSessionChanged;

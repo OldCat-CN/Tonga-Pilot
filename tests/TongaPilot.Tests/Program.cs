@@ -92,6 +92,7 @@ internal static partial class Program
         await RunAsync("observable collection reconciliation preserves bound items", ObservableCollectionReconcilerTests);
         await RunAsync("bot behavior catalog and midpoint mappings", BotBehaviorCatalogTests);
         await RunAsync("Bot behavior launcher restart marker", BotBehaviorLaunchSessionTests);
+        await RunAsync("Firestorm Bot pre-round policy", BotPreRoundStateTests);
         await RunAsync("bot behavior confirmed values and team drafts", BotBehaviorEditorTests);
         await RunAsync("bot behavior file bridge acknowledgements", BotBehaviorBridgeTests);
         await RunAsync("Bot room control bridge", BotControlBridgeTests);

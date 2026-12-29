@@ -1042,6 +1042,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
             throw new InvalidOperationException("A room or server rules operation is already in progress.");
         try
         {
+            PublishBotPreRoundState(host);
             return await HostStartSequence.RunAsync(host, rules, _context.SaveServerSettingsProfile,
                 (profile, token) => rcon.ApplyServerRulesAsync(profile, token), rcon.SendAsync, beforeServer,
                 _context.Lifetime).ConfigureAwait(true);
@@ -1101,12 +1102,14 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         finally
         {
+            ClearBotPreRoundState();
             _hostSettingsOperation.Release();
         }
     }
 
     public async Task DisconnectAsync()
     {
+        ClearBotPreRoundState();
         MarkRuntimeSessionEndedSilently();
         var rcon = _rcon;
         _rcon = null;
@@ -1147,6 +1150,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
 
     public async Task ReturnToStartAsync()
     {
+        ClearBotPreRoundState();
         MarkRuntimeSessionEndedSilently();
         var rcon = _rcon;
         _rcon = null;
@@ -1238,6 +1242,43 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
             _trackedExitWatcher.Watch(process);
         }
         UpdateStatusLabels();
+    }
+
+    private void PublishBotPreRoundState(HostSettings host)
+    {
+        var instance = _context.Settings.BotServerInstancePath;
+        if (string.IsNullOrWhiteSpace(instance))
+            instance = BfvLocator.NormalizeGamePath(_context.Settings.BfvPath);
+        try
+        {
+            if (BotPreRoundState.TryPublish(instance, host.Mode, host.DisablePreRound))
+            {
+                _context.Log.Info($"Published Bot pre-round policy: mode={host.Mode}, disablePreRound={host.DisablePreRound}.");
+            }
+            else
+            {
+                _context.Log.Info("Bot pre-round policy was not published because no compatible Tonga-Bots instance was found.");
+            }
+        }
+        catch (Exception ex)
+        {
+            _context.Log.Warn("Could not publish Bot pre-round policy: " + ex.Message);
+        }
+    }
+
+    private void ClearBotPreRoundState()
+    {
+        var instance = _context.Settings.BotServerInstancePath;
+        if (string.IsNullOrWhiteSpace(instance))
+            instance = BfvLocator.NormalizeGamePath(_context.Settings.BfvPath);
+        try
+        {
+            _ = BotPreRoundState.TryClear(instance);
+        }
+        catch (Exception ex)
+        {
+            _context.Log.Warn("Could not clear Bot pre-round policy: " + ex.Message);
+        }
     }
 
     private void BeginRuntimeSession()

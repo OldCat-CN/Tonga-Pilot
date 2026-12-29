@@ -6,6 +6,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
     function clock.Advance(dt) clock.now += dt end
     local players, nextId = {}, 0
     local gameMode = mode or "Conquest0"
+    local preRoundEnabled = true
     local function addHuman(team)
         nextId += 1
         table.insert(players, { id = nextId, name = "Human-" .. nextId, teamId = team, squadId = 0,
@@ -68,6 +69,12 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         Config = config,
         Game = { GetGameMode = function() return gameMode end },
         PlayerManager = playerManager,
+        File = { Read = function(_, name)
+            if name == "tpv-firestorm-preround.txt" and gameMode:match("^Dakar") then
+                return "TPV1 " .. gameMode .. " " .. (preRoundEnabled and "1" or "0") .. "\n"
+            end
+            return nil
+        end },
         require = function(path)
             if path == "../Shared/Config" then return config end
             local module = path:match("([^/]+)$")
@@ -75,7 +82,8 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         end,
     }, { __index = getfenv() })
     local botManager = setfenv(assert(loadstring(source or sources["BotManager"], "BotManager")), host)()
-    return botManager, playerManager, addHuman, config, stubs, clock, function(value) gameMode = value end
+    return botManager, playerManager, addHuman, config, stubs, clock,
+        function(value) gameMode = value end, function(value) preRoundEnabled = value end
 end
 
 local function settle(manager, players, first, second)
@@ -115,6 +123,7 @@ for _, mode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
     local firestorm, firestormPlayers, firestormAddHuman, firestormConfig = makeManager(2, 1, nil, mode)
     firestormConfig.AutoBotCount, firestormConfig.AutoBotDelay, firestormConfig.BotsMakeRoomForHumans = 99, 0, false
     firestorm.ApplyAutoBotCount()
+    firestorm.OnLevelLoaded()
     settle(firestorm, firestormPlayers, 30, 30)
     assert(#firestormPlayers:GetPlayers() == 60, mode .. " did not maintain 60 total players")
     firestormAddHuman(1)
@@ -140,6 +149,20 @@ for _, firestormMode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
     assert(#overflowPlayers:GetPlayers() == 60, firestormMode .. " exceeded 60 after another human joined")
 end
 print("PASS Firestorm trims a 64-player start to 60 with balanced teams and maintains the cap after joins")
+
+local delayed, delayedPlayers, delayedAddHuman, delayedConfig, _, _, _, setDelayedPolicy =
+    makeManager(0, 0, nil, "DakarSolo0")
+delayedConfig.MaxBots, delayedConfig.AutoBotDelay = 4, 0
+delayedAddHuman(1)
+setDelayedPolicy(false)
+delayed.OnLevelLoaded()
+for _ = 1, 24 do delayed.OnEngineUpdate(0.25) end
+assert(#delayed.GetBots() == 0, "unchecked Firestorm pre-round policy must keep Bots out of the native roster")
+local delayedHuman = delayedPlayers:GetPlayersByTeam(1)[1]
+delayedHuman.isSpawnAllowed = true
+settle(delayed, delayedPlayers, 2, 2)
+assert(#delayed.GetBots() == 3, "unchecked Firestorm policy may fill only after a human can deploy")
+print("PASS unchecked Firestorm policy defers Bot creation until human deployment")
 
 local manager, players = makeManager(0, 0)
 assert(manager.Add(6, 1) == 6 and manager.Add(4, 2) == 4)

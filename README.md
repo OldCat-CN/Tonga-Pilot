@@ -129,7 +129,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 6. **结束与退出**：点击主菜单顶部的「返回启动页」会先弹出确认框；选择「关闭游戏并返回」后，启动器会关闭由本次启动器启动的 Battlefield V，成功退出后返回启动页，不结束 Steam 或 EAAC 服务。关闭启动器时，如果本次启动器跟踪的 Battlefield V 仍在运行，会弹出确认框；选择「确认关闭」后先关闭游戏（无响应时会被强制结束）并等待退出，再关闭启动器；选择「取消」则留在启动器。未由本次启动器跟踪的游戏不会被关闭。
 
 > [!TIP]
-> **局域网模式提示**：1.5.0 将局域网 LL1 升级至 v3，与 1.4.0 使用的旧 v2 互不兼容，无法与旧版房主或成员互相发现或加入；房主和所有成员需要使用同一版本的 Tonga-Pilot。物理网卡要求 RFC1918 私有地址，已识别的虚拟局域网网卡可使用自身地址段。已支持以下虚拟局域网组网：`Radmin`、`Hamachi`、`ZeroTier`、`Tailscale`、`Wintun`、`WireGuard`、`EasyTier`、`NetBird`、`OpenVPN`、`TAP-Windows`、`Virtual`、`VPN`、`VMware`、`vEthernet`、`Hyper-V`。房主创建局域网房间前需确保 `bfv.exe` 的 UDP 25200 入站规则没被防火墙拦截。游戏仍需登录 EA/Steam。
+> **局域网模式提示**：1.5.0 将局域网 LL1 升级至 v3，与 1.4.0 使用的旧 v2 互不兼容，无法与旧版房主或成员互相发现或加入；房主和所有成员需要使用同一版本的 Tonga-Pilot。物理网卡要求 RFC1918 私有地址，Windows 识别为虚拟网卡的接口可使用自身地址段，不再限定组网软件名称。可自动识别 `Radmin`、`Hamachi`、`ZeroTier`、`Tailscale`、`WireGuard`、`EasyTier`、`ASGame`（Astral Game）等以及后续新增的同类虚拟网卡。房主创建局域网房间前需确保 `bfv.exe` 的 UDP 25200 入站规则没被防火墙拦截。游戏仍需登录 EA/Steam。
 
 ## 功能支持与规划
 

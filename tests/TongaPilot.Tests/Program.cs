@@ -1226,7 +1226,33 @@ internal static partial class Program
               LanNetworkAdapter.TryCreate("VMware Network Adapter VMnet8", "VMware Virtual Ethernet Adapter",
                   IPAddress.Parse("192.168.80.1"), IPAddress.Parse("255.255.255.0"), 4, out var vmware) &&
               vmware is not null && vmware.IsVirtual && vmware.PrefersAutomaticDiscovery,
-            "recognized virtual LAN adapters must default to automatic discovery");
+            "virtual/overlay adapters must default to automatic discovery");
+        Check(LanNetworkAdapter.TryCreate("ASGame", "ASGame Tunnel",
+            IPAddress.Parse("100.100.100.148"), IPAddress.Parse("255.255.255.0"), 6,
+            "asgame-guid", true, out var asgame) && asgame is not null &&
+            asgame.IsVirtual && asgame.IsOverlay && !asgame.IsPrivate &&
+            asgame.IsLanEligible && asgame.PrefersAutomaticDiscovery &&
+            asgame.Contains(IPAddress.Parse("100.100.100.149")) &&
+            LanWire.TryParseLookup(asgame, "100.100.100.149", out var asgameLookup) &&
+            asgameLookup is not null && asgameLookup.Host.Equals(IPAddress.Parse("100.100.100.149")),
+            "a Windows-reported virtual adapter with a non-RFC1918 address was not admitted");
+        Check(LanNetworkAdapter.TryCreate("Future Mesh", "Future Mesh Tunnel",
+                  IPAddress.Parse("100.100.100.148"), IPAddress.Parse("255.255.255.0"), 7,
+                  "future-guid", true, out var futureMesh) &&
+              futureMesh is not null && futureMesh.IsVirtual && futureMesh.IsOverlay &&
+              futureMesh.IsLanEligible && futureMesh.PrefersAutomaticDiscovery,
+            "an adapter with an unknown product name was not recognized from the Windows virtual flag");
+        Check(LanNetworkAdapter.TryCreate("Ethernet", "Intel(R) Ethernet Connection",
+                  IPAddress.Parse("100.100.100.148"), IPAddress.Parse("255.255.255.0"), 8,
+                  "physical-cgnat-guid", false, out var physicalCgnat) &&
+              physicalCgnat is not null && !physicalCgnat.IsVirtual && !physicalCgnat.IsOverlay &&
+              !physicalCgnat.IsLanEligible,
+            "a physical CGNAT adapter was accepted through the virtual interface path");
+        Check(LanNetworkAdapter.TryCreate("Radmin VPN", "Famatech Radmin VPN Ethernet Adapter",
+                  IPAddress.Parse("26.10.20.30"), IPAddress.Parse("255.0.0.0"), 9,
+                  "physical-radmin-guid", false, out var physicalRadmin) &&
+              physicalRadmin is not null && !physicalRadmin.IsVirtual && !physicalRadmin.IsLanEligible,
+            "the legacy name fallback overrode a successful Windows hardware-interface result");
         Check(LanNetworkAdapter.TryCreate("Ethernet", "Intel(R) Ethernet Connection",
             IPAddress.Parse("203.0.113.10"), IPAddress.Parse("255.255.255.0"), 4, out var publicAdapter) &&
             publicAdapter is not null && !publicAdapter.IsOverlay && !publicAdapter.IsPrivate &&

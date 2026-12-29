@@ -630,10 +630,14 @@ public sealed partial class MainWindow : Window
                     LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
                     ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
                     !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
-                    StatusActionStack.Margin.Bottom < 3 ||
                     !ReferenceEquals(CmdBack.Style, topBarStyle) ||
                     ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
                     throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+                if (StatusActionStack.Margin.Bottom != 0 ||
+                    HelpStatusButton.FontSize != 12 || LanguageStatusLabel.FontSize != 12 || LanguageCombo.FontSize != 12 ||
+                    OnlineCountLabel.FontSize != 12 || OnlineCountValue.FontSize != 12)
+                    throw new InvalidOperationException(
+                        "The status-bar left and right text must all use 12px and share one vertical center.");
                 double StatusCenterY(FrameworkElement element) =>
                     element.TransformToVisual(StatusFooter).TransformPoint(new Windows.Foundation.Point(0, 0)).Y +
                     element.ActualHeight / 2;
@@ -642,11 +646,10 @@ public sealed partial class MainWindow : Window
                     OnlineCountLabel.VerticalAlignment != VerticalAlignment.Center ||
                     OnlineCountValue.VerticalAlignment != VerticalAlignment.Center ||
                     Math.Abs(StatusCenterY(OnlineIndicator) - helpCenterY) > 1.5 ||
-                    Math.Abs(StatusCenterY(OnlineCountLabel) - helpCenterY - 2) > 1.5 ||
-                    Math.Abs(StatusCenterY(OnlineCountValue) - helpCenterY - 2) > 1.5)
+                    Math.Abs(StatusCenterY(OnlineCountLabel) - helpCenterY) > 1.5 ||
+                    Math.Abs(StatusCenterY(OnlineCountValue) - helpCenterY) > 1.5)
                     throw new InvalidOperationException(
-                        "The status-bar online indicator must stay vertically centered with the help row, " +
-                        "with its 2 DIP optical offset.");
+                        "The status-bar online indicator must stay vertically centered with the help row.");
                 var footerTop = StatusFooter.TransformToVisual(Root)
                     .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
                 var pageHostBottom = PageHost.TransformToVisual(Root)

@@ -44,7 +44,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
-  - After saving server rules, use **Start next round** in room controls to apply them. With a bot plugin that supports server equipment rules, bots follow the applied class, weapon and gadget restrictions when deploying.
+  - After saving server rules, use **Start next round** in room controls to apply them. With a bot plugin that supports server equipment rules, bots follow the applied class, weapon and gadget restrictions when deploying. With melee-only support, bots carrying a melee weapon but no primary or sidearm close in on nearby enemy infantry and resume their orders when they lose sight of the target.
   - When recreating a room after leaving, the pre-round switch is synchronized with the current selection, including repeated changes in either direction.
 - **LAN play**: Supports creating, discovering, and joining LAN rooms within the same private IPv4 subnet.
 - **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).

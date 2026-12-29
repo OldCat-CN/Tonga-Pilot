@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.1-blue?style=flat" alt="version 1.5.1"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.2-blue?style=flat" alt="version 1.5.2"></a>
   <a href="https://dotnet.microsoft.com/zh-cn/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录。前端以 WinUI 3 重写，并支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 [`1.5.1`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.1)（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
+> **版本状态**：最新 release 版本 [`1.5.2`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.2)（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -46,9 +46,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 - **一键启动**：支持通过Steam/EA启动游戏（Epic Games Store 版本会自动识别并通过 EA 启动）；启动成功后解锁房间、控制台、设置与管理功能。
 - **在线服务器浏览**：支持 TONGA 公共服务器目录。
-- **当前在线**：底部状态栏右侧（「帮助」左侧）显示匿名统计的当前在线启动器会话数；服务不可用时显示「—」并静默低频探测，不影响启动和游戏流程。
 - **房间与服务器设置**：支持在线和局域网开房，提供 49 项社区游戏设置、可编辑的主地图与后续轮换队列，以及房间默认设置。
-- **局域网联机**：支持在同一私有 IPv4 子网或可转发广播的虚拟局域网子网内自动发现，也支持输入单个房主 IP（可跨子网）或查房码定向查询并加入局域网房间；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。
+- **局域网联机**：支持在同一私有 IPv4 子网或虚拟局域网子网内自动发现，也支持输入单个房主 IP（可跨子网）或查房码定向查询并加入局域网房间；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。
 - **人机插件适配**：基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 适配，支持 20 项局内 Bot 行为控制、Bot 服从房间服务器设置与火线风暴阶段性适配。详见 [人机插件适配](docs/人机插件适配.md)。
 - **Bot 插件状态与更新**：支持一键更新最新人机插件，支持自定义代码仓库和可配置的 CNB 镜像。
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
@@ -130,7 +129,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 6. **结束与退出**：点击主菜单顶部的「返回启动页」会先弹出确认框；选择「关闭游戏并返回」后，启动器会关闭由本次启动器启动的 Battlefield V，成功退出后返回启动页，不结束 Steam 或 EAAC 服务。关闭启动器时，如果本次启动器跟踪的 Battlefield V 仍在运行，会弹出确认框；选择「确认关闭」后先关闭游戏（无响应时会被强制结束）并等待退出，再关闭启动器；选择「取消」则留在启动器。未由本次启动器跟踪的游戏不会被关闭。
 
 > [!TIP]
-> **局域网模式提示**：1.5.0 将局域网 LL1 升级至 v3，与 1.4.0 使用的旧 v2 互不兼容，无法与旧版房主或成员互相发现或加入；房主和所有成员需要使用同一版本的 Tonga-Pilot。物理网卡要求 RFC1918 私有地址，Windows 识别为虚拟网卡的接口可使用自身地址段，不再限定组网软件名称。可自动识别 `Radmin`、`Hamachi`、`ZeroTier`、`Tailscale`、`WireGuard`、`EasyTier`、`ASGame`（Astral Game）等以及后续新增的同类虚拟网卡。带子网广播的虚拟网卡通常可使用自动发现；Tailscale 等默认以单个 `/32` 地址呈现的点对点虚拟网卡可被识别和选择，但仅支持输入房主 IP 或查房码定向查询，不能自动发现。房主创建局域网房间前需确保 `bfv.exe` 的 UDP 25200 入站规则没被防火墙拦截。游戏仍需登录 EA/Steam。
+> **局域网模式提示**：1.5.0 将局域网 LL1 升级至 v3，与 1.4.0 使用的旧 v2 互不兼容，无法与旧版房主或成员互相发现或加入；房主和所有成员需要使用同一版本的 Tonga-Pilot。物理网卡要求 RFC1918 私有地址，Windows 识别为虚拟网卡的接口可使用自身地址段，不再限定组网软件名称。可自动识别 `Radmin`、`Hamachi`、`ZeroTier`、`Tailscale`、`WireGuard`、`EasyTier`、`Astral Game`等以及后续新增的同类虚拟网卡。带子网广播的虚拟网卡通常可使用自动发现；Tailscale 等默认以单个 `/32` 地址呈现的点对点虚拟网卡可被识别和选择，但仅支持输入房主 IP 或查房码定向查询，不能自动发现。房主创建局域网房间前需确保 `bfv.exe` 的 UDP 25200 入站规则没被防火墙拦截。游戏仍需登录 EA/Steam。
 
 ## 功能支持与规划
 
@@ -139,8 +138,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 支持虚拟局域网联机
 - [x] 房间设置修改失效修复
 - [x] 武器列表加载失效修复
-- [x] 恢复「载具自定义」中的机鼻图案、涂装、炮塔装饰和底盘装饰列表
-- [x] 按载具在本地保存外观选择，换房或重启后恢复可用的配置
+- [x] 载具列表加载失效修复
 - [x] 局内换边失效修复
 - [x] 踢除人机闪退修复
 - [x] 房间设置同步战地五官方配置，移除战地一残留设置项
@@ -150,6 +148,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 校园网内网联机
 - [x] 人机武器服从禁用
 - [x] 修复禁用准备阶段状态同步
+- [x] 在线人数匿名统计
 - [ ] 关闭房间功能对接
 - [ ] 地图轮转与游戏内轮转对接
 - [ ] 游戏内房间详情页面对接

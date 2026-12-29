@@ -98,7 +98,8 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public bool IsCustomSelected => LaunchMethodSetting == BfvLaunchOptions.ToSettingValue(BfvLaunchMethod.Custom);
     public bool IsCustomMethod => IsCustomSelected;
     public string CurrentLaunchMethodText => BfvLaunchOptions.GetDisplayName(BfvLaunchOptions.Normalize(Context.Settings.LaunchMethod));
-    public bool IsSteamSelectable => BfvLocator.DetectInstallKind(Context.Settings.BfvPath) != BfvInstallKind.Ea;
+    public bool IsSteamSelectable =>
+        BfvLaunchOptions.IsSteamLaunchAvailable(BfvLocator.DetectInstallKind(Context.Settings.BfvPath));
     public bool IsEaSelectable => true;
     public string CustomLaunchUri
     {
@@ -249,7 +250,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     {
         if (method == BfvLaunchMethod.Steam && !IsSteamSelectable)
         {
-            await Context.Dialogs.ShowMessageAsync(T("选择启动方式"), T("EA 安装无法通过 Steam 启动。"),
+            await Context.Dialogs.ShowMessageAsync(T("选择启动方式"), T("EA/Epic 安装无法通过 Steam 启动。"),
                 UserMessageKind.Information).ConfigureAwait(true);
             return;
         }

@@ -214,9 +214,11 @@ public static class BfvLocator
     }
 
     /// <summary>
-    /// Detects whether the selected game belongs to a Steam or EA installation.
-    /// Unknown means no reliable candidate could be matched; callers should keep
-    /// both launch choices available instead of guessing a distribution.
+    /// Detects whether the selected game belongs to a Steam, EA or Epic
+    /// installation. Epic installations use the EA launch protocol but keep
+    /// their own kind so callers can report where they came from. Unknown means
+    /// no reliable candidate could be matched; callers should keep both launch
+    /// choices available instead of guessing a distribution.
     /// </summary>
     public static BfvInstallKind DetectInstallKind(string? bfvPath)
     {
@@ -227,17 +229,20 @@ public static class BfvLocator
         return ClassifyInstallKind(
             normalized,
             SteamCandidates(),
-            RegistryInstallDirectories().Concat(CommonDirectories));
+            RegistryInstallDirectories().Concat(CommonDirectories),
+            EpicCandidates());
     }
 
     /// <summary>
     /// Pure path-classification helper used by DetectInstallKind and offline
     /// tests. Candidates may point at an installation directory or bfv.exe.
+    /// Steam takes precedence over EA, and EA over Epic, when directories overlap.
     /// </summary>
     public static BfvInstallKind ClassifyInstallKind(
         string? bfvPath,
         IEnumerable<string> steamCandidates,
-        IEnumerable<string> eaCandidates)
+        IEnumerable<string> eaCandidates,
+        IEnumerable<string>? epicCandidates = null)
     {
         var normalized = NormalizeGamePath(bfvPath);
         if (normalized is null)
@@ -264,6 +269,16 @@ public static class BfvLocator
                 string.Equals(candidateDirectory, directory, StringComparison.OrdinalIgnoreCase))
             {
                 return BfvInstallKind.Ea;
+            }
+        }
+
+        foreach (var candidate in epicCandidates ?? Enumerable.Empty<string>())
+        {
+            var candidateDirectory = CandidateDirectory(candidate);
+            if (candidateDirectory is not null &&
+                string.Equals(candidateDirectory, directory, StringComparison.OrdinalIgnoreCase))
+            {
+                return BfvInstallKind.Epic;
             }
         }
 
@@ -471,6 +486,10 @@ public static class BfvLocator
         }
     }
 
+    /// <summary>
+    /// Epic Games Store records each installed game in a launcher manifest.
+    /// Epic-installed BFV is started through the EA launch protocol.
+    /// </summary>
     private static IEnumerable<string> EpicCandidates()
     {
         var manifestDirectory = Path.Combine(

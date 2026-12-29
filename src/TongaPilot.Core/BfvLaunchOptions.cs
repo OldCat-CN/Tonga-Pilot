@@ -13,15 +13,17 @@ public enum BfvInstallKind
 {
     Unknown,
     Steam,
-    Ea
+    Ea,
+    Epic
 }
 
 /// <summary>
 /// Launcher-side launch choices for Battlefield V. Steam and EA use the
-/// official protocol handlers; the saved setting defaults to Steam. An EA
-/// installation cannot be started through Steam, so the effective method falls
-/// back to EA without overwriting the player's saved preference. A custom
-/// choice is a player-supplied ASCII URI and is validated before use.
+/// official protocol handlers; the saved setting defaults to Steam. An EA or
+/// Epic installation cannot be started through Steam and both use the EA
+/// launch protocol, so the effective method falls back to EA without
+/// overwriting the player's saved preference. A custom choice is a
+/// player-supplied ASCII URI and is validated before use.
 /// </summary>
 public static class BfvLaunchOptions
 {
@@ -102,7 +104,7 @@ public static class BfvLaunchOptions
         IsValidCustomUri(uri) ? uri!.Trim() : string.Empty;
 
     public static BfvLaunchMethod ResolveForInstall(BfvLaunchMethod configured, BfvInstallKind installKind) =>
-        configured == BfvLaunchMethod.Steam && installKind == BfvInstallKind.Ea
+        configured == BfvLaunchMethod.Steam && !IsSteamLaunchAvailable(installKind)
             ? BfvLaunchMethod.Ea
             : configured;
 
@@ -116,6 +118,13 @@ public static class BfvLaunchOptions
         return ResolveForInstall(configured, installKind);
     }
 
+    /// <summary>
+    /// Steam can start only a Steam installation. EA and Epic installations share
+    /// the EA launch protocol; an unknown installation keeps both choices.
+    /// </summary>
+    public static bool IsSteamLaunchAvailable(BfvInstallKind installKind) =>
+        installKind is not (BfvInstallKind.Ea or BfvInstallKind.Epic);
+
     public static bool IsSelectable(BfvLaunchMethod method, BfvInstallKind installKind) =>
-        method != BfvLaunchMethod.Steam || installKind != BfvInstallKind.Ea;
+        method != BfvLaunchMethod.Steam || IsSteamLaunchAvailable(installKind);
 }

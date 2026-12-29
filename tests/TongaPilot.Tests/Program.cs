@@ -2315,10 +2315,21 @@ internal static partial class Program
               BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Ea) == BfvLaunchMethod.Ea &&
               BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Ea, BfvInstallKind.Steam) == BfvLaunchMethod.Ea,
             "EA installations must fall back from the Steam default while explicit EA selection is preserved");
+        Check(BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Steam, BfvInstallKind.Epic) == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.ResolveForSettings(BfvLaunchMethod.Steam, BfvInstallKind.Epic, null) == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Ea, BfvInstallKind.Epic) == BfvLaunchMethod.Ea &&
+              BfvLaunchOptions.ResolveForInstall(BfvLaunchMethod.Custom, BfvInstallKind.Epic) == BfvLaunchMethod.Custom,
+            "Epic installations must use the EA launch protocol while explicit choices are preserved");
         Check(!BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Ea) &&
               BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Ea, BfvInstallKind.Ea) &&
               BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Unknown),
-            "Steam launch must be disabled only for a detected EA installation");
+            "Steam launch must be disabled for EA while Steam and unknown installations keep it");
+        Check(!BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Steam, BfvInstallKind.Epic) &&
+              BfvLaunchOptions.IsSelectable(BfvLaunchMethod.Ea, BfvInstallKind.Epic) &&
+              !BfvLaunchOptions.IsSteamLaunchAvailable(BfvInstallKind.Epic) &&
+              BfvLaunchOptions.IsSteamLaunchAvailable(BfvInstallKind.Steam) &&
+              BfvLaunchOptions.IsSteamLaunchAvailable(BfvInstallKind.Unknown),
+            "Epic installations must keep the same Steam availability rules as EA installations");
         return Task.CompletedTask;
     }
 
@@ -2366,25 +2377,36 @@ internal static partial class Program
         {
             var steamDirectory = Path.Combine(root, "SteamLibrary", "steamapps", "common", "Battlefield V");
             var eaDirectory = Path.Combine(root, "EA Games", "Battlefield V");
+            var epicDirectory = Path.Combine(root, "Epic Games", "Battlefield V");
             var otherDirectory = Path.Combine(root, "Other", "Battlefield V");
             Directory.CreateDirectory(steamDirectory);
             Directory.CreateDirectory(eaDirectory);
+            Directory.CreateDirectory(epicDirectory);
             Directory.CreateDirectory(otherDirectory);
             var steamBfv = Path.Combine(steamDirectory, "bfv.exe");
             var eaBfv = Path.Combine(eaDirectory, "bfv.exe");
+            var epicBfv = Path.Combine(epicDirectory, "bfv.exe");
             var otherBfv = Path.Combine(otherDirectory, "bfv.exe");
             File.WriteAllText(steamBfv, "placeholder");
             File.WriteAllText(eaBfv, "placeholder");
+            File.WriteAllText(epicBfv, "placeholder");
             File.WriteAllText(otherBfv, "placeholder");
 
             Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, Array.Empty<string>()) == BfvInstallKind.Steam,
                 "a Steam candidate directory must classify as a Steam installation");
             Check(BfvLocator.ClassifyInstallKind(eaBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Ea,
                 "an EA candidate directory must classify as an EA installation");
+            Check(BfvLocator.ClassifyInstallKind(epicBfv, new[] { steamDirectory }, new[] { eaDirectory }, new[] { epicDirectory }) == BfvInstallKind.Epic,
+                "an Epic candidate directory must classify as an Epic installation");
             Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Steam,
                 "a Steam match must take precedence when both candidate lists contain the path");
+            Check(BfvLocator.ClassifyInstallKind(steamBfv, new[] { steamDirectory }, new[] { eaDirectory }, new[] { epicDirectory }) == BfvInstallKind.Steam &&
+                  BfvLocator.ClassifyInstallKind(eaBfv, new[] { steamDirectory }, new[] { eaDirectory }, new[] { epicDirectory }) == BfvInstallKind.Ea,
+                "Steam and EA matches must keep precedence over an Epic candidate list");
             Check(BfvLocator.ClassifyInstallKind(otherBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
                 "an unmatched path must remain an unknown installation kind");
+            Check(BfvLocator.ClassifyInstallKind(epicBfv, new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
+                "an Epic path without Epic candidates must remain unknown");
             Check(BfvLocator.ClassifyInstallKind(Path.Combine(steamDirectory, "missing.exe"), new[] { steamDirectory }, new[] { eaDirectory }) == BfvInstallKind.Unknown,
                 "a missing bfv.exe must not be classified");
             Check(BfvLocator.ClassifyInstallKind(steamBfv, Array.Empty<string>(), Array.Empty<string>()) == BfvInstallKind.Unknown,

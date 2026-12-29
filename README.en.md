@@ -250,6 +250,7 @@ The design and development documents below are written in Simplified Chinese.
 - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — a version adapted for this launcher based on the original repository
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
+- [丶Open丶](https://space.bilibili.com/415556963) — Battlefield V multiplayer integration pack V4, virtual LAN play reference
 
 ## License
 

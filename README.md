@@ -250,6 +250,7 @@ TongaPilot.sln
   - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — 在原版基础上针对本启动器完成适配的版本
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
+  - [丶Open丶](https://space.bilibili.com/415556963) —— 战地5 多人联机整合包 V4 虚拟局域网联机参考
 
 
 ## 开源许可

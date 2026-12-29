@@ -54,7 +54,7 @@
 
 ## 0.20.8 分支提交前复核
 
-启动器退出后，对 Debug 与 Release 构建分别运行 `--ui-smoke-test` 和 `--ui-smoke-test --ui-smoke-tab=1`。启动页与设置页四次检查均通过。面向房主的说明见[Bot 行为控制](../Bot行为控制.md)。
+启动器退出后，对 Debug 与 Release 构建分别运行 `--ui-smoke-test` 和 `--ui-smoke-test --ui-smoke-tab=1`。启动页与设置页四次检查均通过。面向房主的说明见[人机插件适配](../人机插件适配.md)。
 
 ## 许可说明
 

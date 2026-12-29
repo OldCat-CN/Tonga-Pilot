@@ -45,7 +45,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code.
-- **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
+- **Bot plugin adaptation**: Adapted from [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), supporting 20 in-match bot behavior controls, server equipment rule compliance, and staged Firestorm adaptation. See [Bot Plugin Adaptation](docs/人机插件适配.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.
@@ -197,6 +197,7 @@ The design and development documents below are written in Simplified Chinese.
   - [CI and Merge Verification](docs/CI与合并验证.md) — automated checks, branch protection, and release builds
   - [TONGA Runtime Interface and Behavior Constraints](docs/TONGA运行时接口与行为约束.md) — injection timing, control protocol, and directory API
   - [LAN Runtime Mode](docs/局域网运行时模式.md) — LAN patch, session file, and verification scope
+  - [Bot Plugin Adaptation](docs/人机插件适配.md) — bot plugin management, behavior controls, server equipment rules, and staged Firestorm adaptation
   - [TongaLanPatch Build Notes](tools/TongaLanPatch/README.md) — V9 baseline, patch build, and hashes
   - [Release Notes](docs/releases/版本更新说明.md) — summary of released versions
   - [Documentation Overview](docs/README.md) · [Historical Development and Verification Records](docs/development/README.md) · [Contributor Guidelines (AGENTS.md)](AGENTS.md)

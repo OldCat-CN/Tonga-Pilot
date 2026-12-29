@@ -187,7 +187,8 @@ internal static partial class Program
                     Content = new StringContent(BuildGitRefAdvertisement(
                             (extraCommit, "refs/heads/dev/bot-branch-extra"),
                             (mainCommit, "refs/heads/main"),
-                            (devCommit, "refs/heads/dev/bot-branch")),
+                            (devCommit, "refs/heads/dev/bot-branch"),
+                            (extraCommit, "refs/tags/v1.0")),
                         Encoding.ASCII, "application/x-git-upload-pack-advertisement")
                 };
             if (uri == branchRepository.ArchiveUrl(devCommit) || uri == branchRepository.ArchiveUrl(mainCommit))
@@ -201,6 +202,10 @@ internal static partial class Program
               devUpdater.Branch == "dev/bot-branch" &&
               branchRequests.Count(url => url == branchRepository.RefsUrl) == 1,
             "Debug bot updates resolve the selected branch commit exactly");
+        var branches = await devUpdater.ListBranchesAsync();
+        Check(branches.Source == "GitHub" && !branches.UsedMirror &&
+              branches.Branches.SequenceEqual(new[] { "dev/bot-branch", "dev/bot-branch-extra", "main" }),
+            "bot branch listing returns sorted remote branch refs without tags");
         var releaseUpdater = new BotPluginUpdater(branchClient, repositoryUrl: branchRepository.Url,
             branch: "dev/bot-branch", allowBranchSelection: false);
         var releaseCheck = await releaseUpdater.CheckForUpdateAsync();
@@ -267,6 +272,14 @@ internal static partial class Program
               requests.Count(uri => uri == primary.RefsUrl) == 1 &&
               requests.Count(uri => uri == mirror.RefsUrl) == 1,
             "a failed GitHub bot check should use the configured CNB mirror and report that source");
+
+        requests.Clear();
+        var remoteBranches = await updater.ListBranchesAsync();
+        Check(remoteBranches.Branches.SequenceEqual(new[] { "main" }) &&
+              remoteBranches.Source == "CNB" && remoteBranches.UsedMirror &&
+              requests.Count(uri => uri == primary.RefsUrl) == 1 &&
+              requests.Count(uri => uri == mirror.RefsUrl) == 1,
+            "remote bot branch listing falls back to the CNB mirror when GitHub is unreachable");
 
         primaryOnline = true;
         requests.Clear();

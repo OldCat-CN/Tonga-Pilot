@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -36,6 +37,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private bool _dllExplicit;
     private int _hashVersion;
     private bool _loading;
+    private readonly ObservableCollection<string> _botBranchOptions = new();
+    private IReadOnlyList<string> _remoteBotBranches = Array.Empty<string>();
+    private int _botBranchFetchVersion;
+    private CancellationTokenSource? _botBranchFetchCts;
+    private bool _updatingBotBranches;
+    private bool _fetchingBotBranches;
+    private string? _botBranchStatusSource;
+    private object?[] _botBranchStatusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _botBranchStatusSeverity = RuntimeStatusSeverity.Neutral;
 
     public SettingsViewModel(LauncherContext context)
         : base(context, PageIds.Settings, "设置与诊断", isFeaturePage: false)
@@ -81,6 +91,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             LauncherUpdateRepositoryUrl = LauncherUpdateRepository.DefaultUrl, () => !_loading);
         ResetLauncherUpdateMirrorCommand = new RelayCommand(() =>
             LauncherUpdateMirrorUrl = LauncherUpdateRepository.DefaultCnbMirrorUrl, () => !_loading);
+        RefreshBotBranchesCommand = new AsyncRelayCommand(RefreshBotBranchesAsync,
+            () => !_loading && !_fetchingBotBranches, HandleCommandError);
+        UpdateBotBranchOptions(_remoteBotBranches, _botPluginBranch);
 
         Context.Runtime.AccessChanged += OnAccessChanged;
         Context.Runtime.StatusChanged += OnRuntimeStatusChanged;
@@ -105,6 +118,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public RelayCommand ResetBotRepositoryCommand { get; }
     public RelayCommand ResetBotMirrorCommand { get; }
     public RelayCommand ResetBotBranchCommand { get; }
+    public AsyncRelayCommand RefreshBotBranchesCommand { get; }
     public RelayCommand ResetLauncherUpdateRepositoryCommand { get; }
     public RelayCommand ResetLauncherUpdateMirrorCommand { get; }
 
@@ -115,6 +129,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public Func<Task>? OnLauncherUpdateRepositoryChangedAsync { get; set; }
     public Func<Task>? OnAutoCheckEnabledAsync { get; set; }
     public Func<Task>? OnBotLocalRefreshAsync { get; set; }
+    public Func<string, string, CancellationToken, Task<BotPluginBranchList>>? FetchBotBranchesAsync { get; set; }
 
     public string BfvPath
     {
@@ -134,7 +149,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set
         {
             if (SetProperty(ref _botPluginRepositoryUrl, value ?? string.Empty))
+            {
                 BotRepositoryError = string.Empty;
+                InvalidateRemoteBotBranches();
+            }
         }
     }
 
@@ -143,10 +161,18 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         get => _botPluginBranch;
         set
         {
-            if (SetProperty(ref _botPluginBranch, value ?? string.Empty))
+            var next = value ?? string.Empty;
+            if (_updatingBotBranches)
+            {
+                SetProperty(ref _botPluginBranch, next);
+                return;
+            }
+            if (SetProperty(ref _botPluginBranch, next))
                 BotBranchError = string.Empty;
         }
     }
+
+    public ObservableCollection<string> BotBranchOptions => _botBranchOptions;
 
     public string LauncherUpdateRepositoryUrl
     {
@@ -174,7 +200,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set
         {
             if (SetProperty(ref _botPluginMirrorUrl, value ?? string.Empty))
+            {
                 BotMirrorError = string.Empty;
+                InvalidateRemoteBotBranches();
+            }
         }
     }
 
@@ -326,7 +355,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string BotRepositoryHint => T("仅支持 GitHub 或 CNB 上的 Tonga-Bots 仓库；主仓库为 GitHub 时，不可访问才尝试 CNB 镜像。");
     public bool ShowBotBranch => BotPluginBranchPolicy.AllowSelection;
     public string BotBranchLabel => T("人机分支");
-    public string BotBranchHint => T("默认 main；可填写当前人机仓库的任意分支，保存后按新分支重新检查更新。");
+    public string BotBranchHint => T("默认 main；从配置的人机仓库同步远端分支，GitHub 不可访问时自动使用 CNB 镜像；保存后按新分支重新检查更新。");
+    public string RefreshBotBranchesLabel => T("刷新分支");
+    public string BotBranchStatus => _botBranchStatusSource is null
+        ? string.Empty
+        : _botBranchStatusArgs.Length == 0
+            ? T(_botBranchStatusSource)
+            : F(_botBranchStatusSource, _botBranchStatusArgs);
+    public bool HasBotBranchStatus => !string.IsNullOrEmpty(BotBranchStatus);
+    public RuntimeStatusSeverity BotBranchStatusSeverity => _botBranchStatusSeverity;
     public string ControlHostLabel => T("控制主机");
     public string ControlPortLabel => T("端口（0=自动）");
     public string RconTimeoutLabel => T("RCON 认证超时（秒）");
@@ -361,6 +398,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             BotPluginRepositoryUrl = Context.Settings.BotPluginRepositoryUrl;
             BotPluginMirrorUrl = Context.Settings.BotPluginMirrorUrl;
             BotPluginBranch = Context.Settings.BotPluginBranch;
+            UpdateBotBranchOptions(_remoteBotBranches, BotPluginBranch);
             LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
             LauncherUpdateMirrorUrl = Context.Settings.LauncherUpdateMirrorUrl;
             AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
@@ -374,6 +412,143 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             _loading = false;
         }
         _ = RefreshDllHashAsync();
+    }
+
+    public override void OnActivated()
+    {
+        base.OnActivated();
+        if (!ShowBotBranch || FetchBotBranchesAsync is null)
+            return;
+        _ = RefreshBotBranchesAsync();
+    }
+
+    private bool TryValidateBotSourceFields(out BotPluginRepository repository, out BotPluginRepository? mirror)
+    {
+        repository = BotPluginRepository.Default;
+        mirror = null;
+        if (!BotPluginRepository.TryParse(BotPluginRepositoryUrl, out var parsed) || parsed is null)
+        {
+            BotRepositoryError = T("请输入有效的 GitHub 或 CNB 仓库地址");
+            return false;
+        }
+        repository = parsed;
+        mirror = BotPluginRepository.ResolveMirror(BotPluginMirrorUrl);
+        if (!string.IsNullOrWhiteSpace(BotPluginMirrorUrl) && mirror is null)
+        {
+            BotMirrorError = T("请输入有效的 CNB 镜像仓库地址，或将镜像留空");
+            return false;
+        }
+        if (repository.IsCnb && mirror is not null)
+        {
+            BotMirrorError = T("主仓库已使用 CNB，请将镜像留空。");
+            return false;
+        }
+        if (!repository.IsOfficial && mirror?.IsOfficialCnbMirror == true)
+        {
+            BotMirrorError = T("自定义主仓库需要填写对应的 CNB 镜像，或将镜像留空");
+            return false;
+        }
+        return true;
+    }
+
+    private void InvalidateRemoteBotBranches()
+    {
+        if (_updatingBotBranches)
+            return;
+        _remoteBotBranches = Array.Empty<string>();
+        UpdateBotBranchOptions(_remoteBotBranches, BotPluginBranch);
+        SetBotBranchStatus(null, null, RuntimeStatusSeverity.Neutral);
+    }
+
+    private void UpdateBotBranchOptions(IReadOnlyList<string> remoteBranches, string? selected)
+    {
+        var desired = new List<string> { BotPluginBranchPolicy.DefaultBranch };
+        var current = selected?.Trim();
+        var currentValid = !string.IsNullOrEmpty(current) &&
+                           BotPluginBranchPolicy.TryParse(current, out var normalizedCurrent)
+            ? normalizedCurrent
+            : null;
+        if (!string.IsNullOrEmpty(currentValid) &&
+            !string.Equals(currentValid, BotPluginBranchPolicy.DefaultBranch, StringComparison.Ordinal))
+            desired.Add(currentValid);
+        foreach (var branch in remoteBranches)
+        {
+            if (BotPluginBranchPolicy.TryParse(branch, out var normalized) &&
+                !desired.Contains(normalized!, StringComparer.Ordinal))
+                desired.Add(normalized!);
+        }
+        _updatingBotBranches = true;
+        try
+        {
+            _botBranchOptions.Clear();
+            foreach (var branch in desired)
+                _botBranchOptions.Add(branch);
+            BotPluginBranch = desired.Contains(current ?? string.Empty, StringComparer.Ordinal)
+                ? current!
+                : desired[0];
+        }
+        finally
+        {
+            _updatingBotBranches = false;
+        }
+    }
+
+    private void SetBotBranchStatus(string? source, object?[]? args, RuntimeStatusSeverity severity)
+    {
+        _botBranchStatusSource = source;
+        _botBranchStatusArgs = args ?? Array.Empty<object?>();
+        _botBranchStatusSeverity = severity;
+        OnPropertyChanged(nameof(BotBranchStatus));
+        OnPropertyChanged(nameof(HasBotBranchStatus));
+        OnPropertyChanged(nameof(BotBranchStatusSeverity));
+    }
+
+    private async Task RefreshBotBranchesAsync()
+    {
+        if (!ShowBotBranch || FetchBotBranchesAsync is null)
+            return;
+        if (!TryValidateBotSourceFields(out var repository, out var mirror))
+            return;
+        var fetch = FetchBotBranchesAsync;
+        var version = Interlocked.Increment(ref _botBranchFetchVersion);
+        _botBranchFetchCts?.Cancel();
+        _botBranchFetchCts?.Dispose();
+        _botBranchFetchCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        _fetchingBotBranches = true;
+        RefreshBotBranchesCommand.RaiseCanExecuteChanged();
+        SetBotBranchStatus("正在获取远端分支…", null, RuntimeStatusSeverity.Neutral);
+        try
+        {
+            var result = await fetch(repository.Url, mirror?.Url ?? string.Empty, _botBranchFetchCts.Token)
+                .ConfigureAwait(true);
+            if (version != _botBranchFetchVersion)
+                return;
+            _remoteBotBranches = result.Branches.ToArray();
+            UpdateBotBranchOptions(_remoteBotBranches, BotPluginBranch);
+            var source = result.UsedMirror ? T("CNB 镜像") : result.Source;
+            SetBotBranchStatus("已同步 {0} 个分支（{1}）",
+                new object?[] { result.Branches.Count, source }, RuntimeStatusSeverity.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            if (version == _botBranchFetchVersion)
+                SetBotBranchStatus(null, null, RuntimeStatusSeverity.Neutral);
+        }
+        catch (Exception ex)
+        {
+            if (version != _botBranchFetchVersion)
+                return;
+            Context.Log.Warn("Bot plugin branch refresh failed: " + ex.Message);
+            SetBotBranchStatus("获取远端分支失败，已保留现有列表", null, RuntimeStatusSeverity.Warning);
+        }
+        finally
+        {
+            if (version == _botBranchFetchVersion)
+            {
+                _fetchingBotBranches = false;
+                RefreshBotBranchesCommand.RaiseCanExecuteChanged();
+            }
+        }
     }
 
     private void OnAccessChanged(object? sender, RuntimeAccessChangedEventArgs e)
@@ -508,27 +683,8 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         BotBranchError = string.Empty;
         LauncherUpdateRepositoryError = string.Empty;
         LauncherUpdateMirrorError = string.Empty;
-        if (!BotPluginRepository.TryParse(BotPluginRepositoryUrl, out var botRepository) || botRepository is null)
-        {
-            BotRepositoryError = T("请输入有效的 GitHub 或 CNB 仓库地址");
+        if (!TryValidateBotSourceFields(out var botRepository, out var botMirror))
             return;
-        }
-        var botMirror = BotPluginRepository.ResolveMirror(BotPluginMirrorUrl);
-        if (!string.IsNullOrWhiteSpace(BotPluginMirrorUrl) && botMirror is null)
-        {
-            BotMirrorError = T("请输入有效的 CNB 镜像仓库地址，或将镜像留空");
-            return;
-        }
-        if (botRepository.IsCnb && botMirror is not null)
-        {
-            BotMirrorError = T("主仓库已使用 CNB，请将镜像留空。");
-            return;
-        }
-        if (!botRepository.IsOfficial && botMirror?.IsOfficialCnbMirror == true)
-        {
-            BotMirrorError = T("自定义主仓库需要填写对应的 CNB 镜像，或将镜像留空");
-            return;
-        }
         var requestedBotBranch = Context.Settings.BotPluginBranch;
         if (BotPluginBranchPolicy.AllowSelection)
         {
@@ -560,9 +716,11 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         var previousBotMirror = BotPluginRepository.ResolveMirror(Context.Settings.BotPluginMirrorUrl);
         var previousBotBranch = BotPluginBranchPolicy.Resolve(Context.Settings.BotPluginBranch);
         var nextBotBranch = BotPluginBranchPolicy.Resolve(requestedBotBranch);
-        var botChanged = !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase) ||
-                         !string.Equals(previousBotMirror?.Url ?? string.Empty, botMirror?.Url ?? string.Empty,
-                             StringComparison.OrdinalIgnoreCase) ||
+        var botSourceChanged =
+            !string.Equals(previousBot.Url, botRepository.Url, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(previousBotMirror?.Url ?? string.Empty, botMirror?.Url ?? string.Empty,
+                StringComparison.OrdinalIgnoreCase);
+        var botChanged = botSourceChanged ||
                          !string.Equals(previousBotBranch, nextBotBranch, StringComparison.Ordinal);
         if (botChanged && IsBotOperationRunning?.Invoke() == true)
         {
@@ -633,6 +791,8 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             {
                 await OnAutoCheckEnabledAsync().ConfigureAwait(true);
             }
+            if (BotPluginBranchPolicy.AllowSelection && botSourceChanged && FetchBotBranchesAsync is not null)
+                _ = RefreshBotBranchesAsync();
         }
         catch (Exception ex)
         {
@@ -875,6 +1035,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        _botBranchFetchCts?.Cancel();
+        _botBranchFetchCts?.Dispose();
+        _botBranchFetchCts = null;
         Context.Runtime.AccessChanged -= OnAccessChanged;
         Context.Runtime.StatusChanged -= OnRuntimeStatusChanged;
         base.Dispose();

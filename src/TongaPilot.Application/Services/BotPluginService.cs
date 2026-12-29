@@ -214,6 +214,28 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         NotifyAll();
     }
 
+    /// <summary>
+    /// Fetches the remote branch list for the settings page. Release builds
+    /// expose only the fixed main branch; Debug builds use the configured
+    /// repository and its CNB mirror fallback.
+    /// </summary>
+    public async Task<BotPluginBranchList> FetchBranchesAsync(
+        string repositoryUrl,
+        string? mirrorUrl,
+        CancellationToken cancellationToken = default)
+    {
+        var repository = BotPluginRepository.Resolve(repositoryUrl);
+        if (!BotPluginBranchPolicy.AllowSelection)
+            return new(new[] { BotPluginBranchPolicy.DefaultBranch }, repository.Name);
+        var mirror = BotPluginRepository.ResolveMirror(mirrorUrl ?? string.Empty);
+        var updater = new BotPluginUpdater(
+            productVersion: _context.Version.Number,
+            repositoryUrl: repository.Url,
+            mirrorUrl: mirror?.Url,
+            allowBranchSelection: true);
+        return await updater.ListBranchesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
     public async Task RunPrimaryActionAsync()
     {
         if (IsBusy)

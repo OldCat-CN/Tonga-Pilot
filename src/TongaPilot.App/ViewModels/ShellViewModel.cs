@@ -80,6 +80,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Start.Bot.PropertyChanged += OnBotPluginChanged;
         Settings.IsLauncherUpdateOperationRunning = () => Start.Update.IsOperationRunning;
         Settings.OnBotRepositoryChangedAsync = () => Start.Bot.OnRepositoryChangedAsync();
+        if (!_launch.IsSmokeTest)
+        {
+            Settings.FetchBotBranchesAsync = (repositoryUrl, mirrorUrl, cancellationToken) =>
+                Start.Bot.FetchBranchesAsync(repositoryUrl, mirrorUrl, cancellationToken);
+        }
         Settings.OnLauncherUpdateRepositoryChangedAsync = async () =>
         {
             Start.Update.ResetForRepository(

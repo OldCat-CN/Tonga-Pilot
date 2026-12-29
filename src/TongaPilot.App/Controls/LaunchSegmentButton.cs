@@ -6,16 +6,14 @@ namespace TongaPilot.Controls;
 
 /// <summary>
 /// One hit region of the start page's split launch button. The template draws
-/// hover, pressed and disabled faces inside that region's own chamfered
-/// outline, so the main action and the launch-method menu respond separately.
+/// only the active hover and pressed fills; the shared continuous outer frame
+/// and the disabled face live behind both hit regions, so the outer outline is
+/// never split between the two segments.
 /// </summary>
 public sealed class LaunchSegmentButton : Button
 {
     public static readonly DependencyProperty HoverBackgroundProperty = DependencyProperty.Register(
         nameof(HoverBackground), typeof(Brush), typeof(LaunchSegmentButton), new PropertyMetadata(null));
-
-    public static readonly DependencyProperty HoverBorderBrushProperty = DependencyProperty.Register(
-        nameof(HoverBorderBrush), typeof(Brush), typeof(LaunchSegmentButton), new PropertyMetadata(null));
 
     public static readonly DependencyProperty CutTopLeftProperty = DependencyProperty.Register(
         nameof(CutTopLeft), typeof(double), typeof(LaunchSegmentButton), new PropertyMetadata(0.0));
@@ -23,20 +21,10 @@ public sealed class LaunchSegmentButton : Button
     public static readonly DependencyProperty CutBottomRightProperty = DependencyProperty.Register(
         nameof(CutBottomRight), typeof(double), typeof(LaunchSegmentButton), new PropertyMetadata(0.0));
 
-    public static readonly DependencyProperty NormalOutlinedEdgesProperty = DependencyProperty.Register(
-        nameof(NormalOutlinedEdges), typeof(HudSegmentEdges), typeof(LaunchSegmentButton),
-        new PropertyMetadata(HudSegmentEdges.All));
-
     public Brush? HoverBackground
     {
         get => (Brush?)GetValue(HoverBackgroundProperty);
         set => SetValue(HoverBackgroundProperty, value);
-    }
-
-    public Brush? HoverBorderBrush
-    {
-        get => (Brush?)GetValue(HoverBorderBrushProperty);
-        set => SetValue(HoverBorderBrushProperty, value);
     }
 
     public double CutTopLeft
@@ -51,9 +39,4 @@ public sealed class LaunchSegmentButton : Button
         set => SetValue(CutBottomRightProperty, value);
     }
 
-    public HudSegmentEdges NormalOutlinedEdges
-    {
-        get => (HudSegmentEdges)GetValue(NormalOutlinedEdgesProperty);
-        set => SetValue(NormalOutlinedEdgesProperty, value);
-    }
 }

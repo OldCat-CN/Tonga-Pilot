@@ -50,6 +50,19 @@
                                         <ColumnDefinition Width="1" />
                                         <ColumnDefinition Width="46" />
                                     </Grid.ColumnDefinitions>
+                                    <!-- One continuous outer frame backs both hit regions.
+                                         The segments below only draw active fills and the inner divider. -->
+                                    <controls:HudFrame x:Name="LaunchSurfaceNormal" Grid.ColumnSpan="3"
+                                                       Fill="{StaticResource TongaPrimaryBrush}"
+                                                       Stroke="{StaticResource TongaAccentBorderBrush}"
+                                                       StrokeThickness="1" Cut="11" ShowDecorations="False" Padding="0"
+                                                       IsHitTestVisible="False"
+                                                       Opacity="{x:Bind LaunchMainButton.IsEnabled, Mode=OneWay, Converter={StaticResource LaunchEnabledOpacity}}" />
+                                    <controls:HudFrame x:Name="LaunchSurfaceDisabled" Grid.ColumnSpan="3"
+                                                       Fill="#08161F" Stroke="#1D3A48"
+                                                       StrokeThickness="1" Cut="11" ShowDecorations="False" Padding="0"
+                                                       IsHitTestVisible="False"
+                                                       Opacity="{x:Bind LaunchMainButton.IsEnabled, Mode=OneWay, Converter={StaticResource LaunchDisabledOpacity}}" />
                                     <controls:LaunchSegmentButton x:Name="LaunchMainButton" Click="OnLaunchClick"
                                             Style="{StaticResource TongaLaunchMainButton}"
                                             IsEnabled="{x:Bind ViewModel.CanStartGame, Mode=OneWay}"
@@ -61,20 +74,14 @@
                                     <Grid Grid.Column="1" IsHitTestVisible="False">
                                         <Grid x:Name="LaunchDividerNormalFace"
                                               Opacity="{x:Bind LaunchMainButton.IsEnabled, Mode=OneWay, Converter={StaticResource LaunchEnabledOpacity}}">
-                                            <Grid x:Name="LaunchDividerNormalFill" Background="{StaticResource TongaPrimaryBrush}" />
-                                            <Border x:Name="LaunchDividerNormalEdge" Height="1" VerticalAlignment="Top"
-                                                    Background="{StaticResource TongaAccentBorderBrush}" />
-                                            <Border Width="1" Margin="0,7" HorizontalAlignment="Center"
+                                            <Border x:Name="LaunchDividerNormalEdge" Width="1" Margin="0,7"
+                                                    HorizontalAlignment="Center"
                                                     Background="{StaticResource TongaAccentBorderBrush}" Opacity="0.6" />
-                                            <Border Height="1" VerticalAlignment="Bottom" Background="{StaticResource TongaAccentBorderBrush}" />
                                         </Grid>
                                         <Grid x:Name="LaunchDividerDisabledFace"
                                               Opacity="{x:Bind LaunchMainButton.IsEnabled, Mode=OneWay, Converter={StaticResource LaunchDisabledOpacity}}">
-                                            <Grid x:Name="LaunchDividerDisabledFill" Background="#08161F" />
-                                            <Border x:Name="LaunchDividerDisabledEdge" Height="1" VerticalAlignment="Top"
-                                                    Background="#1D3A48" />
-                                            <Border Width="1" Margin="0,7" HorizontalAlignment="Center" Background="#1D3A48" />
-                                            <Border Height="1" VerticalAlignment="Bottom" Background="#1D3A48" />
+                                            <Border x:Name="LaunchDividerDisabledEdge" Width="1" Margin="0,7"
+                                                    HorizontalAlignment="Center" Background="#1D3A48" />
                                         </Grid>
                                     </Grid>
                                     <controls:LaunchSegmentButton x:Name="LaunchMenuButton" Grid.Column="2" Click="OnLaunchMenuClick"

@@ -61,7 +61,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string CreateLabel => T("创建对战");
     public string RotationLabel => T("游戏模式和地图");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string Hint => T("仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
+    public string Hint => T("仅支持同一局域网或虚拟局域网子网（如 Radmin VPN）。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
     public string RotationReadyText
     {
         get
@@ -165,7 +165,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             SelectedAdapterIndex = index >= 0 ? index : choices.Count > 0 ? 0 : -1;
             _adaptersLoaded = true;
             if (choices.Count == 0)
-                SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+                SetStatus("未找到可用的局域网或虚拟局域网网卡。", RuntimeStatusSeverity.Warning);
             else
                 RestoreStatusBeforeAdapterLoad();
         }
@@ -174,7 +174,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             Context.Log.Warn("LAN adapter discovery failed: " + ex.Message);
             Adapters = Array.Empty<LanAdapterChoice>();
             SelectedAdapterIndex = -1;
-            SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+            SetStatus("未找到可用的局域网或虚拟局域网网卡。", RuntimeStatusSeverity.Warning);
         }
         finally
         {

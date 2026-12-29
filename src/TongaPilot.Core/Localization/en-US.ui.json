@@ -12,7 +12,7 @@
   "发现、创建或加入局域网房间。": "Find, create or join LAN rooms.",
   "通过 TONGA 服务创建或加入在线房间。": "Create or join an online room through TONGA.",
   "仅支持 GitHub 或 CNB 上的 Tonga-Bots 仓库。": "Only Tonga-Bots repositories on GitHub or CNB are supported.",
-  "仅支持同一私有 IPv4 子网。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。": "Only the same private IPv4 subnet is supported. The host and joiner must use the same version of Tonga-Pilot and Tonga.dll.",
+  "仅支持同一局域网或虚拟局域网子网（如 Radmin VPN）。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。": "Only the same LAN or virtual LAN subnet is supported (for example, Radmin VPN). The host and joiner must use the same version of Tonga-Pilot and Tonga.dll.",
   "仍要退出": "Exit anyway",
   "以旁观者加入房间？\n\n#{0} {1}": "Join the room as a spectator?\n\n#{0} {1}",
   "保存": "Save",

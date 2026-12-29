@@ -86,8 +86,8 @@ public sealed class LanDirectoryBrowser : IDisposable
         int directoryPort = LanWire.DirectoryPort)
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
-        if (!adapter.IsPrivate)
-            throw new ArgumentException("A private IPv4 adapter is required.", nameof(adapter));
+        if (!adapter.IsLanEligible)
+            throw new ArgumentException("A private IPv4 or recognized virtual LAN adapter is required.", nameof(adapter));
         if (directoryPort is < 1 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(directoryPort));
 

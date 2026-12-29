@@ -137,7 +137,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
     public bool IsRunning => _running;
     public bool IsAdapterLoading => _adapterLoading;
     public bool IsLoading => _adapterLoading || (_running && _rooms.Count == 0);
-    public string Subtitle => T("仅支持同一私有 IPv4 子网。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
+    public string Subtitle => T("仅支持同一局域网或虚拟局域网子网（如 Radmin VPN）。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
     public string AdapterLabel => T("局域网网卡");
     public string RefreshAdaptersLabel => T("刷新网卡");
     public string StartDiscoveryLabel => T("开始发现");
@@ -241,7 +241,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
             SelectedAdapterIndex = index >= 0 ? index : rebuilt.Count > 0 ? 0 : -1;
             _adaptersLoaded = true;
             if (rebuilt.Count == 0)
-                SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+                SetStatus("未找到可用的局域网或虚拟局域网网卡。", RuntimeStatusSeverity.Warning);
             else
                 SetStatus("选择网卡开始发现。", RuntimeStatusSeverity.Neutral);
         }
@@ -250,7 +250,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
             Context.Log.Warn("LAN adapter discovery failed: " + ex.Message);
             Adapters = Array.Empty<LanAdapterChoice>();
             SelectedAdapterIndex = -1;
-            SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+            SetStatus("未找到可用的局域网或虚拟局域网网卡。", RuntimeStatusSeverity.Warning);
         }
         finally
         {
@@ -290,7 +290,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
         if (!LanWire.TryParseLookup(adapter, ManualQuery, out var lookup) || lookup is null)
         {
             await Context.Dialogs.ShowMessageAsync(T("局域网房间列表"),
-                T("请输入与所选网卡同子网的主机 IP，或完整的查房码。"), UserMessageKind.Warning).ConfigureAwait(true);
+                T("请输入所选网卡同一子网内的主机 IP，或完整的查房码。"), UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
         StopDiscovery(null);

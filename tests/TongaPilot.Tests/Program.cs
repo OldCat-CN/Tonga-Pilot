@@ -954,6 +954,15 @@ internal static partial class Program
                   LauncherLocalization.F("加入局域网房间？\n\n{0}\n{1}:{2}", "Room", "192.168.10.20", 25200) ==
                   "Join the LAN room?\n\nRoom\n192.168.10.20:25200",
                 "LAN detail English text was not loaded");
+            Check(LauncherLocalization.T("未找到可用的局域网或虚拟局域网网卡。") ==
+                  "No usable LAN or virtual LAN adapter was found." &&
+                  LauncherLocalization.T("请输入所选网卡同一子网内的主机 IP，或完整的查房码。") ==
+                  "Enter a host IP on the same subnet as the selected adapter or a full share code.",
+                "virtual LAN adapter text was not translated");
+            Check(LauncherLocalization.T(
+                      "房主和加入者必须在同一局域网或虚拟局域网子网内（如 Radmin VPN），使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
+                  "The host and joining players must be on the same LAN or virtual LAN subnet (for example, Radmin VPN), use the same version of Tonga-Pilot and Tonga.dll, and keep EA/Steam signed in. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
+                "virtual LAN help text was not translated");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
             Check(LauncherLocalization.T("延迟") == "Latency" &&
@@ -1129,6 +1138,41 @@ internal static partial class Program
             "a malformed share code was accepted");
         Check(!LanWire.TryParseLookup(adapter, "192.168.10.20:25200", out _),
             "an endpoint with a port was accepted as a lookup");
+
+        Check(LanNetworkAdapter.TryCreate("Radmin VPN", "Famatech Radmin VPN Ethernet Adapter",
+            IPAddress.Parse("26.10.20.30"), IPAddress.Parse("255.0.0.0"), 2, out var radmin) && radmin is not null,
+            "could not construct a Radmin virtual LAN adapter");
+        Check(radmin!.IsVirtual && radmin.IsOverlay && !radmin.IsPrivate &&
+              radmin.IsLanEligible && radmin.PrefixLength == 8,
+            "a Radmin virtual LAN adapter was not recognized as an eligible overlay");
+        Check(radmin.Contains(IPAddress.Parse("26.10.20.31")),
+            "a same-subnet virtual LAN host was not accepted");
+        Check(!radmin.Contains(IPAddress.Parse("27.10.20.31")),
+            "an off-subnet virtual LAN host was accepted");
+        Check(!radmin.Contains(IPAddress.Parse("26.0.0.0")) &&
+              !radmin.Contains(IPAddress.Parse("26.255.255.255")),
+            "virtual LAN network or broadcast addresses were accepted as peers");
+        Check(LanWire.TryParseLookup(radmin, "26.10.20.31", out var radminLookup) && radminLookup is not null &&
+              radminLookup.Host.Equals(IPAddress.Parse("26.10.20.31")) && !radminLookup.Pinned,
+            "a manual lookup on a Radmin subnet was not parsed");
+        Check(LanWire.TryParseLookup(radmin, $"LL1/26.10.20.31/{room.Id}", out var radminPinned) &&
+              radminPinned is not null && radminPinned.Pinned && radminPinned.RoomId == room.Id,
+            "a share code on a Radmin subnet was not parsed");
+        Check(LanNetworkAdapter.TryCreate("Tailscale", "Tailscale Tunnel",
+            IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.192.0.0"), 3, out var tailscale) &&
+            tailscale is not null && tailscale.IsOverlay && tailscale.IsLanEligible &&
+            tailscale.Contains(IPAddress.Parse("100.64.0.11")),
+            "a recognized non-RFC1918 virtual LAN adapter was not supported");
+        Check(LanNetworkAdapter.TryCreate("Ethernet", "Intel(R) Ethernet Connection",
+            IPAddress.Parse("203.0.113.10"), IPAddress.Parse("255.255.255.0"), 4, out var publicAdapter) &&
+            publicAdapter is not null && !publicAdapter.IsOverlay && !publicAdapter.IsPrivate &&
+            !publicAdapter.IsLanEligible,
+            "a public physical adapter was accepted as a LAN adapter");
+        Check(!LanWire.TryParseLookup(publicAdapter!, "203.0.113.11", out _),
+            "a public physical adapter accepted a manual lookup");
+        Check(!LanNetworkAdapter.TryCreate("Tailscale", "Tailscale Tunnel",
+            IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.255.255.255"), 3, out _),
+            "a /32 virtual LAN adapter was accepted");
 
         return Task.CompletedTask;
     }

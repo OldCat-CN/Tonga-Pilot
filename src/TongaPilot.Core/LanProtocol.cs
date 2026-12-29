@@ -338,7 +338,7 @@ public static class LanWire
     public static bool TryParseLookup(LanNetworkAdapter adapter, string? input, out LanLookup? lookup)
     {
         lookup = null;
-        if (adapter is null)
+        if (adapter is null || !adapter.IsLanEligible)
             return false;
 
         var text = (input ?? string.Empty).Trim();

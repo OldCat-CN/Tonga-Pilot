@@ -39,7 +39,7 @@ local function boot(overrides)
 		File = file, Events = { Subscribe = function(_, name, fn) assert(name == "Player:Chat") chat = fn end },
 		RaycastManager = { Raycast = noop }, PlayerManager = { GetPlayersBySquad = function() return mates end },
 		NavMesh = { Snap = function(_, p) return p end },
-		Game = { IsOutsideCombatArea = no, GetMapName = noop, GetGameMode = noop },
+		Game = { IsOutsideCombatArea = no, GetMapName = noop, GetGameMode = function() return '' end },
 		CharacterPoseType = { CharacterPoseType_Crouch = 1, CharacterPoseType_Prone = 2 },
 		RayCastFlags = setmetatable({}, { __index = function() return 0 end }),
 	}, { __index = getfenv() })

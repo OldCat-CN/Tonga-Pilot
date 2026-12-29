@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json.Nodes;
+using TongaPilot.Application.Launcher;
 using TongaPilot.Core;
 
 namespace TongaPilot.Tests;
@@ -44,6 +45,12 @@ internal static partial class Program
                 },
                 (command, _) =>
                 {
+                    if ((string?)command["command"] == "consolecmd")
+                    {
+                        Check((string?)command["m_Value"] == "Game.DisablePreRound 0", "wrong pre-round command");
+                        events.Add("preround");
+                        return Task.CompletedTask;
+                    }
                     Check((string?)command["command"] == "server", "wrong final command");
                     Check((string?)command["m_DisablePreRound"] == "0", "room pre-round request");
                     Check((string?)command["m_TicketCountScale"] == "180", "host command changed during await");
@@ -52,8 +59,8 @@ internal static partial class Program
                 }, prepareLan ? () => events.Add("lan") : null);
             await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
             Check(events.SequenceEqual(prepareLan
-                ? new[] { "save", "lan", "server", "rules" }
-                : new[] { "save", "server", "rules" }), "unsafe rules execution before the server command");
+                ? new[] { "save", "lan", "preround", "server", "rules" }
+                : new[] { "save", "preround", "server", "rules" }), "unsafe rules execution before the server command");
             Check(rules.FormatText() == original, "input rules were mutated");
             Check(saved!.GetPercent(ServerSettingsCatalog.ByKey[ServerSettingsCatalog.TicketCountScaleKey]) == 180,
                 "host ticket count did not override draft");
@@ -66,8 +73,8 @@ internal static partial class Program
             var result = await start.WaitAsync(TimeSpan.FromSeconds(3));
             Check(result.RulesConfirmed, "matched rules were not confirmed");
             Check(events.SequenceEqual(prepareLan
-                ? new[] { "save", "lan", "server", "rules", "confirm" }
-                : new[] { "save", "server", "rules", "confirm" }), "wrong host start order");
+                ? new[] { "save", "lan", "preround", "server", "rules", "confirm" }
+                : new[] { "save", "preround", "server", "rules", "confirm" }), "wrong host start order");
             Check(saved.ExtraLines.Contains("Unknown.Test 1"), "captured extra lines changed during await");
         }
     }
@@ -89,6 +96,8 @@ internal static partial class Program
             await HostStartSequence.RunAsync(host, profile, _ => { }, (_, _) => Task.CompletedTask,
                 (command, _) =>
                 {
+                    if ((string?)command["command"] == "consolecmd")
+                        return Task.CompletedTask;
                     var rules = (JsonObject)command["m_TPRulesV1"]!;
                     snapshots.Add(rules);
                     Check(rules.Count == 49 && !rules.ContainsKey("GameSettings.Unknown"), "invalid host setting set");
@@ -127,9 +136,172 @@ internal static partial class Program
         catch (InvalidDataException) { }
     }
 
+    private static async Task HostPreRoundRecreation()
+    {
+        foreach (var prepareLan in new[] { false, true })
+        foreach (var initial in new[] { false, true })
+        foreach (var mode in new[] { "Conquest0", "DakarSolo0", "DakarDuo0", "DakarSquad0" })
+        {
+            var runtimeDisabled = initial;
+            var host = CreateHostStartSettings();
+            host.Level = mode == "Conquest0" ? host.Level : "Levels/MP/MP_Halvoy/MP_Halvoy";
+            host.Mode = mode;
+            foreach (var disabled in new[] { initial, !initial, initial })
+            {
+                // Returning to the lobby can retain game settings in the same process.
+                // The next room must explicitly replace the previous value before loading.
+                host.DisablePreRound = disabled;
+                var captured = LauncherRoomProfile.FromHostSettings(host)
+                    .ToHostSettings(ServerSettingsProfile.CreateDefault());
+                var events = new List<string>();
+                var result = await HostStartSequence.RunAsync(captured, ServerSettingsProfile.CreateDefault(),
+                    _ => events.Add("save"),
+                    (rules, _) =>
+                    {
+                        Check(!rules.Values.ContainsKey("Game.DisablePreRound"), "pre-round became a server rule");
+                        Check(runtimeDisabled == disabled, "rule confirmation hid stale pre-round state");
+                        events.Add("rules");
+                        return Task.CompletedTask;
+                    },
+                    (command, _) =>
+                    {
+                        if ((string?)command["command"] == "consolecmd")
+                        {
+                            Check((string?)command["m_Value"] == "Game.DisablePreRound " + (disabled ? "1" : "0"),
+                                "wrong pre-round synchronization command");
+                            runtimeDisabled = disabled;
+                            events.Add("preround");
+                        }
+                        else
+                        {
+                            Check((string?)command["command"] == "server", "unexpected host command");
+                            Check(runtimeDisabled == disabled, "new room inherited the previous room's pre-round state");
+                            Check((string?)command["m_DisablePreRound"] == (disabled ? "1" : "0"),
+                                "server and runtime pre-round values differ");
+                            events.Add("server");
+                        }
+                        return Task.CompletedTask;
+                    }, prepareLan ? () => events.Add("lan") : null);
+                Check(result.RulesConfirmed, "recreated room rules were not confirmed");
+                Check(events.SequenceEqual(prepareLan
+                    ? new[] { "save", "lan", "preround", "server", "rules" }
+                    : new[] { "save", "preround", "server", "rules" }), "pre-round synchronization order");
+            }
+        }
+    }
+
+    private static async Task HostPreRoundSnapshotAndCancellation()
+    {
+        foreach (var cancelBeforeServer in new[] { false, true })
+        {
+            using var cancellation = new CancellationTokenSource();
+            var host = CreateHostStartSettings();
+            host.DisablePreRound = true;
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var servers = 0;
+            var start = HostStartSequence.RunAsync(host, ServerSettingsProfile.CreateDefault(), _ => { },
+                (_, _) => Task.CompletedTask,
+                async (command, token) =>
+                {
+                    if ((string?)command["command"] == "consolecmd")
+                    {
+                        Check((string?)command["m_Value"] == "Game.DisablePreRound 1", "pre-round snapshot changed");
+                        entered.SetResult();
+                        await resume.Task.WaitAsync(token);
+                    }
+                    else
+                    {
+                        Check((string?)command["m_DisablePreRound"] == "1", "host mutated during synchronization");
+                        servers++;
+                    }
+                }, cancellationToken: cancellation.Token);
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            host.DisablePreRound = false;
+            if (cancelBeforeServer)
+                cancellation.Cancel();
+            resume.SetResult();
+            try
+            {
+                await start.WaitAsync(TimeSpan.FromSeconds(3));
+                Check(!cancelBeforeServer && servers == 1, "cancelled synchronization started a room");
+            }
+            catch (OperationCanceledException) when (cancelBeforeServer)
+            {
+                Check(servers == 0, "server command escaped cancellation");
+            }
+        }
+    }
+
+    private static async Task HostRecreationOptions()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "TongaPilot-host-options-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            foreach (var saveDefaults in new[] { false, true })
+            foreach (var lan in new[] { false, true })
+            {
+                var rules = ServerSettingsProfile.CreateDefault();
+                for (var revision = 0; revision < 6; revision++)
+                {
+                    var host = CreateHostStartSettings();
+                    host.ServerName = "Offline room " + revision;
+                    host.ServerPassword = revision % 2 == 0 ? "offline-test-password" : "";
+                    host.DisablePreRound = revision % 2 == 0;
+                    host.IsSpectator = revision % 2 != 0;
+                    host.UseProxy = !lan && revision % 2 == 0;
+                    host.TickRate = ServerRefreshRate.HostRefreshRates[revision % 3];
+                    var rotation = new MapRotationState(new MapRotationEntry(host.Level, host.Mode, 1));
+                    var captured = rotation.BuildInitialHost(host);
+                    HostSettingsRuleSync.ApplyHostToRules(captured, rules);
+                    var expected = RconCommands.Server(captured).ToJsonString();
+                    if (saveDefaults)
+                    {
+                        var path = Path.Combine(directory, "room.json");
+                        LauncherRoomProfileStore.Save(path, LauncherRoomProfile.FromHostSettings(captured));
+                        Check(!File.ReadAllText(path).Contains(host.ServerPassword.Length > 0
+                            ? host.ServerPassword : "offline-test-password"), "room defaults persisted a password");
+                        captured = LauncherRoomProfileStore.Load(path)!.ToHostSettings(rules, host.ServerPassword);
+                        Check(RconCommands.Server(captured).ToJsonString() == expected, "room defaults changed host options");
+                    }
+                    var expectedSnapshot = HostSettingsCopy.Clone(captured);
+                    var serverCount = 0;
+                    await HostStartSequence.RunAsync(captured, rules, _ => { }, (_, _) => Task.CompletedTask,
+                        (command, _) =>
+                        {
+                            if ((string?)command["command"] == "consolecmd")
+                            {
+                                // Changes after the first await must not alter any part of this operation.
+                                captured.ServerName = "Later draft";
+                                captured.ServerPassword = "";
+                                captured.TickRate = 30;
+                                captured.DisablePreRound = !expectedSnapshot.DisablePreRound;
+                                captured.IsSpectator = !expectedSnapshot.IsSpectator;
+                                captured.UseProxy = !expectedSnapshot.UseProxy;
+                            }
+                            else
+                            {
+                                var actual = (JsonObject)command.DeepClone();
+                                actual.Remove("m_TPRulesV1");
+                                Check(actual.ToJsonString() == expected, "host operation reused stale or changed options");
+                                serverCount++;
+                            }
+                            return Task.CompletedTask;
+                        });
+                    Check(serverCount == 1, "host creation did not send exactly one server request");
+                }
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     private static async Task HostStartFailures()
     {
-        foreach (var failure in new[] { "save", "send-server", "send-rules", "missing", "different", "cancel", "lan", "invalid-host" })
+        foreach (var failure in new[] { "save", "send-preround", "cancel-preround", "send-server", "send-rules", "missing", "different", "cancel", "lan", "invalid-host" })
         {
             var host = CreateHostStartSettings();
             if (failure == "invalid-host") host.ServerName = "";
@@ -154,8 +326,15 @@ internal static partial class Program
                         if (failure == "cancel") { cancel.Cancel(); cancel.Token.ThrowIfCancellationRequested(); }
                         return Task.CompletedTask;
                     },
-                    (_, _) =>
+                    (command, _) =>
                     {
+                        if ((string?)command["command"] == "consolecmd")
+                        {
+                            events.Add("preround");
+                            if (failure == "send-preround") throw new IOException("offline pre-round send failure");
+                            if (failure == "cancel-preround") cancel.Cancel();
+                            return Task.CompletedTask;
+                        }
                         events.Add("server");
                         if (failure == "send-server") throw new IOException("offline server send failure");
                         return Task.CompletedTask;
@@ -170,7 +349,7 @@ internal static partial class Program
             if (!postSendFailure && failure != "send-server")
                 Check(!events.Contains("server"), "map command escaped preparation failure for " + failure);
             if (postSendFailure)
-                Check(events.SequenceEqual(new[] { "save", "lan", "server", "rules" }), "incorrect post-send state for " + failure);
+                Check(events.SequenceEqual(new[] { "save", "lan", "preround", "server", "rules" }), "incorrect post-send state for " + failure);
             if (failure == "send-server") Check(!events.Contains("rules"), "rules sent after server send failure");
             if (failure == "save") Check(events.Count == 1, "rules sent after save failure");
             if (failure == "invalid-host") Check(events.Count == 0, "side effect before host validation");

@@ -23,8 +23,9 @@ public static class HostStartSequence
         ArgumentNullException.ThrowIfNull(applyRules);
         ArgumentNullException.ThrowIfNull(send);
 
-        // Validate and capture both payloads before the first side effect.
+        // Validate and capture all payloads before the first side effect.
         var command = RconCommands.Server(host);
+        var preRound = RconCommands.SetDisablePreRound(host.DisablePreRound);
         var prepared = HostSettingsRuleSync.PrepareForHost(host, rules);
         prepared.Normalize();
         command["m_TPRulesV1"] = prepared.CreateHostGameSettings();
@@ -32,6 +33,11 @@ public static class HostStartSequence
         saveRules(prepared.Clone());
         cancellationToken.ThrowIfCancellationRequested();
         beforeServer?.Invoke();
+        cancellationToken.ThrowIfCancellationRequested();
+        // The game process can retain Game settings after disconnecting. Set
+        // this room-owned switch before every map load, in both directions.
+        // It is independent of the 49 rules confirmed after the server request.
+        await send(preRound, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         await send(command, cancellationToken);
         // A completed send cannot be undone. Preserve this outcome even if

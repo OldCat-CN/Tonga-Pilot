@@ -4,14 +4,14 @@ namespace TongaPilot.Core;
 
 /// <summary>
 /// Validated Tonga-Bots source repository. Only GitHub and CNB HTTPS
-/// repositories are supported; the branch remains the plugin's fixed main.
+/// repositories are supported. The launcher resolves the selected branch
+/// (main in Release builds) to a fixed commit before downloading.
 /// </summary>
 public sealed record BotPluginRepository(string Host, string Path, string Url)
 {
     public const string DefaultUrl = "https://github.com/mkswel/Tonga-Bots";
     public const string LegacyDefaultUrl = "https://github.com/MarneBF/Tonga-Bots";
     public const string DefaultCnbMirrorUrl = "https://cnb.cool/OldCat-CN/Tonga-Bots";
-    public const string Branch = "main";
 
     public static BotPluginRepository Default { get; } = Resolve(DefaultUrl);
     public static BotPluginRepository DefaultCnbMirror { get; } = ResolveMirror(DefaultCnbMirrorUrl)!;
@@ -27,8 +27,8 @@ public sealed record BotPluginRepository(string Host, string Path, string Url)
 
     public string ArchiveUrl(string? commit) => commit is null
         ? Host == "github.com"
-            ? Url + "/archive/refs/heads/" + Branch + ".zip"
-            : Url + "/-/git/archive/refs/heads/" + Branch + ".zip"
+            ? Url + "/archive/refs/heads/" + BotPluginBranchPolicy.DefaultBranch + ".zip"
+            : Url + "/-/git/archive/refs/heads/" + BotPluginBranchPolicy.DefaultBranch + ".zip"
         : Host == "github.com"
             ? Url + "/archive/" + commit + ".zip"
             : Url + "/-/git/archive/" + commit + ".zip";

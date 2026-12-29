@@ -1796,69 +1796,82 @@ public sealed partial class MainWindow : Window
                 "The launch split button must not use the borderless, stateless TongaPlainButton template.");
 
         var resources = Microsoft.UI.Xaml.Application.Current.Resources;
-        if (resources["TongaPrimaryHoverBrush"] is not Brush hoverBackground ||
+        if (resources["TongaPrimaryBrush"] is not Brush primaryBackground ||
+            resources["TongaPrimaryHoverBrush"] is not Brush hoverBackground ||
+            resources["TongaPrimaryPressedBrush"] is not Brush pressedBackground ||
+            resources["TongaAccentBorderBrush"] is not Brush accentBorder ||
             resources["TongaAccentHoverBrush"] is not Brush accentHover ||
             resources["TongaTextPrimaryBrush"] is not Brush textPrimary ||
             resources["TongaDisabledTextBrush"] is not Brush disabledText)
             throw new InvalidOperationException("The launch hover or disabled brushes are missing.");
         if (!ReferenceEquals(launchMain.HoverBackground, hoverBackground) ||
-            !ReferenceEquals(launchMain.HoverBorderBrush, accentHover) ||
             !ReferenceEquals(launchMenu.HoverBackground, hoverBackground) ||
-            !ReferenceEquals(launchMenu.HoverBorderBrush, accentHover))
+            launchMain.CutTopLeft != 11 || launchMain.CutBottomRight != 0 ||
+            launchMenu.CutTopLeft != 0 || launchMenu.CutBottomRight != 11)
             throw new InvalidOperationException(
-                "The two launch segments must use the primary hover background with white main text and an accent arrow.");
-        if (launchMain.CutTopLeft != 11 || launchMain.CutBottomRight != 0 ||
-            launchMain.NormalOutlinedEdges != (Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Bottom | Controls.HudSegmentEdges.Left) ||
-            launchMenu.CutTopLeft != 0 || launchMenu.CutBottomRight != 11 ||
-            launchMenu.NormalOutlinedEdges != (Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Right | Controls.HudSegmentEdges.Bottom))
+                "The two launch segments lost their primary hover background, chamfer or cutout.");
+        if (startRoot.FindName("LaunchSurfaceNormal") is not Controls.HudFrame launchSurfaceNormal ||
+            startRoot.FindName("LaunchSurfaceDisabled") is not Controls.HudFrame launchSurfaceDisabled)
             throw new InvalidOperationException(
-                "The launch split button lost its per-segment chamfer or its open inner edge.");
+                "The launch split button must use one continuous normal frame and one continuous disabled frame.");
+        if (launchSurfaceNormal.IsHitTestVisible || launchSurfaceDisabled.IsHitTestVisible ||
+            Grid.GetColumnSpan(launchSurfaceNormal) != 3 || Grid.GetColumnSpan(launchSurfaceDisabled) != 3 ||
+            launchSurfaceNormal.Cut != 11 || launchSurfaceDisabled.Cut != 11 ||
+            launchSurfaceNormal.ShowDecorations || launchSurfaceDisabled.ShowDecorations)
+            throw new InvalidOperationException(
+                "The launch outer frames must span both launch segments and the divider without adding hit targets or inner decorations.");
 
         static bool BrushesEqual(Brush? actual, Brush? expected) =>
             ReferenceEquals(actual, expected) ||
             actual is SolidColorBrush actualSolid && expected is SolidColorBrush expectedSolid &&
             actualSolid.Color == expectedSolid.Color;
 
-        async Task<(Controls.HudSegmentFrame Normal, Controls.HudSegmentFrame Hover, Controls.HudSegmentFrame Pressed,
-            Controls.HudSegmentFrame Disabled, ContentPresenter Presenter)> RealizeLaunchSegmentAsync(
-            Controls.LaunchSegmentButton button, string label, Controls.HudSegmentEdges expectedEdges)
+        static bool ColorEquals(Brush? actual, byte a, byte r, byte g, byte b) =>
+            actual is SolidColorBrush brush && brush.Color == Windows.UI.Color.FromArgb(a, r, g, b);
+
+        if (!BrushesEqual(launchSurfaceNormal.Fill, primaryBackground) ||
+            !BrushesEqual(launchSurfaceNormal.Stroke, accentBorder) ||
+            !ColorEquals(launchSurfaceDisabled.Fill, 255, 0x08, 0x16, 0x1F) ||
+            !ColorEquals(launchSurfaceDisabled.Stroke, 255, 0x1D, 0x3A, 0x48))
+            throw new InvalidOperationException(
+                "The continuous launch outer frames must use the expected normal and disabled HUD colors.");
+
+        async Task<(Controls.HudSegmentFrame Hover, Controls.HudSegmentFrame Pressed,
+            ContentPresenter Presenter)> RealizeLaunchSegmentAsync(
+            Controls.LaunchSegmentButton button, string label)
         {
-            Controls.HudSegmentFrame? normal = null;
             Controls.HudSegmentFrame? hover = null;
             Controls.HudSegmentFrame? pressed = null;
-            Controls.HudSegmentFrame? disabled = null;
             ContentPresenter? presenter = null;
             if (!await WaitForSmokeConditionAsync(() =>
                 {
-                    normal = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "NormalFace");
                     hover = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "HoverFace");
                     pressed = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "PressedFace");
-                    disabled = FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "DisabledFace");
                     presenter = FindVisualDescendantByName<ContentPresenter>(button, "SegmentPresenter");
-                    return normal is not null && hover is not null && pressed is not null && disabled is not null &&
-                           presenter is not null && normal.ActualWidth > 0 && normal.ActualHeight > 0;
+                    return hover is not null && pressed is not null && presenter is not null &&
+                           hover.ActualWidth > 0 && hover.ActualHeight > 0;
                 }))
-                throw new InvalidOperationException($"The {label} launch segment did not realize its state faces.");
-            if (normal is null || hover is null || pressed is null || disabled is null || presenter is null)
-                throw new InvalidOperationException($"The {label} launch segment has incomplete state faces.");
+                throw new InvalidOperationException($"The {label} launch segment did not realize its active-state fills.");
+            if (hover is null || pressed is null || presenter is null)
+                throw new InvalidOperationException($"The {label} launch segment has incomplete active-state fills.");
 
-            var origin = normal.TransformToVisual(button).TransformPoint(new Windows.Foundation.Point(0, 0));
-            if (Math.Abs(normal.ActualWidth - button.ActualWidth) > 0.5 ||
-                Math.Abs(normal.ActualHeight - button.ActualHeight) > 0.5 ||
+            var origin = hover.TransformToVisual(button).TransformPoint(new Windows.Foundation.Point(0, 0));
+            if (FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "NormalFace") is not null ||
+                FindVisualDescendantByName<Controls.HudSegmentFrame>(button, "DisabledFace") is not null ||
+                Math.Abs(hover.ActualWidth - button.ActualWidth) > 0.5 ||
+                Math.Abs(hover.ActualHeight - button.ActualHeight) > 0.5 ||
                 Math.Abs(origin.X) > 0.5 || Math.Abs(origin.Y) > 0.5 ||
-                !BrushesEqual(normal.Fill, button.Background) || !BrushesEqual(normal.Stroke, button.BorderBrush) ||
                 !BrushesEqual(hover.Fill, button.HoverBackground) ||
-                !BrushesEqual(hover.Stroke, button.HoverBorderBrush) ||
-                normal.OutlinedEdges != expectedEdges || hover.OutlinedEdges != Controls.HudSegmentEdges.All ||
-                pressed.OutlinedEdges != Controls.HudSegmentEdges.All ||
-                disabled.OutlinedEdges != Controls.HudSegmentEdges.All ||
-                normal.CutTopLeft != button.CutTopLeft || hover.CutTopLeft != button.CutTopLeft ||
-                normal.CutBottomRight != button.CutBottomRight || hover.CutBottomRight != button.CutBottomRight ||
-                Math.Abs(hover.StrokeThickness - 1.5) > 0.001)
+                !BrushesEqual(pressed.Fill, pressedBackground) ||
+                hover.OutlinedEdges != Controls.HudSegmentEdges.None ||
+                pressed.OutlinedEdges != Controls.HudSegmentEdges.None ||
+                hover.StrokeThickness > 0.001 || pressed.StrokeThickness > 0.001 ||
+                hover.CutTopLeft != button.CutTopLeft || hover.CutBottomRight != button.CutBottomRight ||
+                pressed.CutTopLeft != button.CutTopLeft || pressed.CutBottomRight != button.CutBottomRight)
                 throw new InvalidOperationException(
-                    $"The {label} launch segment does not paint its whole hit region with its own chamfered face.");
+                    $"The {label} launch segment must draw hit-region fills only and leave the continuous outer frame intact.");
 
-            return (normal, hover, pressed, disabled, presenter);
+            return (hover, pressed, presenter);
         }
 
         var originalMainEnabled = launchMain.IsEnabled;
@@ -1872,28 +1885,31 @@ public sealed partial class MainWindow : Window
                     launchFrame.ActualWidth >= 249.5 && launchFrame.ActualHeight > 53.5 &&
                     Math.Abs(launchMenu.ActualWidth - 46) <= 0.5 &&
                     Math.Abs(launchMain.ActualWidth + launchMenu.ActualWidth + 1 - launchFrame.ActualWidth) <= 1 &&
-                    launchMain.ActualHeight > 53.5 && launchMenu.ActualHeight > 53.5))
+                    launchMain.ActualHeight > 53.5 && launchMenu.ActualHeight > 53.5 &&
+                    Math.Abs(launchSurfaceNormal.ActualWidth - launchFrame.ActualWidth) <= 0.5 &&
+                    Math.Abs(launchSurfaceNormal.ActualHeight - launchFrame.ActualHeight) <= 0.5 &&
+                    Math.Abs(launchSurfaceDisabled.ActualWidth - launchFrame.ActualWidth) <= 0.5 &&
+                    Math.Abs(launchSurfaceDisabled.ActualHeight - launchFrame.ActualHeight) <= 0.5))
                 throw new InvalidOperationException(
-                    "The split launch button must keep a 203-DIP main region, 1-DIP divider and 46-DIP arrow region at 54 DIP high.");
+                    "The split launch button must keep a 203-DIP main region, 1-DIP divider, 46-DIP arrow region and one full-width continuous outer frame at 54 DIP high.");
 
-            var mainFaces = await RealizeLaunchSegmentAsync(
-                launchMain, "main", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Bottom | Controls.HudSegmentEdges.Left);
-            var menuFaces = await RealizeLaunchSegmentAsync(
-                launchMenu, "launch-method", Controls.HudSegmentEdges.Top | Controls.HudSegmentEdges.Right | Controls.HudSegmentEdges.Bottom);
+            var mainFaces = await RealizeLaunchSegmentAsync(launchMain, "main");
+            var menuFaces = await RealizeLaunchSegmentAsync(launchMenu, "launch-method");
             if (startRoot.FindName("LaunchDividerNormalFace") is not Grid dividerNormalFace ||
                 startRoot.FindName("LaunchDividerDisabledFace") is not Grid dividerDisabledFace ||
-                startRoot.FindName("LaunchDividerNormalFill") is not Grid dividerNormalFill ||
                 startRoot.FindName("LaunchDividerNormalEdge") is not Border dividerNormalEdge ||
-                startRoot.FindName("LaunchDividerDisabledFill") is not Grid dividerDisabledFill ||
                 startRoot.FindName("LaunchDividerDisabledEdge") is not Border dividerDisabledEdge)
                 throw new InvalidOperationException(
-                    "The launch split button must keep its state-aware divider faces.");
-            if (!BrushesEqual(dividerNormalFill.Background, mainFaces.Normal.Fill) ||
-                !BrushesEqual(dividerNormalEdge.Background, mainFaces.Normal.Stroke) ||
-                !BrushesEqual(dividerDisabledFill.Background, mainFaces.Disabled.Fill) ||
-                !BrushesEqual(dividerDisabledEdge.Background, mainFaces.Disabled.Stroke))
+                    "The launch split button must keep its state-aware inner divider lines.");
+            if (startRoot.FindName("LaunchDividerNormalFill") is not null ||
+                startRoot.FindName("LaunchDividerDisabledFill") is not null ||
+                !BrushesEqual(dividerNormalEdge.Background, accentBorder) ||
+                !ColorEquals(dividerDisabledEdge.Background, 255, 0x1D, 0x3A, 0x48) ||
+                dividerNormalEdge.Width != 1 || dividerDisabledEdge.Width != 1 ||
+                dividerNormalEdge.Margin.Top != 7 || dividerNormalEdge.Margin.Bottom != 7 ||
+                dividerDisabledEdge.Margin.Top != 7 || dividerDisabledEdge.Margin.Bottom != 7)
                 throw new InvalidOperationException(
-                    "The launch divider must use the same normal and disabled fills and strokes as the segment faces.");
+                    "The launch divider must be a single state-aware vertical line without duplicating the outer frame fill or borders.");
             var segmentRoot = FindVisualDescendantByName<Grid>(launchMain, "LaunchSegmentRoot");
             if (segmentRoot is null ||
                 !VisualStateManager.GetVisualStateGroups(segmentRoot).OfType<VisualStateGroup>()
@@ -1904,82 +1920,90 @@ public sealed partial class MainWindow : Window
                     "The launch segment state faces must use the 140ms HUD hover transition.");
 
             if (!await WaitForSmokeConditionAsync(() =>
-                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01))
+                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01 &&
+                    launchSurfaceNormal.Opacity >= 0.99 && launchSurfaceDisabled.Opacity <= 0.01))
                 throw new InvalidOperationException(
-                    "The launch divider did not follow the enabled launch segments.");
+                    "The continuous launch frame and inner divider did not follow the enabled launch segments.");
             if (!VisualStateManager.GoToState(launchMain, "Normal", false) ||
                 !VisualStateManager.GoToState(launchMenu, "Normal", false) ||
                 !await WaitForSmokeConditionAsync(() =>
-                    mainFaces.Normal.Opacity >= 0.99 && menuFaces.Normal.Opacity >= 0.99))
-                throw new InvalidOperationException("The launch split button did not return to its normal faces.");
+                    mainFaces.Hover.Opacity <= 0.01 && mainFaces.Pressed.Opacity <= 0.01 &&
+                    menuFaces.Hover.Opacity <= 0.01 && menuFaces.Pressed.Opacity <= 0.01))
+                throw new InvalidOperationException("The launch split button did not return to its normal state.");
 
             var stateChecks = new (Controls.LaunchSegmentButton Button, string Label, Brush ExpectedHoverForeground,
-                Controls.HudSegmentFrame OtherNormal, Controls.HudSegmentFrame Normal, Controls.HudSegmentFrame Hover,
-                Controls.HudSegmentFrame Pressed, Controls.HudSegmentFrame Disabled, ContentPresenter Presenter)[]
+                Controls.HudSegmentFrame OtherHover, Controls.HudSegmentFrame Hover,
+                Controls.HudSegmentFrame Pressed, ContentPresenter Presenter)[]
             {
-                (launchMain, "launch action", textPrimary, menuFaces.Normal, mainFaces.Normal, mainFaces.Hover,
-                    mainFaces.Pressed, mainFaces.Disabled, mainFaces.Presenter),
-                (launchMenu, "launch-method arrow", accentHover, mainFaces.Normal, menuFaces.Normal, menuFaces.Hover,
-                    menuFaces.Pressed, menuFaces.Disabled, menuFaces.Presenter),
+                (launchMain, "launch action", textPrimary, menuFaces.Hover, mainFaces.Hover,
+                    mainFaces.Pressed, mainFaces.Presenter),
+                (launchMenu, "launch-method arrow", accentHover, mainFaces.Hover, menuFaces.Hover,
+                    menuFaces.Pressed, menuFaces.Presenter),
             };
             foreach (var check in stateChecks)
             {
                 if (!VisualStateManager.GoToState(check.Button, "Normal", false) ||
                     !await WaitForSmokeConditionAsync(() =>
-                        check.Normal.Opacity >= 0.99 && check.Hover.Opacity <= 0.01 &&
-                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity <= 0.01))
-                    throw new InvalidOperationException($"{check.Label} did not restore its normal launch face.");
+                        check.Hover.Opacity <= 0.01 && check.Pressed.Opacity <= 0.01 &&
+                        BrushesEqual(check.Presenter.Foreground, check.Button.Foreground) &&
+                        launchSurfaceNormal.Opacity >= 0.99 && launchSurfaceDisabled.Opacity <= 0.01))
+                    throw new InvalidOperationException($"{check.Label} did not restore its normal launch state.");
 
                 if (!VisualStateManager.GoToState(check.Button, "PointerOver", false) ||
                     !await WaitForSmokeConditionAsync(() =>
-                        check.Normal.Opacity <= 0.01 && check.Hover.Opacity >= 0.99 &&
-                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity <= 0.01 &&
-                        check.OtherNormal.Opacity >= 0.99 &&
+                        check.Hover.Opacity >= 0.99 && check.Pressed.Opacity <= 0.01 &&
+                        check.OtherHover.Opacity <= 0.01 &&
+                        launchSurfaceNormal.Opacity >= 0.99 && launchSurfaceDisabled.Opacity <= 0.01 &&
                         BrushesEqual(check.Presenter.Foreground, check.ExpectedHoverForeground)))
                     throw new InvalidOperationException(
-                        $"{check.Label} must light only its own full chamfered region on PointerOver " +
-                        $"(normal={check.Normal.Opacity:0.##}, hover={check.Hover.Opacity:0.##}, pressed={check.Pressed.Opacity:0.##}, " +
-                        $"disabled={check.Disabled.Opacity:0.##}, other={check.OtherNormal.Opacity:0.##}, " +
+                        $"{check.Label} must fill only its own hit region on PointerOver while the shared outer frame stays intact " +
+                        $"(hover={check.Hover.Opacity:0.##}, pressed={check.Pressed.Opacity:0.##}, " +
+                        $"other={check.OtherHover.Opacity:0.##}, outer={launchSurfaceNormal.Opacity:0.##}, " +
                         $"foreground={check.Presenter.Foreground}, expected={check.ExpectedHoverForeground}).");
 
                 if (!VisualStateManager.GoToState(check.Button, "Pressed", false) ||
                     !await WaitForSmokeConditionAsync(() =>
-                        check.Normal.Opacity <= 0.01 && check.Hover.Opacity <= 0.01 &&
-                        check.Pressed.Opacity >= 0.99 && check.Disabled.Opacity <= 0.01))
-                    throw new InvalidOperationException($"{check.Label} did not show its distinct pressed face.");
+                        check.Hover.Opacity <= 0.01 && check.Pressed.Opacity >= 0.99 &&
+                        launchSurfaceNormal.Opacity >= 0.99))
+                    throw new InvalidOperationException($"{check.Label} did not show its distinct pressed fill over the continuous frame.");
 
                 if (!VisualStateManager.GoToState(check.Button, "Disabled", false) ||
                     !await WaitForSmokeConditionAsync(() =>
-                        check.Normal.Opacity <= 0.01 && check.Hover.Opacity <= 0.01 &&
-                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity >= 0.99 &&
+                        check.Hover.Opacity <= 0.01 && check.Pressed.Opacity <= 0.01 &&
                         BrushesEqual(check.Presenter.Foreground, disabledText)))
                     throw new InvalidOperationException($"{check.Label} did not show its disabled face.");
 
                 if (!VisualStateManager.GoToState(check.Button, "Normal", false) ||
                     !await WaitForSmokeConditionAsync(() =>
-                        check.Normal.Opacity >= 0.99 && check.Hover.Opacity <= 0.01 &&
-                        check.Pressed.Opacity <= 0.01 && check.Disabled.Opacity <= 0.01 &&
+                        check.Hover.Opacity <= 0.01 && check.Pressed.Opacity <= 0.01 &&
                         BrushesEqual(check.Presenter.Foreground, check.Button.Foreground)))
                     throw new InvalidOperationException($"{check.Label} did not clear its state faces.");
             }
 
             launchMain.IsEnabled = false;
             if (!await WaitForSmokeConditionAsync(() =>
-                    dividerNormalFace.Opacity <= 0.01 && dividerDisabledFace.Opacity >= 0.99))
+                    dividerNormalFace.Opacity <= 0.01 && dividerDisabledFace.Opacity >= 0.99 &&
+                    launchSurfaceNormal.Opacity <= 0.01 && launchSurfaceDisabled.Opacity >= 0.99))
                 throw new InvalidOperationException(
-                    "A disabled launch action must switch the shared divider to its disabled face.");
+                    "A disabled launch action must switch the continuous outer frame and divider to their disabled faces.");
             launchMain.IsEnabled = true;
             if (!await WaitForSmokeConditionAsync(() =>
-                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01))
+                    dividerNormalFace.Opacity >= 0.99 && dividerDisabledFace.Opacity <= 0.01 &&
+                    launchSurfaceNormal.Opacity >= 0.99 && launchSurfaceDisabled.Opacity <= 0.01))
                 throw new InvalidOperationException(
-                    "The launch divider did not recover from its disabled face.");
+                    "The continuous launch frame and divider did not recover from disabled state.");
 
             launchMenu.IsEnabled = false;
-            if (!await WaitForSmokeConditionAsync(() => menuFaces.Disabled.Opacity >= 0.99))
-                throw new InvalidOperationException("A disabled launch-method arrow must not keep its hoverable face.");
+            if (!await WaitForSmokeConditionAsync(() =>
+                    menuFaces.Hover.Opacity <= 0.01 && menuFaces.Pressed.Opacity <= 0.01 &&
+                    BrushesEqual(menuFaces.Presenter.Foreground, disabledText) &&
+                    launchSurfaceNormal.Opacity >= 0.99))
+                throw new InvalidOperationException("A disabled launch-method arrow must not keep its hoverable fill or break the shared outer frame.");
             launchMenu.IsEnabled = true;
-            if (!await WaitForSmokeConditionAsync(() => menuFaces.Normal.Opacity >= 0.99))
-                throw new InvalidOperationException("The launch-method arrow did not recover from its disabled face.");
+            if (!await WaitForSmokeConditionAsync(() =>
+                    BrushesEqual(menuFaces.Presenter.Foreground, launchMenu.Foreground) &&
+                    launchSurfaceNormal.Opacity >= 0.99))
+                throw new InvalidOperationException("The launch-method arrow did not recover from disabled state.");
         }
         finally
         {

@@ -9,7 +9,7 @@
   - **插件安装 / 更新 / 卸载**：启动页顶部入口与 `BOT PLUGIN` 状态卡；更新源可在「设置与诊断」中配置。
   - **Bot 行为调节**：主菜单「更多工具」、在线房间控制页与局域网房间控制页均共用同一个「Bot 行为」页面。
   - **房间增减 Bot**：在线/局域网房间玩家面板中的「新增 Bot」「移除 Bot」。
-- **插件来源**：默认来自 [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) 的 `main` 分支（基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 适配）。启动器发布包不内置 Bot 源码，均按需从仓库下载安装。
+- **插件来源**：默认来自 [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) 的 `main` 分支（基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 适配）。Release 构建固定使用 `main` 分支；Debug 构建可在「设置与诊断」中从远端分支下拉列表选择分支（默认 `main`）。启动器发布包不内置 Bot 源码，均按需从仓库下载安装。
 
 ---
 
@@ -26,8 +26,8 @@
    - **安装或更新完成后，下次启动游戏即可加载新插件**；之后的局内行为调节和增减 Bot 均无需重启游戏。
 3. **卸载插件**：完全退出 Battlefield V 后，在状态卡点击「卸载」并确认即可。启动器会先备份到 `.Tonga-Bots-backups`，再移除活动插件目录并清理 `modlist.txt` 中的 `Tonga-Bots` 登记（不影响其他模组）。
 4. **自定义仓库与 CNB 镜像**：
-   - 可在「设置与诊断」中修改「人机仓库」（支持 GitHub 或 CNB 的 HTTPS 仓库根地址，GitHub 可简写为 `owner/repo`，固定使用 `main` 分支）。
-   - 主仓库为 GitHub 时可配置可选的「CNB 镜像仓库」（官方默认 `https://cnb.cool/OldCat-CN/Tonga-Bots`，留空则禁用回退）。仅在 GitHub 无法访问或下载失败时才会自动回退到镜像，并在状态中标注 `（CNB 镜像）`。
+   - 可在「设置与诊断」中修改「人机仓库」（支持 GitHub 或 CNB 的 HTTPS 仓库根地址，GitHub 可简写为 `owner/repo`）。Release 构建固定使用 `main` 分支；Debug 构建另提供「人机分支」下拉选择框（默认 `main`），进入设置页或点击「刷新分支」时从远端同步分支列表，GitHub 不可访问时按现有规则使用配置的 CNB 镜像仓库同步；保存后按新分支重新解析提交并检查更新，启动页插件卡显示当前分支标识。
+   - 主仓库为 GitHub 时可配置可选的「CNB 镜像仓库」（官方默认 `https://cnb.cool/OldCat-CN/Tonga-Bots`，留空则禁用回退）。仅在 GitHub 无法访问或下载失败时才会自动回退到镜像，并在状态中标注 `（CNB 镜像）`；镜像回退按同名分支解析并下载同一固定提交。
    - 从旧版本升级时，旧默认仓库 `MarneBF/Tonga-Bots` 会自动一次性迁移为当前官方仓库；用户自定义仓库保持不变。
 
 > [!NOTE]
@@ -157,7 +157,7 @@
 | **App (UI)** | [BotBehaviorPage.xaml](../src/TongaPilot.App/Views/BotBehaviorPage.xaml)、[BotBehaviorViewModel.cs](../src/TongaPilot.App/ViewModels/BotBehaviorViewModel.cs) | 在线/局域网/主菜单共用的 WinUI 3 双栏行为控制页 |
 | **App (UI)** | [PlayerRosterPanel.xaml](../src/TongaPilot.App/Controls/PlayerRosterPanel.xaml)、[PlayerRosterViewModel.cs](../src/TongaPilot.App/ViewModels/PlayerRosterViewModel.cs) | 在线/局域网共用的玩家列表与 Bot 增减入口 |
 
-相关配置保存在 `settings.json` 的 `botPluginRepositoryUrl`、`botPluginMirrorUrl` 与 `botPluginRepositoryMigrated`；插件安装身份清单保存在插件目录的 `TongaPilot-install.json`（记录上游提交、源码快照、来源与启动器版本）。
+相关配置保存在 `settings.json` 的 `botPluginRepositoryUrl`、`botPluginBranch`、`botPluginMirrorUrl` 与 `botPluginRepositoryMigrated`；插件安装身份清单保存在插件目录的 `TongaPilot-install.json`（记录上游提交、源码快照、来源、可选 `upstreamBranch` 与启动器版本）。分支名需符合 Git 分支命名规则，旧设置缺少 `botPluginBranch` 时默认 `main`，无效分支名归一化为 `main`。Release 构建不显示分支设置并在核心层强制使用 `main`。
 
 ### 2. 本机文件桥接与会话重置机制
 
@@ -176,6 +176,6 @@
 
 ### 4. 验证方式
 
-- **.NET 离线测试**（`tests/TongaPilot.Tests`）：覆盖参数目录与等价判断、三范围草稿对账、桥接两阶段确认/超时/陈旧回复、会话重置、插件安装/卸载/备份与 `modlist.txt` 维护、GitHub/CNB 仓库解析与镜像回退等。
+- **.NET 离线测试**（`tests/TongaPilot.Tests`）：覆盖参数目录与等价判断、三范围草稿对账、桥接两阶段确认/超时/陈旧回复、会话重置、插件安装/卸载/备份与 `modlist.txt` 维护、GitHub/CNB 仓库解析与镜像回退、分支策略（Debug 可选、Release 强制 `main`）、跨分支更新检查隔离与安装身份分支记录等。
 - **UI 冒烟测试**（`scripts/ui-smoke-test.ps1`）：校验 `BotBehaviorPage` 与启动页插件状态卡的 XAML 构建与核心交互。
 - **Lua 离线检查**（`tests/TongaBots`、`scripts/check-bots.py`）：针对本地提供的 `Tonga-Bots` 插件源码运行 Luau 编译、参数映射、桥接、会话重置与人数控制模拟测试（不启动 BFV）。

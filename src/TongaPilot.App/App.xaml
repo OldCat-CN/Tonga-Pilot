@@ -472,45 +472,31 @@
                             <VisualState x:Name="Normal" />
                             <VisualState x:Name="PointerOver">
                                 <VisualState.Setters>
-                                    <Setter Target="NormalFace.Opacity" Value="0" />
                                     <Setter Target="HoverFace.Opacity" Value="1" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="Pressed">
                                 <VisualState.Setters>
-                                    <Setter Target="NormalFace.Opacity" Value="0" />
                                     <Setter Target="PressedFace.Opacity" Value="1" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="Disabled">
                                 <VisualState.Setters>
-                                    <Setter Target="NormalFace.Opacity" Value="0" />
-                                    <Setter Target="DisabledFace.Opacity" Value="1" />
                                     <Setter Target="SegmentPresenter.Foreground" Value="#466676" />
                                 </VisualState.Setters>
                             </VisualState>
                         </VisualStateGroup>
                     </VisualStateManager.VisualStateGroups>
-                    <controls:HudSegmentFrame x:Name="NormalFace" Fill="{TemplateBinding Background}"
-                                               Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1"
-                                               CutTopLeft="{TemplateBinding CutTopLeft}"
-                                               CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="{TemplateBinding NormalOutlinedEdges}" />
                     <controls:HudSegmentFrame x:Name="HoverFace" Fill="{TemplateBinding HoverBackground}"
-                                               Stroke="{TemplateBinding HoverBorderBrush}" StrokeThickness="1.5"
+                                               StrokeThickness="0"
                                                CutTopLeft="{TemplateBinding CutTopLeft}"
                                                CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="All" Opacity="0" />
+                                               OutlinedEdges="None" Opacity="0" />
                     <controls:HudSegmentFrame x:Name="PressedFace" Fill="{StaticResource TongaPrimaryPressedBrush}"
-                                               Stroke="#00A7BC" StrokeThickness="1.5"
+                                               StrokeThickness="0"
                                                CutTopLeft="{TemplateBinding CutTopLeft}"
                                                CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="All" Opacity="0" />
-                    <controls:HudSegmentFrame x:Name="DisabledFace" Fill="#08161F"
-                                               Stroke="#1D3A48" StrokeThickness="1"
-                                               CutTopLeft="{TemplateBinding CutTopLeft}"
-                                               CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="All" Opacity="0" />
+                                               OutlinedEdges="None" Opacity="0" />
                     <ContentPresenter x:Name="SegmentPresenter" Content="{TemplateBinding Content}"
                                       ContentTemplate="{TemplateBinding ContentTemplate}"
                                       Foreground="{TemplateBinding Foreground}"
@@ -535,46 +521,32 @@
                             <VisualState x:Name="Normal" />
                             <VisualState x:Name="PointerOver">
                                 <VisualState.Setters>
-                                    <Setter Target="NormalFace.Opacity" Value="0" />
                                     <Setter Target="HoverFace.Opacity" Value="1" />
                                     <Setter Target="SegmentPresenter.Foreground" Value="#68F2FF" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="Pressed">
                                 <VisualState.Setters>
-                                    <Setter Target="NormalFace.Opacity" Value="0" />
                                     <Setter Target="PressedFace.Opacity" Value="1" />
                                 </VisualState.Setters>
                             </VisualState>
                             <VisualState x:Name="Disabled">
                                 <VisualState.Setters>
-                                    <Setter Target="NormalFace.Opacity" Value="0" />
-                                    <Setter Target="DisabledFace.Opacity" Value="1" />
                                     <Setter Target="SegmentPresenter.Foreground" Value="#466676" />
                                 </VisualState.Setters>
                             </VisualState>
                         </VisualStateGroup>
                     </VisualStateManager.VisualStateGroups>
-                    <controls:HudSegmentFrame x:Name="NormalFace" Fill="{TemplateBinding Background}"
-                                               Stroke="{TemplateBinding BorderBrush}" StrokeThickness="1"
-                                               CutTopLeft="{TemplateBinding CutTopLeft}"
-                                               CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="{TemplateBinding NormalOutlinedEdges}" />
                     <controls:HudSegmentFrame x:Name="HoverFace" Fill="{TemplateBinding HoverBackground}"
-                                               Stroke="{TemplateBinding HoverBorderBrush}" StrokeThickness="1.5"
+                                               StrokeThickness="0"
                                                CutTopLeft="{TemplateBinding CutTopLeft}"
                                                CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="All" Opacity="0" />
+                                               OutlinedEdges="None" Opacity="0" />
                     <controls:HudSegmentFrame x:Name="PressedFace" Fill="{StaticResource TongaPrimaryPressedBrush}"
-                                               Stroke="#00A7BC" StrokeThickness="1.5"
+                                               StrokeThickness="0"
                                                CutTopLeft="{TemplateBinding CutTopLeft}"
                                                CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="All" Opacity="0" />
-                    <controls:HudSegmentFrame x:Name="DisabledFace" Fill="#08161F"
-                                               Stroke="#1D3A48" StrokeThickness="1"
-                                               CutTopLeft="{TemplateBinding CutTopLeft}"
-                                               CutBottomRight="{TemplateBinding CutBottomRight}"
-                                               OutlinedEdges="All" Opacity="0" />
+                                               OutlinedEdges="None" Opacity="0" />
                     <ContentPresenter x:Name="SegmentPresenter" Content="{TemplateBinding Content}"
                                       ContentTemplate="{TemplateBinding ContentTemplate}"
                                       Foreground="{TemplateBinding Foreground}"
@@ -627,8 +599,6 @@
                 <Setter Property="Template" Value="{StaticResource TongaAccentButtonTemplate}" />
             </Style>
             <Style x:Key="TongaLaunchSegmentButton" TargetType="controls:LaunchSegmentButton" BasedOn="{StaticResource TongaButton}">
-                <Setter Property="Background" Value="{StaticResource TongaPrimaryBrush}" />
-                <Setter Property="BorderBrush" Value="{StaticResource TongaAccentBorderBrush}" />
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="MinWidth" Value="0" />
                 <Setter Property="MinHeight" Value="0" />
@@ -637,17 +607,13 @@
             </Style>
             <Style x:Key="TongaLaunchMainButton" TargetType="controls:LaunchSegmentButton" BasedOn="{StaticResource TongaLaunchSegmentButton}">
                 <Setter Property="HoverBackground" Value="{StaticResource TongaPrimaryHoverBrush}" />
-                <Setter Property="HoverBorderBrush" Value="{StaticResource TongaAccentHoverBrush}" />
                 <Setter Property="CutTopLeft" Value="11" />
                 <Setter Property="CutBottomRight" Value="0" />
-                <Setter Property="NormalOutlinedEdges" Value="Top,Bottom,Left" />
             </Style>
             <Style x:Key="TongaLaunchMenuButton" TargetType="controls:LaunchSegmentButton" BasedOn="{StaticResource TongaLaunchSegmentButton}">
                 <Setter Property="HoverBackground" Value="{StaticResource TongaPrimaryHoverBrush}" />
-                <Setter Property="HoverBorderBrush" Value="{StaticResource TongaAccentHoverBrush}" />
                 <Setter Property="CutTopLeft" Value="0" />
                 <Setter Property="CutBottomRight" Value="11" />
-                <Setter Property="NormalOutlinedEdges" Value="Top,Right,Bottom" />
                 <Setter Property="Template" Value="{StaticResource TongaLaunchMenuButtonTemplate}" />
             </Style>
             <Style x:Key="TongaTheaterActionButton" TargetType="controls:TheaterActionButton" BasedOn="{StaticResource TongaButton}">

@@ -110,6 +110,31 @@
                         </Grid>
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
                                    TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <StackPanel Spacing="8"
+                                    Visibility="{x:Bind ViewModel.ShowBotBranch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <controls:HudComboBox ItemsSource="{x:Bind ViewModel.BotBranchOptions, Mode=OneWay}"
+                                                      SelectedItem="{x:Bind ViewModel.BotPluginBranch, Mode=TwoWay}"
+                                                      HorizontalAlignment="Stretch" />
+                                <Button Grid.Column="1" Content="{x:Bind ViewModel.RefreshBotBranchesLabel, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.RefreshBotBranchesCommand}" />
+                                <Button Grid.Column="2" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.ResetBotBranchCommand}" />
+                            </Grid>
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                       TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotBranchError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchStatus, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                       Foreground="{x:Bind ViewModel.BotBranchStatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                       TextWrapping="Wrap"
+                                       Visibility="{x:Bind ViewModel.HasBotBranchStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.CnbMirrorLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>

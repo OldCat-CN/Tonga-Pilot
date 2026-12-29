@@ -114,6 +114,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
             {
                 OnPropertyChanged(nameof(SelectedAdapter));
                 OnPropertyChanged(nameof(DiscoveryModeHint));
+                OnPropertyChanged(nameof(IsAutomaticDiscoveryAllowed));
                 ManualQueryCommand.RaiseCanExecuteChanged();
                 if (!_synchronizingAdapters)
                     ApplyDiscoveryModeForSelectedAdapter();
@@ -141,15 +142,18 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
     public bool IsLoading => _adapterLoading || (_running && _rooms.Count == 0);
     public bool IsAutomaticDiscoveryMode => _automaticDiscoveryEnabled;
     public bool IsManualDiscoveryMode => !_automaticDiscoveryEnabled;
-    public string Subtitle => T("支持同网段自动发现；跨子网时输入房主 IP 或查房码定向查询。普通物理大网段默认仅手动查询，虚拟网卡默认自动发现，可切换。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
+    public bool IsAutomaticDiscoveryAllowed => SelectedAdapter?.Adapter.SupportsBroadcastDiscovery == true;
+    public string Subtitle => T("支持同网段自动发现；跨子网时输入房主 IP 或查房码定向查询。普通物理大网段默认仅手动查询，可转发广播的虚拟网卡默认自动发现，可切换；/32 点对点网卡（如 Tailscale）仅支持定向查询。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
     public string AdapterLabel => T("局域网网卡");
     public string RefreshAdaptersLabel => T("刷新网卡");
     public string DiscoveryModeLabel => T("发现方式");
     public string ManualDiscoveryLabel => T("仅手动查询");
     public string AutomaticDiscoveryLabel => T("自动发现");
-    public string DiscoveryModeHint => _automaticDiscoveryEnabled
-        ? T("自动发现会向当前网卡的子网广播地址发送查询。")
-        : T("仅手动查询只向输入的单个目标发送定向查询。");
+    public string DiscoveryModeHint => SelectedAdapter?.Adapter is { SupportsBroadcastDiscovery: false }
+        ? T("/32 点对点网卡（如 Tailscale）没有子网广播地址，仅支持输入房主 IP 或查房码定向查询。")
+        : _automaticDiscoveryEnabled
+            ? T("自动发现会向当前网卡的子网广播地址发送查询。")
+            : T("仅手动查询只向输入的单个目标发送定向查询。");
     public string ManualQueryLabel => T("手动查询");
     public string QueryHint => T("房主 IP 或 LL1/IP/登记ID");
     public string QueryLabel => T("查询");
@@ -302,6 +306,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
             OnPropertyChanged(nameof(IsLoading));
             OnPropertyChanged(nameof(SelectedAdapter));
             OnPropertyChanged(nameof(DiscoveryModeHint));
+            OnPropertyChanged(nameof(IsAutomaticDiscoveryAllowed));
             ManualQueryCommand.RaiseCanExecuteChanged();
             RefreshAdaptersCommand.RaiseCanExecuteChanged();
         }
@@ -315,6 +320,8 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
     {
         var adapter = SelectedAdapter?.Adapter;
         if (adapter is null)
+            return;
+        if (automatic && !adapter.SupportsBroadcastDiscovery)
             return;
         var changed = _automaticDiscoveryEnabled != automatic;
         if (!changed)
@@ -364,6 +371,8 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
             else if (normalized == LauncherSettings.LanDiscoveryManual)
                 automatic = false;
         }
+        if (!adapter.SupportsBroadcastDiscovery)
+            automatic = false;
         SetDiscoveryModeState(automatic);
     }
 
@@ -383,6 +392,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsAutomaticDiscoveryMode));
         OnPropertyChanged(nameof(IsManualDiscoveryMode));
         OnPropertyChanged(nameof(DiscoveryModeHint));
+        OnPropertyChanged(nameof(IsAutomaticDiscoveryAllowed));
     }
 
     private void SaveDiscoveryModePreference(LanNetworkAdapter adapter, bool automatic)
@@ -434,7 +444,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
     private void StartDiscovery()
     {
         var adapter = SelectedAdapter?.Adapter;
-        if (adapter is null)
+        if (adapter is null || !adapter.SupportsBroadcastDiscovery)
             return;
         StopDiscovery(null);
         _browser = new LanDirectoryBrowser(adapter);
@@ -632,6 +642,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
         }
         OnPropertyChanged(nameof(SelectedAdapterIndex));
         OnPropertyChanged(nameof(DiscoveryModeHint));
+        OnPropertyChanged(nameof(IsAutomaticDiscoveryAllowed));
         if (_rooms.Count > 0)
         {
             var currentRooms = _rooms;

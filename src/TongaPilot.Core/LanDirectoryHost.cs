@@ -40,7 +40,7 @@ public sealed class LanDirectoryHost : IDisposable
     private readonly LanNetworkAdapter _adapter;
     private readonly LanRoom _room;
     private readonly Func<LanRoomPresence>? _presenceProvider;
-    private readonly bool _allowCrossSubnetQueries;
+    private readonly bool _acceptRoutedQueries;
     private readonly Socket _socket;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _stop = new(false);
@@ -75,9 +75,12 @@ public sealed class LanDirectoryHost : IDisposable
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
         _presenceProvider = presenceProvider;
-        _allowCrossSubnetQueries = allowCrossSubnetQueries;
+        // A /32 point-to-point adapter has no subnet peers, so every reachable
+        // peer is a routed/overlay peer. Treat its queries like the explicit
+        // cross-subnet case, including the routable reply TTL.
+        _acceptRoutedQueries = allowCrossSubnetQueries || adapter.RequiresTargetedLookup;
         if (!adapter.IsLanEligible)
-            throw new ArgumentException("A private IPv4 or recognized virtual LAN adapter is required.", nameof(adapter));
+            throw new ArgumentException("A private IPv4 or virtual/non-hardware network adapter is required.", nameof(adapter));
         if (!LanWire.IsValidLabel(label))
             throw new ArgumentException("A valid room label is required.", nameof(label));
         if (gamePort is < 1 or > 65535)
@@ -91,7 +94,7 @@ public sealed class LanDirectoryHost : IDisposable
         try
         {
             _socket.ExclusiveAddressUse = true;
-            _socket.Ttl = allowCrossSubnetQueries ? (short)64 : (short)1;
+            _socket.Ttl = _acceptRoutedQueries ? (short)64 : (short)1;
             _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, true);
             // A loopback-only host (used by the self-test) must not bind all
             // interfaces: that would unnecessarily trigger a firewall prompt.
@@ -169,10 +172,7 @@ public sealed class LanDirectoryHost : IDisposable
                     continue;
                 if (remote is not IPEndPoint peer || peer.Port == 0)
                     continue;
-                var sameSubnet = _adapter.Contains(peer.Address);
-                if (!sameSubnet &&
-                    (!_allowCrossSubnetQueries ||
-                     !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(peer.Address)))
+                if (!_adapter.AcceptsLookupFrom(peer.Address, _acceptRoutedQueries))
                     continue;
                 if (!LanWire.TryParse(buffer, count, out var packet) || packet is null)
                     continue;

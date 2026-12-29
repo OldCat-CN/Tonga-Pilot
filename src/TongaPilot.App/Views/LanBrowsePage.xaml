@@ -13,11 +13,67 @@
             <Setter Property="BorderBrush" Value="#3A00CEE8" />
             <Setter Property="BorderThickness" Value="0,0,0,1" />
         </Style>
+        <ControlTemplate x:Key="LanDiscoveryModeRadioTemplate" TargetType="RadioButton">
+            <Grid x:Name="RadioRoot" Background="Transparent" Padding="{TemplateBinding Padding}">
+                <VisualStateManager.VisualStateGroups>
+                    <VisualStateGroup x:Name="CommonStates">
+                        <VisualState x:Name="Normal" />
+                        <VisualState x:Name="PointerOver">
+                            <VisualState.Setters>
+                                <Setter Target="RadioRoot.Background" Value="#1600A6BF" />
+                                <Setter Target="RadioRing.Stroke" Value="#68F2FF" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Pressed">
+                            <VisualState.Setters>
+                                <Setter Target="RadioRoot.Background" Value="#2600A6BF" />
+                                <Setter Target="RadioRing.Stroke" Value="#00E0F4" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Disabled">
+                            <VisualState.Setters>
+                                <Setter Target="RadioRoot.Opacity" Value="0.45" />
+                            </VisualState.Setters>
+                        </VisualState>
+                    </VisualStateGroup>
+                    <VisualStateGroup x:Name="CheckStates">
+                        <VisualState x:Name="Checked">
+                            <VisualState.Setters>
+                                <Setter Target="RadioDot.Visibility" Value="Visible" />
+                                <Setter Target="RadioRing.Stroke" Value="#00E0F4" />
+                            </VisualState.Setters>
+                        </VisualState>
+                        <VisualState x:Name="Unchecked" />
+                        <VisualState x:Name="Indeterminate" />
+                    </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+                <Grid ColumnSpacing="10" VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="18" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid Width="18" Height="18" VerticalAlignment="Center">
+                        <Ellipse x:Name="RadioRing" Width="16" Height="16" Stroke="#659CB4" StrokeThickness="1"
+                                 Fill="Transparent" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        <Ellipse x:Name="RadioDot" Width="8" Height="8" Fill="#00E0F4" Visibility="Collapsed"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ContentPresenter Grid.Column="1" Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Foreground="{TemplateBinding Foreground}"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="Center"
+                                      HorizontalAlignment="Stretch" VerticalAlignment="Center" />
+                </Grid>
+            </Grid>
+        </ControlTemplate>
         <Style x:Key="LanDiscoveryModeRadio" TargetType="RadioButton" BasedOn="{StaticResource TongaLaunchOptionRadio}">
             <Setter Property="MinHeight" Value="32" />
             <Setter Property="Padding" Value="8,4" />
             <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
             <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="Template" Value="{StaticResource LanDiscoveryModeRadioTemplate}" />
         </Style>
     </UserControl.Resources>
     <Grid x:Name="LanBrowsePageRoot" Padding="{StaticResource TongaPagePaddingFooter}" RowSpacing="10">
@@ -58,16 +114,16 @@
             </Grid.ColumnDefinitions>
             <TextBlock Text="{x:Bind ViewModel.DiscoveryModeLabel, Mode=OneWay}" Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                <RadioButton x:Name="ManualDiscoveryOption" GroupName="LanDiscoveryMode"
-                             Style="{StaticResource LanDiscoveryModeRadio}"
-                             Content="{x:Bind ViewModel.ManualDiscoveryLabel, Mode=OneWay}"
-                             IsChecked="{x:Bind ViewModel.IsManualDiscoveryMode, Mode=OneWay}"
-                             Click="OnManualDiscoveryClick" />
                 <RadioButton x:Name="AutomaticDiscoveryOption" GroupName="LanDiscoveryMode"
                              Style="{StaticResource LanDiscoveryModeRadio}"
                              Content="{x:Bind ViewModel.AutomaticDiscoveryLabel, Mode=OneWay}"
                              IsChecked="{x:Bind ViewModel.IsAutomaticDiscoveryMode, Mode=OneWay}"
                              Click="OnAutomaticDiscoveryClick" />
+                <RadioButton x:Name="ManualDiscoveryOption" GroupName="LanDiscoveryMode"
+                             Style="{StaticResource LanDiscoveryModeRadio}"
+                             Content="{x:Bind ViewModel.ManualDiscoveryLabel, Mode=OneWay}"
+                             IsChecked="{x:Bind ViewModel.IsManualDiscoveryMode, Mode=OneWay}"
+                             Click="OnManualDiscoveryClick" />
             </StackPanel>
             <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DiscoveryModeHint, Mode=OneWay}"
                        Style="{StaticResource TongaCaption}" VerticalAlignment="Center"

@@ -141,7 +141,7 @@ public sealed class LanBrowseViewModel : LocalizedViewModelBase
     public bool IsLoading => _adapterLoading || (_running && _rooms.Count == 0);
     public bool IsAutomaticDiscoveryMode => _automaticDiscoveryEnabled;
     public bool IsManualDiscoveryMode => !_automaticDiscoveryEnabled;
-    public string Subtitle => T("支持同网段自动发现；跨子网时输入房主 IP 或查房码定向查询。大网段和虚拟网卡默认仅手动查询，可切换。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
+    public string Subtitle => T("支持同网段自动发现；跨子网时输入房主 IP 或查房码定向查询。普通物理大网段默认仅手动查询，虚拟网卡默认自动发现，可切换。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。");
     public string AdapterLabel => T("局域网网卡");
     public string RefreshAdaptersLabel => T("刷新网卡");
     public string DiscoveryModeLabel => T("发现方式");

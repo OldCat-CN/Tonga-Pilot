@@ -54,11 +54,13 @@ public sealed class LanNetworkAdapter
         ? InterfaceId
         : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name}|{Address}|{PrefixLength}");
     /// <summary>
-    /// Small physical LANs default to automatic discovery. Virtual/overlay
-    /// adapters and large IPv4 subnets default to targeted manual lookup.
+    /// Recognized virtual/overlay LANs and small physical LANs default to
+    /// automatic discovery. Large physical IPv4 subnets default to targeted
+    /// manual lookup.
     /// </summary>
     public bool PrefersAutomaticDiscovery =>
-        !IsVirtual && IsLanEligible && !IsLoopback && PrefixLength >= AutomaticDiscoveryMinimumPrefixLength;
+        IsLanEligible && !IsLoopback &&
+        (IsVirtual || PrefixLength >= AutomaticDiscoveryMinimumPrefixLength);
 
     private LanNetworkAdapter(
         string name,

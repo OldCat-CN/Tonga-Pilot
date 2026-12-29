@@ -983,8 +983,8 @@ internal static partial class Program
                   LauncherLocalization.T("跨子网手动查询：允许") == "Cross-subnet manual lookup: Allowed",
                 "virtual LAN adapter text was not translated");
             Check(LauncherLocalization.T(
-                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中允许跨子网手动查询；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
-                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable manual cross-subnet queries in LAN setup. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
+                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段和虚拟局域网可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中允许跨子网手动查询；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
+                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets and virtual LANs can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable manual cross-subnet queries in LAN setup. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
                 "virtual LAN help text was not translated");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
@@ -1198,8 +1198,8 @@ internal static partial class Program
         Check(radmin!.IsVirtual && radmin.IsOverlay && !radmin.IsPrivate &&
               radmin.IsLanEligible && radmin.PrefixLength == 8,
             "a Radmin virtual LAN adapter was not recognized as an eligible overlay");
-        Check(!radmin.PrefersAutomaticDiscovery,
-            "a virtual/overlay adapter must prefer manual lookup");
+        Check(radmin.PrefersAutomaticDiscovery,
+            "a virtual/overlay adapter must prefer automatic discovery");
         Check(radmin.Contains(IPAddress.Parse("26.10.20.31")),
             "a same-subnet virtual LAN host was not accepted");
         Check(!radmin.Contains(IPAddress.Parse("27.10.20.31")),
@@ -1216,8 +1216,11 @@ internal static partial class Program
         Check(LanNetworkAdapter.TryCreate("Tailscale", "Tailscale Tunnel",
                   IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.192.0.0"), 3, out var tailscale) &&
               tailscale is not null && tailscale.IsOverlay && tailscale.IsLanEligible &&
-              tailscale.Contains(IPAddress.Parse("100.64.0.11")) && !tailscale.PrefersAutomaticDiscovery,
-            "a recognized non-RFC1918 virtual LAN adapter was not supported");
+              tailscale.Contains(IPAddress.Parse("100.64.0.11")) && tailscale.PrefersAutomaticDiscovery &&
+              LanNetworkAdapter.TryCreate("VMware Network Adapter VMnet8", "VMware Virtual Ethernet Adapter",
+                  IPAddress.Parse("192.168.80.1"), IPAddress.Parse("255.255.255.0"), 4, out var vmware) &&
+              vmware is not null && vmware.IsVirtual && vmware.PrefersAutomaticDiscovery,
+            "recognized virtual LAN adapters must default to automatic discovery");
         Check(LanNetworkAdapter.TryCreate("Ethernet", "Intel(R) Ethernet Connection",
             IPAddress.Parse("203.0.113.10"), IPAddress.Parse("255.255.255.0"), 4, out var publicAdapter) &&
             publicAdapter is not null && !publicAdapter.IsOverlay && !publicAdapter.IsPrivate &&

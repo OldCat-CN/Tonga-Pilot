@@ -5,7 +5,7 @@
   "自动发现": "Auto Discovery",
   "自动发现会向当前网卡的子网广播地址发送查询。": "Auto Discovery sends queries to the selected adapter's subnet broadcast address.",
   "仅手动查询只向输入的单个目标发送定向查询。": "Manual Lookup only sends targeted queries to the single address you enter.",
-  "支持同网段自动发现；跨子网时输入房主 IP 或查房码定向查询。大网段和虚拟网卡默认仅手动查询，可切换。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。": "Automatic discovery is available on small local subnets; for cross-subnet rooms, enter a host IP or share code for a targeted lookup. Large subnets and virtual adapters default to manual lookup, which you can change. The host and joiner must use the same version of Tonga-Pilot and Tonga.dll.",
+  "支持同网段自动发现；跨子网时输入房主 IP 或查房码定向查询。普通物理大网段默认仅手动查询，虚拟网卡默认自动发现，可切换。房主与加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll。": "Automatic discovery is available on the same subnet; for cross-subnet rooms, enter a host IP or share code for a targeted lookup. Large physical subnets default to manual lookup, while virtual adapters default to automatic discovery; both can be changed. The host and joiner must use the same version of Tonga-Pilot and Tonga.dll.",
   "房主 IP 或 LL1/IP/登记ID": "Host IP or LL1/IP/registration ID",
   "输入房主 IP 或查房码开始定向查询。": "Enter a host IP or share code to start a targeted lookup.",
   "请输入有效的房主 IP（可跨子网）或完整查房码。": "Enter a valid host IP (it may be on another subnet) or a full share code.",

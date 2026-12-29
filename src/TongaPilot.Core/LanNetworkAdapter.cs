@@ -12,8 +12,11 @@ namespace TongaPilot.Core;
 /// An IPv4 network interface selected for LAN room discovery. Physical
 /// interfaces must use an RFC1918 private address. Virtual interfaces reported
 /// by Windows (Wintun, TAP, virtual switches and similar) may also use their
-/// own non-RFC1918 address range. The address calculations are kept in Core so
-/// both host and guest code validate peers against the same subnet.
+/// own non-RFC1918 address range. A virtual /32 adapter is a point-to-point
+/// host route (Tailscale uses 100.x/32 by default); it has no subnet broadcast,
+/// so it is selectable for targeted lookup only. The address calculations are
+/// kept in Core so both host and guest code validate peers against the same
+/// subnet.
 /// </summary>
 public sealed class LanNetworkAdapter
 {
@@ -39,6 +42,11 @@ public sealed class LanNetworkAdapter
     public int InterfaceIndex { get; }
     public bool IsVirtual { get; }
     /// <summary>
+    /// Whether the adapter has a subnet broadcast address usable for LL1
+    /// automatic discovery. Single-address /32 host routes do not.
+    /// </summary>
+    public bool SupportsBroadcastDiscovery => PrefixLength is > 0 and <= 30;
+    /// <summary>
     /// A virtual/non-hardware adapter that uses a non-RFC1918 address range.
     /// It is eligible only when explicitly selected by the user.
     /// </summary>
@@ -46,22 +54,29 @@ public sealed class LanNetworkAdapter
     public bool IsPrivate { get; }
     /// <summary>
     /// Whether the adapter can carry the LL1 directory and LAN runtime
-    /// target: RFC1918/loopback adapters, or virtual/non-hardware adapters.
+    /// target: RFC1918/loopback adapters, or virtual/non-hardware adapters,
+    /// including a virtual /32 host route for targeted lookup.
     /// </summary>
     public bool IsLanEligible => IsPrivate || IsOverlay;
     public bool IsLoopback { get; }
+    /// <summary>
+    /// A single-address overlay adapter (for example Tailscale's 100.x/32)
+    /// cannot use subnet broadcast discovery and requires a typed host address.
+    /// </summary>
+    public bool RequiresTargetedLookup => !SupportsBroadcastDiscovery;
 
     public string DisplayName => $"{Name}  ({Address}/{PrefixLength})";
     public string DiscoveryPreferenceKey => !string.IsNullOrWhiteSpace(InterfaceId)
         ? InterfaceId
         : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name}|{Address}|{PrefixLength}");
     /// <summary>
-    /// Virtual/overlay LANs and small physical LANs default to
-    /// automatic discovery. Large physical IPv4 subnets default to targeted
-    /// manual lookup.
+    /// Virtual/overlay LANs and small physical LANs default to automatic
+    /// discovery when the adapter has a broadcast address. Large physical IPv4
+    /// subnets and point-to-point /32 adapters default to targeted manual
+    /// lookup.
     /// </summary>
     public bool PrefersAutomaticDiscovery =>
-        IsLanEligible && !IsLoopback &&
+        IsLanEligible && !IsLoopback && SupportsBroadcastDiscovery &&
         (IsVirtual || PrefixLength >= AutomaticDiscoveryMinimumPrefixLength);
 
     private LanNetworkAdapter(
@@ -103,6 +118,19 @@ public sealed class LanNetworkAdapter
                !Address.Equals(other) &&
                !other.Equals(NetworkAddress) &&
                !other.Equals(BroadcastAddress);
+    }
+
+    /// <summary>
+    /// Whether the host may answer a directed LL1 query from the given peer.
+    /// Subnet peers are accepted directly. Point-to-point overlay adapters have
+    /// no subnet peers, so their directed queries are treated like the explicit
+    /// cross-subnet allowance; only recognized private/overlay sources qualify.
+    /// </summary>
+    public bool AcceptsLookupFrom(IPAddress peer, bool allowCrossSubnetQueries)
+    {
+        return Contains(peer) ||
+               ((allowCrossSubnetQueries || RequiresTargetedLookup) &&
+                IsPrivateOrOverlayHostAddress(peer));
     }
 
     public bool IsSameSubnet(IPAddress other)
@@ -159,7 +187,14 @@ public sealed class LanNetworkAdapter
             return false;
         }
 
-        if (!TryPrefixLength(subnetMask, out var prefixLength) || prefixLength is <= 0 or > 30)
+        if (!TryPrefixLength(subnetMask, out var prefixLength) || prefixLength is <= 0 or > 32)
+            return false;
+
+        var isVirtual = windowsVirtualInterface ??
+                        VirtualNameFallbackPattern.IsMatch(name + " " + description);
+        // Only a virtual point-to-point host route may use /32. /31 and physical
+        // /32 adapters remain unsupported.
+        if (prefixLength > 30 && !(isVirtual && prefixLength == 32))
             return false;
 
         var addressValue = ToUInt(address);
@@ -169,11 +204,10 @@ public sealed class LanNetworkAdapter
         var networkAddress = FromUInt(network);
         var broadcastAddress = FromUInt(broadcastValue);
         var loopback = IPAddress.IsLoopback(address);
-        var validHostAddress = !address.Equals(networkAddress) &&
-                               !address.Equals(broadcastAddress);
+        var validHostAddress = prefixLength == 32 ||
+                               (!address.Equals(networkAddress) &&
+                                !address.Equals(broadcastAddress));
         var isPrivate = IsPrivateAddress(addressValue, prefixLength) && validHostAddress;
-        var isVirtual = windowsVirtualInterface ??
-                        VirtualNameFallbackPattern.IsMatch(name + " " + description);
         var isOverlay = isVirtual && !loopback && !isPrivate && validHostAddress &&
                         IsOverlayHostAddress(addressValue);
 

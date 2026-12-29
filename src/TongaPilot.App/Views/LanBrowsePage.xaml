@@ -118,6 +118,7 @@
                              Style="{StaticResource LanDiscoveryModeRadio}"
                              Content="{x:Bind ViewModel.AutomaticDiscoveryLabel, Mode=OneWay}"
                              IsChecked="{x:Bind ViewModel.IsAutomaticDiscoveryMode, Mode=OneWay}"
+                             IsEnabled="{x:Bind ViewModel.IsAutomaticDiscoveryAllowed, Mode=OneWay}"
                              Click="OnAutomaticDiscoveryClick" />
                 <RadioButton x:Name="ManualDiscoveryOption" GroupName="LanDiscoveryMode"
                              Style="{StaticResource LanDiscoveryModeRadio}"

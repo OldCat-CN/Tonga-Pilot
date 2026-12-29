@@ -77,7 +77,7 @@ public sealed class LanDirectoryHost : IDisposable
         _presenceProvider = presenceProvider;
         _allowCrossSubnetQueries = allowCrossSubnetQueries;
         if (!adapter.IsLanEligible)
-            throw new ArgumentException("A private IPv4 or recognized virtual LAN adapter is required.", nameof(adapter));
+            throw new ArgumentException("A private IPv4 or virtual/non-hardware network adapter is required.", nameof(adapter));
         if (!LanWire.IsValidLabel(label))
             throw new ArgumentException("A valid room label is required.", nameof(label));
         if (gamePort is < 1 or > 65535)

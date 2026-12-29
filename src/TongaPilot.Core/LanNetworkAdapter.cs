@@ -10,16 +10,18 @@ namespace TongaPilot.Core;
 
 /// <summary>
 /// An IPv4 network interface selected for LAN room discovery. Physical
-/// interfaces must use an RFC1918 private address. Recognized virtual LAN
-/// adapters (Radmin VPN, Hamachi, ZeroTier, Tailscale and similar) may also
-/// use their own non-RFC1918 address range. The address calculations are kept
-/// in Core so both host and guest code validate peers against the same subnet.
+/// interfaces must use an RFC1918 private address. Virtual interfaces reported
+/// by Windows (Wintun, TAP, virtual switches and similar) may also use their
+/// own non-RFC1918 address range. The address calculations are kept in Core so
+/// both host and guest code validate peers against the same subnet.
 /// </summary>
 public sealed class LanNetworkAdapter
 {
     public const int AutomaticDiscoveryMinimumPrefixLength = 24;
 
-    private static readonly Regex VirtualNamePattern = new(
+    // Fallback only: used when Windows cannot report the interface's hardware
+    // classification, as well as by callers that construct adapters in tests.
+    private static readonly Regex VirtualNameFallbackPattern = new(
         "VMware|Virtual|Wintun|vEthernet|Tailscale|Hyper-V|VPN|Radmin|Hamachi|ZeroTier|NetBird|WireGuard|EasyTier|OpenVPN|TAP-Windows",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
@@ -37,14 +39,14 @@ public sealed class LanNetworkAdapter
     public int InterfaceIndex { get; }
     public bool IsVirtual { get; }
     /// <summary>
-    /// A recognized virtual LAN adapter that uses a non-RFC1918 address range.
+    /// A virtual/non-hardware adapter that uses a non-RFC1918 address range.
     /// It is eligible only when explicitly selected by the user.
     /// </summary>
     public bool IsOverlay { get; }
     public bool IsPrivate { get; }
     /// <summary>
     /// Whether the adapter can carry the LL1 directory and LAN runtime
-    /// target: RFC1918/loopback adapters, or recognized virtual LAN adapters.
+    /// target: RFC1918/loopback adapters, or virtual/non-hardware adapters.
     /// </summary>
     public bool IsLanEligible => IsPrivate || IsOverlay;
     public bool IsLoopback { get; }
@@ -54,7 +56,7 @@ public sealed class LanNetworkAdapter
         ? InterfaceId
         : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name}|{Address}|{PrefixLength}");
     /// <summary>
-    /// Recognized virtual/overlay LANs and small physical LANs default to
+    /// Virtual/overlay LANs and small physical LANs default to
     /// automatic discovery. Large physical IPv4 subnets default to targeted
     /// manual lookup.
     /// </summary>
@@ -124,7 +126,7 @@ public sealed class LanNetworkAdapter
         IPAddress subnetMask,
         int interfaceIndex,
         out LanNetworkAdapter? adapter) =>
-        TryCreate(name, description, address, subnetMask, interfaceIndex, string.Empty, out adapter);
+        TryCreate(name, description, address, subnetMask, interfaceIndex, string.Empty, null, out adapter);
 
     public static bool TryCreate(
         string name,
@@ -133,6 +135,21 @@ public sealed class LanNetworkAdapter
         IPAddress subnetMask,
         int interfaceIndex,
         string? interfaceId,
+        out LanNetworkAdapter? adapter) =>
+        TryCreate(name, description, address, subnetMask, interfaceIndex, interfaceId, null, out adapter);
+
+    /// <summary>
+    /// Creates an adapter using Windows' virtual-interface classification when
+    /// supplied; a null value falls back to the legacy name heuristic.
+    /// </summary>
+    public static bool TryCreate(
+        string name,
+        string description,
+        IPAddress address,
+        IPAddress subnetMask,
+        int interfaceIndex,
+        string? interfaceId,
+        bool? windowsVirtualInterface,
         out LanNetworkAdapter? adapter)
     {
         adapter = null;
@@ -155,7 +172,8 @@ public sealed class LanNetworkAdapter
         var validHostAddress = !address.Equals(networkAddress) &&
                                !address.Equals(broadcastAddress);
         var isPrivate = IsPrivateAddress(addressValue, prefixLength) && validHostAddress;
-        var isVirtual = VirtualNamePattern.IsMatch(name + " " + description);
+        var isVirtual = windowsVirtualInterface ??
+                        VirtualNameFallbackPattern.IsMatch(name + " " + description);
         var isOverlay = isVirtual && !loopback && !isPrivate && validHostAddress &&
                         IsOverlayHostAddress(addressValue);
 
@@ -187,18 +205,13 @@ public sealed class LanNetworkAdapter
                 {
                     continue;
                 }
-                if (nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel &&
-                    !VirtualNamePattern.IsMatch(nic.Name + " " + nic.Description))
-                {
-                    continue;
-                }
-
                 try
                 {
                     var properties = nic.GetIPProperties();
                     var index = properties.GetIPv4Properties()?.Index ?? 0;
                     if (index <= 0)
                         continue;
+                    var windowsVirtualInterface = WindowsNetworkInterfaceProbe.TryIsVirtual(index);
 
                     foreach (var unicast in properties.UnicastAddresses)
                     {
@@ -208,7 +221,8 @@ public sealed class LanNetworkAdapter
                             continue;
                         }
 
-                        if (TryCreate(nic.Name, nic.Description, unicast.Address, unicast.IPv4Mask, index, nic.Id, out var adapter) &&
+                        if (TryCreate(nic.Name, nic.Description, unicast.Address, unicast.IPv4Mask, index, nic.Id,
+                                windowsVirtualInterface, out var adapter) &&
                             adapter is { IsLanEligible: true, IsLoopback: false })
                         {
                             found.Add(adapter);

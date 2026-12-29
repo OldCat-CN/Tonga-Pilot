@@ -46,9 +46,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **One-click launch**: Supports launching the game through Steam/EA (Epic Games Store installations are detected automatically and launched through EA); after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports the TONGA public server directory.
-- **Online count**: The right side of the bottom status bar (left of Help) shows the number of active launcher sessions, counted anonymously. When the service is unavailable it shows “—” and probes quietly at a low frequency without affecting startup or gameplay.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
-- **LAN play**: Supports automatic discovery within the same private IPv4 or broadcast-capable virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only.
+- **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only.
 - **Bot plugin adaptation**: Adapted from [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), supporting 20 in-match bot behavior controls, server equipment rule compliance, and staged Firestorm adaptation. See [Bot Plugin Adaptation](docs/人机插件适配.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
@@ -130,7 +129,7 @@ The screenshots below show the English interface; click an image to view it at f
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu to open a confirmation. After you choose “Close Game and Return”, the launcher closes the Battlefield V instance launched by this launcher and returns to the launch page once it exits, without ending Steam or EAAC services. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
 
 > [!TIP]
-> **LAN mode tip**: Tonga-Pilot 1.5.0 upgrades LAN LL1 to v3, which is incompatible with the old v2 used by 1.4.0. Hosts and players using the new version cannot discover or join older hosts or players, and older hosts or players cannot discover or join a room hosted by the new version. The host and all players need to use the same version of Tonga-Pilot. Physical adapters require an RFC1918 private address; virtual adapters reported by Windows may use their own address range without a fixed product-name list. `Radmin`, `Hamachi`, `ZeroTier`, `Tailscale`, `WireGuard`, `EasyTier`, `ASGame` (Astral Game), and other current or future virtual adapters of the same kind are recognized automatically. Virtual adapters that carry subnet broadcasts can normally use automatic discovery; point-to-point virtual adapters that present a single `/32` address, such as Tailscale by default, are recognized and selectable but support targeted lookup only (host IP or Share Code), not automatic discovery. Before hosting a LAN room, ensure that the inbound UDP 25200 rule for `bfv.exe` is not blocked by the firewall. The game still requires EA/Steam sign-in.
+> **LAN mode tip**: Tonga-Pilot 1.5.0 upgrades LAN LL1 to v3, which is incompatible with the old v2 used by 1.4.0. Hosts and players using the new version cannot discover or join older hosts or players, and older hosts or players cannot discover or join a room hosted by the new version. The host and all players need to use the same version of Tonga-Pilot. Physical adapters require an RFC1918 private address; virtual adapters reported by Windows may use their own address range without a fixed product-name list. `Radmin`, `Hamachi`, `ZeroTier`, `Tailscale`, `WireGuard`, `EasyTier`, `Astral Game`, and other current or future virtual adapters of the same kind are recognized automatically. Virtual adapters that carry subnet broadcasts can normally use automatic discovery; point-to-point virtual adapters that present a single `/32` address, such as Tailscale by default, are recognized and selectable but support targeted lookup only (host IP or Share Code), not automatic discovery. Before hosting a LAN room, ensure that the inbound UDP 25200 rule for `bfv.exe` is not blocked by the firewall. The game still requires EA/Steam sign-in.
 
 ## Feature Support and Roadmap
 
@@ -139,8 +138,7 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] Virtual LAN play support
 - [x] Fixed room-setting changes not taking effect
 - [x] Fixed weapon list loading
-- [x] Restored the nose art, paint job, turret dressing and chassis dressing lists in Vehicle Customization
-- [x] Save appearance choices locally for each vehicle and restore available items after switching rooms or restarting
+- [x] Fixed vehicle list loading
 - [x] Fixed in-match team switching
 - [x] Fixed crashes when kicking bots
 - [x] Room settings synced with the official Battlefield V configuration; removed leftover Battlefield 1 settings
@@ -150,6 +148,7 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] Campus network LAN play
 - [x] Bots obey weapon restrictions
 - [x] Fixed disable-pre-round state synchronization
+- [x] Anonymous online count
 - [ ] Close room feature integration
 - [ ] Map rotation integration with in-game rotation
 - [ ] In-game room details page integration

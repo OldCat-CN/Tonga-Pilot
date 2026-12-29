@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 # Static runtime with the LAN, talent-reset, GameSettings and deployment-restriction patches.
 # When upgrading Tonga.dll, build it reproducibly from the approved baseline, update this file,
 # runtime/README.md and every document that records hashes, and document the source and validation results.
-$script:TongaPilotExpectedRuntimeDllSize = 9447424
-$script:TongaPilotExpectedRuntimeDllSha256 = '4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914'
+$script:TongaPilotExpectedRuntimeDllSize = 9451520
+$script:TongaPilotExpectedRuntimeDllSha256 = 'F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92'
 
 function Get-TongaPilotRoot {
     [CmdletBinding()]

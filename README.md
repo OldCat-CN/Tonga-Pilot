@@ -139,6 +139,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 支持虚拟局域网联机
 - [x] 房间设置修改失效修复
 - [x] 武器列表加载失效修复
+- [x] 恢复「载具自定义」中的机鼻图案、涂装、炮塔装饰和底盘装饰列表
+- [x] 按载具在本地保存外观选择，换房或重启后恢复可用的配置
 - [x] 局内换边失效修复
 - [x] 踢除人机闪退修复
 - [x] 房间设置同步战地五官方配置，移除战地一残留设置项
@@ -148,7 +150,6 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 校园网内网联机
 - [x] 人机武器服从禁用
 - [x] 修复禁用准备阶段状态同步
-- [ ] 载具列表加载失效
 - [ ] 关闭房间功能对接
 - [ ] 地图轮转与游戏内轮转对接
 - [ ] 游戏内房间详情页面对接
@@ -176,7 +177,9 @@ full（自包含）/
 
 ```
 
-- **数据位置与迁移**：启动器默认使用 `%LOCALAPPDATA%\TongaPilot`。首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，旧文件保留；旧版设置中的地图/模式/代理选项会迁移到房间默认值。TONGA 运行时数据不会复制到启动器目录，`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
+- 使用随附的 `Tonga.dll` 时，士兵配装和载具外观分别保存在 `%LOCALAPPDATA%\TongaPilot`。房间中已有的载具外观选择优先。
+- 首次读取士兵配装时，如果本地没有士兵存档，游戏会从 `%APPDATA%\TONGA\Profiles` 自动导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，原文件保留。此后的更改只保存在新目录。旧版仍使用旧目录中的配装。
+- 启动器首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，保留旧文件，并将旧版设置中的地图、模式、代理选项迁移到房间默认值。其他 TONGA 运行时数据不会自动复制。`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
 - **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
 - **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，再整体切换并替换引导器与 `runtime\`。Bot 插件源码由用户在启动器中下载到 `%LOCALAPPDATA%\TongaPilot\bot-plugin`，不会随启动器发布包或自动更新被覆盖。用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。
 

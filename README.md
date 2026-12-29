@@ -25,7 +25,6 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
----
 
 ## 使用限制与禁止条例
 
@@ -37,7 +36,11 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **禁止范围**：严禁在《战地 5》官方服务器、官方社区服务器，以及除上述允许范围外未经服务器所有者明确授权的服务器上使用本启动器或其任何功能。不得借助本启动器规避 EA、Steam、服务器或 TONGA 的服务条款、反作弊规则和社区准则。
 - 上述限制不改变 Battlefield V、`Tonga.dll`、TONGA 及其服务的原有许可和条款；本项目的许可或分发不构成对任何官方服务器、官方社区服务器或第三方服务器的使用授权。
 
----
+
+## 介绍视频
+
+- [战地五怎么局域网跟舍友联机打人机？我们把启动器重做了一遍【战地5启动器】](https://www.bilibili.com/video/BV1jV2wzNEUq/)（Bilibili）
+
 
 ## 核心特性
 
@@ -50,7 +53,6 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
 - **语言支持**：支持简体中文与 English。
 
----
 
 ## 快速开始
 
@@ -81,8 +83,6 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 > [!TIP]
 > **局域网模式提示**：1.5.0 将局域网 LL1 升级至 v3，与 1.4.0 使用的旧 v2 互不兼容，无法与旧版房主或成员互相发现或加入；房主和所有成员需要使用同一版本的 Tonga-Pilot。物理网卡要求 RFC1918 私有地址，已识别的虚拟局域网网卡可使用自身地址段。已支持以下虚拟局域网组网：`Radmin`、`Hamachi`、`ZeroTier`、`Tailscale`、`Wintun`、`WireGuard`、`EasyTier`、`NetBird`、`OpenVPN`、`TAP-Windows`、`Virtual`、`VPN`、`VMware`、`vEthernet`、`Hyper-V`。房主创建局域网房间前需确保 `bfv.exe` 的 UDP 25200 入站规则没被防火墙拦截。游戏仍需登录 EA/Steam。
 
----
-
 ## 功能支持与规划
 
 - [x] TONGA 公共服务器目录加载、搜索与连接
@@ -110,8 +110,6 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [ ] 人机载具让位
 - [ ] Mod 支持
 
----
-
 ## 文件布局与数据位置
 
 ### 发布包结构与数据目录
@@ -133,7 +131,6 @@ full（自包含）/
 - **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
 - **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，再整体切换并替换引导器与 `runtime\`。Bot 插件源码由用户在启动器中下载到 `%LOCALAPPDATA%\TongaPilot\bot-plugin`，不会随启动器发布包或自动更新被覆盖。用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。
 
----
 
 ## 构建与测试
 
@@ -184,7 +181,6 @@ TongaPilot.sln
 
 两个发布目录都会生成 `TongaPilotLauncher.exe`（`dist\` 不入库），Release 页面上的 ZIP 则分别命名为 `Tonga-Pilot-x.y.z-win-x64-lite.zip` 和 `Tonga-Pilot-x.y.z-win-x64-full.zip`。lite 版本需要本机安装 .NET Runtime 8 或更高版本。full 版本可直接运行。完整的自动化覆盖范围见 [CI 与合并验证](docs/CI与合并验证.md) 和 [编译与构建](docs/编译与构建.md)。
 
----
 
 ## 文档索引与参考
 
@@ -200,7 +196,6 @@ TongaPilot.sln
   - [版本更新说明](docs/releases/版本更新说明.md) — 已发布 release 版本的更新内容汇总
   - [文档总览](docs/README.md) · [历史开发与验证记录](docs/development/README.md) · [协作者规范 (AGENTS.md)](AGENTS.md)
 
----
 
 ## 致谢
   - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — 人机插件原版仓库，上游行为逻辑来源
@@ -208,7 +203,6 @@ TongaPilot.sln
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
 
----
 
 ## 开源许可
 
@@ -217,7 +211,6 @@ TongaPilot.sln
 
 启动器仅用于非商业社区使用，《战地 5》相关权利归 Electronic Arts Inc. / DICE 所有。
 
----
 
 ## Star 历史
 

@@ -25,7 +25,6 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 
----
 
 ## Usage Restrictions and Prohibitions
 
@@ -37,7 +36,11 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Prohibited use**: Do not use this launcher or any of its features on official Battlefield V servers, official community servers, or any other server outside the permitted scope above without the server owner's explicit authorization. Do not use this launcher to circumvent the terms of service, anti-cheat rules, or community guidelines of EA, Steam, any server, or TONGA.
 - These restrictions do not change the original licenses and terms of *Battlefield V*, `Tonga.dll`, TONGA, or their services; this project's license or distribution does not grant permission to use any official server, official community server, or third-party server.
 
----
+
+## Introduction Video
+
+- [Watch the Tonga-Pilot introduction video on Bilibili](https://www.bilibili.com/video/BV1jV2wzNEUq/) (Simplified Chinese)
+
 
 ## Key Features
 
@@ -50,7 +53,6 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.
 
----
 
 ## Quick Start
 
@@ -81,8 +83,6 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 > [!TIP]
 > **LAN mode tip**: Tonga-Pilot 1.5.0 upgrades LAN LL1 to v3, which is incompatible with the old v2 used by 1.4.0. Hosts and players using the new version cannot discover or join older hosts or players, and older hosts or players cannot discover or join a room hosted by the new version. The host and all players need to use the same version of Tonga-Pilot. Physical adapters require an RFC1918 private address; recognized virtual LAN adapters may use their own address range. The following virtual LAN solutions are supported for networking: `Radmin`, `Hamachi`, `ZeroTier`, `Tailscale`, `Wintun`, `WireGuard`, `EasyTier`, `NetBird`, `OpenVPN`, `TAP-Windows`, `Virtual`, `VPN`, `VMware`, `vEthernet`, and `Hyper-V`. Before hosting a LAN room, ensure that the inbound UDP 25200 rule for `bfv.exe` is not blocked by the firewall. The game still requires EA/Steam sign-in.
 
----
-
 ## Feature Support and Roadmap
 
 - [x] TONGA public server directory loading, search, and joining
@@ -110,8 +110,6 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [ ] Bot vehicle yielding
 - [ ] Mod support
 
----
-
 ## File Layout and Data Locations
 
 ### Release Package Structure and Data Directories
@@ -132,8 +130,6 @@ full (self-contained)/
 - **Data locations and migration**: The launcher uses `%LOCALAPPDATA%\TongaPilot` by default. On first launch, it imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`; the old files are kept. Map/mode/proxy options in old settings are migrated to room defaults. TONGA runtime data is not copied to the launcher directory; `Tonga.cfg` host defaults and `ServerSettings.txt` must be imported explicitly in the UI, and join passwords or RCON passwords are not imported.
 - **`Tonga.dll` load priority**: `user-selected path` > the bundled `Tonga.dll` shipped with the launcher > `%APPDATA%\TONGA\Tonga.dll`. The lite copy lives at `runtime\Tonga.dll`; the full copy sits beside the main executable. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the release payload in the installation directory after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
 - **Automatic updates and file cleanup**: After fully verifying a new lite package, the updater prepares a candidate installation directory and switches the bootstrap and `runtime\` trees as a unit. Bot plugin sources are downloaded by the user into `%LOCALAPPDATA%\TongaPilot\bot-plugin` and are never included in launcher releases or overwritten by launcher updates. User settings, logs, update caches and Bot data remain outside the installation directory.
-
----
 
 ## Build and Test
 
@@ -184,8 +180,6 @@ The scripts build as needed and echo the full `dotnet` arguments; any failing co
 
 Both publish directories contain `TongaPilotLauncher.exe` (`dist\` is not tracked). The Release ZIP assets are named `Tonga-Pilot-x.y.z-win-x64-lite.zip` and `Tonga-Pilot-x.y.z-win-x64-full.zip`. The lite edition requires the .NET Runtime 8 or later installed on the PC. The full edition runs directly. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the complete verification scope.
 
----
-
 ## Documentation Index and References
 
 The design and development documents below are written in Simplified Chinese.
@@ -202,8 +196,6 @@ The design and development documents below are written in Simplified Chinese.
   - [Release Notes](docs/releases/版本更新说明.md) — summary of released versions
   - [Documentation Overview](docs/README.md) · [Historical Development and Verification Records](docs/development/README.md) · [Contributor Guidelines (AGENTS.md)](AGENTS.md)
 
----
-
 ## Acknowledgements
 
 - [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) — original bot plugin repository and source of the upstream behavior logic
@@ -211,16 +203,12 @@ The design and development documents below are written in Simplified Chinese.
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
 
----
-
 ## License
 
 The launcher source in this repository is licensed under the **[GNU GPL v3.0](LICENSE)**.  
 *Battlefield V*, `Tonga.dll`, the official TONGA service, and related third-party components remain the property of their respective owners and are subject to their own licenses; this project's source license does not automatically cover those third-party components.
 
 The launcher is intended for non-commercial community use. *Battlefield V* and related rights belong to Electronic Arts Inc. / DICE.
-
----
 
 ## Star History
 

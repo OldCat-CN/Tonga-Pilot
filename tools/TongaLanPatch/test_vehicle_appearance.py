@@ -17,7 +17,7 @@ from unicorn.x86_const import (
 )
 
 from build_lan_runtime import PE
-from build_vehicle_appearance import EXTERNALS
+from build_loadout_storage import EXTERNALS
 from test_restrictions_native import SNAPSHOT_SHA256
 
 GAME = 0x140000000
@@ -32,8 +32,20 @@ ALLOC, ERRNO, STOP, ORIGINAL, BUILD, STRNCPY = (0x200000, 0x150000, 0x100000,
 KIND, WIDGET = 0x144D7C120, 0x0A0CD912
 SLOTS = ("Body", "Dressing", "LaunchTube", "MuzzleBrake", "CamoDressing")
 PATH = r"C:\Local\TongaPilot\VehicleAppearance-"
+SOLDIER = r"C:\Local\TongaPilot\LoadoutV6-"
 LEGACY = r"C:\Roaming\TONGA\Profiles\LoadoutV6-"
 RUNTIME = Path(__file__).resolve().parents[2] / "runtime" / "Tonga.dll"
+
+
+def soldier_bank(generation, target):
+    """Independent V6 fixture: primary weapon of the second inventory owner."""
+    data = bytearray(struct.pack("<4I", 0x36475054, generation, 1, 0))
+    data.extend(struct.pack("<I12xI36x", 201, 100 + target))
+    checksum = 0x811C9DC5
+    for byte in data:
+        checksum = ((checksum ^ byte) * 0x1000193) & 0xffffffff
+    struct.pack_into("<I", data, 12, checksum)
+    return bytes(data)
 
 
 class Replay(unittest.TestCase):
@@ -58,12 +70,13 @@ class Replay(unittest.TestCase):
         self.files = files
         self.local_root = r"C:\Local"
         self.saved = []
+        self.reads = []
+        self.inaccessible = set()
+        self.before_move = None
         self.imports = {}
         self.short_write = False
         self.filter_event = None
         self.put(ERRNO, 2, 4)
-        self.put(BASE + 0x5473F0, 0x101800)
-        self.imports[0x101800] = "CreateDirectoryW"
         for i, (name, rva) in enumerate(EXTERNALS.items()):
             if name.startswith("__imp_"):
                 stub = 0x101000 + i * 16
@@ -92,12 +105,16 @@ class Replay(unittest.TestCase):
         for register, value in zip((UC_X86_REG_RCX, UC_X86_REG_RDX, UC_X86_REG_R8,
                                     UC_X86_REG_R9), args):
             self.cpu.reg_write(register, value)
-        self.cpu.emu_start(address, STOP, count=2_000_000)
+        # Migration validates both legacy banks, both staging files and the
+        # final pair before V6 copies up to 2048 records into its active bank.
+        self.cpu.emu_start(address, STOP, count=15_000_000)
         self.assertEqual(self.cpu.reg_read(UC_X86_REG_RIP), STOP)
         return self.cpu.reg_read(UC_X86_REG_RAX)
 
     def text(self, address):
-        return bytes(self.cpu.mem_read(address, 256)).decode("utf-16-le").split("\0")[0]
+        data = bytes(self.cpu.mem_read(address, 1024))
+        end = next(i for i in range(0, len(data), 2) if data[i:i+2] == b"\0\0")
+        return data[:end].decode("utf-16-le")
 
     def file_api(self, name, x, y, z, w):
         if name == "malloc":
@@ -110,16 +127,36 @@ class Replay(unittest.TestCase):
             root = {"LOCALAPPDATA": self.local_root, "APPDATA": r"C:\Roaming"}[self.text(x)]
             self.cpu.mem_write(y, (root + "\0").encode("utf-16-le"))
             return len(root)
-        elif name == "CreateDirectoryW":
-            self.assertEqual(self.text(x), r"C:\Roaming\TONGA\Profiles")
+        elif name == "MoveFileExW":
+            source, dest = self.text(x), self.text(y)
+            self.assertIn(dest, (SOLDIER + "A.bin", SOLDIER + "B.bin"))
+            self.assertEqual(source, dest + ".tmp")
+            self.assertEqual(z, 8)
+            if self.before_move:
+                self.before_move(dest)
+            if dest in self.files:
+                return 0
+            self.files[dest] = self.files.pop(source)
+            self.saved.append(dest)
             return 1
         elif name == "_errno":
             return ERRNO
         elif name == "_wfopen":
             self.path = self.text(x)
-            self.assertIn(self.path, [base + f for base in (PATH, LEGACY) for f in ("A.bin", "B.bin")])
+            self.assertIn(self.path, [base + f for base in (PATH, LEGACY, SOLDIER)
+                                      for f in ("A.bin", "B.bin")] +
+                          [SOLDIER + f for f in ("A.bin.tmp", "B.bin.tmp")])
             self.mode = self.text(y)
+            self.assertIn(self.mode, ("rb", "wb"))
+            if self.path.startswith(LEGACY):
+                self.assertEqual(self.mode, "rb")
+            if self.mode == "rb":
+                self.reads.append(self.path)
+            if self.path in self.inaccessible:
+                self.put(ERRNO, 13, 4)
+                return 0
             if self.mode == "rb" and self.path not in self.files:
+                self.put(ERRNO, 2, 4)
                 return 0
             self.stream = io.BytesIO(self.files[self.path] if self.mode == "rb" else b"")
             return 1
@@ -134,7 +171,8 @@ class Replay(unittest.TestCase):
         elif name == "fclose":
             if self.mode == "wb":
                 self.files[self.path] = self.stream.getvalue()
-                self.saved.append(self.path)
+                if not self.path.endswith(".tmp"):
+                    self.saved.append(self.path)
             self.stream.close()
         elif name != "ferror":
             self.fail(name)
@@ -286,6 +324,10 @@ class Replay(unittest.TestCase):
         key = self.run_at(GAME + 0x32BCCA0, slot)
         self.run_at(CHANGE, INV, 0x1000000 + owner, key, target)
 
+    def select_weapon(self, target):
+        self.cpu.mem_write(KEY, b"UISoldierWeaponSlot_Primary\0")
+        self.run_at(CHANGE, INV, 0x1000001, KEY, target)
+
     def rebuild(self):
         self.events.clear()
         self.assertEqual(self.run_at(REBUILD, PROVIDER), 42)
@@ -342,14 +384,13 @@ class Replay(unittest.TestCase):
         self.rebuild()
         self.assertEqual(self.slots(), {"UIVehicleAppearanceSlot_Body": 24})
 
-    def test_missing_local_root_does_not_redirect_vehicle_writes(self):
+    def test_missing_local_root_does_not_redirect_writes(self):
         for root in ("", "relative"):
             self.local_root = root
             self.select()
+            self.select_weapon(2)
         self.assertEqual(self.saved, [])
-        self.cpu.mem_write(KEY, b"UISoldierWeaponSlot_Primary\0")
-        self.run_at(CHANGE, INV, 0x1000001, KEY, 2)
-        self.assertEqual(self.saved, [LEGACY + "A.bin"])
+        self.assertEqual(self.files, {})
 
     def test_unknown_or_ambiguous_target_does_not_replace_save(self):
         self.select()
@@ -379,12 +420,10 @@ class Replay(unittest.TestCase):
         self.assertEqual(self.saved, [])
 
     def test_weapon_and_vehicle_writes_are_independent(self):
-        self.cpu.mem_write(KEY, b"UISoldierWeaponSlot_Primary\0")
-        self.run_at(CHANGE, INV, 0x1000001, KEY, 2)
-        legacy = self.files[LEGACY + "A.bin"]
+        self.select_weapon(2)
         self.select()
-        self.assertEqual(self.files[LEGACY + "A.bin"], legacy)
-        self.assertEqual(self.saved, [LEGACY + "A.bin", PATH + "A.bin"])
+        self.assertEqual(self.files[SOLDIER + "A.bin"], soldier_bank(1, 2))
+        self.assertEqual(self.saved, [SOLDIER + "A.bin", PATH + "A.bin"])
         self.inventory(40)
         self.rebuild()
         self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 42})
@@ -397,6 +436,101 @@ class Replay(unittest.TestCase):
         self.rebuild()
         self.assertEqual(self.slots(), {})
         self.assertEqual(self.saved, [])
+
+    def test_legacy_pair_migrates_newest_first_and_continues_v6_sequence(self):
+        legacy = {LEGACY + "A.bin": soldier_bank(12, 1),
+                  LEGACY + "B.bin": soldier_bank(13, 2)}
+        self.files.update(legacy)
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 2})
+        self.assertEqual(self.saved, [SOLDIER + "B.bin", SOLDIER + "A.bin"])
+        for letter in ("A.bin", "B.bin"):
+            self.assertEqual(self.files[SOLDIER + letter], legacy[LEGACY + letter])
+        self.select_weapon(1)
+        self.assertEqual(self.files[SOLDIER + "A.bin"], soldier_bank(14, 1))
+        self.assertTrue(legacy.items() <= self.files.items())
+        self.start_session(dict(self.files))
+        self.inventory(30)
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 31})
+        self.assertEqual(self.saved, [])
+        self.assertFalse(any(f.startswith(LEGACY) for f in self.reads))
+
+    def test_migrate_on_first_weapon_edit_before_rebuild(self):
+        old = soldier_bank(42, 1)
+        self.files[LEGACY + "A.bin"] = old
+        self.select_weapon(2)
+        self.assertEqual(self.files, {LEGACY + "A.bin": old, SOLDIER + "A.bin": old,
+                                      SOLDIER + "B.bin": soldier_bank(43, 2)})
+
+    def test_legacy_checksum_failure_only_imports_valid_bank(self):
+        damaged = bytearray(soldier_bank(20, 1))
+        damaged[-1] ^= 1
+        self.files = {LEGACY + "A.bin": bytes(damaged), LEGACY + "B.bin": soldier_bank(19, 2)}
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 2})
+        self.assertEqual(self.saved, [SOLDIER + "B.bin"])
+        self.assertEqual(self.files[LEGACY + "A.bin"], bytes(damaged))
+
+    def test_existing_local_history_wins_even_with_one_missing_bank(self):
+        self.files = {SOLDIER + "B.bin": soldier_bank(1, 1),
+                      LEGACY + "A.bin": soldier_bank(90, 2)}
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 1})
+        self.assertEqual(self.saved, [])
+        self.assertFalse(any(f.startswith(LEGACY) for f in self.reads))
+
+    def test_corrupt_or_unknown_local_format_is_preserved(self):
+        files = {SOLDIER + "A.bin": b"future format", LEGACY + "B.bin": soldier_bank(9, 1)}
+        self.files.update(files)
+        self.rebuild()
+        self.select_weapon(2)
+        self.assertEqual(self.files, files)
+        self.assertFalse(any(f.startswith(LEGACY) for f in self.reads))
+
+    def test_unreadable_or_corrupt_legacy_does_not_seed_empty_local_history(self):
+        self.files = {LEGACY + "A.bin": soldier_bank(40, 2)}
+        self.inaccessible.add(LEGACY + "B.bin")
+        self.select_weapon(1)
+        self.assertEqual(self.saved, [])
+        self.inaccessible.clear()
+        self.files[LEGACY + "A.bin"] = b"damaged"
+        self.select_weapon(2)
+        self.assertEqual(self.saved, [])
+        self.select()
+        self.assertEqual(self.saved, [PATH + "A.bin"])
+
+    def test_partial_migration_retries_after_restart(self):
+        original = {LEGACY + "A.bin": soldier_bank(10, 1),
+                    LEGACY + "B.bin": soldier_bank(9, 2)}
+        self.files.update(original)
+        self.short_write = True
+        self.rebuild()
+        self.assertEqual(self.saved, [])
+        self.assertTrue(original.items() <= self.files.items())
+        self.start_session(dict(self.files))
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 1})
+        self.assertEqual(self.saved, [SOLDIER + "A.bin", SOLDIER + "B.bin"])
+        self.assertFalse(any(f.endswith(".tmp") for f in self.files))
+
+    def test_failed_backup_copy_keeps_newest_generation(self):
+        self.files = {LEGACY + "A.bin": soldier_bank(7, 1),
+                      LEGACY + "B.bin": soldier_bank(8, 2)}
+        self.inaccessible.add(SOLDIER + "A.bin.tmp")
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 2})
+        self.assertEqual(self.saved, [SOLDIER + "B.bin"])
+
+    def test_concurrent_destination_creation_is_never_replaced(self):
+        self.files[LEGACY + "A.bin"] = soldier_bank(9, 2)
+        winner = soldier_bank(10, 1)
+        self.before_move = lambda dest: self.files.update({dest: winner})
+        self.rebuild()
+        self.assertEqual(self.files[SOLDIER + "A.bin"], winner)
+        self.assertEqual(self.saved, [])
+        self.rebuild()
+        self.assertEqual(self.slots(1), {"UISoldierWeaponSlot_Primary": 1})
 
 
 if __name__ == "__main__":

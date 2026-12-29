@@ -86,7 +86,7 @@
 
 ## 5. 配置文件与数据约束
 
-- `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`%APPDATA%\TONGA\Profiles`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。启动器的规则、房间默认值和日志不依赖迁移这些运行时文件。
+- `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。`Profiles` 中仅旧版士兵配装的两份 V6 文件作为只读导入来源。
 - `%APPDATA%\TONGA\lan-mode.bin` 是 0.10.0 启动器与 LAN 补丁运行时共享的 312 字节短期会话文件：启动器写入（15 分钟过期），运行时在工作线程启动时读取；在线 Rendezvous 路径不会读取或写入该文件。
 - `Tonga.cfg` 的 `preround` 兼容视图继续按 `NO_PREROUND` 语义解析，1 表示禁用准备阶段。当前准备阶段默认值保存于 `LauncherRoomProfile.DisablePreRound`。创建在线或局域网房间以及开始下一回合时，统一流程先通过 `consolecmd` 发送 `Game.DisablePreRound 1/0`，再发送包含相同 `m_DisablePreRound` 的开图请求，显式覆盖同一游戏进程保留的值。所有请求在首个异步等待前捕获本次输入。仅保存本地设置不发送该指令，同步指令发送失败或取消时不继续开图。该值不占用 49 项规则字段，规则回读结果不代表独立房间参数的确认。
 - 服务器规则保存于 `%LOCALAPPDATA%\TongaPilot\profiles\server-settings.json`，schema 2 只保存 49 个原生键。六类数量为 4、10、12、5、5、13，44 项布尔与 5 项数值。旧 JSON 和文本别名仅用于输入迁移。启动器不自动读写旧 `ServerSettings.txt`，Core 保留文件兼容 API。未知自定义行仅供导出。`Tonga.cfg` 主机字段可在设置页显式导入，不导入加入密码和 RCON 密码。配置仅保留 RCON 凭据的窄写入，运行时数据根继续使用 `APPDATA`。
@@ -98,10 +98,16 @@
 - 首次启动可从旧程序目录和 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器文件，并保留旧文件；旧 `settings.json` 的 map/mode/UseProxy 迁移到房间 profile。不复制 `Tonga.cfg`、`ServerSettings.txt` 或运行时身份/状态文件。
 - 日志不得记录 RCON 密码、完整认证帧或完整 RCON JSON 负载。
 
+### 士兵配装存档
+
+- 游戏首次读取配装时，随附运行时先查找 `%LOCALAPPDATA%\TongaPilot\LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`。任一文件存在就只使用这组本地存档，按 V6 校验结果选取最新有效副本。不会从另一套历史补齐缺失的文件，也不以旧档覆盖损坏或无法识别的本地存档。
+- 仅在两个文件都不存在时，从 `%APPDATA%\TONGA\Profiles` 读取原同名文件。先将最新有效副本写到新目录的临时文件，回读校验通过后以不覆盖目标的方式改名，再处理有效的备用副本。原文件保留。旧目录没有存档时，首次有效变更创建本地存档。读取受阻或原存档全部损坏时，停止本次导入，保留原件。
+- 运行时在游戏确认配装变更后写入下一份存档并回读校验。专长变更通过游戏刷新回调保存。写入失败时保留变更标记，后续库存重建可重试。启动器关闭不触发写盘。格式、字段编号、校验方式和轮写顺序沿用 V6，后续变更只写新目录。旧版仍读取旧目录中的副本。
+
 ### 载具自定义
 
 - **列表恢复**。机鼻图案、涂装、炮塔装饰和底盘装饰共用载具外观列表。随附运行时沿用武器列表的失败处理，只在当前请求失败且页面、类型和绑定仍然匹配时，调用游戏原有筛选逻辑重新处理该页候选。筛选为空或请求已替换时交回原逻辑。该过程不读取或写入配装存档。
-- **本地保存**。运行时确认库存更新后，按载具资产和外观槽位记录选择或清除操作。存档在 `%LOCALAPPDATA%\TongaPilot\VehicleAppearance-A.bin` 和 `VehicleAppearance-B.bin` 之间轮写，写后回读校验。两个文件独立于 `%APPDATA%\TONGA\Profiles\LoadoutV6-*.bin`，不改变士兵存档的字段和格式。
+- **本地保存**。运行时确认库存更新后，按载具资产和外观槽位记录选择或清除操作。存档在 `%LOCALAPPDATA%\TongaPilot\VehicleAppearance-A.bin` 和 `VehicleAppearance-B.bin` 之间轮写，写后回读校验。两个文件与同目录的士兵配装文件独立。
 - **恢复条件**。库存重建时读取最新有效副本，按资产重新匹配当前库存，保留房间中已有的选择。已清除、缺失、无法唯一匹配或槽位已满时跳过。恢复只更新本地库存元数据，不提交网络保存请求，也不改变服务器限制或物品解锁状态。
 
 ## 6. 版本兼容与开发约束

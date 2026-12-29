@@ -227,13 +227,25 @@ python -B tools\TongaLanPatch\build_factions_runtime.py `
 ```powershell
 python -B tools\TongaLanPatch\build_vehicle_appearance.py `
   --base <verified-factions-Tonga.dll> `
-  --output runtime\Tonga.dll --compiler clang
-python -B tools\TongaLanPatch\test_vehicle_appearance.py `
-  --game-snapshot <verified-BFV-3635338-snapshot>
+  --output <verified-vehicle-Tonga.dll> --compiler clang
 ```
 
 - **列表**。第七阶段实机观察到涂装、机鼻图案、炮塔装饰、底盘装饰的输入分别为 15、17、10、10 条，四页输出均为 0。它们共用控件 `0x0A0CD912` 和类型 `BFUIVehicleAppearanceInstanceObjectList`。只扩展 V9 在 RVA `0x88F10C` 的未匹配分支。匹配后沿用原有请求编号、绑定和消息检查，失败时由 BFV 原筛选器决定可显示的条目。成功消息、无效绑定和无结果时保留原处理。
 - **保存**。RVA `0x88F3D6` 处的分派在 V9 配装锁内核对原生更新结果。仅处理 `UIVehicleAppearanceSlot_` 下的 `Body`、`Dressing`、`LaunchTube`、`MuzzleBrake`、`CamoDressing`，其余字段继续走原逻辑。旧版 V6 读档会拒绝含未知字段的整个文件，因此复用其记录布局、校验和双文件轮写方式，另用 `TVA1` 标识及 `%LOCALAPPDATA%\TongaPilot\VehicleAppearance-A.bin`、`VehicleAppearance-B.bin`。运行时使用启动器已创建的本地目录，路径无效时跳过保存。
 - **恢复**。RVA `0x88FA76` 处先执行原库存校验，再按载具资产 GUID、槽位、目标库存组和资产 GUID 恢复最新有效副本。临时实例编号和指针均不落盘。清除记录覆盖旧选择，房间已有选择优先。匹配不唯一时跳过。使用原生元数据写入函数，不触发网络保存。两份外观存档都失效时保留原文件，士兵配装仍可独立恢复。
 
-[离线测试](test_vehicle_appearance.py) 使用 Unicorn 2.1.4 和与 [原生限制测试](test_restrictions_native.py) 相同的已校验 BFV 快照。15 项回放执行随附运行时以及原生槽名转换、筛选和库存更新代码，用合成数据和内存文件覆盖请求切换、原武器页面、多个载具及槽位、换房编号变化、模拟重启、取消、坏档回退和两类存档隔离。
+## 士兵配装存档迁移
+
+第九阶段 [build_loadout_storage.py](build_loadout_storage.py) 接受上述第八阶段的输出。它校验输入哈希、V6 状态布局和路径初始化位置，在 `.tglan` 追加 [loadout_storage.c](loadout_storage.c)，只替换 V6 首次初始化路径的入口。原来的配装锁、字段编号、校验函数、存档选择和轮写逻辑保持不变。Clang 18.1.8 两次构建的结果一致，大小为 9,451,520 字节，SHA-256 为 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`。
+
+```powershell
+python -B tools\TongaLanPatch\build_loadout_storage.py `
+  --base <verified-vehicle-Tonga.dll> `
+  --output runtime\Tonga.dll --compiler clang
+python -B tools\TongaLanPatch\test_vehicle_appearance.py `
+  --game-snapshot <verified-BFV-3635338-snapshot>
+```
+
+- 新位置为 `%LOCALAPPDATA%\TongaPilot\LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`。两份文件视为一组。任一文件存在时使用本地历史，避免混入旧目录中代次更高的副本。
+- 两份都缺失时用原有 V6 读取器校验 `%APPDATA%\TONGA\Profiles` 中的同名文件，先导入最新有效副本。每份先写新目录内的临时文件并回读校验，再以不覆盖目标的方式改名。旧文件始终只读。两份都缺失时可从空配装开始，读取受阻或没有有效的现存旧档时保留原件并停止本次导入。
+- [离线测试](test_vehicle_appearance.py) 使用 Unicorn 2.1.4 和与 [原生限制测试](test_restrictions_native.py) 相同的已校验 BFV 快照。15 项载具及配装回放覆盖列表筛选、换房、模拟重启、坏档回退和两类存档隔离。9 项迁移回放覆盖首次读取、先修改后读取、本地优先、损坏或不可读的文件、中断重试、备用副本失败和目标文件并发创建。旧版读取器也已在离线回放中成功读取新版写出的 V6 存档。

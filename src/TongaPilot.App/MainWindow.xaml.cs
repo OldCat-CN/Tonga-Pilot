@@ -936,18 +936,22 @@ public sealed partial class MainWindow : Window
                 }
                 if (WantsDetail("styles") && page.PageId == PageIds.LanSetup)
                 {
-                    if (featureRoot.FindName("LanHostSettingsStack") is not StackPanel settingsStack ||
-                        featureRoot.FindName("AllowCrossSubnetQueriesCheckBox") is not CheckBox crossSubnetCheck ||
-                        featureRoot.FindName("LanAdapterRow") is not Grid adapterRow)
+                    if (FindVisualDescendantByName<ContentControl>(featureView, "HostEditorHost") is not { } hostEditorHost ||
+                        hostEditorHost.Content is not Controls.HostSettingsEditor hostSettingsEditor ||
+                        FindVisualDescendantByName<Controls.WrapPanel>(hostSettingsEditor, "FlagsWrapPanel") is not { } flagsPanel ||
+                        Grid.GetColumn(flagsPanel) != 1)
                         throw new InvalidOperationException(
-                            "The LAN setup page must keep its cross-subnet switch and adapter row in the settings stack.");
-                    var settingsChildren = settingsStack.Children.ToList();
-                    var switchIndex = settingsChildren.IndexOf(crossSubnetCheck);
-                    var adapterIndex = settingsChildren.IndexOf(adapterRow);
-                    if (switchIndex < 0 || adapterIndex < 0 || switchIndex >= adapterIndex ||
-                        crossSubnetCheck.Content?.ToString() != "允许跨子网联机")
+                            "The LAN setup page must keep its cross-subnet switch inside the shared mode-flags field.");
+                    var flagLabels = flagsPanel.Children.OfType<CheckBox>()
+                        .Select(checkBox => checkBox.Content?.ToString())
+                        .ToList();
+                    var disablePreRoundIndex = flagLabels.IndexOf("禁用准备阶段");
+                    var spectatorIndex = flagLabels.IndexOf("主持者观战");
+                    var crossSubnetIndex = flagLabels.IndexOf("允许跨子网联机");
+                    if (disablePreRoundIndex < 0 || spectatorIndex <= disablePreRoundIndex ||
+                        crossSubnetIndex <= spectatorIndex)
                         throw new InvalidOperationException(
-                            "The LAN setup page must place “允许跨子网联机” above the adapter row.");
+                            "The LAN setup page must append “允许跨子网联机” after the existing mode flags so wrapped rows align with the first flag.");
                 }
                 if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
                 {

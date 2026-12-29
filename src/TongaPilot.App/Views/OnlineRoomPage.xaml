@@ -211,7 +211,7 @@
                         </controls:HudFrame>
                     </Grid>
 
-                    <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}"
+                    <controls:HudFrame x:Name="RosterCard" Grid.Column="1" Style="{StaticResource TongaCard}"
                                        Padding="18,16,18,16" Margin="0">
                         <ContentControl x:Name="RosterHost" HorizontalContentAlignment="Stretch"
                                         VerticalContentAlignment="Stretch" />

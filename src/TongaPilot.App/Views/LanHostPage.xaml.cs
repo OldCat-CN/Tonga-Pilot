@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Data;
 using TongaPilot.Controls;
 using TongaPilot.ViewModels;
 
@@ -15,13 +17,37 @@ public sealed partial class LanHostPage : UserControl
         ViewModel = viewModel;
         InitializeComponent();
         ParametersHost.Content = new RoomParameterCard(new RoomControlParameterViewModel(viewModel.Host.Context, online: false, draftHost: viewModel.Host));
-        HostEditorHost.Content = new HostSettingsEditor(viewModel.Host);
+        HostEditorHost.Content = new HostSettingsEditor(viewModel.Host,
+            additionalFlag: CreateCrossSubnetOption(viewModel));
         RulesHost.Content = new ServerRulesPanel(viewModel.Rules);
         Loaded += OnPageLoaded;
         ActionFooter.SizeChanged += OnActionFooterSizeChanged;
     }
 
     public LanHostViewModel ViewModel { get; }
+
+    private static CheckBox CreateCrossSubnetOption(LanHostViewModel viewModel)
+    {
+        var option = new CheckBox
+        {
+            Name = "AllowCrossSubnetQueriesCheckBox",
+            MinHeight = 32
+        };
+        option.SetBinding(ContentControl.ContentProperty, new Binding
+        {
+            Source = viewModel,
+            Path = new PropertyPath(nameof(LanHostViewModel.AllowCrossSubnetQueriesLabel)),
+            Mode = BindingMode.OneWay
+        });
+        option.SetBinding(ToggleButton.IsCheckedProperty, new Binding
+        {
+            Source = viewModel,
+            Path = new PropertyPath(nameof(LanHostViewModel.AllowCrossSubnetQueries)),
+            Mode = BindingMode.TwoWay,
+            UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
+        });
+        return option;
+    }
 
     private void OnPageLoaded(object sender, RoutedEventArgs e) => ApplyActionFooterLayout(ActionFooter.ActualWidth);
 

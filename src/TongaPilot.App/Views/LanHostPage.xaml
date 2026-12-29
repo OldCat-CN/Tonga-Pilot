@@ -34,10 +34,6 @@
                             <StackPanel x:Name="LanHostSettingsStack" Spacing="10">
                                 <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                                 <ContentControl x:Name="HostEditorHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                                <CheckBox x:Name="AllowCrossSubnetQueriesCheckBox"
-                                          Content="{x:Bind ViewModel.AllowCrossSubnetQueriesLabel, Mode=OneWay}"
-                                          IsChecked="{x:Bind ViewModel.AllowCrossSubnetQueries, Mode=TwoWay}"
-                                          MinHeight="32" />
                                 <Grid x:Name="LanAdapterRow" ColumnSpacing="12">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="150" />

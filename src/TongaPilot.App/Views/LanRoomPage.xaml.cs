@@ -46,6 +46,7 @@ public sealed partial class LanRoomPage : UserControl
         if (RoomControlContent.Visibility != Visibility.Visible)
         {
             RoomControlContent.MinHeight = 0;
+            RosterCard.MaxHeight = double.PositiveInfinity;
             return;
         }
         var viewportHeight = PageScroller.ViewportHeight;
@@ -57,6 +58,8 @@ public sealed partial class LanRoomPage : UserControl
         var target = Math.Max(0, available);
         if (Math.Abs(RoomControlContent.MinHeight - target) > 0.5)
             RoomControlContent.MinHeight = target;
+        if (Math.Abs(RosterCard.MaxHeight - target) > 0.5)
+            RosterCard.MaxHeight = target;
     }
 
     private void OnRoundActionsSizeChanged(object sender, SizeChangedEventArgs e) =>

@@ -38,7 +38,8 @@
         <TextBlock Grid.Row="3" Text="{x:Bind ViewModel.FlagsLabel, Mode=OneWay}"
                    Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}"
                    Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" TextWrapping="Wrap" />
-        <controls:WrapPanel Grid.Row="3" Grid.Column="1" HorizontalSpacing="14" VerticalSpacing="0"
+        <controls:WrapPanel x:Name="FlagsWrapPanel" Grid.Row="3" Grid.Column="1"
+                            HorizontalSpacing="10" VerticalSpacing="6"
                             Visibility="{x:Bind ShowRuntimeOptions, Converter={StaticResource BoolToVisibility}}">
             <CheckBox Content="{x:Bind ViewModel.DisablePreRoundLabel, Mode=OneWay}"
                       IsChecked="{x:Bind ViewModel.DisablePreRound, Mode=TwoWay}" />

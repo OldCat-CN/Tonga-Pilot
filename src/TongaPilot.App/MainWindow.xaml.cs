@@ -934,6 +934,21 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             $"The {page.PageId} page action footer status and buttons must not overlap.");
                 }
+                if (WantsDetail("styles") && page.PageId == PageIds.LanSetup)
+                {
+                    if (featureRoot.FindName("LanHostSettingsStack") is not StackPanel settingsStack ||
+                        featureRoot.FindName("AllowCrossSubnetQueriesCheckBox") is not CheckBox crossSubnetCheck ||
+                        featureRoot.FindName("LanAdapterRow") is not Grid adapterRow)
+                        throw new InvalidOperationException(
+                            "The LAN setup page must keep its cross-subnet switch and adapter row in the settings stack.");
+                    var settingsChildren = settingsStack.Children.ToList();
+                    var switchIndex = settingsChildren.IndexOf(crossSubnetCheck);
+                    var adapterIndex = settingsChildren.IndexOf(adapterRow);
+                    if (switchIndex < 0 || adapterIndex < 0 || switchIndex >= adapterIndex ||
+                        crossSubnetCheck.Content?.ToString() != "允许跨子网联机")
+                        throw new InvalidOperationException(
+                            "The LAN setup page must place “允许跨子网联机” above the adapter row.");
+                }
                 if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
                 {
                     if (FindVisualDescendantByName<ContentControl>(featureView, "RosterHost") is not { } rosterHost ||
@@ -951,18 +966,18 @@ public sealed partial class MainWindow : Window
                         Grid.GetRow(dockFrame) != 3)
                         throw new InvalidOperationException(
                             $"The {page.PageId} page must keep the center VS rail and bottom member dock.");
-                    var teamColumns = rosterSplit.Children.OfType<StackPanel>()
-                        .Where(child => Grid.GetRow(child) == 1)
+                    var teamLists = rosterSplit.Children.OfType<ListView>()
+                        .Where(child => child.Name is "Team1List" or "Team2List")
                         .OrderBy(child => Grid.GetColumn(child))
                         .ToList();
-                    var teamLists = teamColumns
-                        .Select(column => column.Children.OfType<ListView>().SingleOrDefault())
-                        .ToList();
-                    if (teamColumns.Count != 2 || teamLists.Any(list => list is null) ||
-                        teamColumns.Any(column => column.Children.OfType<ListView>().Count() != 1) ||
-                        teamLists.Any(list => Math.Abs(list!.Height - 320) > 0.5))
+                    if (rosterSplit.RowDefinitions.Count != 3 ||
+                        rosterSplit.RowDefinitions[2].Height.GridUnitType != GridUnitType.Star ||
+                        teamLists.Count != 2 ||
+                        teamLists.Any(list => Grid.GetRow(list) != 2 ||
+                                              !double.IsNaN(list.Height) ||
+                                              list.VerticalAlignment != VerticalAlignment.Stretch))
                         throw new InvalidOperationException(
-                            $"The {page.PageId} page must keep both team lists at the fixed roster height.");
+                            $"The {page.PageId} page must let both team lists fill the star row above the member dock.");
                 }
                 if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
                 {

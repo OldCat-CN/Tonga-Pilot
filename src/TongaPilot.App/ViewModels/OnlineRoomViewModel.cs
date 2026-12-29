@@ -42,7 +42,8 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     public bool HasSession => Context.RoomSession.Current is not null;
     public bool ShowEmptyState => !HasSession;
     public string EmptyText => T("房间控制台仅在创建房间并开服后可用。请先在“在线房间设置”创建在线对战。");
-    public string Note => T("房间由本机启动器主持；房间参数和规则将在“开始下一回合”时应用。");
+    public string HostBadge => T("本机主持");
+    public string ApplyNextRoundNote => T("房间参数和规则将在“开始下一回合”时应用。");
     public string RoomToolsTitle => T("房间工具");
     public string RoundActionsTitle => T("回合操作");
     public string ServerSettingsHint => T("规则、兵力与回合");

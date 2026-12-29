@@ -963,9 +963,10 @@ internal static partial class Program
             Check(LauncherLocalization.T("局域网房间控制") == "LAN Room Control",
                 "LAN room control English text was not loaded");
             Check(LauncherLocalization.T(
-                      "房间由本机启动器主持；房间参数和规则将在“开始下一回合”时应用。") ==
-                  "This launcher hosts the room. Room options and rules apply on Start Next Round.",
-                "LAN room control compact introduction was not translated");
+                      "本机主持") == "Local Host" &&
+                  LauncherLocalization.T("房间参数和规则将在“开始下一回合”时应用。") ==
+                  "Room options and rules apply when you start the next round.",
+                "LAN room control compact status text was not translated");
             Check(LauncherLocalization.T("局域网房间详情") == "LAN Room Details" &&
                   LauncherLocalization.T("查看详情") == "View Details" &&
                   LauncherLocalization.T("房间未广播") == "Not Broadcast" &&
@@ -981,12 +982,12 @@ internal static partial class Program
                   "Enter a valid host IP (it may be on another subnet) or a full share code." &&
                   LauncherLocalization.T("仅手动查询") == "Manual Lookup Only" &&
                   LauncherLocalization.T("自动发现") == "Auto Discovery" &&
-                  LauncherLocalization.T("允许跨子网手动查询") == "Allow Manual Cross-Subnet Queries" &&
-                  LauncherLocalization.T("跨子网手动查询：允许") == "Cross-subnet manual lookup: Allowed",
+                  LauncherLocalization.T("允许跨子网联机") == "Allow Cross-Subnet Play" &&
+                  LauncherLocalization.T("跨子网联机：允许") == "Cross-subnet play: Allowed",
                 "virtual LAN adapter text was not translated");
             Check(LauncherLocalization.T(
-                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段和虚拟局域网可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中允许跨子网手动查询；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
-                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets and virtual LANs can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable manual cross-subnet queries in LAN setup. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
+                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段和虚拟局域网可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中开启“允许跨子网联机”；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
+                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets and virtual LANs can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable “Allow Cross-Subnet Play” in LAN setup. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
                 "virtual LAN help text was not translated");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");

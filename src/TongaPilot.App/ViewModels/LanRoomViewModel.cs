@@ -47,7 +47,8 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public bool ShowEmptyState => !HasSession;
     public string EmptyText => T("局域网房间控制仅在创建并广播局域网房间后可用。");
     public string AdapterCaption => T("局域网网卡");
-    public string Intro => T("房间由本机启动器主持；房间参数和规则将在“开始下一回合”时应用。");
+    public string HostBadge => T("本机主持");
+    public string ApplyNextRoundNote => T("房间参数和规则将在“开始下一回合”时应用。");
     public string RoomToolsTitle => T("房间工具");
     public string RoundActionsTitle => T("回合操作");
     public string ServerSettingsHint => T("规则、兵力与回合");
@@ -67,8 +68,8 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public string ShareCodeText => Context.LanSession.Current?.ShareCode ?? "—";
     public string CopyShareCodeLabel => T("复制查房码");
     public string CrossSubnetQueryText => Context.Settings.AllowCrossSubnetLanQueries
-        ? T("跨子网手动查询：允许")
-        : T("跨子网手动查询：关闭");
+        ? T("跨子网联机：允许")
+        : T("跨子网联机：关闭");
     public string StatusText => _statusSource.Length == 0 ? string.Empty :
         _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;

@@ -63,7 +63,6 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string CreateLabel => T("创建对战");
     public string RotationLabel => T("游戏模式和地图");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string Hint => T("支持同网段自动发现；跨子网时成员可用房主 IP 或查房码定向查询。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
     public bool AllowCrossSubnetQueries
     {
         get => _allowCrossSubnetQueries;
@@ -82,8 +81,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             }
         }
     }
-    public string AllowCrossSubnetQueriesLabel => T("允许跨子网手动查询");
-    public string AllowCrossSubnetQueriesHint => T("默认关闭。启用后仅接受私网来源的定向 LL1 查询；不会主动广播，也不会扫描地址段。房主看到的是成员侧路由器的 WAN 地址，不需要访问成员的私网地址。");
+    public string AllowCrossSubnetQueriesLabel => T("允许跨子网联机");
     public string RotationReadyText
     {
         get
@@ -518,7 +516,6 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         }
         OnPropertyChanged(nameof(SelectedAdapterIndex));
         OnPropertyChanged(nameof(AllowCrossSubnetQueriesLabel));
-        OnPropertyChanged(nameof(AllowCrossSubnetQueriesHint));
         RaiseInteractiveState();
     }
 

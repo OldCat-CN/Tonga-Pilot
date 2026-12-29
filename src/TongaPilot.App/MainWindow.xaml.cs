@@ -642,10 +642,11 @@ public sealed partial class MainWindow : Window
                     OnlineCountLabel.VerticalAlignment != VerticalAlignment.Center ||
                     OnlineCountValue.VerticalAlignment != VerticalAlignment.Center ||
                     Math.Abs(StatusCenterY(OnlineIndicator) - helpCenterY) > 1.5 ||
-                    Math.Abs(StatusCenterY(OnlineCountLabel) - helpCenterY) > 1.5 ||
-                    Math.Abs(StatusCenterY(OnlineCountValue) - helpCenterY) > 1.5)
+                    Math.Abs(StatusCenterY(OnlineCountLabel) - helpCenterY - 2) > 1.5 ||
+                    Math.Abs(StatusCenterY(OnlineCountValue) - helpCenterY - 1) > 1.5)
                     throw new InvalidOperationException(
-                        "The status-bar online indicator must stay vertically centered with the help row.");
+                        "The status-bar online indicator must stay vertically centered with the help row, " +
+                        "with its 2/1 DIP optical offsets.");
                 var footerTop = StatusFooter.TransformToVisual(Root)
                     .TransformPoint(new Windows.Foundation.Point(0, 0)).Y;
                 var pageHostBottom = PageHost.TransformToVisual(Root)

@@ -128,7 +128,7 @@
                                        FontWeight="SemiBold" Foreground="#DFFDFF" VerticalAlignment="Center"
                                        MinWidth="26">
                                 <TextBlock.RenderTransform>
-                                    <TranslateTransform Y="1" />
+                                    <TranslateTransform Y="2" />
                                 </TextBlock.RenderTransform>
                             </TextBlock>
                             <Border Width="1" Height="12" Background="#3800CEE8" Margin="2,0,0,0"

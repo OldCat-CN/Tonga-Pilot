@@ -15,7 +15,7 @@
 
 默认完整入口在仓库根目录依次执行，任一步失败即非零退出；CI 用 `-Configuration Release` 只对 Release 执行下面第 2–4 步，发布本身仍固定为 Release：
 
-1. 校验随附 `runtime\Tonga.dll` 的大小与 SHA-256（9,447,424 字节 / `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914`）。
+1. 校验随附 `runtime\Tonga.dll` 的大小与 SHA-256（9,449,984 字节 / `0D9714E6859C47C3626999B1F91B75903DC99C5DEBE08B5033BB90D2F3CC16B3`）。
 2. `Invoke-TongaPilotBuild`：按所选配置执行 `dotnet build TongaPilot.sln -c <Config>`（自动附加 SHA-256 Git 仓库的两个 SCM 属性）；默认构建 Debug 与 Release，CI 只构建 Release；预期 0 警告 0 错误。
 3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 对所选配置各跑一次；默认 Debug/Release 各 96 项通过（78 项 Core + 18 项 Application 回归，包含运行时阵营标签、CNB 镜像回退、无清单时发布页入口仍可用、虚拟局域网网卡准入、发现方式默认值与跨子网手动查询，以及防火墙规则评估和开房前预检/提权流程），CI 只运行 Release 的 96 项。
 4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；默认对 Debug/Release 各运行一次，CI 只运行 Release。默认 `core` 档验证真实 WinUI 窗口首帧、启动 cloak 释放、启动/设置/帮助页与未解锁返回流程、语言即时生效与草稿保持、固定深色 HUD、全部 13 个功能页视图 XAML 构造与正常关闭。每次验证会在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）追加 `--ui-smoke-profile=full`：HUD 样式与顶栏/底栏/页面边距几何、共享模板、设置页 4×2 等宽按钮、更新日志样张渲染、语言下拉完整弹层闭环、主菜单双战区命名元素、单/多变体游戏模式占位切换。所有布局/弹层/本地化/样张等待均为 16ms 条件轮询、单项 2 秒超时，成功和失败日志（以及脚本输出）记录耗时。冒烟首帧等待最多 20 秒（常规启动交接仍为 5 秒），单个冒烟进程的脚本超时默认 90 秒。`bot-layout` 以行为和结构断言为主，不校验像素级行列对齐、固定尺寸或默认窗口无滚动。

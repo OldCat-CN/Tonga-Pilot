@@ -198,8 +198,6 @@ tools\TongaLanPatch\test_lan_runtime.exe
 
 [build_roster_runtime.py](build_roster_runtime.py) 在第五阶段输出上追加 [roster_runtime.c](roster_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5` 的运行时；输出大小仍为 9,444,352 字节，SHA-256 为 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`。
 
-- 第七阶段通过 [build_factions_runtime.py](build_factions_runtime.py) 在第六阶段输出上追加 [factions_runtime.c](factions_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A` 的运行时；输出为大小 9,447,424 字节、SHA-256 `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914` 的最终运行时。
-
 - `playerstats` 的发送函数 RVA `0x264180` 有三条调用路径。`0x26A403` 路径原本就在统计消息后发送同一玩家的 `switchteam`；`0x269D4E` 和 `0x26AA78` 只发送统计。补丁将后两条调用改接 `roster_stats_via_rsi`，先执行原统计发送，再从同一玩家对象读取当前 `m_TeamId`，调用现有 `switchteam` 发送函数 RVA `0x2675A0`。
 - `switchteam` 完成发送后的 RVA `0x267795` 原指令改为进入 `roster_after_team_send`。补发的发送会在这里直接走函数正常收尾返回，不输出“assigned to team”日志，也不调用被包装的原生换边函数；正常游戏换边路径保持原行为。
 - 补发只使用当前线程标记；`.tgstate` 尾部最后 8 字节保存拥有补发的线程 ID，不新增绝对重定位或节。构建脚本校验两条统计调用路径、发送后入口、原始字节、输出大小与最终哈希。
@@ -212,7 +210,7 @@ tools\TongaLanPatch\test_lan_runtime.exe
 ```powershell
 python -B tools\TongaLanPatch\build_factions_runtime.py `
   --base <verified-roster-Tonga.dll> `
-  --output runtime\Tonga.dll `
+  --output <verified-factions-Tonga.dll> `
   --compiler <path-to-x86_64-w64-mingw32-gcc.exe>
 ```
 
@@ -221,3 +219,21 @@ python -B tools\TongaLanPatch\build_factions_runtime.py `
 - 补丁不输出本地化阵营名称，也不修改地图、会话、LAN、设置、玩家统计或报名流程；数值到阵营名称的映射由启动器本地化目录负责。
 
 实机验证在 BFV 3635338 和随附运行时上完成：进入 Arras 时 `clientstate` 返回 `m_Team1Faction=3`、`m_Team2Faction=2`，切换到 Iwo Jima 后更新为 `m_Team1Faction=4`、`m_Team2Faction=1`，与游戏内实际队伍阵营一致；EAAC 与临时 `lan-mode.bin` 在验证结束后均已恢复。
+
+## 载具自定义
+
+第八阶段 [build_vehicle_appearance.py](build_vehicle_appearance.py) 只接受第七阶段的输出（9,447,424 字节，SHA-256 `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914`）。脚本校验三处原调用或跳转目标，在 `.tglan` 追加 [vehicle_appearance.c](vehicle_appearance.c)，在 `.tgstate` 末尾保留独立计数，并限制可改动的字节范围。使用 Windows x64 的 Clang 18.1.8 连续两次构建得到相同的 9,449,984 字节，SHA-256 为 `0D9714E6859C47C3626999B1F91B75903DC99C5DEBE08B5033BB90D2F3CC16B3`。
+
+```powershell
+python -B tools\TongaLanPatch\build_vehicle_appearance.py `
+  --base <verified-factions-Tonga.dll> `
+  --output runtime\Tonga.dll --compiler clang
+python -B tools\TongaLanPatch\test_vehicle_appearance.py `
+  --game-snapshot <verified-BFV-3635338-snapshot>
+```
+
+- **列表**。第七阶段实机观察到涂装、机鼻图案、炮塔装饰、底盘装饰的输入分别为 15、17、10、10 条，四页输出均为 0。它们共用控件 `0x0A0CD912` 和类型 `BFUIVehicleAppearanceInstanceObjectList`。只扩展 V9 在 RVA `0x88F10C` 的未匹配分支。匹配后沿用原有请求编号、绑定和消息检查，失败时由 BFV 原筛选器决定可显示的条目。成功消息、无效绑定和无结果时保留原处理。
+- **保存**。RVA `0x88F3D6` 处的分派在 V9 配装锁内核对原生更新结果。仅处理 `UIVehicleAppearanceSlot_` 下的 `Body`、`Dressing`、`LaunchTube`、`MuzzleBrake`、`CamoDressing`，其余字段继续走原逻辑。旧版 V6 读档会拒绝含未知字段的整个文件，因此复用其记录布局、校验和双文件轮写方式，另用 `TVA1` 标识及 `%LOCALAPPDATA%\TongaPilot\VehicleAppearance-A.bin`、`VehicleAppearance-B.bin`。运行时使用启动器已创建的本地目录，路径无效时跳过保存。
+- **恢复**。RVA `0x88FA76` 处先执行原库存校验，再按载具资产 GUID、槽位、目标库存组和资产 GUID 恢复最新有效副本。临时实例编号和指针均不落盘。清除记录覆盖旧选择，房间已有选择优先。匹配不唯一时跳过。使用原生元数据写入函数，不触发网络保存。两份外观存档都失效时保留原文件，士兵配装仍可独立恢复。
+
+[离线测试](test_vehicle_appearance.py) 使用 Unicorn 2.1.4 和与 [原生限制测试](test_restrictions_native.py) 相同的已校验 BFV 快照。15 项回放执行随附运行时以及原生槽名转换、筛选和库存更新代码，用合成数据和内存文件覆盖请求切换、原武器页面、多个载具及槽位、换房编号变化、模拟重启、取消、坏档回退和两类存档隔离。

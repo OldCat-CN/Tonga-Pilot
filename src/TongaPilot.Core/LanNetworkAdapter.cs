@@ -9,14 +9,18 @@ using System.Text.RegularExpressions;
 namespace TongaPilot.Core;
 
 /// <summary>
-/// A private IPv4 network interface selected for LAN room discovery. The
-/// address calculations are kept in Core so both host and guest code validate
-/// peers against the same subnet.
+/// An IPv4 network interface selected for LAN room discovery. Physical
+/// interfaces must use an RFC1918 private address. Recognized virtual LAN
+/// adapters (Radmin VPN, Hamachi, ZeroTier, Tailscale and similar) may also
+/// use their own non-RFC1918 address range. The address calculations are kept
+/// in Core so both host and guest code validate peers against the same subnet.
 /// </summary>
 public sealed class LanNetworkAdapter
 {
+    public const int AutomaticDiscoveryMinimumPrefixLength = 24;
+
     private static readonly Regex VirtualNamePattern = new(
-        "VMware|Virtual|Wintun|vEthernet|Tailscale|Hyper-V|VPN",
+        "VMware|Virtual|Wintun|vEthernet|Tailscale|Hyper-V|VPN|Radmin|Hamachi|ZeroTier|NetBird|WireGuard|EasyTier|OpenVPN|TAP-Windows",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private readonly uint _address;
@@ -25,35 +29,61 @@ public sealed class LanNetworkAdapter
 
     public string Name { get; }
     public string Description { get; }
+    public string InterfaceId { get; }
     public IPAddress Address { get; }
     public int PrefixLength { get; }
     public IPAddress NetworkAddress { get; }
     public IPAddress BroadcastAddress { get; }
     public int InterfaceIndex { get; }
     public bool IsVirtual { get; }
+    /// <summary>
+    /// A recognized virtual LAN adapter that uses a non-RFC1918 address range.
+    /// It is eligible only when explicitly selected by the user.
+    /// </summary>
+    public bool IsOverlay { get; }
     public bool IsPrivate { get; }
+    /// <summary>
+    /// Whether the adapter can carry the LL1 directory and LAN runtime
+    /// target: RFC1918/loopback adapters, or recognized virtual LAN adapters.
+    /// </summary>
+    public bool IsLanEligible => IsPrivate || IsOverlay;
     public bool IsLoopback { get; }
 
     public string DisplayName => $"{Name}  ({Address}/{PrefixLength})";
+    public string DiscoveryPreferenceKey => !string.IsNullOrWhiteSpace(InterfaceId)
+        ? InterfaceId
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name}|{Address}|{PrefixLength}");
+    /// <summary>
+    /// Recognized virtual/overlay LANs and small physical LANs default to
+    /// automatic discovery. Large physical IPv4 subnets default to targeted
+    /// manual lookup.
+    /// </summary>
+    public bool PrefersAutomaticDiscovery =>
+        IsLanEligible && !IsLoopback &&
+        (IsVirtual || PrefixLength >= AutomaticDiscoveryMinimumPrefixLength);
 
     private LanNetworkAdapter(
         string name,
         string description,
+        string interfaceId,
         IPAddress address,
         IPAddress networkAddress,
         IPAddress broadcastAddress,
         int prefixLength,
         int interfaceIndex,
         bool isVirtual,
+        bool isOverlay,
         bool isPrivate,
         bool isLoopback)
     {
         Name = name;
         Description = description;
+        InterfaceId = interfaceId;
         Address = address;
         PrefixLength = prefixLength;
         InterfaceIndex = interfaceIndex;
         IsVirtual = isVirtual;
+        IsOverlay = isOverlay;
         IsPrivate = isPrivate;
         IsLoopback = isLoopback;
         NetworkAddress = networkAddress;
@@ -93,6 +123,16 @@ public sealed class LanNetworkAdapter
         IPAddress address,
         IPAddress subnetMask,
         int interfaceIndex,
+        out LanNetworkAdapter? adapter) =>
+        TryCreate(name, description, address, subnetMask, interfaceIndex, string.Empty, out adapter);
+
+    public static bool TryCreate(
+        string name,
+        string description,
+        IPAddress address,
+        IPAddress subnetMask,
+        int interfaceIndex,
+        string? interfaceId,
         out LanNetworkAdapter? adapter)
     {
         adapter = null;
@@ -112,19 +152,24 @@ public sealed class LanNetworkAdapter
         var networkAddress = FromUInt(network);
         var broadcastAddress = FromUInt(broadcastValue);
         var loopback = IPAddress.IsLoopback(address);
-        var isPrivate = IsPrivateAddress(addressValue, prefixLength) &&
-                        !address.Equals(networkAddress) &&
-                        !address.Equals(broadcastAddress);
+        var validHostAddress = !address.Equals(networkAddress) &&
+                               !address.Equals(broadcastAddress);
+        var isPrivate = IsPrivateAddress(addressValue, prefixLength) && validHostAddress;
+        var isVirtual = VirtualNamePattern.IsMatch(name + " " + description);
+        var isOverlay = isVirtual && !loopback && !isPrivate && validHostAddress &&
+                        IsOverlayHostAddress(addressValue);
 
         adapter = new LanNetworkAdapter(
             name,
             description,
+            interfaceId ?? string.Empty,
             address,
             networkAddress,
             broadcastAddress,
             prefixLength,
             interfaceIndex,
-            VirtualNamePattern.IsMatch(name + " " + description),
+            isVirtual,
+            isOverlay,
             isPrivate || loopback,
             loopback);
         return true;
@@ -138,7 +183,12 @@ public sealed class LanNetworkAdapter
             foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
             {
                 if (nic.OperationalStatus != OperationalStatus.Up ||
-                    nic.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel)
+                    nic.NetworkInterfaceType == NetworkInterfaceType.Loopback)
+                {
+                    continue;
+                }
+                if (nic.NetworkInterfaceType == NetworkInterfaceType.Tunnel &&
+                    !VirtualNamePattern.IsMatch(nic.Name + " " + nic.Description))
                 {
                     continue;
                 }
@@ -158,8 +208,8 @@ public sealed class LanNetworkAdapter
                             continue;
                         }
 
-                        if (TryCreate(nic.Name, nic.Description, unicast.Address, unicast.IPv4Mask, index, out var adapter) &&
-                            adapter is { IsPrivate: true, IsLoopback: false })
+                        if (TryCreate(nic.Name, nic.Description, unicast.Address, unicast.IPv4Mask, index, nic.Id, out var adapter) &&
+                            adapter is { IsLanEligible: true, IsLoopback: false })
                         {
                             found.Add(adapter);
                         }
@@ -189,6 +239,36 @@ public sealed class LanNetworkAdapter
         return (prefixLength >= 8 && (address >> 24) == 10) ||
                (prefixLength >= 12 && (address >> 20) == 0xAC1) ||
                (prefixLength >= 16 && (address >> 16) == 0xC0A8);
+    }
+
+    /// <summary>
+    /// Validates a single private or recognized overlay IPv4 host address for
+    /// targeted LL1 queries and NAT-ed cross-subnet replies. Public addresses,
+    /// loopback, APIPA, multicast and broadcast are rejected.
+    /// </summary>
+    public static bool IsPrivateOrOverlayHostAddress(IPAddress? address)
+    {
+        if (address is null || address.AddressFamily != AddressFamily.InterNetwork)
+            return false;
+        var value = ToUInt(address);
+        var firstOctet = value >> 24;
+        if (firstOctet is 0 or 127 || firstOctet >= 224)
+            return false;
+        if ((value & 0xFFFF0000) == 0xA9FE0000)
+            return false;
+        return firstOctet is 10 or 25 or 26 ||
+               (value & 0xFFF00000) == 0xAC100000 ||
+               (value & 0xFFFF0000) == 0xC0A80000 ||
+               (value & 0xFFC00000) == 0x64400000;
+    }
+
+    private static bool IsOverlayHostAddress(uint address)
+    {
+        var firstOctet = address >> 24;
+        return firstOctet != 0 &&
+               firstOctet != 127 &&
+               firstOctet < 224 &&
+               (address >> 16) != 0xA9FE;
     }
 
     private static bool TryPrefixLength(IPAddress subnetMask, out int prefixLength)

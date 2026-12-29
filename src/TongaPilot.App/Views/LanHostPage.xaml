@@ -25,62 +25,67 @@
                 </Grid.RowDefinitions>
                 <ContentControl x:Name="ParametersHost" HorizontalContentAlignment="Stretch" />
                 <controls:HudFrame Grid.Row="1" Style="{StaticResource TongaCard}" Padding="18,14,18,14" Margin="0">
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
-                        <StackPanel Spacing="10">
-                            <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
-                            <ContentControl x:Name="HostEditorHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
-                            <Grid ColumnSpacing="12">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel x:Name="LanHostSettingsStack" Spacing="10">
+                                <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
+                                <ContentControl x:Name="HostEditorHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+                                <Grid x:Name="LanAdapterRow" ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="{x:Bind ViewModel.AdapterLabel, Mode=OneWay}"
+                                               Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" />
+                                    <Grid Grid.Column="1" ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Adapters, Mode=OneWay}"
+                                                              SelectedIndex="{x:Bind ViewModel.SelectedAdapterIndex, Mode=TwoWay}"
+                                                              DisplayMemberPath="Display" HorizontalAlignment="Stretch"
+                                                              IsEnabled="{x:Bind ViewModel.IsAdapterLoading, Mode=OneWay, Converter={StaticResource InverseBool}}" />
+                                        <Button Grid.Column="1" Content="{x:Bind ViewModel.RefreshAdaptersLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.RefreshAdaptersCommand}" />
+                                    </Grid>
+                                </Grid>
+                            </StackPanel>
+                        </ScrollViewer>
+                        <Border x:Name="ActionFooter" Grid.Row="1" Margin="0,8,0,0" Padding="0,12,0,0"
+                                BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">
+                            <Grid x:Name="ActionFooterGrid" ColumnSpacing="16" RowSpacing="0">
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="150" />
                                     <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind ViewModel.AdapterLabel, Mode=OneWay}"
-                                           Style="{StaticResource TongaSecondary}" VerticalAlignment="Center" />
-                                <Grid Grid.Column="1" ColumnSpacing="8">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <controls:HudComboBox ItemsSource="{x:Bind ViewModel.Adapters, Mode=OneWay}"
-                                                          SelectedIndex="{x:Bind ViewModel.SelectedAdapterIndex, Mode=TwoWay}"
-                                                          DisplayMemberPath="Display" HorizontalAlignment="Stretch"
-                                                          IsEnabled="{x:Bind ViewModel.IsAdapterLoading, Mode=OneWay, Converter={StaticResource InverseBool}}" />
-                                    <Button Grid.Column="1" Content="{x:Bind ViewModel.RefreshAdaptersLabel, Mode=OneWay}"
-                                            Command="{x:Bind ViewModel.RefreshAdaptersCommand}" />
-                                </Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel x:Name="ActionStatusHost" Grid.Row="0" Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                                    <TextBlock Text="{x:Bind ViewModel.RotationReadyText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                               TextWrapping="Wrap" />
+                                    <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                               Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                                <controls:WrapPanel x:Name="ActionButtonsHost" Grid.Row="0" Grid.Column="1"
+                                                    HorizontalSpacing="8" VerticalSpacing="8" HorizontalAlignment="Right"
+                                                    VerticalAlignment="Center">
+                                    <Button x:Name="ActionRotationButton" Content="{x:Bind ViewModel.RotationLabel, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.OpenRotationCommand}" MinWidth="150" Height="42" />
+                                    <Button x:Name="ActionCreateButton" Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}"
+                                            Command="{x:Bind ViewModel.CreateCommand}" Style="{StaticResource AccentButtonStyle}"
+                                            MinWidth="180" Height="42" />
+                                </controls:WrapPanel>
                             </Grid>
-                            <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-                            <Border x:Name="ActionFooter" Margin="0,2,0,0" Padding="0,12,0,0"
-                                    BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">
-                                <Grid x:Name="ActionFooterGrid" ColumnSpacing="16" RowSpacing="0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto" />
-                                        <RowDefinition Height="Auto" />
-                                    </Grid.RowDefinitions>
-                                    <StackPanel x:Name="ActionStatusHost" Grid.Row="0" Grid.Column="0" Spacing="4" VerticalAlignment="Center">
-                                        <TextBlock Text="{x:Bind ViewModel.RotationReadyText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                   TextWrapping="Wrap" />
-                                        <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                                                   TextWrapping="Wrap" />
-                                    </StackPanel>
-                                    <controls:WrapPanel x:Name="ActionButtonsHost" Grid.Row="0" Grid.Column="1"
-                                                        HorizontalSpacing="8" VerticalSpacing="8" HorizontalAlignment="Right"
-                                                        VerticalAlignment="Center">
-                                        <Button x:Name="ActionRotationButton" Content="{x:Bind ViewModel.RotationLabel, Mode=OneWay}"
-                                                Command="{x:Bind ViewModel.OpenRotationCommand}" MinWidth="150" Height="42" />
-                                        <Button x:Name="ActionCreateButton" Content="{x:Bind ViewModel.CreateLabel, Mode=OneWay}"
-                                                Command="{x:Bind ViewModel.CreateCommand}" Style="{StaticResource AccentButtonStyle}"
-                                                MinWidth="180" Height="42" />
-                                    </controls:WrapPanel>
-                                </Grid>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
+                        </Border>
+                    </Grid>
                 </controls:HudFrame>
             </Grid>
             <controls:HudFrame Grid.Column="1" Style="{StaticResource TongaCard}" Padding="14,12,14,12" Margin="0">

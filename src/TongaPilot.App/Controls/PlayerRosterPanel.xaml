@@ -90,7 +90,7 @@
             <Border Grid.RowSpan="3" Grid.Column="1" Width="1"
                     HorizontalAlignment="Center" Opacity="0.58"
                     Background="{StaticResource TongaSeparatorBrush}" />
-            <Grid Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Width="32" Height="32"
+            <Grid Grid.Row="0" Grid.RowSpan="3" Grid.Column="1" Width="32" Height="32"
                   HorizontalAlignment="Center" VerticalAlignment="Center">
                 <Border Background="{StaticResource TongaCardSoftBrush}"
                         BorderBrush="{StaticResource TongaCardBorderBrush}" BorderThickness="1"
@@ -105,79 +105,82 @@
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
             </Grid>
 
-            <StackPanel Grid.Row="1" Grid.Column="0" Spacing="4">
-                <Grid ColumnSpacing="6" Margin="6,0,6,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="42" />
-                        <ColumnDefinition Width="42" />
-                        <ColumnDefinition Width="52" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
-                </Grid>
-                <ListView x:Name="Team1List"
-                          ItemsSource="{x:Bind ViewModel.Team1Players}"
-                          SelectionMode="Single" Height="320" HorizontalAlignment="Stretch"
-                          ItemContainerStyle="{StaticResource RosterListItem}"
-                          SelectionChanged="OnListSelectionChanged">
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="models:PlayerRow">
-                            <Grid ColumnSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="42" />
-                                    <ColumnDefinition Width="42" />
-                                    <ColumnDefinition Width="52" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </StackPanel>
+            <Grid Grid.Row="1" Grid.Column="0" ColumnSpacing="6" Margin="6,4,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="52" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" />
+                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+            </Grid>
+            <Grid Grid.Row="1" Grid.Column="2" ColumnSpacing="6" Margin="6,4,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="52" />
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" />
+                <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+                <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
+            </Grid>
 
-            <StackPanel Grid.Row="1" Grid.Column="2" Spacing="4">
-                <Grid ColumnSpacing="6" Margin="6,0,6,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="42" />
-                        <ColumnDefinition Width="42" />
-                        <ColumnDefinition Width="52" />
-                    </Grid.ColumnDefinitions>
-                    <TextBlock Text="{x:Bind ViewModel.PlayerColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" />
-                    <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.KillsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
-                    <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.DeathsColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
-                    <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.LatencyColumnHeader, Mode=OneWay}" Style="{StaticResource RosterColumnLabel}" HorizontalAlignment="Center" />
-                </Grid>
-                <ListView x:Name="Team2List"
-                          ItemsSource="{x:Bind ViewModel.Team2Players}"
-                          SelectionMode="Single" Height="320" HorizontalAlignment="Stretch"
-                          ItemContainerStyle="{StaticResource RosterListItem}"
-                          SelectionChanged="OnListSelectionChanged">
-                    <ListView.ItemTemplate>
-                        <DataTemplate x:DataType="models:PlayerRow">
-                            <Grid ColumnSpacing="6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="42" />
-                                    <ColumnDefinition Width="42" />
-                                    <ColumnDefinition Width="52" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
-                                <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
-                                <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
-                                <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
-                            </Grid>
-                        </DataTemplate>
-                    </ListView.ItemTemplate>
-                </ListView>
-            </StackPanel>
+            <ListView x:Name="Team1List" Grid.Row="2" Grid.Column="0"
+                      ItemsSource="{x:Bind ViewModel.Team1Players}"
+                      SelectionMode="Single" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      MinHeight="0" Margin="0,4,0,0"
+                      ItemContainerStyle="{StaticResource RosterListItem}"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                      SelectionChanged="OnListSelectionChanged">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:PlayerRow">
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                            <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+
+            <ListView x:Name="Team2List" Grid.Row="2" Grid.Column="2"
+                      ItemsSource="{x:Bind ViewModel.Team2Players}"
+                      SelectionMode="Single" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                      MinHeight="0" Margin="0,4,0,0"
+                      ItemContainerStyle="{StaticResource RosterListItem}"
+                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                      ScrollViewer.VerticalScrollBarVisibility="Auto"
+                      SelectionChanged="OnListSelectionChanged">
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="models:PlayerRow">
+                        <Grid ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="42" />
+                                <ColumnDefinition Width="52" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{x:Bind Name}" Style="{StaticResource RosterNameText}" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind Kills, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                            <TextBlock Grid.Column="2" Text="{x:Bind Deaths, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                            <TextBlock Grid.Column="3" Text="{x:Bind Latency, Mode=OneWay}" Style="{StaticResource RosterStatText}" />
+                        </Grid>
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
         </Grid>
 
         <StackPanel Grid.Row="2" Spacing="4" Margin="0,10,0,0"

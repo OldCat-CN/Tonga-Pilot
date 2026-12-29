@@ -23,6 +23,11 @@ internal static class Program
             return 0;
         }
 
+        // The elevated LAN firewall rule helper is also headless and only ever
+        // writes the fixed Battlefield V inbound UDP 25200 rule.
+        if (LanFirewallApplyHost.TryGetEncodedPath(args, out var firewallRulePath))
+            return LanFirewallApplyHost.Run(firewallRulePath);
+
         var smoke = SmokeOptions.Parse(args);
         var smokeRoot = smoke.IsSmokeTest
             ? Path.Combine(Path.GetTempPath(), "TongaPilot.UiSmoke." + Environment.ProcessId)

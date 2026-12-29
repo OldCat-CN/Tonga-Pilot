@@ -27,6 +27,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     private string? _activeRoomId;
     private LanNetworkAdapter? _activeAdapter;
     private HostSettings? _fallbackHost;
+    private bool _allowCrossSubnetQueries;
     private CancellationTokenSource? _lifecycleCts;
     private string? _statusBeforeAdapterLoad;
     private object?[] _statusArgsBeforeAdapterLoad = Array.Empty<object?>();
@@ -37,6 +38,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     {
         Host = new HostSettingsViewModel(context);
         Host.SetUseProxyVisible(false);
+        _allowCrossSubnetQueries = context.Settings.AllowCrossSubnetLanQueries;
         Rules = new ServerRulesViewModel(context, compact: true);
         Rules.UseProxyVisible = false;
         CreateCommand = new AsyncRelayCommand(CreateAsync,
@@ -61,7 +63,25 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string CreateLabel => T("创建对战");
     public string RotationLabel => T("游戏模式和地图");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string Hint => T("仅支持同一私有 IPv4 子网。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
+    public bool AllowCrossSubnetQueries
+    {
+        get => _allowCrossSubnetQueries;
+        set
+        {
+            if (!SetProperty(ref _allowCrossSubnetQueries, value))
+                return;
+            Context.Settings.AllowCrossSubnetLanQueries = value;
+            try
+            {
+                Context.SaveSettings();
+            }
+            catch (Exception ex)
+            {
+                Context.Log.Warn("Could not save the cross-subnet LAN query setting: " + ex.Message);
+            }
+        }
+    }
+    public string AllowCrossSubnetQueriesLabel => T("允许跨子网联机");
     public string RotationReadyText
     {
         get
@@ -165,7 +185,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             SelectedAdapterIndex = index >= 0 ? index : choices.Count > 0 ? 0 : -1;
             _adaptersLoaded = true;
             if (choices.Count == 0)
-                SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+                SetStatus("未找到可用的局域网或虚拟局域网网卡。", RuntimeStatusSeverity.Warning);
             else
                 RestoreStatusBeforeAdapterLoad();
         }
@@ -174,7 +194,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             Context.Log.Warn("LAN adapter discovery failed: " + ex.Message);
             Adapters = Array.Empty<LanAdapterChoice>();
             SelectedAdapterIndex = -1;
-            SetStatus("未找到可用的私有 IPv4 网卡。", RuntimeStatusSeverity.Warning);
+            SetStatus("未找到可用的局域网或虚拟局域网网卡。", RuntimeStatusSeverity.Warning);
         }
         finally
         {
@@ -231,6 +251,21 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         if (!await Context.Dialogs.ConfirmAsync(T("局域网对战"),
                 T("将使用当前设置创建房间并开始局域网广播。"), T("创建局域网对战"), T("取消")).ConfigureAwait(true))
             return;
+        var firewall = await LanFirewallFlow.EnsureAccessAsync(Context, adapter).ConfigureAwait(true);
+        if (firewall != LanFirewallFlowResult.Continue)
+        {
+            if (firewall == LanFirewallFlowResult.OpenedSettings)
+            {
+                SetStatus("已打开 Windows 防火墙设置；放行 bfv.exe 后请重新创建房间。",
+                    RuntimeStatusSeverity.Warning);
+            }
+            else
+            {
+                SetStatus("未创建局域网房间：请先放行 bfv.exe 的 UDP 25200 入站端口后重试。",
+                    RuntimeStatusSeverity.Warning);
+            }
+            return;
+        }
         _busy = true;
         RaiseInteractiveState();
         try
@@ -253,7 +288,8 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                     StopLanHostBroadcast(null);
                     broadcastRules = Context.ServerSettingsProfile.Clone();
                     directoryHost = LanHostFlow.CreateDirectoryHost(Context.Paths, adapter, host.ServerName,
-                        () => BuildPresence(host, broadcastRules));
+                        () => BuildPresence(host, broadcastRules),
+                        allowCrossSubnetQueries: AllowCrossSubnetQueries);
                     _directoryHost = directoryHost;
                     _activeRoomId = directoryHost.Room.Id;
                     _activeAdapter = adapter;
@@ -291,7 +327,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 { Rules = broadcastRules },
                 closeRequest: () => StopLanHostBroadcast(null));
             StartLifecyclePolling();
-            Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}.");
+            Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}, crossSubnetQueries={AllowCrossSubnetQueries}.");
             SetStatus("局域网房间正在广播。查房码: {0}", RuntimeStatusSeverity.Success, shareCode);
             if (!result.RulesConfirmed)
             {
@@ -479,6 +515,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 choice.Adapter.Address.Equals(selected.Address));
         }
         OnPropertyChanged(nameof(SelectedAdapterIndex));
+        OnPropertyChanged(nameof(AllowCrossSubnetQueriesLabel));
         RaiseInteractiveState();
     }
 

@@ -1006,7 +1006,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             "Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
             "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
             "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
-            "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；跨网段、IPv6 和绕过 EA/Steam 的完全离线模式不在当前范围内。\r\n" +
+            "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；支持同网段自动发现和单个目标的跨子网定向查询，不支持 IPv6、中继或绕过 EA/Steam 的完全离线模式。\r\n" +
             "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。";
         await Context.Dialogs.ShowMessageAsync(T("协议与边界说明"), T(source), UserMessageKind.Information).ConfigureAwait(true);
     }

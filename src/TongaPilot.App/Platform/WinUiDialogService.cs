@@ -85,6 +85,17 @@ internal sealed class WinUiDialogService : IUserDialogService
             return host.ChooseAsync(title, message, options);
         });
 
+    public Task<int> ChooseWithDetailsAsync(string title, string message,
+        IReadOnlyList<UserDialogDetail> details, IReadOnlyList<string> options,
+        UserMessageKind kind = UserMessageKind.Information) =>
+        WithHostAsync(host =>
+        {
+            if (options.Count > 3)
+                throw new ArgumentOutOfRangeException(nameof(options),
+                    "ChooseWithDetailsAsync supports up to three options.");
+            return host.ChooseWithDetailsAsync(title, message, details, options, kind);
+        });
+
     public Task<string?> PromptAsync(string title, string message, string? placeholder = null,
         bool password = false, string initialValue = "") =>
         WithHostAsync<string?>(host => host.PromptAsync(title, message, placeholder, password, initialValue));

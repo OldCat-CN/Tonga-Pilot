@@ -338,7 +338,7 @@ public static class LanWire
     public static bool TryParseLookup(LanNetworkAdapter adapter, string? input, out LanLookup? lookup)
     {
         lookup = null;
-        if (adapter is null)
+        if (adapter is null || !adapter.IsLanEligible)
             return false;
 
         var text = (input ?? string.Empty).Trim();
@@ -369,7 +369,9 @@ public static class LanWire
         if (!IPAddress.TryParse(addressText, out var address) ||
             address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
             address.ToString() != addressText ||
-            !adapter.Contains(address))
+            (!adapter.Contains(address) &&
+             (address.Equals(adapter.Address) ||
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(address))))
         {
             return false;
         }

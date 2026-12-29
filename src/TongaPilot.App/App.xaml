@@ -306,6 +306,25 @@
             <Style x:Key="TongaCompactHint" TargetType="TextBlock" BasedOn="{StaticResource TongaSecondary}">
                 <Setter Property="FontSize" Value="12" />
             </Style>
+            <Style x:Key="TongaRoomStatusTag" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource TongaPanelSurfaceBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource TongaSeparatorBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Padding" Value="8,3" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="TongaRoomStatusText" TargetType="TextBlock" BasedOn="{StaticResource TongaCaption}">
+                <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="TextWrapping" Value="NoWrap" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+            </Style>
+            <Style x:Key="TongaRoomMetaStrip" TargetType="Border">
+                <Setter Property="Background" Value="{StaticResource TongaCardSoftBrush}" />
+                <Setter Property="BorderBrush" Value="{StaticResource TongaSeparatorBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="Padding" Value="8,6" />
+            </Style>
             <Style x:Key="TongaRosterPlayer" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
                 <Setter Property="FontSize" Value="12" />

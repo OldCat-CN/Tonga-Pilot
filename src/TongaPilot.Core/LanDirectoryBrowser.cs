@@ -86,8 +86,8 @@ public sealed class LanDirectoryBrowser : IDisposable
         int directoryPort = LanWire.DirectoryPort)
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
-        if (!adapter.IsPrivate)
-            throw new ArgumentException("A private IPv4 adapter is required.", nameof(adapter));
+        if (!adapter.IsLanEligible)
+            throw new ArgumentException("A private IPv4 or recognized virtual LAN adapter is required.", nameof(adapter));
         if (directoryPort is < 1 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(directoryPort));
 
@@ -105,9 +105,11 @@ public sealed class LanDirectoryBrowser : IDisposable
         if (manualTarget is not null)
         {
             if (manualTarget.AddressFamily != AddressFamily.InterNetwork ||
-                !adapter.Contains(manualTarget))
+                (!adapter.Contains(manualTarget) &&
+                 (manualTarget.Equals(adapter.Address) ||
+                  !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(manualTarget))))
             {
-                throw new ArgumentException("The lookup target must be on the selected adapter's subnet.",
+                throw new ArgumentException("The lookup target must be a valid private or virtual LAN host address.",
                     nameof(manualTarget));
             }
             _manualTarget = manualTarget;
@@ -123,7 +125,7 @@ public sealed class LanDirectoryBrowser : IDisposable
         try
         {
             _socket.ExclusiveAddressUse = true;
-            _socket.Ttl = 1;
+            _socket.Ttl = manualTarget is null ? (short)1 : (short)64;
             if (manualTarget is null)
                 _socket.EnableBroadcast = true;
             _socket.Bind(new IPEndPoint(adapter.Address, 0));
@@ -231,14 +233,17 @@ public sealed class LanDirectoryBrowser : IDisposable
                     EndPoint remote = new IPEndPoint(IPAddress.Any, 0);
                     var count = _socket.ReceiveFrom(buffer, ref remote);
                     if (remote is not IPEndPoint peer ||
-                        peer.Port != _destination.Port ||
-                        !_adapter.Contains(peer.Address))
+                        peer.Port != _destination.Port)
                     {
                         continue;
                     }
 
-                    if (_manualTarget is not null &&
-                        !peer.Address.Equals(_manualTarget))
+                    if (_manualTarget is not null)
+                    {
+                        if (!peer.Address.Equals(_manualTarget))
+                            continue;
+                    }
+                    else if (!_adapter.Contains(peer.Address))
                     {
                         continue;
                     }

@@ -4,10 +4,18 @@ public enum UserMessageKind
 {
     Information,
     Warning,
-    Error
+    Error,
+    Success
 }
 
 public sealed record BotActionSelection(int Count, int Team);
+
+public sealed record UserDialogDetail(
+    string Label,
+    string Value,
+    string? Badge = null,
+    UserMessageKind BadgeKind = UserMessageKind.Information,
+    bool Monospace = false);
 
 /// <summary>
 /// Platform-neutral interaction boundary. The WinUI adapter implements these
@@ -20,6 +28,8 @@ public interface IUserDialogService
     Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
         bool dangerous = false);
     Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options);
+    Task<int> ChooseWithDetailsAsync(string title, string message, IReadOnlyList<UserDialogDetail> details,
+        IReadOnlyList<string> options, UserMessageKind kind = UserMessageKind.Information);
     Task<string?> PromptAsync(string title, string message, string? placeholder = null,
         bool password = false, string initialValue = "");
     Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,

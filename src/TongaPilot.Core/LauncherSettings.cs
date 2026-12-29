@@ -25,6 +25,7 @@ public sealed class LauncherSettings
     public string BotServerInstancePath { get; set; } = string.Empty;
     public string BotPluginRepositoryUrl { get; set; } = BotPluginRepository.DefaultUrl;
     public string BotPluginMirrorUrl { get; set; } = BotPluginRepository.DefaultCnbMirrorUrl;
+    public string BotPluginBranch { get; set; } = BotPluginBranchPolicy.DefaultBranch;
     /// <summary>
     /// Records that the 1.4.x default bot repository has been checked by this
     /// version. Kept in settings.json so a later explicit choice of the old
@@ -92,6 +93,9 @@ public sealed class LauncherSettings
             }
             settings.BotPluginRepositoryUrl = botPluginRepository.Url;
             settings.BotPluginRepositoryMigrated = true;
+            settings.BotPluginBranch = BotPluginBranchPolicy.TryParse(settings.BotPluginBranch, out var botBranch)
+                ? botBranch!
+                : BotPluginBranchPolicy.DefaultBranch;
             settings.BotPluginMirrorUrl = hasBotMirror
                 ? BotPluginRepository.ResolveMirror(settings.BotPluginMirrorUrl)?.Url ?? string.Empty
                 : botPluginRepository.IsOfficial

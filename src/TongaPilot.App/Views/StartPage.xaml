@@ -256,8 +256,23 @@
                                                        Visibility="{x:Bind ViewModel.Bot.ShowsLatestUpdateArrow, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                         </StackPanel>
                                     </Grid>
-                                    <TextBlock Text="{x:Bind ViewModel.Bot.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                               Foreground="{x:Bind ViewModel.Bot.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind ViewModel.Bot.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                   Foreground="{x:Bind ViewModel.Bot.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                                   VerticalAlignment="Center" />
+                                        <Border Grid.Column="1" BorderBrush="{StaticResource TongaAccentBorderBrush}"
+                                                BorderThickness="1" Background="{StaticResource TongaPanelSurfaceBrush}"
+                                                Padding="8,2" VerticalAlignment="Center"
+                                                Visibility="{x:Bind ViewModel.Bot.ShowBranch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="{x:Bind ViewModel.Bot.BranchBadgeText, Mode=OneWay}"
+                                                       Style="{StaticResource TongaCaption}"
+                                                       Foreground="{StaticResource TongaAccentBrush}" />
+                                        </Border>
+                                    </Grid>
                                     <TextBlock Text="{x:Bind ViewModel.Bot.DetailText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                Visibility="{x:Bind ViewModel.Bot.HasDetail, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                     <ProgressBar Maximum="100" Value="{x:Bind ViewModel.Bot.ProgressPercent, Mode=OneWay}"

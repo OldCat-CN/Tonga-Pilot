@@ -521,6 +521,22 @@ internal static partial class Program
         Check(service.InstallActionLabel == "Update bot plugin",
             "the installed bot action label must localize immediately");
         app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        app.Context.Settings.BotPluginBranch = "dev/bot-branch";
+        await service.RefreshLocalStateAsync();
+        if (BotPluginBranchPolicy.AllowSelection)
+        {
+            Check(service.ShowBranch && service.BranchBadgeText == "分支 dev/bot-branch",
+                "Debug bot service exposes the selected branch badge");
+            app.Context.SetLanguage(LauncherLocalization.English);
+            Check(service.BranchBadgeText == "Branch dev/bot-branch",
+                "the bot branch badge must localize immediately");
+            app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        }
+        else
+        {
+            Check(!service.ShowBranch && service.BranchBadgeText.Length == 0,
+                "Release bot service hides the branch badge");
+        }
     }
 
     private static async Task ApplicationUpdateNotesFollowLanguage()

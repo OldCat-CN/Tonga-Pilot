@@ -228,7 +228,7 @@ internal static partial class Program
             var installedCommit = new string('c', 40);
             var installedSnapshot = new string('d', 64);
             var identity = new BotPluginInstallIdentity(
-                installedCommit, installedSnapshot, "GitHub", "0.22.0", DateTimeOffset.UtcNow);
+                installedCommit, installedSnapshot, "GitHub", "0.22.0", DateTimeOffset.UtcNow, "dev/bot-branch");
             var freshResult = BotPluginInstaller.Install(source, freshInstance, identity);
             var freshInspection = BotPluginInstaller.InspectTarget(freshInstance);
             Check(freshResult.BackupDirectory is null && freshInspection.PluginsDirectoryExists &&
@@ -237,11 +237,16 @@ internal static partial class Program
                 Directory.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data")),
                 "first install creates and enables the plugin directory structure");
             Check(freshInspection.IsInstalled &&
-                  freshInspection.InstallIdentity is { UpstreamCommit: var commit, UpstreamSnapshotSha256: var snapshot } &&
-                  commit == installedCommit && snapshot == installedSnapshot &&
+                  freshInspection.InstallIdentity is
+                  {
+                      UpstreamCommit: var commit,
+                      UpstreamSnapshotSha256: var snapshot,
+                      UpstreamBranch: var branch
+                  } &&
+                  commit == installedCommit && snapshot == installedSnapshot && branch == "dev/bot-branch" &&
                   File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots",
                       BotPluginInstaller.InstallationMetadataFileName)),
-                "installation records the upstream commit with the plugin");
+                "installation records the upstream commit and branch with the plugin");
             File.Delete(Path.Combine(freshInstance, "plugins", "Tonga-Bots",
                 BotPluginInstaller.InstallationMetadataFileName));
             Check(BotPluginInstaller.InspectTarget(freshInstance).InstallIdentity is null &&

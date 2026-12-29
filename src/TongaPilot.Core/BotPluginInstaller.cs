@@ -16,7 +16,8 @@ public sealed record BotPluginInstallIdentity(
     string? UpstreamSnapshotSha256,
     string? Source,
     string? LauncherVersion,
-    DateTimeOffset? InstalledAtUtc);
+    DateTimeOffset? InstalledAtUtc,
+    string? UpstreamBranch = null);
 
 public sealed record BotPluginTargetInspection(
     string InstanceDirectory,
@@ -401,6 +402,12 @@ public static class BotPluginInstaller
                 identity.UpstreamSnapshotSha256.Any(c => !Uri.IsHexDigit(c)))
                 throw new InvalidDataException("The installed upstream snapshot hash is invalid.");
         }
+        string? upstreamBranch = null;
+        if (!string.IsNullOrWhiteSpace(identity.UpstreamBranch))
+        {
+            if (!BotPluginBranchPolicy.TryParse(identity.UpstreamBranch, out upstreamBranch))
+                throw new InvalidDataException("The installed upstream branch name is invalid.");
+        }
 
         var metadata = new Dictionary<string, object>
         {
@@ -413,6 +420,8 @@ public static class BotPluginInstaller
             metadata["upstreamSnapshotSha256"] = identity.UpstreamSnapshotSha256.ToLowerInvariant();
         if (!string.IsNullOrWhiteSpace(identity.Source))
             metadata["source"] = identity.Source;
+        if (upstreamBranch is not null)
+            metadata["upstreamBranch"] = upstreamBranch;
         if (!string.IsNullOrWhiteSpace(identity.LauncherVersion))
             metadata["launcherVersion"] = identity.LauncherVersion;
         File.WriteAllText(Path.Combine(pluginDirectory, InstallationMetadataFileName),
@@ -440,10 +449,15 @@ public static class BotPluginInstaller
             var snapshot = ReadString(root, "upstreamSnapshotSha256");
             if (snapshot is not null && (snapshot.Length != 64 || snapshot.Any(c => !Uri.IsHexDigit(c))))
                 snapshot = null;
+            var branch = ReadString(root, "upstreamBranch");
+            if (branch is not null && BotPluginBranchPolicy.TryParse(branch, out var parsedBranch))
+                branch = parsedBranch;
+            else
+                branch = null;
             DateTimeOffset.TryParse(ReadString(root, "installedAtUtc"), out var installedAt);
             return new(commit?.ToLowerInvariant(), snapshot?.ToLowerInvariant(),
                 ReadString(root, "source"), ReadString(root, "launcherVersion"),
-                installedAt == default ? null : installedAt);
+                installedAt == default ? null : installedAt, branch);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             DecoderFallbackException or JsonException or InvalidDataException)

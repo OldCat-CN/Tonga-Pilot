@@ -132,6 +132,35 @@ internal static partial class Program
               !BotPluginRepository.TryParse("https://user@github.com/TestFork/Tonga-Bots", out _) &&
               !BotPluginRepository.TryParse(" ", out _),
             "unsupported repository addresses are rejected");
+        Check(BotPluginBranchPolicy.TryParse("main", out var mainBranch) && mainBranch == "main" &&
+              BotPluginBranchPolicy.TryParse("refs/heads/dev/bot-branch", out var devBranch) &&
+              devBranch == "dev/bot-branch" &&
+              BotPluginBranchPolicy.TryParse("feature/foo", out var featureBranch) && featureBranch == "feature/foo",
+            "bot plugin branch names accept main and nested branch paths");
+        Check(!BotPluginBranchPolicy.TryParse("", out _) &&
+              !BotPluginBranchPolicy.TryParse(" ", out _) &&
+              !BotPluginBranchPolicy.TryParse("@", out _) &&
+              !BotPluginBranchPolicy.TryParse("main..x", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad~branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad^branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad:branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad?branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad*branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad[branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("bad\\branch", out _) &&
+              !BotPluginBranchPolicy.TryParse("/dev", out _) &&
+              !BotPluginBranchPolicy.TryParse("dev/", out _) &&
+              !BotPluginBranchPolicy.TryParse("dev//x", out _) &&
+              !BotPluginBranchPolicy.TryParse(".dev", out _) &&
+              !BotPluginBranchPolicy.TryParse("dev.lock", out _) &&
+              !BotPluginBranchPolicy.TryParse("dev@{1}", out _),
+            "invalid Git branch names are rejected");
+        Check(BotPluginBranchPolicy.Resolve("dev/bot-branch", allowSelection: false) == "main" &&
+              BotPluginBranchPolicy.Resolve("dev/bot-branch", allowSelection: true) == "dev/bot-branch" &&
+              BotPluginBranchPolicy.Resolve("bad branch", allowSelection: true) == "main" &&
+              BotPluginBranchPolicy.Resolve(null, allowSelection: true) == "main",
+            "Release forces main while Debug accepts a valid selected branch");
 
         const string commit = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
         var requests = new List<string>();
@@ -141,6 +170,59 @@ internal static partial class Program
         Check(check.Commit == commit && check.Source == "GitHub" && requests.Count == 1 &&
               requests[0] == "https://github.com/TestFork/Tonga-Bots.git/info/refs?service=git-upload-pack",
             "custom GitHub repository is the only update source");
+
+        const string mainCommit = "1111111111111111111111111111111111111111";
+        const string devCommit = "2222222222222222222222222222222222222222";
+        const string extraCommit = "3333333333333333333333333333333333333333";
+        var branchRepository = BotPluginRepository.Resolve("https://github.com/TestFork/Tonga-Bots");
+        var branchArchive = BuildBotPluginArchive();
+        var branchRequests = new List<string>();
+        using var branchClient = new HttpClient(new StubHandler(request =>
+        {
+            var uri = request.RequestUri!.AbsoluteUri;
+            branchRequests.Add(uri);
+            if (uri == branchRepository.RefsUrl)
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(BuildGitRefAdvertisement(
+                            (extraCommit, "refs/heads/dev/bot-branch-extra"),
+                            (mainCommit, "refs/heads/main"),
+                            (devCommit, "refs/heads/dev/bot-branch")),
+                        Encoding.ASCII, "application/x-git-upload-pack-advertisement")
+                };
+            if (uri == branchRepository.ArchiveUrl(devCommit) || uri == branchRepository.ArchiveUrl(mainCommit))
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(branchArchive) };
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }));
+        var devUpdater = new BotPluginUpdater(branchClient, repositoryUrl: branchRepository.Url,
+            branch: "dev/bot-branch", allowBranchSelection: true);
+        var devCheck = await devUpdater.CheckForUpdateAsync();
+        Check(devCheck.Commit == devCommit && devCheck.Branch == "dev/bot-branch" &&
+              devUpdater.Branch == "dev/bot-branch" &&
+              branchRequests.Count(url => url == branchRepository.RefsUrl) == 1,
+            "Debug bot updates resolve the selected branch commit exactly");
+        var releaseUpdater = new BotPluginUpdater(branchClient, repositoryUrl: branchRepository.Url,
+            branch: "dev/bot-branch", allowBranchSelection: false);
+        var releaseCheck = await releaseUpdater.CheckForUpdateAsync();
+        Check(releaseCheck.Commit == mainCommit && releaseCheck.Branch == "main",
+            "Release bot updates force the main branch even when a branch is supplied");
+        BotPluginUpdateResult? branchDownload = null;
+        try
+        {
+            branchRequests.Clear();
+            branchDownload = await devUpdater.DownloadLatestAsync(previousCheck: releaseCheck);
+            Check(branchDownload.Commit == devCommit && branchDownload.Branch == "dev/bot-branch" &&
+                  branchRequests.Count(url => url == branchRepository.RefsUrl) == 1 &&
+                  branchRequests.Contains(branchRepository.ArchiveUrl(devCommit)),
+                "a cached bot update check from another branch is not reused");
+        }
+        finally
+        {
+            if (branchDownload is not null)
+            {
+                try { Directory.Delete(branchDownload.WorkingDirectory, recursive: true); } catch { }
+            }
+        }
     }
 
     private static async Task BotPluginMirrorFallbackTests()
@@ -318,6 +400,18 @@ internal static partial class Program
                 "settings without the repository field must use the current official repository");
             Check(LauncherSettings.Load(path).BotPluginMirrorUrl == BotPluginRepository.DefaultCnbMirrorUrl,
                 "old official bot settings without a mirror field should use the default CNB mirror");
+            Check(LauncherSettings.Load(path).BotPluginBranch == BotPluginBranchPolicy.DefaultBranch,
+                "old settings without a bot branch field must use main");
+            File.WriteAllText(path, "{\"botPluginBranch\":\"dev/bot-branch\"}");
+            Check(LauncherSettings.Load(path).BotPluginBranch == "dev/bot-branch",
+                "a valid bot branch setting must persist");
+            File.WriteAllText(path, "{\"botPluginBranch\":\"bad branch\"}");
+            Check(LauncherSettings.Load(path).BotPluginBranch == BotPluginBranchPolicy.DefaultBranch,
+                "an invalid bot branch setting must normalize to main");
+            var branchSettings = new LauncherSettings { BotPluginBranch = "refs/heads/dev/bot-branch" };
+            branchSettings.Save(path);
+            Check(LauncherSettings.Load(path).BotPluginBranch == "dev/bot-branch",
+                "saved bot branch settings use the canonical branch name");
 
             File.WriteAllText(path,
                 "{\"botPluginRepositoryUrl\":\"https://github.com/TestFork/Tonga-Bots\"}");

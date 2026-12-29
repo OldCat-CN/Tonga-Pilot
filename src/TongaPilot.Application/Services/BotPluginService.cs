@@ -50,6 +50,10 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     public bool IsChecking => _checkState == BotPluginCheckState.Checking;
     public bool IsBusy => _operationRunning || IsChecking;
     public bool IsOperationRunning => _operationRunning;
+    public bool ShowBranch => BotPluginBranchPolicy.AllowSelection;
+    public string BranchBadgeText => BotPluginBranchPolicy.AllowSelection
+        ? F("分支 {0}", BotPluginBranchPolicy.Resolve(_context.Settings.BotPluginBranch))
+        : string.Empty;
     public bool IsProgressActive => _progressPercent is not null || _progressIndeterminate;
     public bool IsProgressIndeterminate => _progressIndeterminate;
     public double ProgressPercent => _progressPercent ?? 0;
@@ -190,7 +194,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
                 return;
             _latestCheck = check;
             _checkState = BotPluginCheckState.Succeeded;
-            _context.Log.Info($"Bot plugin update check: upstream {check.Commit} from {check.Source}" +
+            _context.Log.Info($"Bot plugin update check: upstream {check.Commit} on {check.Branch} from {check.Source}" +
                               $"{(check.UsedMirror ? " (configured CNB mirror)" : string.Empty)}.");
             SetOverride(null, null, RuntimeStatusSeverity.Neutral);
         }
@@ -295,7 +299,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             var updater = CreateUpdater(repository);
             downloaded = await updater.DownloadLatestAsync(progress, cancellation.Token, previousCheck).ConfigureAwait(true);
             _latestCheck = new BotPluginUpdateCheck(downloaded.Commit, downloaded.Source, repository.Url,
-                downloaded.UsedMirror);
+                downloaded.UsedMirror, downloaded.Branch);
             _checkState = BotPluginCheckState.Succeeded;
             _acceptProgress = false;
             if (BfvLocator.FindAllRunning().Count > 0)
@@ -306,13 +310,13 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             NotifyAll();
             installing = true;
             var identity = new BotPluginInstallIdentity(downloaded.Commit, downloaded.Snapshot,
-                downloaded.Source, _context.Version.Number, DateTimeOffset.UtcNow);
+                downloaded.Source, _context.Version.Number, DateTimeOffset.UtcNow, downloaded.Branch);
             var installed = await Task.Run(() => BotPluginInstaller.Install(downloaded.PluginDirectory, instance, identity), cancellation.Token)
                 .ConfigureAwait(true);
             _context.BotLaunchSession.Prepare(instance);
             _context.Settings.BotServerInstancePath = instance;
             _context.SaveSettings();
-            _context.Log.Info($"Tonga-Bots installed to {installed.PluginDirectory}. Identity: {identity.UpstreamCommit ?? "unknown"} from {identity.Source ?? "unknown"}. Backup created: {installed.BackupDirectory ?? "none"}.");
+            _context.Log.Info($"Tonga-Bots installed to {installed.PluginDirectory}. Identity: {identity.UpstreamCommit ?? "unknown"} on {identity.UpstreamBranch ?? "unknown"} from {identity.Source ?? "unknown"}. Backup created: {installed.BackupDirectory ?? "none"}.");
 
             try
             {
@@ -540,7 +544,9 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         return new BotPluginUpdater(
             productVersion: _context.Version.Number,
             repositoryUrl: repository.Url,
-            mirrorUrl: mirror?.Url);
+            mirrorUrl: mirror?.Url,
+            branch: BotPluginBranchPolicy.Resolve(_context.Settings.BotPluginBranch),
+            allowBranchSelection: BotPluginBranchPolicy.AllowSelection);
     }
 
     private void SetOverride(string? source, object?[]? args, RuntimeStatusSeverity severity)

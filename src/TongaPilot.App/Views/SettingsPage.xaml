@@ -110,6 +110,22 @@
                         </Grid>
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
                                    TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <StackPanel Spacing="8"
+                                    Visibility="{x:Bind ViewModel.ShowBotBranch, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                            <Grid ColumnSpacing="8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{x:Bind ViewModel.BotPluginBranch, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="1" Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                        Command="{x:Bind ViewModel.ResetBotBranchCommand}" />
+                            </Grid>
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                       TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasBotBranchError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock Text="{x:Bind ViewModel.BotBranchHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        </StackPanel>
                         <TextBlock Text="{x:Bind ViewModel.CnbMirrorLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
                         <Grid ColumnSpacing="8">
                             <Grid.ColumnDefinitions>

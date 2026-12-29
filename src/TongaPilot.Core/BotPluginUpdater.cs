@@ -11,10 +11,12 @@ public sealed record BotPluginUpdateResult(
     string Source,
     string PluginDirectory,
     string WorkingDirectory,
-    bool UsedMirror = false);
+    bool UsedMirror = false,
+    string Branch = BotPluginBranchPolicy.DefaultBranch);
 
 public sealed record BotPluginUpdateCheck(string Commit, string Source,
-    string? Repository = null, bool UsedMirror = false)
+    string? Repository = null, bool UsedMirror = false,
+    string Branch = BotPluginBranchPolicy.DefaultBranch)
 {
     public bool HasUpdateFor(string? installedCommit) =>
         !string.IsNullOrWhiteSpace(installedCommit) &&
@@ -39,26 +41,32 @@ public sealed record BotPluginUpdateProgress(
 /// </summary>
 public sealed class BotPluginUpdater
 {
-    private const string Branch = BotPluginRepository.Branch;
     private static readonly TimeSpan CheckTimeout = TimeSpan.FromSeconds(7);
     private static readonly TimeSpan DownloadTimeout = TimeSpan.FromSeconds(15);
     private static readonly HttpClient SharedClient = CreateClient();
     private readonly HttpClient _client;
     private readonly string? _productVersion;
     private readonly BotPluginRepository _repository;
+    private readonly string _branch;
     private readonly Source[] _downloadSources;
 
     public BotPluginUpdater(
         HttpClient? client = null,
         string? productVersion = null,
         string? repositoryUrl = null,
-        string? mirrorUrl = null)
+        string? mirrorUrl = null,
+        string? branch = null,
+        bool? allowBranchSelection = null)
     {
         _client = client ?? SharedClient;
         _productVersion = productVersion;
         _repository = BotPluginRepository.Resolve(repositoryUrl);
+        _branch = BotPluginBranchPolicy.Resolve(branch,
+            allowBranchSelection ?? BotPluginBranchPolicy.AllowSelection);
         _downloadSources = BuildSources(_repository, BotPluginRepository.ResolveMirror(mirrorUrl));
     }
+
+    public string Branch => _branch;
 
     private sealed record Source(string Name, BotPluginRepository Repository, bool IsMirror)
     {
@@ -76,7 +84,7 @@ public sealed class BotPluginUpdater
     }
 
     /// <summary>
-    /// Reads the configured repository's main ref without downloading its source.
+    /// Reads the configured repository's branch ref without downloading its source.
     /// </summary>
     public async Task<BotPluginUpdateCheck> CheckForUpdateAsync(CancellationToken cancellationToken = default)
     {
@@ -88,8 +96,8 @@ public sealed class BotPluginUpdater
             attempt.CancelAfter(CheckTimeout);
             try
             {
-                var commit = await ReadMainCommitAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                return new(commit, source.Name, _repository.Url, source.IsMirror);
+                var commit = await ReadBranchCommitAsync(source.RefsUrl, _branch, attempt.Token).ConfigureAwait(false);
+                return new(commit, source.Name, _repository.Url, source.IsMirror, _branch);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -105,7 +113,7 @@ public sealed class BotPluginUpdater
             }
         }
 
-        throw new IOException("Could not read the Tonga-Bots main commit from the configured repository. " +
+        throw new IOException($"Could not read the Tonga-Bots {_branch} branch commit from the configured repository. " +
             string.Join(" | ", errors));
     }
 
@@ -130,7 +138,7 @@ public sealed class BotPluginUpdater
             var files = ReadPluginFiles(incoming);
             var snapshot = ComputeSnapshot(files);
             cancellationToken.ThrowIfCancellationRequested();
-            return new(latest.Commit, snapshot, downloaded.Source, incoming, working, downloaded.IsMirror);
+            return new(latest.Commit, snapshot, downloaded.Source, incoming, working, downloaded.IsMirror, _branch);
         }
         catch
         {
@@ -143,6 +151,8 @@ public sealed class BotPluginUpdater
     {
         if (check is null ||
             !string.Equals(check.Repository, _repository.Url, StringComparison.OrdinalIgnoreCase))
+            return false;
+        if (!string.Equals(check.Branch, _branch, StringComparison.Ordinal))
             return false;
         if (check.Commit.Length != 40 || check.Commit.Any(c => !Uri.IsHexDigit(c)))
             return false;
@@ -194,7 +204,7 @@ public sealed class BotPluginUpdater
             }
         }
 
-        throw new IOException($"Could not fetch a valid Tonga-Bots commit {commit} archive from the configured repository. " +
+        throw new IOException($"Could not fetch a valid Tonga-Bots commit {commit} ({_branch}) archive from the configured repository. " +
             string.Join(" | ", errors));
     }
 
@@ -230,7 +240,7 @@ public sealed class BotPluginUpdater
         return memory.ToArray();
     }
 
-    private async Task<string> ReadMainCommitAsync(string url, CancellationToken token)
+    private async Task<string> ReadBranchCommitAsync(string url, string branch, CancellationToken token)
     {
         using var request = CreateRequest(url);
         using var response = await _client.SendAsync(request,
@@ -254,10 +264,11 @@ public sealed class BotPluginUpdater
         var text = Encoding.UTF8.GetString(memory.ToArray());
         var match = System.Text.RegularExpressions.Regex.Match(
             text,
-            @"([0-9a-fA-F]{40}) refs/heads/" + Branch + @"(?:\x00|\r?\n)",
+            @"([0-9a-fA-F]{40}) refs/heads/" +
+            System.Text.RegularExpressions.Regex.Escape(branch) + @"(?:\x00|\r?\n)",
             System.Text.RegularExpressions.RegexOptions.CultureInvariant);
         if (!match.Success)
-            throw new InvalidDataException("The upstream Git ref response did not contain the main branch commit.");
+            throw new InvalidDataException($"The upstream Git ref response did not contain the {branch} branch commit.");
         return match.Groups[1].Value.ToLowerInvariant();
     }
 

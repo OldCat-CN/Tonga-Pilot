@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.0-blue?style=flat" alt="version 1.5.0"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.1-blue?style=flat" alt="version 1.5.1"></a>
   <a href="https://dotnet.microsoft.com/en-us/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
@@ -21,11 +21,10 @@
 Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory. The frontend has been rewritten in WinUI 3 and supports Simplified Chinese and English.
 
 > [!NOTE]
-> **Version status**: latest release version [`1.5.0`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.0) (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
+> **Version status**: latest release version [`1.5.1`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.1) (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 
----
 
 ## Usage Restrictions and Prohibitions
 
@@ -37,22 +36,71 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Prohibited use**: Do not use this launcher or any of its features on official Battlefield V servers, official community servers, or any other server outside the permitted scope above without the server owner's explicit authorization. Do not use this launcher to circumvent the terms of service, anti-cheat rules, or community guidelines of EA, Steam, any server, or TONGA.
 - These restrictions do not change the original licenses and terms of *Battlefield V*, `Tonga.dll`, TONGA, or their services; this project's license or distribution does not grant permission to use any official server, official community server, or third-party server.
 
----
+
+## Introduction Video
+
+- [Watch the Tonga-Pilot introduction video on Bilibili](https://www.bilibili.com/video/BV1jV2wzNEUq/) (Simplified Chinese)
+
 
 ## Key Features
 
 - **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
-  - After saving server rules, use **Start next round** in room controls to apply them. With a bot plugin that supports server equipment rules, bots follow the applied class, weapon and gadget restrictions when deploying. Plugins that support restoring individual primary categories let you re-enable selected primaries after a melee-only round while keeping sidearms disabled. Bots whose class can use those guns equip one when they deploy. With melee-only support, bots carrying a melee weapon but no primary or sidearm close in on nearby enemy infantry and resume their orders when they lose sight of the target.
-  - When recreating a room after leaving, the pre-round switch is synchronized with the current selection, including repeated changes in either direction.
-- **LAN play**: Supports automatic discovery within the same private IPv4 or recognized virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; small local subnets and virtual adapters default to automatic discovery, while larger physical subnets default to Manual Lookup Only and can be switched. Cross-subnet lookups require the host to enable “Allow Cross-Subnet Play”. Before a LAN room starts, the launcher checks whether `bfv.exe` may receive inbound UDP 25200 on the selected network; if it may be blocked, you can allow access (with an administrator confirmation) or open Windows Firewall settings. See the LAN mode tip below for supported virtual adapters.
-- **Bot behavior controls**: Supports 20 in-match bot behavior controls. See [Bot Behavior](docs/Bot行为控制.md).
-- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror; when the primary repository is on GitHub, the CNB mirror is tried only if GitHub is unreachable, and the source actually used is shown; when upgrading from an older version, the old default repository is automatically switched to the current official repository (custom repositories are kept); the Start page action reads “Install bot plugin” or “Update bot plugin” according to the current installation state.
+- **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code.
+- **Bot plugin adaptation**: Adapted from [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), supporting 20 in-match bot behavior controls, server equipment rule compliance, and staged Firestorm adaptation. See [Bot Plugin Adaptation](docs/人机插件适配.md).
+- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.
 
----
+
+## Screenshots
+
+The screenshots below show the English interface; click an image to view it at full size.
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/start-page.png"><img src="docs/assets/screenshots/en/start-page.png" alt="Start Page" width="100%"></a><br>
+      <sub>Start Page</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/main-menu.png"><img src="docs/assets/screenshots/en/main-menu.png" alt="Main Menu" width="100%"></a><br>
+      <sub>Main Menu</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/online-room-list.png"><img src="docs/assets/screenshots/en/online-room-list.png" alt="Online Room List" width="100%"></a><br>
+      <sub>Online Room List</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/lan-room-setup.png"><img src="docs/assets/screenshots/en/lan-room-setup.png" alt="LAN Room Setup" width="100%"></a><br>
+      <sub>LAN Room Setup</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/room-control.png"><img src="docs/assets/screenshots/en/room-control.png" alt="Room Control" width="100%"></a><br>
+      <sub>Room Control</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/game-mode-and-maps.png"><img src="docs/assets/screenshots/en/game-mode-and-maps.png" alt="Game Mode and Maps" width="100%"></a><br>
+      <sub>Game Mode and Maps</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/server-settings.png"><img src="docs/assets/screenshots/en/server-settings.png" alt="Server Settings" width="100%"></a><br>
+      <sub>Server Settings</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/bot-behavior.png"><img src="docs/assets/screenshots/en/bot-behavior.png" alt="Bot Behavior" width="100%"></a><br>
+      <sub>Bot Behavior</sub>
+    </td>
+  </tr>
+</table>
+
 
 ## Quick Start
 
@@ -75,16 +123,13 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. The map queue can be edited on the “Game Mode and Maps” page.
    - In the online room list, click a room to view its details and join or spectate.
    - In the LAN room list, select a room to open its details and confirm joining.
-   - When using a virtual LAN such as Radmin VPN, finish joining that network and select its adapter under “LAN Adapter”. Small local subnets and virtual adapters default to automatic discovery; larger physical subnets default to Manual Lookup Only, switchable under “Discovery Mode”. Under “Manual Lookup”, enter a single host IP (which may be on another subnet) or a full Share Code for a targeted lookup; opening the room details loads and periodically refreshes the room information.
-   - After hosting a server, you can open the “Room Console”; creating a LAN match successfully opens the “LAN Room Control” page.
+   - When using a virtual LAN such as Radmin VPN, finish joining that network first and select the matching adapter under “LAN Adapter”; automatic discovery is supported. On larger physical subnets (such as campus networks), enter the host IP or a full Share Code for a targeted lookup, and the full Share Code is recommended first.
    - To adjust bots, open the shared “Bot behavior” page from the Main Menu or the online or LAN room control page.
 5. **Update the launcher**: By default, the launcher automatically checks for the latest Release on startup; when a new version is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and the CNB mirror repository; the mirror is tried only when GitHub is unreachable.
 6. **Finishing and exiting**: Click “Return to Launch Page” at the top of the Main Menu to open a confirmation. After you choose “Close Game and Return”, the launcher closes the Battlefield V instance launched by this launcher and returns to the launch page once it exits, without ending Steam or EAAC services. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
 
 > [!TIP]
-> **LAN mode tip**: Tonga-Pilot 1.5.0 upgrades LAN LL1 to v3, which is incompatible with the old v2 used by 1.4.0. Hosts using 1.5.0 cannot discover or join older hosts, and older hosts or players cannot discover or join a 1.5.0 room. The host and all players need to use the same version of Tonga-Pilot and the bundled `Tonga.dll` that supports LAN mode. Physical adapters require an RFC1918 private address; recognized virtual LAN adapters may use their own address range. An IPv4 subnet mask length of 1–30 is required (`/31` and `/32` are not supported). The following adapter name or description keywords are recognized: `Radmin`, `Hamachi`, `ZeroTier`, `Tailscale`, `Wintun`, `WireGuard`, `EasyTier`, `NetBird`, `OpenVPN`, `TAP-Windows`, `Virtual`, `VPN`, `VMware`, `vEthernet`, and `Hyper-V`. Physical adapters with a prefix length of `/24` or longer and recognized virtual/overlay adapters default to automatic discovery; larger physical subnets default to Manual Lookup Only, and a user’s choice is remembered per adapter. Automatic discovery depends on the virtual LAN forwarding subnet broadcasts. Manual Lookup sends targeted unicast queries only to a single host IP or full Share Code, can cross subnets, and never scans address ranges. Cross-subnet lookups require the host to enable “Allow Cross-Subnet Play” in LAN setup (off by default); this setting only permits targeted LL1 queries and does not provide networking or relaying. Both sides need a routable private path and UDP 42618 (lookup) and UDP 25200 (game) allowed. The host sees the member-side router’s WAN address and does not need to reach the member’s private address. Allow Windows Firewall access on the selected adapter network when it first prompts. Before a LAN room starts, the launcher also checks the inbound UDP 25200 rule for `bfv.exe` and offers “Allow access”, “Open firewall settings” and “Not now”; “Allow access” requires administrator confirmation. The game still requires EA/Steam sign-in.
-
----
+> **LAN mode tip**: Tonga-Pilot 1.5.0 upgrades LAN LL1 to v3, which is incompatible with the old v2 used by 1.4.0. Hosts and players using the new version cannot discover or join older hosts or players, and older hosts or players cannot discover or join a room hosted by the new version. The host and all players need to use the same version of Tonga-Pilot. Physical adapters require an RFC1918 private address; recognized virtual LAN adapters may use their own address range. The following virtual LAN solutions are supported for networking: `Radmin`, `Hamachi`, `ZeroTier`, `Tailscale`, `Wintun`, `WireGuard`, `EasyTier`, `NetBird`, `OpenVPN`, `TAP-Windows`, `Virtual`, `VPN`, `VMware`, `vEthernet`, and `Hyper-V`. Before hosting a LAN room, ensure that the inbound UDP 25200 rule for `bfv.exe` is not blocked by the firewall. The game still requires EA/Steam sign-in.
 
 ## Feature Support and Roadmap
 
@@ -98,6 +143,10 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [x] Room settings synced with the official Battlefield V configuration; removed leftover Battlefield 1 settings
 - [x] 20 bot behavior controls and per-team application
 - [x] Launcher automatic updates
+- [x] Virtual LAN play
+- [x] Campus network LAN play
+- [x] Bots obey weapon restrictions
+- [x] Fixed disable-pre-round state synchronization
 - [ ] Fixed vehicle list loading
 - [ ] Close room feature integration
 - [ ] Map rotation integration with in-game rotation
@@ -108,8 +157,6 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - [ ] Weather control
 - [ ] Bot vehicle yielding
 - [ ] Mod support
-
----
 
 ## File Layout and Data Locations
 
@@ -131,8 +178,6 @@ full (self-contained)/
 - **Data locations and migration**: The launcher uses `%LOCALAPPDATA%\TongaPilot` by default. On first launch, it imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`; the old files are kept. Map/mode/proxy options in old settings are migrated to room defaults. TONGA runtime data is not copied to the launcher directory; `Tonga.cfg` host defaults and `ServerSettings.txt` must be imported explicitly in the UI, and join passwords or RCON passwords are not imported.
 - **`Tonga.dll` load priority**: `user-selected path` > the bundled `Tonga.dll` shipped with the launcher > `%APPDATA%\TONGA\Tonga.dll`. The lite copy lives at `runtime\Tonga.dll`; the full copy sits beside the main executable. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the release payload in the installation directory after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
 - **Automatic updates and file cleanup**: After fully verifying a new lite package, the updater prepares a candidate installation directory and switches the bootstrap and `runtime\` trees as a unit. Bot plugin sources are downloaded by the user into `%LOCALAPPDATA%\TongaPilot\bot-plugin` and are never included in launcher releases or overwritten by launcher updates. User settings, logs, update caches and Bot data remain outside the installation directory.
-
----
 
 ## Build and Test
 
@@ -183,8 +228,6 @@ The scripts build as needed and echo the full `dotnet` arguments; any failing co
 
 Both publish directories contain `TongaPilotLauncher.exe` (`dist\` is not tracked). The Release ZIP assets are named `Tonga-Pilot-x.y.z-win-x64-lite.zip` and `Tonga-Pilot-x.y.z-win-x64-full.zip`. The lite edition requires the .NET Runtime 8 or later installed on the PC. The full edition runs directly. See [CI and Merge Verification](docs/CI与合并验证.md) and [Build and Compilation](docs/编译与构建.md) for the complete verification scope.
 
----
-
 ## Documentation Index and References
 
 The design and development documents below are written in Simplified Chinese.
@@ -196,11 +239,10 @@ The design and development documents below are written in Simplified Chinese.
   - [CI and Merge Verification](docs/CI与合并验证.md) — automated checks, branch protection, and release builds
   - [TONGA Runtime Interface and Behavior Constraints](docs/TONGA运行时接口与行为约束.md) — injection timing, control protocol, and directory API
   - [LAN Runtime Mode](docs/局域网运行时模式.md) — LAN patch, session file, and verification scope
+  - [Bot Plugin Adaptation](docs/人机插件适配.md) — bot plugin management, behavior controls, server equipment rules, and staged Firestorm adaptation
   - [TongaLanPatch Build Notes](tools/TongaLanPatch/README.md) — V9 baseline, patch build, and hashes
   - [Release Notes](docs/releases/版本更新说明.md) — summary of released versions
   - [Documentation Overview](docs/README.md) · [Historical Development and Verification Records](docs/development/README.md) · [Contributor Guidelines (AGENTS.md)](AGENTS.md)
-
----
 
 ## Acknowledgements
 
@@ -208,8 +250,7 @@ The design and development documents below are written in Simplified Chinese.
 - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — a version adapted for this launcher based on the original repository
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
-
----
+- [丶Open丶](https://space.bilibili.com/415556963) — Battlefield V multiplayer integration pack V4, virtual LAN play reference
 
 ## License
 
@@ -217,8 +258,6 @@ The launcher source in this repository is licensed under the **[GNU GPL v3.0](LI
 *Battlefield V*, `Tonga.dll`, the official TONGA service, and related third-party components remain the property of their respective owners and are subject to their own licenses; this project's source license does not automatically cover those third-party components.
 
 The launcher is intended for non-commercial community use. *Battlefield V* and related rights belong to Electronic Arts Inc. / DICE.
-
----
 
 ## Star History
 

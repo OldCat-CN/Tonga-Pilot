@@ -88,6 +88,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - [x] TONGA public server directory loading, search, and joining
 - [x] LAN room creation and direct LAN play
+- [x] Virtual LAN play support
 - [x] Fixed room-setting changes not taking effect
 - [x] Fixed weapon list loading
 - [x] Fixed in-match team switching

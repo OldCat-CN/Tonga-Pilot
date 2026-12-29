@@ -51,9 +51,9 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
     public string JoinOnlineTitle => T("加入在线对战");
     public string JoinOnlineDescription => T("从 TONGA 公共目录选择并加入在线房间。");
     public string CreateLanTitle => T("创建局域网对战");
-    public string CreateLanDescription => T("通过局域网广播发布可发现的房间。");
+    public string CreateLanDescription => T("创建并主持局域网房间。");
     public string BrowseLanTitle => T("浏览局域网对战");
-    public string BrowseLanDescription => T("发现并加入同一局域网中的房间。");
+    public string BrowseLanDescription => T("通过自动发现或手动查询加入局域网房间。");
     public string ToolsTitle => T("更多工具");
     public string BotBehaviorTitle => T("Bot 行为");
     public string ConsoleTitle => T("控制台");

@@ -49,6 +49,13 @@
                                             Command="{x:Bind ViewModel.RefreshAdaptersCommand}" />
                                 </Grid>
                             </Grid>
+                            <StackPanel Spacing="4">
+                                <CheckBox Content="{x:Bind ViewModel.AllowCrossSubnetQueriesLabel, Mode=OneWay}"
+                                          IsChecked="{x:Bind ViewModel.AllowCrossSubnetQueries, Mode=TwoWay}" />
+                                <TextBlock Text="{x:Bind ViewModel.AllowCrossSubnetQueriesHint, Mode=OneWay}"
+                                           Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
+                                           Margin="28,0,0,0" />
+                            </StackPanel>
                             <TextBlock Text="{x:Bind ViewModel.Hint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                             <Border x:Name="ActionFooter" Margin="0,2,0,0" Padding="0,12,0,0"
                                     BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">

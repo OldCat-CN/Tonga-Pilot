@@ -1,3 +1,4 @@
+using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TongaPilot.ViewModels;
@@ -39,6 +40,12 @@ public sealed partial class LanBrowsePage : UserControl
         Execute(ViewModel.ManualQueryCommand);
         e.Handled = true;
     }
+
+    private void OnManualDiscoveryClick(object sender, RoutedEventArgs e) =>
+        ViewModel.SelectManualDiscovery();
+
+    private void OnAutomaticDiscoveryClick(object sender, RoutedEventArgs e) =>
+        ViewModel.SelectAutomaticDiscovery();
 
     private static void Execute(System.Windows.Input.ICommand command)
     {

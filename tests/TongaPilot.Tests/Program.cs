@@ -532,6 +532,12 @@ internal static partial class Program
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
                 RoomListPageSize = 50,
+                AllowCrossSubnetLanQueries = true,
+                LanDiscoveryModes = new Dictionary<string, string>
+                {
+                    ["adapter-guid"] = LauncherSettings.LanDiscoveryAutomatic,
+                    ["other-adapter"] = LauncherSettings.LanDiscoveryManual
+                },
                 LaunchMethod = "ea",
                 CustomLaunchUri = "steam://run/1238810",
                 Language = LauncherLocalization.English
@@ -544,6 +550,11 @@ internal static partial class Program
                   loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh &&
                   loaded.RoomListPageSize == 50 &&
+                  loaded.AllowCrossSubnetLanQueries &&
+                  loaded.LanDiscoveryModes.TryGetValue("adapter-guid", out var adapterMode) &&
+                  adapterMode == LauncherSettings.LanDiscoveryAutomatic &&
+                  loaded.LanDiscoveryModes.TryGetValue("other-adapter", out var otherMode) &&
+                  otherMode == LauncherSettings.LanDiscoveryManual &&
                   loaded.LaunchMethod == "ea" &&
                   loaded.CustomLaunchUri == "steam://run/1238810" &&
                   loaded.Language == LauncherLocalization.English &&
@@ -561,6 +572,14 @@ internal static partial class Program
             File.WriteAllText(path, "{\"roomListPageSize\":10}");
             Check(LauncherSettings.Load(path).RoomListPageSize == 10,
                 "a supported room-list page size must be preserved");
+            File.WriteAllText(path,
+                "{\"lanDiscoveryModes\":{\"adapter-a\":\"AUTO\",\"adapter-b\":\"invalid\",\"\":\"manual\"},\"allowCrossSubnetLanQueries\":true}");
+            var lanModes = LauncherSettings.Load(path);
+            Check(lanModes.AllowCrossSubnetLanQueries &&
+                  lanModes.LanDiscoveryModes.Count == 1 &&
+                  lanModes.LanDiscoveryModes.TryGetValue("adapter-a", out var normalizedMode) &&
+                  normalizedMode == LauncherSettings.LanDiscoveryAutomatic,
+                "LAN discovery preferences did not normalize or round-trip");
             File.WriteAllText(path, "{\"maxPages\":1,\"roomListPageSize\":50}");
             Check(LauncherSettings.Load(path).RoomListPageSize == 50,
                 "an obsolete maxPages value in an existing settings file must be ignored");
@@ -956,12 +975,16 @@ internal static partial class Program
                 "LAN detail English text was not loaded");
             Check(LauncherLocalization.T("未找到可用的局域网或虚拟局域网网卡。") ==
                   "No usable LAN or virtual LAN adapter was found." &&
-                  LauncherLocalization.T("请输入所选网卡同一子网内的主机 IP，或完整的查房码。") ==
-                  "Enter a host IP on the same subnet as the selected adapter or a full share code.",
+                  LauncherLocalization.T("请输入有效的房主 IP（可跨子网）或完整查房码。") ==
+                  "Enter a valid host IP (it may be on another subnet) or a full share code." &&
+                  LauncherLocalization.T("仅手动查询") == "Manual Lookup Only" &&
+                  LauncherLocalization.T("自动发现") == "Auto Discovery" &&
+                  LauncherLocalization.T("允许跨子网手动查询") == "Allow Manual Cross-Subnet Queries" &&
+                  LauncherLocalization.T("跨子网手动查询：允许") == "Cross-subnet manual lookup: Allowed",
                 "virtual LAN adapter text was not translated");
             Check(LauncherLocalization.T(
-                      "房主和加入者必须在同一局域网或虚拟局域网子网内（如 Radmin VPN），使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
-                  "The host and joining players must be on the same LAN or virtual LAN subnet (for example, Radmin VPN), use the same version of Tonga-Pilot and Tonga.dll, and keep EA/Steam signed in. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
+                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中允许跨子网手动查询；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
+                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable manual cross-subnet queries in LAN setup. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
                 "virtual LAN help text was not translated");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
@@ -1133,11 +1156,41 @@ internal static partial class Program
         Check(LanWire.TryParseLookup(adapter, host.ToString(), out var plain) && plain is not null &&
               plain.Host.Equals(host) && !plain.Pinned,
             "a plain host IPv4 lookup was not parsed");
-        Check(!LanWire.TryParseLookup(adapter, "192.168.11.20", out _), "an off-subnet lookup was accepted");
+        Check(LanWire.TryParseLookup(adapter, "192.168.11.20", out var crossSubnet) && crossSubnet is not null &&
+              crossSubnet.Host.Equals(IPAddress.Parse("192.168.11.20")) && !crossSubnet.Pinned,
+            "a cross-subnet private host lookup was not parsed");
+        Check(LanWire.TryParseLookup(adapter, "100.64.10.20", out var overlayTarget) && overlayTarget is not null &&
+              overlayTarget.Host.Equals(IPAddress.Parse("100.64.10.20")),
+            "a CGNAT/overlay host lookup was not parsed");
+        Check(!LanWire.TryParseLookup(adapter, "203.0.113.20", out _),
+            "a public host lookup was accepted from a private adapter");
+        Check(!LanWire.TryParseLookup(adapter, "127.0.0.1", out _),
+            "a loopback host lookup was accepted from a private adapter");
         Check(!LanWire.TryParseLookup(adapter, "LL1/192.168.10.20/not-an-id", out _),
             "a malformed share code was accepted");
         Check(!LanWire.TryParseLookup(adapter, "192.168.10.20:25200", out _),
             "an endpoint with a port was accepted as a lookup");
+        Check(adapter.PrefersAutomaticDiscovery,
+            "a small physical private subnet must prefer automatic discovery");
+        Check(LanNetworkAdapter.TryCreate("test", "test adapter", IPAddress.Parse("192.168.10.10"),
+                  IPAddress.Parse("255.255.0.0"), 5, "adapter-guid", out var largeAdapter) &&
+              largeAdapter is not null && !largeAdapter.PrefersAutomaticDiscovery &&
+              largeAdapter.DiscoveryPreferenceKey == "adapter-guid",
+            "a large private subnet must prefer manual lookup and keep its interface key");
+        Check(LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("10.0.0.1")) &&
+              LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("172.16.0.1")) &&
+              LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("192.168.1.1")) &&
+              LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("100.64.1.1")) &&
+              LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("25.1.2.3")) &&
+              LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("26.1.2.3")),
+            "private or recognized overlay host addresses were rejected");
+        Check(!LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("203.0.113.10")) &&
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("127.0.0.1")) &&
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("169.254.1.2")) &&
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("224.0.0.1")) &&
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("0.0.0.0")) &&
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(IPAddress.Parse("255.255.255.255")),
+            "a non-private or non-unicast host address was accepted");
 
         Check(LanNetworkAdapter.TryCreate("Radmin VPN", "Famatech Radmin VPN Ethernet Adapter",
             IPAddress.Parse("26.10.20.30"), IPAddress.Parse("255.0.0.0"), 2, out var radmin) && radmin is not null,
@@ -1145,6 +1198,8 @@ internal static partial class Program
         Check(radmin!.IsVirtual && radmin.IsOverlay && !radmin.IsPrivate &&
               radmin.IsLanEligible && radmin.PrefixLength == 8,
             "a Radmin virtual LAN adapter was not recognized as an eligible overlay");
+        Check(!radmin.PrefersAutomaticDiscovery,
+            "a virtual/overlay adapter must prefer manual lookup");
         Check(radmin.Contains(IPAddress.Parse("26.10.20.31")),
             "a same-subnet virtual LAN host was not accepted");
         Check(!radmin.Contains(IPAddress.Parse("27.10.20.31")),
@@ -1159,9 +1214,9 @@ internal static partial class Program
               radminPinned is not null && radminPinned.Pinned && radminPinned.RoomId == room.Id,
             "a share code on a Radmin subnet was not parsed");
         Check(LanNetworkAdapter.TryCreate("Tailscale", "Tailscale Tunnel",
-            IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.192.0.0"), 3, out var tailscale) &&
-            tailscale is not null && tailscale.IsOverlay && tailscale.IsLanEligible &&
-            tailscale.Contains(IPAddress.Parse("100.64.0.11")),
+                  IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.192.0.0"), 3, out var tailscale) &&
+              tailscale is not null && tailscale.IsOverlay && tailscale.IsLanEligible &&
+              tailscale.Contains(IPAddress.Parse("100.64.0.11")) && !tailscale.PrefersAutomaticDiscovery,
             "a recognized non-RFC1918 virtual LAN adapter was not supported");
         Check(LanNetworkAdapter.TryCreate("Ethernet", "Intel(R) Ethernet Connection",
             IPAddress.Parse("203.0.113.10"), IPAddress.Parse("255.255.255.0"), 4, out var publicAdapter) &&
@@ -1194,6 +1249,22 @@ internal static partial class Program
         if (hostAdapter is null || guestAdapter is null)
             return;
 
+        using (var crossSubnetBrowser = new LanDirectoryBrowser(guestAdapter, IPAddress.Parse("10.0.0.1"), null, 42618))
+        {
+            Check(crossSubnetBrowser.ManualTarget?.Equals(IPAddress.Parse("10.0.0.1")) == true,
+                "a private cross-subnet manual lookup target was rejected");
+        }
+        var publicTargetRejected = false;
+        try
+        {
+            using var _ = new LanDirectoryBrowser(guestAdapter, IPAddress.Parse("203.0.113.1"), null, 42618);
+        }
+        catch (ArgumentException)
+        {
+            publicTargetRejected = true;
+        }
+        Check(publicTargetRejected, "a public manual lookup target was accepted");
+
         int port;
         using (var probe = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
         {
@@ -1219,7 +1290,8 @@ internal static partial class Program
             PlayersKnown: true,
             SpectatorAllowed: true);
         using var host = LanHostFlow.CreateDirectoryHost(
-            paths, hostAdapter, "Tonga-Pilot loopback room", () => presence, port);
+            paths, hostAdapter, "Tonga-Pilot loopback room", () => presence, port,
+            allowCrossSubnetQueries: true);
         using var browser = new LanDirectoryBrowser(guestAdapter, IPAddress.Loopback, null, port);
         try
         {

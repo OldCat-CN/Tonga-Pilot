@@ -28,6 +28,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         OpenServerSettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.ServerSettings));
         OpenConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
         OpenBotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior));
+        CopyShareCodeCommand = new AsyncRelayCommand(CopyShareCodeAsync, () => HasSession, HandleError);
     }
 
     public HostSettingsViewModel Host { get; }
@@ -40,6 +41,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public AsyncRelayCommand OpenServerSettingsCommand { get; }
     public AsyncRelayCommand OpenConsoleCommand { get; }
     public AsyncRelayCommand OpenBotBehaviorCommand { get; }
+    public AsyncRelayCommand CopyShareCodeCommand { get; }
     public Func<string, Task>? NavigateRequested { get; set; }
     public bool HasSession => Context.LanSession.Current is not null;
     public bool ShowEmptyState => !HasSession;
@@ -61,6 +63,12 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             return snapshot is null ? "—" : $"{snapshot.AdapterName}  ({snapshot.HostAddress}:{snapshot.GamePort})";
         }
     }
+    public string ShareCodeCaption => T("查房码");
+    public string ShareCodeText => Context.LanSession.Current?.ShareCode ?? "—";
+    public string CopyShareCodeLabel => T("复制查房码");
+    public string CrossSubnetQueryText => Context.Settings.AllowCrossSubnetLanQueries
+        ? T("跨子网手动查询：允许")
+        : T("跨子网手动查询：关闭");
     public string StatusText => _statusSource.Length == 0 ? string.Empty :
         _statusArgs.Length == 0 ? T(_statusSource) : F(_statusSource, _statusArgs);
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
@@ -88,6 +96,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             OnPropertyChanged(nameof(HasSession));
             OnPropertyChanged(nameof(ShowEmptyState));
             OnPropertyChanged(nameof(AdapterText));
+            OnPropertyChanged(nameof(ShareCodeText));
+            OnPropertyChanged(nameof(CrossSubnetQueryText));
+            CopyShareCodeCommand.RaiseCanExecuteChanged();
         }
     }
 
@@ -100,6 +111,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             OnPropertyChanged(nameof(HasSession));
             OnPropertyChanged(nameof(ShowEmptyState));
             OnPropertyChanged(nameof(AdapterText));
+            OnPropertyChanged(nameof(ShareCodeText));
+            OnPropertyChanged(nameof(CrossSubnetQueryText));
+            CopyShareCodeCommand.RaiseCanExecuteChanged();
             StartNextRoundCommand.RaiseCanExecuteChanged();
             SaveDefaultsCommand.RaiseCanExecuteChanged();
             return;
@@ -113,6 +127,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(HasSession));
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(AdapterText));
+        OnPropertyChanged(nameof(ShareCodeText));
+        OnPropertyChanged(nameof(CrossSubnetQueryText));
+        CopyShareCodeCommand.RaiseCanExecuteChanged();
         StartNextRoundCommand.RaiseCanExecuteChanged();
         SaveDefaultsCommand.RaiseCanExecuteChanged();
     }
@@ -237,6 +254,23 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
             await NavigateRequested(pageId).ConfigureAwait(true);
     }
 
+    private async Task CopyShareCodeAsync()
+    {
+        var code = Context.LanSession.Current?.ShareCode;
+        if (string.IsNullOrEmpty(code))
+            return;
+        try
+        {
+            await Context.Dialogs.CopyTextAsync(code).ConfigureAwait(true);
+            SetStatus("已复制查房码: {0}", RuntimeStatusSeverity.Success, code);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not copy LAN share code: " + ex.Message);
+            SetStatus("复制查房码失败，请稍后重试。", RuntimeStatusSeverity.Error);
+        }
+    }
+
     private void ApplySavedServerValues(HostSettings host)
     {
         var current = Context.LanSession.Current?.Settings;
@@ -302,6 +336,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         Parameters.RefreshLocalization();
         RotationQueue.RefreshLocalization();
         Roster.RaiseAllPropertiesChanged();
+        OnPropertyChanged(nameof(ShareCodeCaption));
+        OnPropertyChanged(nameof(CopyShareCodeLabel));
+        OnPropertyChanged(nameof(CrossSubnetQueryText));
     }
 
     private void HandleError(Exception ex)

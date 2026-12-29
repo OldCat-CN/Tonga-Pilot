@@ -14,13 +14,15 @@ public static class LanHostFlow
         LanNetworkAdapter adapter,
         string serverName,
         Func<LanRoomPresence>? presenceProvider = null,
-        int directoryPort = LanWire.DirectoryPort)
+        int directoryPort = LanWire.DirectoryPort,
+        bool allowCrossSubnetQueries = false)
     {
         ArgumentNullException.ThrowIfNull(paths);
         ArgumentNullException.ThrowIfNull(adapter);
         ArgumentException.ThrowIfNullOrWhiteSpace(serverName);
 
-        var directoryHost = new LanDirectoryHost(adapter, serverName, LanWire.GamePort, directoryPort, presenceProvider);
+        var directoryHost = new LanDirectoryHost(adapter, serverName, LanWire.GamePort, directoryPort,
+            presenceProvider, allowCrossSubnetQueries);
         try
         {
             LanRuntimeMode.ArmHost(paths, directoryHost.Room.Id, directoryHost.Room.GamePort, serverName);

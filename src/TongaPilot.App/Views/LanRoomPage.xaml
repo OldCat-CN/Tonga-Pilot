@@ -53,6 +53,24 @@
                                                    IsTextSelectionEnabled="True" TextWrapping="Wrap"
                                                    VerticalAlignment="Center" />
                                     </Grid>
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{x:Bind ViewModel.ShareCodeCaption, Mode=OneWay}"
+                                                   Style="{StaticResource TongaSecondary}" FontSize="13"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.ShareCodeText, Mode=OneWay}"
+                                                   FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="12"
+                                                   IsTextSelectionEnabled="True" TextWrapping="Wrap"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="2" Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.CopyShareCodeCommand}" />
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind ViewModel.CrossSubnetQueryText, Mode=OneWay}"
+                                               Style="{StaticResource TongaCaption}" />
 
                                     <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
                                         <TextBlock Text="{x:Bind ViewModel.RoomToolsTitle, Mode=OneWay}"

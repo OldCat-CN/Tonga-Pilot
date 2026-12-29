@@ -27,6 +27,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     private string? _activeRoomId;
     private LanNetworkAdapter? _activeAdapter;
     private HostSettings? _fallbackHost;
+    private bool _allowCrossSubnetQueries;
     private CancellationTokenSource? _lifecycleCts;
     private string? _statusBeforeAdapterLoad;
     private object?[] _statusArgsBeforeAdapterLoad = Array.Empty<object?>();
@@ -37,6 +38,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     {
         Host = new HostSettingsViewModel(context);
         Host.SetUseProxyVisible(false);
+        _allowCrossSubnetQueries = context.Settings.AllowCrossSubnetLanQueries;
         Rules = new ServerRulesViewModel(context, compact: true);
         Rules.UseProxyVisible = false;
         CreateCommand = new AsyncRelayCommand(CreateAsync,
@@ -61,7 +63,27 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string CreateLabel => T("创建对战");
     public string RotationLabel => T("游戏模式和地图");
     public string SaveDefaultsLabel => T("保存为房间默认设置");
-    public string Hint => T("仅支持同一局域网或虚拟局域网子网（如 Radmin VPN）。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
+    public string Hint => T("支持同网段自动发现；跨子网时成员可用房主 IP 或查房码定向查询。创建会切换当前 BFV 会话；LAN 运行时模式需要双方使用相同版本的 Tonga-Pilot 和支持该模式的 Tonga.dll，游戏仍需登录 EA/Steam。");
+    public bool AllowCrossSubnetQueries
+    {
+        get => _allowCrossSubnetQueries;
+        set
+        {
+            if (!SetProperty(ref _allowCrossSubnetQueries, value))
+                return;
+            Context.Settings.AllowCrossSubnetLanQueries = value;
+            try
+            {
+                Context.SaveSettings();
+            }
+            catch (Exception ex)
+            {
+                Context.Log.Warn("Could not save the cross-subnet LAN query setting: " + ex.Message);
+            }
+        }
+    }
+    public string AllowCrossSubnetQueriesLabel => T("允许跨子网手动查询");
+    public string AllowCrossSubnetQueriesHint => T("默认关闭。启用后仅接受私网来源的定向 LL1 查询；不会主动广播，也不会扫描地址段。房主看到的是成员侧路由器的 WAN 地址，不需要访问成员的私网地址。");
     public string RotationReadyText
     {
         get
@@ -253,7 +275,8 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                     StopLanHostBroadcast(null);
                     broadcastRules = Context.ServerSettingsProfile.Clone();
                     directoryHost = LanHostFlow.CreateDirectoryHost(Context.Paths, adapter, host.ServerName,
-                        () => BuildPresence(host, broadcastRules));
+                        () => BuildPresence(host, broadcastRules),
+                        allowCrossSubnetQueries: AllowCrossSubnetQueries);
                     _directoryHost = directoryHost;
                     _activeRoomId = directoryHost.Room.Id;
                     _activeAdapter = adapter;
@@ -291,7 +314,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 { Rules = broadcastRules },
                 closeRequest: () => StopLanHostBroadcast(null));
             StartLifecyclePolling();
-            Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}.");
+            Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}, crossSubnetQueries={AllowCrossSubnetQueries}.");
             SetStatus("局域网房间正在广播。查房码: {0}", RuntimeStatusSeverity.Success, shareCode);
             if (!result.RulesConfirmed)
             {
@@ -479,6 +502,8 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 choice.Adapter.Address.Equals(selected.Address));
         }
         OnPropertyChanged(nameof(SelectedAdapterIndex));
+        OnPropertyChanged(nameof(AllowCrossSubnetQueriesLabel));
+        OnPropertyChanged(nameof(AllowCrossSubnetQueriesHint));
         RaiseInteractiveState();
     }
 

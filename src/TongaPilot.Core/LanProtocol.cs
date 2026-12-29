@@ -369,7 +369,9 @@ public static class LanWire
         if (!IPAddress.TryParse(addressText, out var address) ||
             address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork ||
             address.ToString() != addressText ||
-            !adapter.Contains(address))
+            (!adapter.Contains(address) &&
+             (address.Equals(adapter.Address) ||
+              !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(address))))
         {
             return false;
         }

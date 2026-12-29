@@ -40,6 +40,7 @@ public sealed class LanDirectoryHost : IDisposable
     private readonly LanNetworkAdapter _adapter;
     private readonly LanRoom _room;
     private readonly Func<LanRoomPresence>? _presenceProvider;
+    private readonly bool _allowCrossSubnetQueries;
     private readonly Socket _socket;
     private readonly Thread _thread;
     private readonly ManualResetEventSlim _stop = new(false);
@@ -69,10 +70,12 @@ public sealed class LanDirectoryHost : IDisposable
         string label,
         int gamePort = LanWire.GamePort,
         int directoryPort = LanWire.DirectoryPort,
-        Func<LanRoomPresence>? presenceProvider = null)
+        Func<LanRoomPresence>? presenceProvider = null,
+        bool allowCrossSubnetQueries = false)
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
         _presenceProvider = presenceProvider;
+        _allowCrossSubnetQueries = allowCrossSubnetQueries;
         if (!adapter.IsLanEligible)
             throw new ArgumentException("A private IPv4 or recognized virtual LAN adapter is required.", nameof(adapter));
         if (!LanWire.IsValidLabel(label))
@@ -88,7 +91,7 @@ public sealed class LanDirectoryHost : IDisposable
         try
         {
             _socket.ExclusiveAddressUse = true;
-            _socket.Ttl = 1;
+            _socket.Ttl = allowCrossSubnetQueries ? (short)64 : (short)1;
             _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.PacketInformation, true);
             // A loopback-only host (used by the self-test) must not bind all
             // interfaces: that would unnecessarily trigger a firewall prompt.
@@ -164,7 +167,12 @@ public sealed class LanDirectoryHost : IDisposable
                     continue;
                 if (!_adapter.IsDestination(info.Interface, info.Address))
                     continue;
-                if (remote is not IPEndPoint peer || peer.Port == 0 || !_adapter.Contains(peer.Address))
+                if (remote is not IPEndPoint peer || peer.Port == 0)
+                    continue;
+                var sameSubnet = _adapter.Contains(peer.Address);
+                if (!sameSubnet &&
+                    (!_allowCrossSubnetQueries ||
+                     !LanNetworkAdapter.IsPrivateOrOverlayHostAddress(peer.Address)))
                     continue;
                 if (!LanWire.TryParse(buffer, count, out var packet) || packet is null)
                     continue;

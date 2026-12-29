@@ -17,6 +17,8 @@ namespace TongaPilot.Core;
 /// </summary>
 public sealed class LanNetworkAdapter
 {
+    public const int AutomaticDiscoveryMinimumPrefixLength = 24;
+
     private static readonly Regex VirtualNamePattern = new(
         "VMware|Virtual|Wintun|vEthernet|Tailscale|Hyper-V|VPN|Radmin|Hamachi|ZeroTier|NetBird|WireGuard|EasyTier|OpenVPN|TAP-Windows",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -27,6 +29,7 @@ public sealed class LanNetworkAdapter
 
     public string Name { get; }
     public string Description { get; }
+    public string InterfaceId { get; }
     public IPAddress Address { get; }
     public int PrefixLength { get; }
     public IPAddress NetworkAddress { get; }
@@ -47,10 +50,20 @@ public sealed class LanNetworkAdapter
     public bool IsLoopback { get; }
 
     public string DisplayName => $"{Name}  ({Address}/{PrefixLength})";
+    public string DiscoveryPreferenceKey => !string.IsNullOrWhiteSpace(InterfaceId)
+        ? InterfaceId
+        : string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{Name}|{Address}|{PrefixLength}");
+    /// <summary>
+    /// Small physical LANs default to automatic discovery. Virtual/overlay
+    /// adapters and large IPv4 subnets default to targeted manual lookup.
+    /// </summary>
+    public bool PrefersAutomaticDiscovery =>
+        !IsVirtual && IsLanEligible && !IsLoopback && PrefixLength >= AutomaticDiscoveryMinimumPrefixLength;
 
     private LanNetworkAdapter(
         string name,
         string description,
+        string interfaceId,
         IPAddress address,
         IPAddress networkAddress,
         IPAddress broadcastAddress,
@@ -63,6 +76,7 @@ public sealed class LanNetworkAdapter
     {
         Name = name;
         Description = description;
+        InterfaceId = interfaceId;
         Address = address;
         PrefixLength = prefixLength;
         InterfaceIndex = interfaceIndex;
@@ -107,6 +121,16 @@ public sealed class LanNetworkAdapter
         IPAddress address,
         IPAddress subnetMask,
         int interfaceIndex,
+        out LanNetworkAdapter? adapter) =>
+        TryCreate(name, description, address, subnetMask, interfaceIndex, string.Empty, out adapter);
+
+    public static bool TryCreate(
+        string name,
+        string description,
+        IPAddress address,
+        IPAddress subnetMask,
+        int interfaceIndex,
+        string? interfaceId,
         out LanNetworkAdapter? adapter)
     {
         adapter = null;
@@ -136,6 +160,7 @@ public sealed class LanNetworkAdapter
         adapter = new LanNetworkAdapter(
             name,
             description,
+            interfaceId ?? string.Empty,
             address,
             networkAddress,
             broadcastAddress,
@@ -181,7 +206,7 @@ public sealed class LanNetworkAdapter
                             continue;
                         }
 
-                        if (TryCreate(nic.Name, nic.Description, unicast.Address, unicast.IPv4Mask, index, out var adapter) &&
+                        if (TryCreate(nic.Name, nic.Description, unicast.Address, unicast.IPv4Mask, index, nic.Id, out var adapter) &&
                             adapter is { IsLanEligible: true, IsLoopback: false })
                         {
                             found.Add(adapter);
@@ -212,6 +237,27 @@ public sealed class LanNetworkAdapter
         return (prefixLength >= 8 && (address >> 24) == 10) ||
                (prefixLength >= 12 && (address >> 20) == 0xAC1) ||
                (prefixLength >= 16 && (address >> 16) == 0xC0A8);
+    }
+
+    /// <summary>
+    /// Validates a single private or recognized overlay IPv4 host address for
+    /// targeted LL1 queries and NAT-ed cross-subnet replies. Public addresses,
+    /// loopback, APIPA, multicast and broadcast are rejected.
+    /// </summary>
+    public static bool IsPrivateOrOverlayHostAddress(IPAddress? address)
+    {
+        if (address is null || address.AddressFamily != AddressFamily.InterNetwork)
+            return false;
+        var value = ToUInt(address);
+        var firstOctet = value >> 24;
+        if (firstOctet is 0 or 127 || firstOctet >= 224)
+            return false;
+        if ((value & 0xFFFF0000) == 0xA9FE0000)
+            return false;
+        return firstOctet is 10 or 25 or 26 ||
+               (value & 0xFFF00000) == 0xAC100000 ||
+               (value & 0xFFFF0000) == 0xC0A80000 ||
+               (value & 0xFFC00000) == 0x64400000;
     }
 
     private static bool IsOverlayHostAddress(uint address)

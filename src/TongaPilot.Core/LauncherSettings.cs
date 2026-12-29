@@ -19,6 +19,8 @@ public sealed class LauncherSettings
     public const string SystemTheme = "system";
     public const string LightTheme = "light";
     public const string DarkTheme = "dark";
+    public const string LanDiscoveryAutomatic = "automatic";
+    public const string LanDiscoveryManual = "manual";
     public static readonly IReadOnlyList<int> RoomListPageSizes = Array.AsReadOnly(new[] { 10, 20, 50 });
 
     public string BfvPath { get; set; } = string.Empty;
@@ -42,6 +44,8 @@ public sealed class LauncherSettings
     public int RconAuthTimeoutSeconds { get; set; } = RconClient.DefaultAuthenticationTimeoutSeconds;
     public bool AutoRefresh { get; set; }
     public int RoomListPageSize { get; set; } = DefaultRoomListPageSize;
+    public Dictionary<string, string> LanDiscoveryModes { get; set; } = new();
+    public bool AllowCrossSubnetLanQueries { get; set; }
     public string LaunchMethod { get; set; } = BfvLaunchOptions.DefaultSettingValue;
     public string CustomLaunchUri { get; set; } = string.Empty;
     public string Language { get; set; } = LauncherLocalization.DefaultLanguage;
@@ -49,6 +53,14 @@ public sealed class LauncherSettings
 
     public static int NormalizeRoomListPageSize(int pageSize) =>
         pageSize is 10 or 20 or 50 ? pageSize : DefaultRoomListPageSize;
+
+    public static string? NormalizeLanDiscoveryMode(string? value) =>
+        value?.Trim().ToLowerInvariant() switch
+        {
+            LanDiscoveryAutomatic or "auto" => LanDiscoveryAutomatic,
+            LanDiscoveryManual => LanDiscoveryManual,
+            _ => null
+        };
 
     public static string NormalizeTheme(string? value) =>
         value?.Trim().ToLowerInvariant() switch
@@ -76,6 +88,7 @@ public sealed class LauncherSettings
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
                 settings.RconAuthTimeoutSeconds = RconClient.DefaultAuthenticationTimeoutSeconds;
             settings.RoomListPageSize = NormalizeRoomListPageSize(settings.RoomListPageSize);
+            settings.LanDiscoveryModes = NormalizeLanDiscoveryModes(settings.LanDiscoveryModes);
             settings.Theme = NormalizeTheme(settings.Theme);
             settings.LaunchMethod = BfvLaunchOptions.NormalizeSettingValue(settings.LaunchMethod);
             settings.CustomLaunchUri = BfvLaunchOptions.NormalizeCustomUri(settings.CustomLaunchUri);
@@ -134,5 +147,23 @@ public sealed class LauncherSettings
         File.WriteAllText(temp, JsonSerializer.Serialize(this, JsonHelpers.PrettyOptions) + Environment.NewLine,
             new UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
+    }
+
+    private static Dictionary<string, string> NormalizeLanDiscoveryModes(
+        Dictionary<string, string>? modes)
+    {
+        var normalized = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (modes is null)
+            return normalized;
+        foreach (var pair in modes)
+        {
+            if (string.IsNullOrWhiteSpace(pair.Key))
+                continue;
+            var mode = NormalizeLanDiscoveryMode(pair.Value);
+            if (mode is null)
+                continue;
+            normalized[pair.Key.Trim()] = mode;
+        }
+        return normalized;
     }
 }

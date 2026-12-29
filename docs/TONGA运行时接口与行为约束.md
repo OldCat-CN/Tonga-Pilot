@@ -16,7 +16,7 @@
 
 - 只有 BFV 尚未运行时，启动器才在启动前临时禁用 EAAC：将 `EAAntiCheat.GameServiceLauncher.exe` 改名为 `.exe.bak`。
 - BFV 已在 EAAC 保护下运行时，提示用户先完全退出 BFV，不对运行中的游戏追做改名。
-- 启动请求通过 Steam/EA 官方协议或玩家自定义的 ASCII 协议 URI 发出：默认使用 Steam 的 `steam://run/1238810`，玩家可切换到 EA 的 `origin://launchgame/196216`，或在菜单“自定义”项输入 `customLaunchUri`（`launchMethod=custom`，要求含 `://` 协议头、无空白、拒绝 `file://`）。由 `ShellExecuteA(open, <协议 URI>, SW_SHOWNORMAL, 空参数, 空工作目录)` 交给协议处理程序创建最终游戏窗口。菜单选择只保存启动方式，必须再点击“启动游戏”才会发起协议请求。选择保存在 `settings.json` 的 `launchMethod`；检测到 EA 安装且保存为 Steam 时实际使用 EA 启动，但保留已保存的默认值；自定义 URI 无效时按安装渠道回退 Steam/EA。启动器不再直接执行 `ShellExecuteA(bfv.exe)`，启动方式细节不改变 EAAC 临时改名、注入和控制连接时序。
+- 启动请求通过 Steam/EA 官方协议或玩家自定义的 ASCII 协议 URI 发出：默认使用 Steam 的 `steam://run/1238810`，玩家可切换到 EA 的 `origin://launchgame/196216`，或在菜单“自定义”项输入 `customLaunchUri`（`launchMethod=custom`，要求含 `://` 协议头、无空白、拒绝 `file://`）。由 `ShellExecuteA(open, <协议 URI>, SW_SHOWNORMAL, 空参数, 空工作目录)` 交给协议处理程序创建最终游戏窗口。菜单选择只保存启动方式，必须再点击“启动游戏”才会发起协议请求。选择保存在 `settings.json` 的 `launchMethod`；安装类型按路径匹配 Steam 库、EA 注册表/常见目录与 Epic 启动器清单，分别归为 Steam、EA、Epic（未命中为 Unknown）；检测到 EA 或 Epic 安装且保存为 Steam 时实际使用 EA 启动（Epic 版同样通过 EA 协议启动），但保留已保存的默认值，EA/Epic 安装下 Steam 不可选；自定义 URI 无效时按安装类型回退 Steam/EA。启动器不再直接执行 `ShellExecuteA(bfv.exe)`，启动方式细节不改变 EAAC 临时改名、注入和控制连接时序。
 - 启动后每 200 ms 扫描所有 `bfv.exe`，等待 `Extension.Twinkle.Codec.dll` 后注入 `Tonga.dll`；注入失败每 500 ms 重试，等待流程不设置固定总超时。
 - 取消等待会立即恢复 EAAC，但不会撤销已发出的启动请求。3 分钟复用窗口内以相同启动方式再次启动时，启动器重新临时处理 EAAC 并继续等待原请求，不重复发起启动协议请求；待复用请求记录启动方式，切换启动方式（包括切到或切出 `custom`）后不能复用旧请求，需切回原方式或等待窗口过期。复用窗口只控制是否重新发起，不是等待超时。
 - 启动等待进度只显示“等待 Steam/EA 拉起 BFV、等待 BFV 初始化、等待控制端口/RCON 认证”三个阶段，不显示已等待秒数；可附加 90 秒后的非阻塞提示，不得自动取消等待。

@@ -1,6 +1,6 @@
 {
   "Bot {0} · 旁观 {1}": "Bots {0} · Spectators {1}",
-  "EA 安装无法通过 Steam 启动。": "An EA installation cannot be launched through Steam.",
+  "EA/Epic 安装无法通过 Steam 启动。": "EA and Epic installations cannot be launched through Steam.",
   "RCON 密码已保存，重启游戏后生效。": "The RCON password was saved and will take effect after restarting the game.",
   "{0}:{1} · 首次发现 {2:HH:mm:ss}": "{0}:{1} · First seen {2:HH:mm:ss}",
   "“双方”显示全局值；标记的项表示至少一队另有覆盖，只提交修改过的项。": "“Both” shows the global value. Marked items have a team override; only modified items are submitted.",

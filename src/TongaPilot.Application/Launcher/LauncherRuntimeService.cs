@@ -251,8 +251,10 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                 var launchMethod = BfvLaunchOptions.ResolveForSettings(configuredMethod, installKind,
                     _context.Settings.CustomLaunchUri);
                 if (launchMethod != configuredMethod && configuredMethod == BfvLaunchMethod.Steam &&
-                    installKind == BfvInstallKind.Ea)
-                    _context.Log.Info("Detected an EA-installed BFV; using the EA launch method for the Steam default.");
+                    installKind is BfvInstallKind.Ea or BfvInstallKind.Epic)
+                    _context.Log.Info(installKind == BfvInstallKind.Epic
+                        ? "Detected an Epic-installed BFV; using the EA launch method for the Steam default."
+                        : "Detected an EA-installed BFV; using the EA launch method for the Steam default.");
 
                 var now = DateTime.UtcNow;
                 var pendingWithinWindow = _pendingLaunch.TryBeginReuse(now, PendingLaunchReuseWindow, out var pendingAge);

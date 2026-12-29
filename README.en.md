@@ -44,7 +44,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 ## Key Features
 
-- **One-click launch**: Supports launching the game through Steam/EA; after a successful launch, room, console, settings, and administration features unlock.
+- **One-click launch**: Supports launching the game through Steam/EA (Epic Games Store installations are detected automatically and launched through EA); after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code.

@@ -138,6 +138,8 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] Virtual LAN play support
 - [x] Fixed room-setting changes not taking effect
 - [x] Fixed weapon list loading
+- [x] Restored the nose art, paint job, turret dressing and chassis dressing lists in Vehicle Customization
+- [x] Save appearance choices locally for each vehicle and restore available items after switching rooms or restarting
 - [x] Fixed in-match team switching
 - [x] Fixed crashes when kicking bots
 - [x] Room settings synced with the official Battlefield V configuration; removed leftover Battlefield 1 settings
@@ -147,7 +149,6 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] Campus network LAN play
 - [x] Bots obey weapon restrictions
 - [x] Fixed disable-pre-round state synchronization
-- [ ] Fixed vehicle list loading
 - [ ] Close room feature integration
 - [ ] Map rotation integration with in-game rotation
 - [ ] In-game room details page integration
@@ -175,7 +176,9 @@ full (self-contained)/
 
 ```
 
-- **Data locations and migration**: The launcher uses `%LOCALAPPDATA%\TongaPilot` by default. On first launch, it imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`; the old files are kept. Map/mode/proxy options in old settings are migrated to room defaults. TONGA runtime data is not copied to the launcher directory; `Tonga.cfg` host defaults and `ServerSettings.txt` must be imported explicitly in the UI, and join passwords or RCON passwords are not imported.
+- The bundled `Tonga.dll` saves soldier loadouts and vehicle appearance choices in separate files under `%LOCALAPPDATA%\TongaPilot`. Existing vehicle appearance selections in a room take priority.
+- When the game first loads soldier gear, it automatically imports valid `LoadoutV6-A.bin` and `LoadoutV6-B.bin` files from `%APPDATA%\TONGA\Profiles` if neither local save exists. The originals stay in place. Future changes are saved only in the new directory. Older versions continue to use the original directory.
+- On first launch, the launcher imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`, keeping the originals. It migrates map, mode and proxy options to room defaults. Other TONGA runtime files are not copied automatically. Import `Tonga.cfg` host defaults and `ServerSettings.txt` explicitly in the UI. Join and RCON passwords are excluded.
 - **`Tonga.dll` load priority**: `user-selected path` > the bundled `Tonga.dll` shipped with the launcher > `%APPDATA%\TONGA\Tonga.dll`. The lite copy lives at `runtime\Tonga.dll`; the full copy sits beside the main executable. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the release payload in the installation directory after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
 - **Automatic updates and file cleanup**: After fully verifying a new lite package, the updater prepares a candidate installation directory and switches the bootstrap and `runtime\` trees as a unit. Bot plugin sources are downloaded by the user into `%LOCALAPPDATA%\TongaPilot\bot-plugin` and are never included in launcher releases or overwritten by launcher updates. User settings, logs, update caches and Bot data remain outside the installation directory.
 

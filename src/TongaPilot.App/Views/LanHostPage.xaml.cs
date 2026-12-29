@@ -46,6 +46,18 @@ public sealed partial class LanHostPage : UserControl
             Mode = BindingMode.TwoWay,
             UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
         });
+        option.SetBinding(ToolTipService.ToolTipProperty, new Binding
+        {
+            Source = viewModel,
+            Path = new PropertyPath(nameof(LanHostViewModel.AllowCrossSubnetQueriesTooltip)),
+            Mode = BindingMode.OneWay
+        });
+        option.SetBinding(Control.IsEnabledProperty, new Binding
+        {
+            Source = viewModel,
+            Path = new PropertyPath(nameof(LanHostViewModel.CanToggleCrossSubnetQueries)),
+            Mode = BindingMode.OneWay
+        });
         return option;
     }
 

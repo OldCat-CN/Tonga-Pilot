@@ -65,9 +65,11 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     public string SaveDefaultsLabel => T("保存为房间默认设置");
     public bool AllowCrossSubnetQueries
     {
-        get => _allowCrossSubnetQueries;
+        get => _allowCrossSubnetQueries || SelectedAdapter?.Adapter.RequiresTargetedLookup == true;
         set
         {
+            if (!CanToggleCrossSubnetQueries)
+                return;
             if (!SetProperty(ref _allowCrossSubnetQueries, value))
                 return;
             Context.Settings.AllowCrossSubnetLanQueries = value;
@@ -81,7 +83,11 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             }
         }
     }
+    public bool CanToggleCrossSubnetQueries => SelectedAdapter?.Adapter.RequiresTargetedLookup != true;
     public string AllowCrossSubnetQueriesLabel => T("允许跨子网联机");
+    public string AllowCrossSubnetQueriesTooltip => SelectedAdapter?.Adapter.RequiresTargetedLookup == true
+        ? T("当前为 /32 点对点网卡（如 Tailscale），定向查询必须开启本选项，已自动按开启处理。")
+        : T("允许房主接受来自私网或虚拟局域网地址的定向查询。");
     public string RotationReadyText
     {
         get
@@ -103,6 +109,9 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
             if (SetProperty(ref _selectedAdapterIndex, value))
             {
                 OnPropertyChanged(nameof(SelectedAdapter));
+                OnPropertyChanged(nameof(AllowCrossSubnetQueries));
+                OnPropertyChanged(nameof(CanToggleCrossSubnetQueries));
+                OnPropertyChanged(nameof(AllowCrossSubnetQueriesTooltip));
                 OnPropertyChanged(nameof(CanCreate));
                 CreateCommand.RaiseCanExecuteChanged();
             }
@@ -469,6 +478,9 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsBusy));
         OnPropertyChanged(nameof(CanCreate));
         OnPropertyChanged(nameof(SelectedAdapter));
+        OnPropertyChanged(nameof(AllowCrossSubnetQueries));
+        OnPropertyChanged(nameof(CanToggleCrossSubnetQueries));
+        OnPropertyChanged(nameof(AllowCrossSubnetQueriesTooltip));
         CreateCommand.RaiseCanExecuteChanged();
         SaveDefaultsCommand.RaiseCanExecuteChanged();
         RefreshAdaptersCommand.RaiseCanExecuteChanged();

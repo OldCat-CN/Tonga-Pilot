@@ -90,6 +90,10 @@ public sealed class LanDirectoryBrowser : IDisposable
             throw new ArgumentException("A private IPv4 or virtual/non-hardware network adapter is required.", nameof(adapter));
         if (directoryPort is < 1 or > 65535)
             throw new ArgumentOutOfRangeException(nameof(directoryPort));
+        if (manualTarget is null && !adapter.SupportsBroadcastDiscovery)
+            throw new ArgumentException(
+                "This adapter has no subnet broadcast address; a targeted lookup address is required.",
+                nameof(manualTarget));
 
         if (!string.IsNullOrEmpty(filterRoomId))
         {

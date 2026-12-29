@@ -986,11 +986,15 @@ internal static partial class Program
                   LauncherLocalization.T("仅手动查询") == "Manual Lookup Only" &&
                   LauncherLocalization.T("自动发现") == "Auto Discovery" &&
                   LauncherLocalization.T("允许跨子网联机") == "Allow Cross-Subnet Play" &&
-                  LauncherLocalization.T("跨子网联机：允许") == "Cross-subnet play: Allowed",
+                  LauncherLocalization.T("跨子网联机：允许") == "Cross-subnet play: Allowed" &&
+                  LauncherLocalization.T("/32 点对点网卡（如 Tailscale）没有子网广播地址，仅支持输入房主 IP 或查房码定向查询。") ==
+                  "A point-to-point /32 adapter (such as Tailscale) has no subnet broadcast address, so only targeted lookup with a host IP or share code is available." &&
+                  LauncherLocalization.T("当前为 /32 点对点网卡（如 Tailscale），定向查询必须开启本选项，已自动按开启处理。") ==
+                  "This is a point-to-point /32 adapter (such as Tailscale); targeted queries require this option, so it is treated as enabled automatically.",
                 "virtual LAN adapter text was not translated");
             Check(LauncherLocalization.T(
-                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段和虚拟局域网可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中开启“允许跨子网联机”；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
-                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets and virtual LANs can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable “Allow Cross-Subnet Play” in LAN setup. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
+                      "房主和加入者需使用相同版本的 Tonga-Pilot 和 Tonga.dll，并保持 EA/Steam 登录。普通小网段和可转发广播的虚拟局域网（如 Radmin VPN）可自动发现；跨子网时由成员输入房主 IP 或查房码定向查询，房主需在局域网设置中开启“允许跨子网联机”；Tailscale 等 /32 点对点网卡仅支持定向查询，房主端会自动按定向查询处理；首次联机请允许 Windows 防火墙在所选网卡所在网络上的访问。") ==
+                  "The host and joining players must use the same version of Tonga-Pilot and Tonga.dll and keep EA/Steam signed in. Small local subnets and virtual LANs that carry subnet broadcasts (such as Radmin VPN) can use automatic discovery; for cross-subnet rooms, members enter the host IP or share code for a targeted lookup, and the host must enable “Allow Cross-Subnet Play” in LAN setup. Point-to-point /32 adapters such as Tailscale support targeted lookup only and are handled automatically on the host side. Allow Windows Firewall access on the network of the selected adapter the first time you play.",
                 "virtual LAN help text was not translated");
             Check(LauncherLocalization.T("玩家") == "Player",
                 "LAN roster column translation was not loaded");
@@ -1260,9 +1264,39 @@ internal static partial class Program
             "a public physical adapter was accepted as a LAN adapter");
         Check(!LanWire.TryParseLookup(publicAdapter!, "203.0.113.11", out _),
             "a public physical adapter accepted a manual lookup");
-        Check(!LanNetworkAdapter.TryCreate("Tailscale", "Tailscale Tunnel",
-            IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.255.255.255"), 3, out _),
-            "a /32 virtual LAN adapter was accepted");
+        Check(LanNetworkAdapter.TryCreate("Tailscale", "Tailscale Tunnel",
+                  IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.255.255.255"), 3,
+                  "tailscale-host-route-guid", true, out var tailscaleHostRoute) &&
+              tailscaleHostRoute is not null && tailscaleHostRoute.IsVirtual &&
+              tailscaleHostRoute.IsOverlay && tailscaleHostRoute.IsLanEligible &&
+              tailscaleHostRoute.PrefixLength == 32 &&
+              !tailscaleHostRoute.SupportsBroadcastDiscovery &&
+              tailscaleHostRoute.RequiresTargetedLookup &&
+              !tailscaleHostRoute.PrefersAutomaticDiscovery &&
+              !tailscaleHostRoute.Contains(IPAddress.Parse("100.64.0.11")) &&
+              tailscaleHostRoute.AcceptsLookupFrom(IPAddress.Parse("100.64.0.11"), false) &&
+              tailscaleHostRoute.AcceptsLookupFrom(IPAddress.Parse("100.64.0.11"), true) &&
+              !tailscaleHostRoute.AcceptsLookupFrom(IPAddress.Parse("203.0.113.10"), false) &&
+              !tailscaleHostRoute.AcceptsLookupFrom(IPAddress.Parse("203.0.113.10"), true) &&
+              LanWire.TryParseLookup(tailscaleHostRoute, "100.64.0.11", out var tailscaleHostRouteLookup) &&
+              tailscaleHostRouteLookup is not null &&
+              tailscaleHostRouteLookup.Host.Equals(IPAddress.Parse("100.64.0.11")) &&
+              !LanWire.TryParseLookup(tailscaleHostRoute, "100.64.0.10", out _),
+            "a virtual /32 overlay adapter was not admitted as a targeted-lookup host route");
+        Check(!LanNetworkAdapter.TryCreate("Ethernet", "Intel(R) Ethernet Connection",
+                  IPAddress.Parse("100.64.0.10"), IPAddress.Parse("255.255.255.255"), 10,
+                  "physical-host-route-guid", false, out _),
+            "a physical /32 adapter was accepted");
+        var hostRouteBroadcastRejected = false;
+        try
+        {
+            using var _ = new LanDirectoryBrowser(tailscaleHostRoute!);
+        }
+        catch (ArgumentException)
+        {
+            hostRouteBroadcastRejected = true;
+        }
+        Check(hostRouteBroadcastRejected, "a /32 adapter accepted broadcast-only discovery");
 
         return Task.CompletedTask;
     }

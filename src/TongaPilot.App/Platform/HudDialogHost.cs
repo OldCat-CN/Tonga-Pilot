@@ -55,6 +55,7 @@ internal sealed class HudDialogHost : Grid
         {
             UserMessageKind.Error => "TongaErrorBrush",
             UserMessageKind.Warning => "TongaWarningBrush",
+            UserMessageKind.Success => "TongaSuccessBrush",
             _ => "TongaAccentBrush"
         };
         await PresentAsync(title, message, 500, new[]
@@ -88,6 +89,38 @@ internal sealed class HudDialogHost : Grid
         var defaultIndex = options.Count >= 2 ? options.Count - 1 : 0;
         var result = await PresentAsync(title, message, 500, buttons, defaultIndex,
             "TongaAccentBrush", allowClose: true);
+        return result switch
+        {
+            HudDialogChoice.Primary => 0,
+            HudDialogChoice.Secondary => 1,
+            HudDialogChoice.Tertiary => 2,
+            _ => -1
+        };
+    }
+
+    public async Task<int> ChooseWithDetailsAsync(string title, string message,
+        IReadOnlyList<UserDialogDetail> details, IReadOnlyList<string> options, UserMessageKind kind)
+    {
+        if (options.Count == 0)
+            return -1;
+        if (options.Count > 3)
+            throw new ArgumentOutOfRangeException(nameof(options),
+                "ChooseWithDetailsAsync supports up to three options.");
+
+        var buttons = new ButtonSpec[options.Count];
+        var choices = new[] { HudDialogChoice.Primary, HudDialogChoice.Secondary, HudDialogChoice.Tertiary };
+        for (var i = 0; i < options.Count; i++)
+            buttons[i] = new ButtonSpec(options[i], choices[i], i == 0, false);
+        var defaultIndex = options.Count >= 2 ? options.Count - 1 : 0;
+        var accentKey = kind switch
+        {
+            UserMessageKind.Error => "TongaErrorBrush",
+            UserMessageKind.Warning => "TongaWarningBrush",
+            UserMessageKind.Success => "TongaSuccessBrush",
+            _ => "TongaAccentBrush"
+        };
+        var result = await PresentAsync(title, message, 620, buttons, defaultIndex, accentKey,
+            allowClose: true, extra: BuildDetailCard(details, accentKey));
         return result switch
         {
             HudDialogChoice.Primary => 0,
@@ -427,6 +460,105 @@ internal sealed class HudDialogHost : Grid
             e.Handled = true;
             Complete(HudDialogChoice.Close);
         }
+    }
+
+    private static UIElement BuildDetailCard(IReadOnlyList<UserDialogDetail> details, string accentKey)
+    {
+        var rows = new Grid { ColumnSpacing = 14, RowSpacing = 8 };
+        rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(106) });
+        rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        for (var i = 0; i < details.Count; i++)
+        {
+            var detail = details[i];
+            rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = new TextBlock
+            {
+                Text = detail.Label,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12.2,
+                Foreground = Brush("TongaTextMutedBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            Grid.SetRow(label, i);
+            rows.Children.Add(label);
+
+            var valueRow = new Grid { ColumnSpacing = 8, VerticalAlignment = VerticalAlignment.Center };
+            valueRow.ColumnDefinitions.Add(new ColumnDefinition
+            {
+                Width = new GridLength(1, GridUnitType.Star)
+            });
+            valueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var value = new TextBlock
+            {
+                Text = detail.Value,
+                FontFamily = new FontFamily(detail.Monospace ? "Consolas" : "Microsoft YaHei UI"),
+                FontSize = detail.Monospace ? 12.4 : 13.0,
+                Foreground = Brush("TongaTextPrimaryBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap
+            };
+            valueRow.Children.Add(value);
+            if (!string.IsNullOrWhiteSpace(detail.Badge))
+            {
+                var badge = CreateBadge(detail.Badge, detail.BadgeKind);
+                Grid.SetColumn(badge, 1);
+                valueRow.Children.Add(badge);
+            }
+            Grid.SetRow(valueRow, i);
+            Grid.SetColumn(valueRow, 1);
+            rows.Children.Add(valueRow);
+        }
+
+        var card = new Border
+        {
+            Background = new SolidColorBrush(Color.FromArgb(13, 0, 224, 244)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(82, 0, 206, 232)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(15, 12, 14, 12),
+            Child = rows,
+            Margin = new Thickness(0, 2, 0, 0)
+        };
+        var host = new Grid();
+        host.Children.Add(card);
+        host.Children.Add(new Border
+        {
+            Width = 2,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = Brush(accentKey),
+            Opacity = 0.9
+        });
+        return host;
+    }
+
+    private static Border CreateBadge(string text, UserMessageKind kind)
+    {
+        var brushKey = kind switch
+        {
+            UserMessageKind.Success => "TongaSuccessBrush",
+            UserMessageKind.Warning => "TongaWarningBrush",
+            UserMessageKind.Error => "TongaErrorBrush",
+            _ => "TongaTextSecondaryBrush"
+        };
+        var foreground = Brush(brushKey);
+        var color = foreground is SolidColorBrush solid
+            ? solid.Color
+            : Color.FromArgb(255, 176, 220, 233);
+        return new Border
+        {
+            BorderBrush = new SolidColorBrush(Color.FromArgb(128, color.R, color.G, color.B)),
+            Background = new SolidColorBrush(Color.FromArgb(20, color.R, color.G, color.B)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(7, 1, 7, 1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = text,
+                Foreground = foreground,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 11.5
+            }
+        };
     }
 
     private static void AddBotField(Grid form, string label, Control control, int row)

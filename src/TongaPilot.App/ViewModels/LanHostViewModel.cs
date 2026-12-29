@@ -253,6 +253,21 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         if (!await Context.Dialogs.ConfirmAsync(T("局域网对战"),
                 T("将使用当前设置创建房间并开始局域网广播。"), T("创建局域网对战"), T("取消")).ConfigureAwait(true))
             return;
+        var firewall = await LanFirewallFlow.EnsureAccessAsync(Context, adapter).ConfigureAwait(true);
+        if (firewall != LanFirewallFlowResult.Continue)
+        {
+            if (firewall == LanFirewallFlowResult.OpenedSettings)
+            {
+                SetStatus("已打开 Windows 防火墙设置；放行 bfv.exe 后请重新创建房间。",
+                    RuntimeStatusSeverity.Warning);
+            }
+            else
+            {
+                SetStatus("未创建局域网房间：请先放行 bfv.exe 的 UDP 25200 入站端口后重试。",
+                    RuntimeStatusSeverity.Warning);
+            }
+            return;
+        }
         _busy = true;
         RaiseInteractiveState();
         try

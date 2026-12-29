@@ -15,14 +15,20 @@ internal static partial class Program
     private sealed class FakeDialogs : IUserDialogService
     {
         public sealed record ConfirmRequest(string Title, string Message, string ConfirmText, string CancelText, bool Dangerous);
+        public sealed record DetailsRequest(string Title, string Message,
+            IReadOnlyList<UserDialogDetail> Details, IReadOnlyList<string> Options, UserMessageKind Kind);
 
         public bool ConfirmResult { get; set; } = true;
         public int ChoiceResult { get; set; } = 0;
+        public int DetailsChoiceResult { get; set; } = 0;
         public string? PromptResult { get; set; } = string.Empty;
         public List<ConfirmRequest> ConfirmCalls { get; } = new();
+        public List<DetailsRequest> DetailsCalls { get; } = new();
+        public Queue<int> DetailsChoices { get; } = new();
         public List<string> ProgressCalls { get; } = new();
         public List<string> Messages { get; } = new();
         public List<string> OpenedUrls { get; } = new();
+        public List<string> OpenedPaths { get; } = new();
         public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
         {
             Messages.Add(title + ": " + message);
@@ -35,6 +41,13 @@ internal static partial class Program
         }
         public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options) =>
             Task.FromResult(ChoiceResult);
+        public Task<int> ChooseWithDetailsAsync(string title, string message,
+            IReadOnlyList<UserDialogDetail> details, IReadOnlyList<string> options,
+            UserMessageKind kind = UserMessageKind.Information)
+        {
+            DetailsCalls.Add(new DetailsRequest(title, message, details.ToArray(), options.ToArray(), kind));
+            return Task.FromResult(DetailsChoices.Count > 0 ? DetailsChoices.Dequeue() : DetailsChoiceResult);
+        }
         public Task<string?> PromptAsync(string title, string message, string? placeholder = null, bool password = false, string initialValue = "") =>
             Task.FromResult(PromptResult);
         public Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,
@@ -49,7 +62,11 @@ internal static partial class Program
             OpenedUrls.Add(url);
             return Task.CompletedTask;
         }
-        public Task OpenPathAsync(string path) => Task.CompletedTask;
+        public Task OpenPathAsync(string path)
+        {
+            OpenedPaths.Add(path);
+            return Task.CompletedTask;
+        }
         public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work)
         {
             ProgressCalls.Add(title);

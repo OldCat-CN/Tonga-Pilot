@@ -45,6 +45,7 @@ internal static partial class Program
         await RunAsync("LAN room protocol and lookups", LanProtocolAndLookups);
         await RunAsync("LAN loopback directory handshake", LanLoopbackDirectory);
         await RunAsync("LAN runtime session file", LanRuntimeSessionFile);
+        await RunAsync("LAN firewall rule evaluation", LanFirewallRuleEvaluation);
         await RunAsync("RCON room roster push parsing", RconRoomRosterParsing);
         await RunAsync("runtime faction labels", RuntimeFactionLabels);
         await RunAsync("log remote-control port", LogRemoteControlPort);
@@ -122,6 +123,7 @@ internal static partial class Program
         await RunAsync("application launcher update uses CNB mirror", ApplicationLauncherUpdateUsesCnbMirror);
         await RunAsync("application online join refreshes the latest room password", ApplicationOnlineJoinRefreshUsesLatestPassword);
         await RunAsync("application online room detail gate rejects stale rooms", ApplicationOnlineRoomDetailRequestGate);
+        await RunAsync("application LAN firewall preflight flow", ApplicationLanFirewallFlow);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.2-blue?style=flat" alt="version 1.5.2"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.3-blue?style=flat" alt="version 1.5.3"></a>
   <a href="https://dotnet.microsoft.com/zh-cn/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录。前端以 WinUI 3 重写，并支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 [`1.5.2`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.2)（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
+> **版本状态**：最新 release 版本 [`1.5.3`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.3)（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -46,10 +46,9 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 
 - **一键启动**：支持通过Steam/EA启动游戏（Epic Games Store 版本会自动识别并通过 EA 启动）；启动成功后解锁房间、控制台、设置与管理功能。
 - **在线服务器浏览**：支持 TONGA 公共服务器目录。
-- **房间与服务器设置**：支持在线和局域网开房，提供 49 项社区游戏设置、可编辑的主地图与后续轮换队列，以及房间默认设置；在线创建前和局域网创建成功后都会记住本次开局地图与模式，下次开局自动沿用。
-- **房间控制与局域网列表**：玩家名单显示当前阵营名称与旗帜，尚未收到阵营信息时显示中性占位；各阵营人数与延迟列对齐。在线和局域网房间控制页的 Bot 增减弹窗在取得阵营信息后按阵营名称显示目标队伍，否则回退为队伍编号。局域网房间列表显示地图缩略图，房主仍在加载地图时成员也能看到目标地图信息。
-- **局域网联机**：支持在同一私有 IPv4 子网或虚拟局域网子网内自动发现，也支持输入单个房主 IP（可跨子网）或查房码定向查询并加入局域网房间；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。在线和局域网的房间详情页均固定页头，左右两栏占满页面高度，右侧服务器规则在卡片内滚动并与左侧两张卡片底部对齐。
-- **人机插件适配**：基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 适配，支持 20 项局内 Bot 行为控制、Bot 服从房间服务器设置、[Pro 版插件](https://space.bilibili.com/435139199)适配：信号弹、烟雾、修车、载具跟随与硫磺岛路线等。详见 [人机插件适配](docs/人机插件适配.md)。
+- **房间与服务器设置**：支持在线和局域网开房，提供 49 项社区游戏设置、可编辑的主地图与后续轮换队列，以及房间默认设置。
+- **局域网联机**：支持在同一私有 IPv4 子网或虚拟局域网子网内自动发现，也支持输入单个房主 IP（可跨子网）或查房码定向查询并加入局域网房间；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。
+- **人机插件适配**：基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 适配，支持 20 项局内 Bot 行为控制、Bot 服从房间服务器设置和[Pro 版插件](https://space.bilibili.com/435139199)适配（信号弹、烟雾、修车、载具跟随与硫磺岛路线等），详见 [人机插件适配](docs/人机插件适配.md)。
 - **Bot 插件状态与更新**：支持一键更新最新人机插件，支持自定义代码仓库和可配置的 CNB 镜像。
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
 - **语言支持**：支持简体中文与 English。
@@ -121,7 +120,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 3. **启动游戏**：点击启动页「启动游戏」拉起游戏。启动器会自动完成运行前准备、拉起启动链、加载 `Tonga.dll` 并连接控制端口；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。运行中的游戏退出或控制连接意外断开时，启动器会显示对应的确认提示、同步更新状态并返回启动页。如果启动长时间无进展或连续失败，状态卡会按需显示「清理后台进程」；确认清理后重新点击「启动游戏」。
 4. **使用功能页**：连接成功后进入主菜单，通过左侧「在线对战 / 局域网对战」双战区和右侧「更多工具」进入各功能页：
    - 左侧双战区按联机方式分组：在线区进入「创建在线对战」「加入在线对战」，局域网区进入「创建局域网对战」「浏览局域网对战」；
-   - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整；可在“游戏模式和地图”页编辑地图队列。地图列表中，同名关卡会以“（美军）”“（大规模行动）”“（每周体验）”后缀区分，英文界面使用对应英文标注。每周体验关卡排在地图列表末尾：Grind 关卡（纳尔维克、荒废之地、扭曲钢铁、鹿特丹）在“征服”中可选，Fortress 关卡（荒废之地、岩漠）在“突破模式”中可选。
+   - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整；可在“游戏模式和地图”页编辑地图队列。
    - 在线房间列表中单击房间可查看详情并参战或观战。
    - 局域网房间列表中选中房间后可打开详情并确认加入。
    - 使用 Radmin VPN 等可转发广播的虚拟局域网时，先完成组网并在「局域网网卡」选择对应虚拟网卡，支持自动发现；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。普通物理大网段（比如校园网）或点对点虚拟网卡可输入房主 IP 或完整查房码定向查询，推荐首选查房码搜索。
@@ -150,6 +149,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 人机武器服从禁用
 - [x] 修复禁用准备阶段状态同步
 - [x] 在线人数匿名统计
+- [x] 新增“每周体验”地图
 - [x] 人机硫磺岛卡快乐洞修复
 - [x] 人机撤离阶段弃车修复
 - [ ] 关闭房间功能对接
@@ -257,7 +257,7 @@ TongaPilot.sln
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
   - [丶Open丶](https://space.bilibili.com/415556963) — 战地5 多人联机整合包 V4 虚拟局域网联机参考
-  - [坤儿是萌新](https://space.bilibili.com/435139199) — BFV人机整合包 Pro版作者，人机行为逻辑优化参考，硫磺岛路线来源
+  - [坤儿是萌新](https://space.bilibili.com/435139199) — BFV 人机整合包 Pro 版作者，人机行为逻辑优化参考，硫磺岛路线来源
 
 
 ## 开源许可

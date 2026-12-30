@@ -1020,8 +1020,8 @@ public sealed partial class MainWindow : Window
                         team1Count.HorizontalAlignment != HorizontalAlignment.Center ||
                         team2Count.HorizontalAlignment != HorizontalAlignment.Center ||
                         team1FlagSlot is null || team2FlagSlot is null ||
-                        team1FlagSlot.Width != 22 || team1FlagSlot.Height != 15 ||
-                        team2FlagSlot.Width != 22 || team2FlagSlot.Height != 15 ||
+                        team1FlagSlot.Width != 22 || team1FlagSlot.Height != 13 ||
+                        team2FlagSlot.Width != 22 || team2FlagSlot.Height != 13 ||
                         team1Placeholder is null || team2Placeholder is null)
                         throw new InvalidOperationException(
                             $"The {page.PageId} roster header must align each team count over the latency column and keep a neutral flag placeholder slot.");

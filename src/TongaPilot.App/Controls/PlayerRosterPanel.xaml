@@ -80,7 +80,7 @@
                     <ColumnDefinition Width="52" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                    <Grid x:Name="Team1FlagSlot" Width="22" Height="15" VerticalAlignment="Center">
+                    <Grid x:Name="Team1FlagSlot" Width="22" Height="13" VerticalAlignment="Center">
                         <Border x:Name="Team1FlagFrame" CornerRadius="1.5" Background="#06131B"
                                 BorderBrush="#5C8799" BorderThickness="1">
                             <Image x:Name="Team1FlagImage" Source="{x:Bind ViewModel.Team1Flag, Mode=OneWay}"
@@ -90,7 +90,7 @@
                         </Border>
                         <Grid x:Name="Team1FlagPlaceholder"
                               Visibility="{x:Bind ViewModel.HasTeam1Flag, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
-                            <Rectangle Width="22" Height="15" RadiusX="1.5" RadiusY="1.5"
+                            <Rectangle Width="22" Height="13" RadiusX="1.5" RadiusY="1.5"
                                        Stroke="#7A96A3" StrokeThickness="1" StrokeDashArray="2,2"
                                        Fill="#120A1C26" />
                             <Path Data="M 6,3 L 6,12 M 6,3 L 14,3 L 12,5.5 L 14,8 L 6,8"
@@ -114,7 +114,7 @@
                     <ColumnDefinition Width="52" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
-                    <Grid x:Name="Team2FlagSlot" Width="22" Height="15" VerticalAlignment="Center">
+                    <Grid x:Name="Team2FlagSlot" Width="22" Height="13" VerticalAlignment="Center">
                         <Border x:Name="Team2FlagFrame" CornerRadius="1.5" Background="#06131B"
                                 BorderBrush="#5C8799" BorderThickness="1">
                             <Image x:Name="Team2FlagImage" Source="{x:Bind ViewModel.Team2Flag, Mode=OneWay}"
@@ -124,7 +124,7 @@
                         </Border>
                         <Grid x:Name="Team2FlagPlaceholder"
                               Visibility="{x:Bind ViewModel.HasTeam2Flag, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
-                            <Rectangle Width="22" Height="15" RadiusX="1.5" RadiusY="1.5"
+                            <Rectangle Width="22" Height="13" RadiusX="1.5" RadiusY="1.5"
                                        Stroke="#7A96A3" StrokeThickness="1" StrokeDashArray="2,2"
                                        Fill="#120A1C26" />
                             <Path Data="M 6,3 L 6,12 M 6,3 L 14,3 L 12,5.5 L 14,8 L 6,8"

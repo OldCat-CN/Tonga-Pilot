@@ -21,15 +21,27 @@
         </Grid.RowDefinitions>
 
         <StackPanel x:Name="PageHeader" Grid.Row="0">
-            <StackPanel Orientation="Horizontal" Spacing="12">
-                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                           VerticalAlignment="Bottom" Margin="0,0,0,5" />
-            </StackPanel>
-            <TextBlock Text="{x:Bind ViewModel.SubtitleText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
-            <TextBlock Text="{x:Bind ViewModel.DetailStatusText, Mode=OneWay}" Style="{StaticResource TongaSecondary}" Margin="0,8,0,0"
-                       Foreground="{x:Bind ViewModel.DetailStatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                       Visibility="{x:Bind ViewModel.HasDetailStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                        <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                    </StackPanel>
+                    <TextBlock Text="{x:Bind ViewModel.SubtitleText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
+                    <TextBlock Text="{x:Bind ViewModel.DetailStatusText, Mode=OneWay}" Style="{StaticResource TongaSecondary}" Margin="0,8,0,0"
+                               Foreground="{x:Bind ViewModel.DetailStatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                               Visibility="{x:Bind ViewModel.HasDetailStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                </StackPanel>
+                <controls:PageConsoleAction x:Name="PageConsoleAction" Grid.Column="1" VerticalAlignment="Top"
+                                            Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                            Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                            Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+            </Grid>
         </StackPanel>
 
         <Grid x:Name="OnlineRoomDetailBody" Grid.Row="1" ColumnSpacing="20">

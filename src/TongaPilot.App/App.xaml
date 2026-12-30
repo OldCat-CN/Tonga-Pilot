@@ -582,6 +582,41 @@
                                       HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
                 </Grid>
             </ControlTemplate>
+            <ControlTemplate x:Key="TongaTopBarButtonTemplate" TargetType="Button">
+                <Grid x:Name="TopBarRoot" Background="Transparent">
+                    <VisualStateManager.VisualStateGroups>
+                        <VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal" />
+                            <VisualState x:Name="PointerOver">
+                                <VisualState.Setters>
+                                    <Setter Target="TopBarUnderline.Opacity" Value="1" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Pressed">
+                                <VisualState.Setters>
+                                    <Setter Target="TopBarUnderline.Opacity" Value="1" />
+                                    <Setter Target="TopBarUnderline.Height" Value="3" />
+                                </VisualState.Setters>
+                            </VisualState>
+                            <VisualState x:Name="Disabled">
+                                <VisualState.Setters>
+                                    <Setter Target="TopBarPresenter.Foreground" Value="#466676" />
+                                </VisualState.Setters>
+                            </VisualState>
+                        </VisualStateGroup>
+                    </VisualStateManager.VisualStateGroups>
+                    <ContentPresenter x:Name="TopBarPresenter" Content="{TemplateBinding Content}"
+                                      ContentTemplate="{TemplateBinding ContentTemplate}"
+                                      Foreground="{TemplateBinding Foreground}"
+                                      Margin="{TemplateBinding Padding}"
+                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
+                    <Border x:Name="TopBarUnderline" Height="2" Margin="8,0,8,0"
+                            VerticalAlignment="Bottom" Background="#68F2FF" Opacity="0"
+                            IsHitTestVisible="False" />
+                </Grid>
+            </ControlTemplate>
             <ControlTemplate x:Key="TongaFlyoutPresenterTemplate" TargetType="FlyoutPresenter">
                 <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
                                   HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
@@ -616,6 +651,28 @@
                 <Setter Property="BorderBrush" Value="{StaticResource TongaAccentBorderBrush}" />
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
                 <Setter Property="Template" Value="{StaticResource TongaAccentButtonTemplate}" />
+            </Style>
+            <Style x:Key="TongaPageHeaderActionButton" TargetType="Button" BasedOn="{StaticResource TongaButton}">
+                <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
+                <Setter Property="FontSize" Value="14" />
+                <Setter Property="FontWeight" Value="SemiBold" />
+                <Setter Property="Padding" Value="13,5,14,5" />
+                <Setter Property="MinHeight" Value="34" />
+                <Setter Property="Height" Value="34" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FocusVisualPrimaryBrush" Value="#7DF6FF" />
+                <Setter Property="FocusVisualSecondaryBrush" Value="Transparent" />
+                <Setter Property="FocusVisualPrimaryThickness" Value="1" />
+                <Setter Property="FocusVisualSecondaryThickness" Value="0" />
+                <Setter Property="FocusVisualMargin" Value="2" />
+            </Style>
+            <Style x:Key="TongaPageConsoleButton" TargetType="Button" BasedOn="{StaticResource TongaPageHeaderActionButton}">
+                <Setter Property="Background" Value="#1800D5EA" />
+                <Setter Property="BorderBrush" Value="#B000B9CF" />
+            </Style>
+            <Style x:Key="TongaPageActionButton" TargetType="Button" BasedOn="{StaticResource TongaPageHeaderActionButton}">
+                <Setter Property="Background" Value="#F00A1823" />
+                <Setter Property="BorderBrush" Value="#A8659CB4" />
             </Style>
             <Style x:Key="TongaLaunchSegmentButton" TargetType="controls:LaunchSegmentButton" BasedOn="{StaticResource TongaButton}">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
@@ -709,11 +766,18 @@
             </Style>
             <Style x:Key="TongaTopBarButton" TargetType="Button" BasedOn="{StaticResource TongaPlainButton}">
                 <Setter Property="Foreground" Value="{StaticResource TongaTextPrimaryBrush}" />
-                <Setter Property="FontSize" Value="14" />
-                <Setter Property="Padding" Value="8,0" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="Padding" Value="11,0" />
                 <Setter Property="MinWidth" Value="0" />
-                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="MinHeight" Value="32" />
+                <Setter Property="HorizontalContentAlignment" Value="Center" />
                 <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="Template" Value="{StaticResource TongaTopBarButtonTemplate}" />
+                <Setter Property="FocusVisualPrimaryBrush" Value="#7DF6FF" />
+                <Setter Property="FocusVisualSecondaryBrush" Value="Transparent" />
+                <Setter Property="FocusVisualPrimaryThickness" Value="1" />
+                <Setter Property="FocusVisualSecondaryThickness" Value="0" />
+                <Setter Property="FocusVisualMargin" Value="1" />
             </Style>
             <Style TargetType="HyperlinkButton">
                 <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />

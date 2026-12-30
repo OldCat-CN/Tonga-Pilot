@@ -8,11 +8,21 @@
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,0,10">
-            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-            <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                       VerticalAlignment="Bottom" Margin="0,0,0,5" />
-        </StackPanel>
+        <Grid Grid.Row="0" ColumnSpacing="12" Margin="0,0,0,10">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                           VerticalAlignment="Bottom" Margin="0,0,0,5" />
+            </StackPanel>
+            <controls:PageConsoleAction x:Name="PageConsoleAction" Grid.Column="1" VerticalAlignment="Center"
+                                        Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                        Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                        Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+        </Grid>
         <Grid Grid.Row="1" ColumnSpacing="16">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="50*" MinWidth="420" />

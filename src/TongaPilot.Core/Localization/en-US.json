@@ -119,6 +119,7 @@
   "后续分页失败。": "A later page failed.",
   "否": "No",
   "启动": "Launch",
+  "启动页": "Launch Page",
   "启动 BFV": "Start BFV",
   "启动器日志": "Launcher Log",
   "启动器日志 / RCON 摘要（不显示原始认证负载或密码）": "Launcher log / RCON summary (raw authentication payloads and passwords are not shown)",

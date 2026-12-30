@@ -113,7 +113,7 @@
   "请先退出当前房间。": "Leave the current room first.",
   "当前已在其他房间中，请先退出。": "You are already in another room. Leave it first.",
   "使用当前公共目录地址连接；房间设有密码时，会在参战前询问。": "Connect using the current public directory address; password-protected rooms ask before joining.",
-  "已加入 #{0}；可通过顶部“控制台”查看房间日志。": "Joined #{0}; use Console at the top to view room logs.",
+  "已加入 #{0}；可通过页面标题右侧的“控制台”查看房间日志。": "Joined #{0}; use Console at the right of the page header to view room logs.",
   "{0} 人在线": "{0} players online",
   "{0} 项公开设置": "{0} public settings",
   "确定要退出当前房间吗？\n\nBFV 不会被关闭。": "Leave the current room?\n\nBattlefield V will not be closed.",

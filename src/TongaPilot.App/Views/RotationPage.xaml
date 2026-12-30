@@ -7,11 +7,21 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid x:Name="RotationPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
             <StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="12">
-                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
-                </StackPanel>
+                <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                        <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                    </StackPanel>
+                    <controls:PageConsoleAction x:Name="PageConsoleAction" Grid.Column="1" VerticalAlignment="Center"
+                                                Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                                Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                                Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
                 <TextBlock Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" Margin="0,4,0,18" />
                 <Grid x:Name="RotationCardsGrid" ColumnSpacing="20" Height="610">
                     <Grid.ColumnDefinitions>

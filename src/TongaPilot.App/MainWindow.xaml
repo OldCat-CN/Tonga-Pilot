@@ -56,21 +56,25 @@
                 </Grid.ColumnDefinitions>
                 <Border x:Name="DragRegion" Grid.Column="0" Background="Transparent" Height="34"
                         VerticalAlignment="Center" />
-                <StackPanel x:Name="ActionBar" Grid.Column="1" Orientation="Horizontal" Spacing="6"
-                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="8,0,0,0">
-                    <Button x:Name="CmdCloseRoom" Click="OnCloseRoomClick" Visibility="Collapsed"
-                            Style="{StaticResource TongaTopBarButton}" Content="关闭房间" />
-                    <Button x:Name="CmdReturnRoomConsole" Click="OnReturnRoomConsoleClick" Visibility="Collapsed"
-                            Style="{StaticResource TongaTopBarButton}" Content="返回房间控制台" />
-                    <Button x:Name="CmdReturnMain" Click="OnReturnMainClick" Visibility="Collapsed"
-                            Style="{StaticResource TongaTopBarButton}" Content="返回主菜单" />
-                    <Button x:Name="CmdOpenConsole" Click="OnOpenConsoleClick" Visibility="Collapsed"
-                            Style="{StaticResource TongaTopBarButton}" Content="控制台" />
-                    <Button x:Name="CmdReturnStart" Click="OnReturnStartClick" Visibility="Collapsed"
-                            Style="{StaticResource TongaTopBarButton}" Content="返回启动页" />
-                    <Button x:Name="CmdBack" Click="OnBackClick" Visibility="Collapsed"
-                            Style="{StaticResource TongaTopBarButton}" Content="返回"
-                            HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <StackPanel x:Name="ActionBar" Grid.Column="1" Orientation="Horizontal" Spacing="0"
+                            Margin="10,0,0,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <controls:TopBarNavButton x:Name="CmdBack" Click="OnBackClick" Visibility="Collapsed"
+                                              Style="{StaticResource TongaTopBarButton}"
+                                              Glyph="&#xE76B;" Label="返回" />
+                    <Border x:Name="ActionBarDivider" Width="1" VerticalAlignment="Stretch"
+                            Margin="1,4" Background="#4D6F96AA" Visibility="Collapsed" />
+                    <controls:TopBarNavButton x:Name="CmdReturnRoomConsole" Click="OnReturnRoomConsoleClick" Visibility="Collapsed"
+                                              Style="{StaticResource TongaTopBarButton}"
+                                              Glyph="&#xE756;" Label="房间控制台" />
+                    <controls:TopBarNavButton x:Name="CmdReturnMain" Click="OnReturnMainClick" Visibility="Collapsed"
+                                              Style="{StaticResource TongaTopBarButton}"
+                                              Glyph="&#xE80F;" Label="主菜单" />
+                    <controls:TopBarNavButton x:Name="CmdReturnStart" Click="OnReturnStartClick" Visibility="Collapsed"
+                                              Style="{StaticResource TongaTopBarButton}"
+                                              Glyph="&#xE7E8;" Label="启动页" />
+                    <controls:TopBarNavButton x:Name="CmdCloseRoom" Click="OnCloseRoomClick" Visibility="Collapsed"
+                                              Style="{StaticResource TongaTopBarButton}"
+                                              Glyph="&#xE711;" Label="关闭房间" />
                 </StackPanel>
             </Grid>
 

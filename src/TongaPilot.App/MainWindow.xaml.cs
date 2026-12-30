@@ -320,12 +320,11 @@ public sealed partial class MainWindow : Window
 
     private void ApplyLanguageToChrome()
     {
-        CmdBack.Content = T("返回");
-        CmdReturnMain.Content = T("返回主菜单");
-        CmdCloseRoom.Content = T("关闭房间");
-        CmdReturnRoomConsole.Content = T("返回房间控制台");
-        CmdOpenConsole.Content = T("控制台");
-        CmdReturnStart.Content = T("返回启动页");
+        CmdBack.Label = T("返回");
+        CmdReturnMain.Label = T("主菜单");
+        CmdCloseRoom.Label = T("关闭房间");
+        CmdReturnRoomConsole.Label = T("房间控制台");
+        CmdReturnStart.Label = T("启动页");
         HelpStatusButton.Content = T("帮助");
         LanguageStatusLabel.Text = T("语言");
     }
@@ -379,15 +378,18 @@ public sealed partial class MainWindow : Window
         CmdReturnMain.Visibility = ViewModel.ShowReturnToMain ? Visibility.Visible : Visibility.Collapsed;
         CmdCloseRoom.Visibility = ViewModel.ShowCloseRoom ? Visibility.Visible : Visibility.Collapsed;
         CmdReturnRoomConsole.Visibility = ViewModel.ShowReturnRoomConsole ? Visibility.Visible : Visibility.Collapsed;
-        CmdOpenConsole.Visibility = ViewModel.ShowOpenConsole ? Visibility.Visible : Visibility.Collapsed;
         CmdReturnStart.Visibility = ViewModel.ShowReturnToStart ? Visibility.Visible : Visibility.Collapsed;
+        ActionBarDivider.Visibility = CmdBack.Visibility == Visibility.Visible &&
+            new[] { CmdReturnRoomConsole, CmdReturnMain, CmdReturnStart, CmdCloseRoom }
+                .Any(button => button.Visibility == Visibility.Visible)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private async void OnBackClick(object sender, RoutedEventArgs e) => await ViewModel.GoBackAsync();
     private async void OnReturnMainClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToMainMenuAsync();
     private async void OnCloseRoomClick(object sender, RoutedEventArgs e) => await ViewModel.CloseHostedRoomAsync();
     private async void OnReturnRoomConsoleClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToRoomConsoleAsync();
-    private async void OnOpenConsoleClick(object sender, RoutedEventArgs e) => await ViewModel.OpenConsoleAsync();
     private async void OnReturnStartClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToStartAsync();
     private async void OnHelpStatusClick(object sender, RoutedEventArgs e) => await ViewModel.NavigateAsync(PageIds.Help);
 
@@ -609,6 +611,14 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
                 if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButton", out var topBarStyle) ||
                     topBarStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButtonTemplate", out var topBarTemplate) ||
+                    topBarTemplate is not ControlTemplate ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageConsoleButton", out var pageConsoleStyle) ||
+                    pageConsoleStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageHeaderActionButton", out var pageHeaderActionStyle) ||
+                    pageHeaderActionStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageActionButton", out var pageActionStyle) ||
+                    pageActionStyle is not Style ||
                     !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
                     radioTemplate is not ControlTemplate ||
                     !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
@@ -627,12 +637,28 @@ public sealed partial class MainWindow : Window
                     StatusFooter.Margin.Bottom < 6 ||
                     HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
                     LanguageCombo is not TongaPilot.Controls.HudComboBox ||
-                    LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
-                    ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
+                    LanguageCombo.ActualHeight > 28 ||
+                    CmdBack.FontSize != 13 || CmdBack.Padding.Left != 11 || CmdBack.MinHeight != 32 ||
+                    Grid.GetColumn(ActionBar) != 1 ||
+                    !ReferenceEquals(ActionBar.Parent, AppTitleBar) ||
+                    ActionBar.HorizontalAlignment != HorizontalAlignment.Right ||
                     !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
                     !ReferenceEquals(CmdBack.Style, topBarStyle) ||
-                    ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
-                    throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+                    ActionBar.Children.OfType<Button>().Any(button =>
+                        button is not Controls.TopBarNavButton || !ReferenceEquals(button.Style, topBarStyle)) ||
+                    ActionBar.Children.OfType<Controls.TopBarNavButton>().Any(button =>
+                        string.IsNullOrWhiteSpace(button.Label) || string.IsNullOrWhiteSpace(button.Glyph)) ||
+                    !ActionBar.Children.OfType<Button>().Select(button => button.Name).OrderBy(name => name)
+                        .SequenceEqual(new[]
+                        {
+                            "CmdBack", "CmdCloseRoom", "CmdReturnMain", "CmdReturnRoomConsole", "CmdReturnStart"
+                        }) ||
+                    ActionBarDivider.Visibility != (CmdBack.Visibility == Visibility.Visible &&
+                        new[] { CmdReturnRoomConsole, CmdReturnMain, CmdReturnStart, CmdCloseRoom }
+                            .Any(button => button.Visibility == Visibility.Visible)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed))
+                    throw new InvalidOperationException("The HUD status footer or grouped navigation rail is not laid out correctly.");
                 if (StatusActionStack.Margin.Bottom != 0 ||
                     HelpStatusButton.FontSize != 12 || LanguageStatusLabel.FontSize != 12 || LanguageCombo.FontSize != 12 ||
                     OnlineCountLabel.FontSize != 12 || OnlineCountValue.FontSize != 12)
@@ -680,10 +706,14 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
                 if (!ViewModel.ShowBack || CmdBack.Visibility != Visibility.Visible)
                     throw new InvalidOperationException($"UI smoke test back action is missing on '{id}'.");
+                if (!ActionBar.Children.OfType<Button>().Any(button => button.Visibility == Visibility.Visible))
+                    throw new InvalidOperationException($"UI smoke test navigation group is missing on '{id}'.");
                 if (!await ViewModel.GoBackAsync() || ViewModel.CurrentPageId != PageIds.Start)
                     throw new InvalidOperationException($"UI smoke test back action did not return from '{id}' to Start.");
                 if (CmdBack.Visibility != Visibility.Collapsed)
                     throw new InvalidOperationException("The back action must hide at the Start page.");
+                if (ActionBar.Children.OfType<Button>().Any(button => button.Visibility == Visibility.Visible))
+                    throw new InvalidOperationException("The navigation rail must be empty at the Start page.");
             }
             MarkPhase("locked-navigation");
 
@@ -907,6 +937,46 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' did not lay out in the smoke host.");
                 if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot)
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
+                if (WantsDetail("styles"))
+                {
+                    var consoleAction = featureRoot.FindName("PageConsoleAction") as Controls.PageConsoleAction;
+                    if (page.PageId == PageIds.Console)
+                    {
+                        if (consoleAction is not null)
+                            throw new InvalidOperationException("The Console page must not show a duplicate Console header action.");
+                    }
+                    else if (consoleAction is null ||
+                             page is not LocalizedViewModelBase localizedPage ||
+                             !ReferenceEquals(consoleAction.Command, localizedPage.OpenConsoleActionCommand) ||
+                             !string.Equals(consoleAction.Label, localizedPage.ConsoleActionLabel, StringComparison.Ordinal) ||
+                             consoleAction.Visibility != Visibility.Collapsed)
+                    {
+                        throw new InvalidOperationException(
+                            $"Feature page '{page.PageId}' must carry the shared hidden-by-default Console header action.");
+                    }
+                    if (page.PageId is PageIds.LanRoomDetail or PageIds.LanRoom or PageIds.LanList)
+                    {
+                        var copyCommand = page switch
+                        {
+                            LanRoomDetailViewModel vm => vm.CopyShareCodeCommand,
+                            LanRoomViewModel vm => vm.CopyShareCodeCommand,
+                            LanBrowseViewModel vm => vm.CopyShareCodeCommand,
+                            _ => null
+                        };
+                        var copyLabel = page switch
+                        {
+                            LanRoomDetailViewModel vm => vm.CopyShareCodeLabel,
+                            LanRoomViewModel vm => vm.CopyShareCodeLabel,
+                            LanBrowseViewModel vm => vm.CopyShareCodeLabel,
+                            _ => null
+                        };
+                        if (featureRoot.FindName("CopyShareCodeAction") is not Controls.CopyShareCodeAction copyAction ||
+                            !ReferenceEquals(copyAction.Command, copyCommand) ||
+                            !string.Equals(copyAction.Label, copyLabel, StringComparison.Ordinal))
+                            throw new InvalidOperationException(
+                                $"LAN page '{page.PageId}' must use the shared copy-icon share-code action.");
+                    }
+                }
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
                 if (WantsDetail("styles") &&

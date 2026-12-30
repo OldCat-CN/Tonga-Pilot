@@ -23,8 +23,15 @@
                     </StackPanel>
                     <TextBlock Text="{x:Bind ViewModel.SubtitleText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
                 </StackPanel>
-                <Button Grid.Column="1" Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}"
-                        Command="{x:Bind ViewModel.CopyShareCodeCommand}" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <controls:PageConsoleAction x:Name="PageConsoleAction"
+                                                Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                                Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                                Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    <controls:CopyShareCodeAction x:Name="CopyShareCodeAction"
+                                                  Command="{x:Bind ViewModel.CopyShareCodeCommand}"
+                                                  Label="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}" />
+                </StackPanel>
             </Grid>
             <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" Style="{StaticResource TongaSecondary}" Margin="0,8,0,0"
                        Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"

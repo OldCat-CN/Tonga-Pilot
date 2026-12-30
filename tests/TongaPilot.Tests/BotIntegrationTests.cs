@@ -585,9 +585,15 @@ internal static partial class Program
         WriteFile(directory, "Shared/Config.lua", "return { MaxBots = 64 }\n");
         if (includeIntegration)
         {
-            WriteFile(directory, "Server/LauncherBridge.lua", "local removed = BotManager.RemoveCount(count, team)\n");
+            WriteFile(directory, "Server/LauncherBridge.lua",
+                "local Behavior = require('Behavior')\n" +
+                "local requestFile, responseFile = \"tpv-request.txt\", \"tpv-response.txt\"\n" +
+                "function Bridge.Update() end\nBehavior.Set()\nBehavior.Refresh()\n" +
+                "local removed = BotManager.RemoveCount(count, team)\n");
             WriteFile(directory, "Server/BotManager.lua", "function BotManager.RemoveCount(count, team) end\n");
-            WriteFile(directory, "Server/Behavior.lua", "return {}\n");
+            WriteFile(directory, "Server/Behavior.lua",
+                "Behavior.Keys = {}\nfunction Behavior.Key() end\nfunction Behavior.Parse() end\n" +
+                "function Behavior.Set() end\nfunction Behavior.Refresh() end\nfunction Behavior.Value() end\n");
         }
     }
 

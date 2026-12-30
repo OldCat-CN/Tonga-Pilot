@@ -839,10 +839,14 @@ internal static partial class Program
         await service.RefreshLocalStateAsync();
         Check(service.IsInstalled && service.InstallActionLabel == "更新人机插件",
             "an installed bot plugin must switch the top action label to update");
+        Check(service.PluginCompatibilityText.Contains("Bot 服从服务器设置", StringComparison.Ordinal),
+            "the bot install status reports protocol capabilities that cannot be verified");
 
         app.Context.SetLanguage(LauncherLocalization.English);
         Check(service.InstallActionLabel == "Update bot plugin",
             "the installed bot action label must localize immediately");
+        Check(service.PluginCompatibilityText.Contains("Bot follows server rules", StringComparison.Ordinal),
+            "the bot compatibility warning localizes immediately");
         app.Context.SetLanguage(LauncherLocalization.SimplifiedChinese);
         app.Context.Settings.BotPluginBranch = "dev/bot-branch";
         await service.RefreshLocalStateAsync();

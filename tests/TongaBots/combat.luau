@@ -97,8 +97,32 @@ do
         assert(not unit.action.fire)
         return unit.action.melee
     end
-    assert(not attempt(40) and attempt(60) and attempt(1) and not attempt(0))
-    print("PASS actual hangar Bot.Update and melee reject squadmates, accept hostile teams")
+    assert(not attempt(40) and not attempt(60) and not attempt(1) and not attempt(0))
+    print("PASS hangar Bot.Update never attacks allies or enemies")
+end
+
+do
+    local hurt, cancelled, hookFn, warm = 0, 0, nil, true
+    local get, env = boot({TankGun={Install=noop, NoteDamage=noop}, TankDeploys={},
+        Perception={NoteHurt=function() hurt += 1 end}, Melee={OnDamage=noop}})
+    env.Hooks = {Install=function(_, event, _, fn)
+        assert(event=="Soldier:Damage")
+        hookFn = fn
+    end}
+    get("Combat").InstallHooks(noop, function() return warm end)
+    local hook = {Return=function() cancelled += 1 end}
+    local victim = {player={teamId=1, id=2}, worldTransform=transform}
+    local function damage(attacker)
+        local info = {damage=120}
+        hookFn(hook, victim, info, {giver=attacker})
+        return info.damage
+    end
+    assert(damage({teamId=2,onlineId=0})==0 and damage({teamId=1,onlineId=1})==0)
+    assert(hurt==0 and cancelled==2)
+    assert(damage(nil)==120 and hurt==1)
+    warm = false
+    assert(damage({teamId=2,onlineId=0})==120 and hurt==2 and cancelled==2)
+    print("PASS actual damage callback cancels hangar attacks only, preserves world and live damage")
 end
 
 do
@@ -182,6 +206,27 @@ do
     unit.dakar.state = "Alive"
     actor.Update(unit,1/30,soldier,{},false)
     assert(moving and unit.lastBranch=="Firestorm rotation")
+    local resources = get("FirestormResources")
+    env.EntityManager = {GetIterator=function(_,kind)
+        local point = kind=="ServerCapturePointEntity" and {
+            isEnabled=true,isCaptureEnabled=true,transform={trans=vector.create(150,0,0)}}
+        return {Next=function()
+            local p=point
+            point=nil
+            return p
+        end}
+    end}
+    env.CapturePointEntity = function(e) return e end
+    env.PlayerManager.ReadFirestorm = function()
+        return 2,2,160,1,0,0,10000,0,0,5000,0,0,0,0,0,0,0,0
+    end
+    get("Combat").Update=function() return "order" end
+    moving, clock.now = false, clock.now+2
+    resources.Update(clock.now,0)
+    round.Update(clock.now,{unit},{},0)
+    actor.Update(unit,1/30,soldier,{},false)
+    assert(moving and unit.dakar.seeking and unit.lastBranch=="Firestorm resource")
+    print("PASS real Bot.Update switches from emergency rotation to a resource sprint")
     for i=0,40 do
         unit.move.parachute = false
         actor.UpdateFall(unit,{trans=vector.create(0,500-i,0)},1/30)

@@ -61,7 +61,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         BotSpawner = { Spawn = function() return false end },
         Mcoms = { Teams = function() return 1 end },
         Bot = { new = function(player)
-            return { player = player, name = player.name, Soldier = function() return {} end,
+            return { player = player, name = player.name, move = {}, Soldier = function() return {} end,
                 Update = no, ResetLife = no, IsCalm = no, ForgetLevel = no, IsHoldingFire = no, ReleaseInput = no,
                 IsValid = function(self) return self.player.isValid end }
         end },
@@ -75,6 +75,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         os = { clock = function() return clock.now end },
         Game = { GetGameMode = function() return gameMode end },
         PlayerManager = playerManager,
+        NavMesh = { IsAvailable = no, GetWaterSurface = no }, RaycastManager = { RaycastHits = no },
         File = { Read = function(_, name)
             if name == "tpv-firestorm-preround.txt" and gameMode:match("^Dakar") then
                 if type(preRoundEnabled) == "string" then return preRoundEnabled end
@@ -88,6 +89,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
             return stubs[module] or {}
         end,
     }, { __index = getfenv() })
+    stubs.FirestormResources = setfenv(assert(loadstring(sources.FirestormResources, "FirestormResources")), host)()
     stubs.FirestormRound = setfenv(assert(loadstring(sources.FirestormRound, "FirestormRound")), host)()
     stubs.Firestorm = setfenv(assert(loadstring(sources.Firestorm, "Firestorm")), host)()
     local botManager = setfenv(assert(loadstring(source or sources["BotManager"], "BotManager")), host)()
@@ -321,12 +323,34 @@ for _, hz in ipairs({30, 60}) do
     assert(not m.InHangar())
     regular = 0
     simulate(1)
-    assert(regular == 59 * 30)
+    assert(regular == 0 and m.InTransit())
+    local snapshots = 0
+    st.Perception.Snapshot = function() snapshots += 1 return {} end
+    for _, bot in ipairs(m.GetBots()) do
+        bot.player.inVehicle = true
+        bot.player.vehicle = {uniqueId=42, isValid=true, controllableType="VEH_Airplane_ParaSpawn"}
+    end
+    simulate(1)
+    assert(regular == 0 and snapshots == 0 and not st.FirestormRound.NeedsPlanes())
+    for _, bot in ipairs(m.GetBots()) do bot.player.inVehicle = false end
+    simulate(1)
+    regular = 0
+    simulate(1)
+    assert(regular == 59 * 10 and snapshots == 0)
+    for _, bot in ipairs(m.GetBots()) do
+        for i=1,4 do
+            st.FirestormRound.Air(bot, {trans=vector.create(0,0,0)},clock.now+i*0.3,0.1,{Face=no},0)
+        end
+        assert(bot.dakar.state == "Alive")
+    end
+    regular = 0
+    simulate(1)
+    assert(not m.InTransit() and regular == 59 * 30 and snapshots >= 30 and snapshots <= 31, regular .. "/" .. snapshots)
     st.Firestorm.SetWarmup(true)
     assert(not st.Firestorm.CanDeploy(0) and st.Firestorm.CanDeploy(1.5))
     st.Firestorm.NoteSpawn(1.5, .025, 0)
     assert(not st.Firestorm.CanDeploy(2.4) and st.Firestorm.CanDeploy(2.5))
-    print("PASS", hz, "Hz, hangar grace, 3/s, cost backoff, 6 Hz to 30 Hz")
+    print("PASS", hz, "Hz, hangar grace, 3/s, cost backoff, seated suppression, air 10 Hz, ground 30 Hz")
 end
 
 local manager, players = makeManager(0, 0)
@@ -443,7 +467,14 @@ do
     assert(#m.GetBots()==1 and m.QueuedAddCount()==0 and bot.dakar.state=="Waiting")
     assert(m.Add(5)==0 and m.QueueManualAdd(1,0)==0)
     bot.player.soldier = {isAlive=true}
-    m.OnEngineUpdate(0.1)
+    for _=1,6 do m.OnEngineUpdate(1/30) end
+    assert(bot.dakar.state=="Waiting", "late hangar soldier is not an air deployment")
+    bot.player.inVehicle = true
+    bot.player.vehicle = {uniqueId=2,isValid=true,controllableType="VEH_Airplane_ParaSpawn"}
+    for _=1,6 do m.OnEngineUpdate(1/30) end
+    assert(bot.dakar.state=="OnPlane")
+    bot.player.inVehicle = false
+    for _=1,6 do m.OnEngineUpdate(1/30) end
     assert(bot.dakar.state=="FreeFall")
     bot.player.soldier = nil
     for i=1,100 do m.OnEngineUpdate(0.25) end

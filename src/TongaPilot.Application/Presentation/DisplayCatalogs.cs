@@ -21,9 +21,17 @@ public static class MapCatalog
         if (definition is null)
             return LastSegment(levelPath);
         var display = LauncherLocalization.T(definition.ChineseName);
-        return definition.InternalId.EndsWith("_US", StringComparison.OrdinalIgnoreCase)
-            ? display + " " + LauncherLocalization.T("（美军）")
-            : display;
+        var segment = LastSegment(levelPath.Replace('\\', '/'));
+        var suffix = segment.Equals("MP_GOps_Chapter2_Arras", StringComparison.OrdinalIgnoreCase)
+            ? "（大规模行动）"
+            : segment.Contains("WE_Grind", StringComparison.OrdinalIgnoreCase)
+                ? "（每周体验）"
+                : definition.InternalId.EndsWith("_US", StringComparison.OrdinalIgnoreCase)
+                    ? "（美军）"
+                    : string.Empty;
+        return suffix.Length == 0
+            ? display
+            : display + " " + LauncherLocalization.T(suffix);
     }
 
     public static string ModeDisplayName(string? modeId)

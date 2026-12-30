@@ -367,22 +367,31 @@ internal static partial class Program
                   MapCatalog.DisplayName("Live/FactionSwap/MP_Hannut_US/MP_Hannut_US") == "战车风暴 （美军）",
                 "Panzerstorm's US variant must carry the US suffix");
             Check(MapCatalog.DisplayName("Levels/MP/MP_Arras/MP_Arras") == "阿拉斯" &&
-                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras") == "阿拉斯",
-                "map variants other than the US swap must keep their current bare display name");
+                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras") == "阿拉斯 （大规模行动）",
+                "Grand Operations Arras must carry the localized Grand Operations suffix");
+            Check(MapCatalog.DisplayName("Levels/MP/MP_Devastation/MP_Devastation") == "荒废之地" &&
+                  MapCatalog.DisplayName("MP_WE_Grind_Devastation") == "荒废之地 （每周体验）" &&
+                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") == "鹿特丹 （每周体验）",
+                "Weekly Experience levels must carry the localized Weekly Experience suffix");
             var conquestMaps = MapChoices.MapsForMode("Conquest0");
             Check(conquestMaps.Count(choice => choice.Display == "扭曲钢铁") == 1 &&
                   conquestMaps.Count(choice => choice.Display == "扭曲钢铁 （美军）") == 1 &&
                   conquestMaps.Count(choice => choice.Display == "战车风暴") == 1 &&
                   conquestMaps.Count(choice => choice.Display == "战车风暴 （美军）") == 1,
                 "map choices must expose distinct US variant labels for duplicated map titles");
-            Check(MapChoices.MapsForMode("FinalStand0").Count(choice => choice.Display == "阿拉斯") == 2,
-                "Grand Operations Arras must keep sharing the bare display name");
+            var finalStandMaps = MapChoices.MapsForMode("FinalStand0");
+            Check(finalStandMaps.Count(choice => choice.Display == "阿拉斯") == 1 &&
+                  finalStandMaps.Count(choice => choice.Display == "阿拉斯 （大规模行动）") == 1,
+                "Grand Operations Arras must be distinguishable from standard Arras in the map choices");
 
             LauncherLocalization.SetLanguage(LauncherLocalization.English);
             Check(MapCatalog.DisplayName("MP_Escaut_US") == "Twisted Steel (US)" &&
                   MapCatalog.DisplayName("MP_Hannut_US") == "Panzerstorm (US)" &&
                   MapCatalog.DisplayName("MP_Escaut") == "Twisted Steel",
                 "the US variant suffix must use the English localization");
+            Check(MapCatalog.DisplayName("MP_GOps_Chapter2_Arras") == "Arras (Grand Operations)" &&
+                  MapCatalog.DisplayName("MP_WE_Grind_Devastation") == "Devastation (Weekly Experience)",
+                "the Grand Operations and Weekly Experience suffixes must use the English localization");
         }
         finally
         {

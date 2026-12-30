@@ -8,12 +8,17 @@ typedef void (*Action)(Object);
 typedef void (*PlayerAction)(Object, Object);
 typedef struct { const char *name; int (*call)(Object); } Method;
 typedef struct { Object player; unsigned char data[32]; } Created;
-typedef struct { int status, players, bots, target, flags; } Result;
+typedef struct {
+    int status, players, bots, target, flags;
+    int skip, threshold, seconds, remaining;
+} Result;
 #define AT(type, p, offset) (*(type *)((Object)(p) + (offset)))
 #define PTR(p, offset) AT(Object, p, offset)
 #define ACTIVE 0x01
 #define READY 0x02
 #define STARTED 0x08
+#define TIMING 0x04
+#define SKIPPED 0x40
 #define LISTENING 0x10
 #define WARMUP 0x20
 #define PLAYER_MESSAGES 0xf3c93dd3u
@@ -36,13 +41,21 @@ extern Object created_manager;
 #define ENROLL ((PlayerAction)0x14086fab0ULL)
 #define WITHDRAW ((PlayerAction)0x140871720ULL)
 #define EVALUATE ((Action)0x140871040ULL)
+#define TIMER ((void (*)(Object, int))0x1408788c0ULL)
+/* Read the same bound properties as the native Dakar roster evaluation. */
+static Object property(Object entity, int offset) {
+    Object type = (Object)(offset == 0xf8 ? 0x144bd9c00ULL : 0x144bd9ab0ULL);
+    return ((Object (*)(Object, Object))0x140569f30ULL)(entity + offset, type);
+}
 static int supported(void) {
     return PTR(LISTENER_TABLE, 0) == (Object)0x140876a20ULL &&
         PTR(ENTITY_TABLE, 0) == (Object)0x140873290ULL &&
         AT(Address, ENROLL, 0) == 0x8348574156415740ULL &&
         AT(Address, WITHDRAW, 0) == 0xc74830ec83485740ULL &&
         AT(Address, PRUNE, 0) == 0xc74830ec83485641ULL &&
-        AT(Address, EVALUATE, 0) == 0x83485708245c8948ULL;
+        AT(Address, EVALUATE, 0) == 0x83485708245c8948ULL &&
+        AT(Address, TIMER, 0) == 0x83485708245c8948ULL &&
+        AT(unsigned, 0x140569f68ULL, 0) == 0x08418b48u;
 }
 static int disabled(void) {
     Object root = PTR(0x1443d90f8ULL, 0);
@@ -163,16 +176,36 @@ static Result sync_round(int requested) {
     if (allow && out.bots && out.players > out.bots && target > ROOM_LIMIT && out.players >= ROOM_LIMIT)
         AT(int, entity, 0xc0) = target = ROOM_LIMIT;
     out.target = target;
-    if (allow && out.bots && out.players > out.bots && out.players >= target &&
-        !(entity[0xd8] & STARTED)) {
+    Object enabled = property(entity, 0xf8);
+    Object threshold = property(entity, 0x108), seconds = property(entity, 0x118);
+    out.skip = enabled && *enabled;
+    out.threshold = threshold ? AT(int, threshold, 0) : -1;
+    out.seconds = seconds ? AT(int, seconds, 0) : -1;
+    int eligible = allow && out.bots && out.players > out.bots && out.players >= target;
+    int full = out.players == ROOM_LIMIT && out.threshold > ROOM_LIMIT && out.threshold <= 64;
+    int can_skip = out.skip && out.threshold >= 0 && (out.players >= out.threshold || full);
+    /* BFV only emits its start events once. Re-enter when late arrivals
+     * reach the separate skip threshold, including a late property change. */
+    if (eligible && (!(entity[0xd8] & STARTED) ||
+            (can_skip && !(entity[0xd8] & SKIPPED) && (entity[0xd8] & TIMING)))) {
         /* Supply this room's readiness only for the native evaluation.
          * BFV owns the timer, its events, network state and cancellation. */
         unsigned char ready = entity[0xd8] & READY;
         entity[0xd8] |= READY;
         EVALUATE(entity);
         entity[0xd8] = (entity[0xd8] & ~READY) | ready;
+        /* A map can request 64 seats in a 60-seat room. Never edit a
+         * shared map property or extend an existing countdown. */
+        if (can_skip && full && out.seconds >= 0 && out.seconds <= 600 &&
+            (entity[0xd8] & (STARTED | TIMING | WARMUP | SKIPPED)) == (STARTED | TIMING | WARMUP) &&
+            AT(float, entity, 0xd0) > (float)out.seconds) {
+            entity[0xd8] |= SKIPPED;
+            TIMER(entity, out.seconds);
+        }
     }
     out.flags = entity[0xd8];
+    float left = AT(float, entity, 0xd0);
+    out.remaining = left > 0 && left <= 3600 ? (int)left : 0;
     return out;
 }
 
@@ -184,7 +217,12 @@ static int sync_lua(Object state) {
     push_integer(state, result.bots);
     push_integer(state, result.target);
     push_integer(state, (result.flags & STARTED) != 0);
-    return 5;
+    push_integer(state, result.skip);
+    push_integer(state, result.threshold);
+    push_integer(state, result.seconds);
+    push_integer(state, result.remaining);
+    push_integer(state, (result.flags & SKIPPED) != 0);
+    return 10;
 }
 
 void register_firestorm(Object state, const char *name, const Method *original) {

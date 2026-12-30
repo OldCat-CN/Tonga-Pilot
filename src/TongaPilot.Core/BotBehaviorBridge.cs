@@ -43,7 +43,7 @@ public sealed class BotBehaviorBridge
             var parts = line.Split('|');
             if (parts.Length != 4 || parts[0] != "bot" ||
                 !int.TryParse(parts[1], out var id) || id < 0 ||
-                !int.TryParse(parts[2], out var team) || team is not (1 or 2) ||
+                !int.TryParse(parts[2], out var team) || team is < 1 or > 64 ||
                 parts[3].Length % 2 != 0 || parts[3].Any(c => !Uri.IsHexDigit(c)))
                 throw new InvalidDataException("The Bot plugin returned an invalid bot list.");
             string name;
@@ -90,10 +90,12 @@ public sealed class BotBehaviorBridge
         if (lines.Length != 1)
             throw new InvalidDataException("The Bot plugin returned an invalid remove result.");
         var parts = lines[0].Split('|');
-        if (parts.Length != 3 || !parts[0].StartsWith("removed=", StringComparison.Ordinal) ||
+        var other = 0;
+        if (parts.Length is not (3 or 4) || !parts[0].StartsWith("removed=", StringComparison.Ordinal) ||
+            (parts.Length == 4 && (team != 0 || !int.TryParse(parts[3], out other) || other <= 0)) ||
             !int.TryParse(parts[0].AsSpan("removed=".Length), out var removed) ||
             !int.TryParse(parts[1], out var team1) || !int.TryParse(parts[2], out var team2) ||
-            removed < 0 || removed > count || team1 < 0 || team2 < 0 || team1 + team2 != removed ||
+            removed < 0 || removed > count || team1 < 0 || team2 < 0 || (long)team1 + team2 + other != removed ||
             (team == 1 && team2 != 0) || (team == 2 && team1 != 0))
         {
             throw new InvalidDataException("The Bot plugin returned an invalid remove result.");

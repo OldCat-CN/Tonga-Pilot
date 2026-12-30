@@ -9,7 +9,7 @@ import tempfile
 root = Path(os.environ.get("TONGA_BOTS_TEST_PLUGIN", ""))
 modules = (*runpy.run_path(str(Path(__file__).parent / 'run_behavior.py'))['MODULES'],
            'Server/Combat/Combat', 'Server/Combat/Cover', 'Server/Bot', 'Server/BotSpawner',
-           'Server/ServerRules', 'Server/Loadout')
+           'Server/ServerRules', 'Server/Loadout', 'Server/Combat/Melee')
 with tempfile.TemporaryDirectory() as temporary:
     suite = Path(temporary) / 'combat.luau'
     with suite.open('w', encoding='utf-8') as out:

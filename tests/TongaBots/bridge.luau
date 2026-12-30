@@ -48,6 +48,7 @@ local manager = {
         return true
     end,
     RemoveCount = function(count, team)
+        if team == 0 and count == 5 then return 5, 1, 0 end
         if team == 1 then return math.min(count, 2), math.min(count, 2), 0 end
         if team == 2 then return math.min(count, 1), 0, math.min(count, 1) end
         return math.min(count, 1), 0, math.min(count, 1)
@@ -131,6 +132,9 @@ assert(response:find("removed=1|0|1", 1, true))
 _, lease = request("probe")
 response = request("bots " .. lease, "remove 3 0\n")
 assert(response:find("removed=1|0|1", 1, true))
+_, lease = request("probe")
+response = request("bots " .. lease, "remove 5 0\n")
+assert(response:find("removed=5|1|0|4", 1, true))
 _, lease = request("probe")
 response = request("bots " .. lease, "add 999 4\n")
 assert(response:find(" error", 1, true) and queuedCount == 2)

@@ -83,3 +83,57 @@ owner.reviveUnderFire = no
 print('PASS upstream firing and revive priority remain in the real Combat.Update pipeline')
 assert(sources.Pressure == nil)
 print('PASS no extra infantry approach module is loaded')
+
+do
+    local get, env = boot({Melee=false, TankDeploys={}, Combat={}, Objectives={}, Driving={}, Supplies={},
+        Revive={}, LocalNav={}, Steering={ Face=noop, EnsureView=noop }})
+    env.Game.GetGameMode = function() return "DakarSquad0" end
+    local actor = get("Bot")
+    local function attempt(team)
+        local unit = {lifeTime=0, name="test", player={id=2,teamId=40}, steer={}, combat={},
+            move={}, action={fire=true}, ApplyInput=noop}
+        local other = {id=3, team=team, position=vector.create(1.7,0,0)}
+        actor.Update(unit, 1/6, soldier, {other}, true)
+        assert(not unit.action.fire)
+        return unit.action.melee
+    end
+    assert(not attempt(40) and attempt(60) and attempt(1) and not attempt(0))
+    print("PASS actual hangar Bot.Update and melee reject squadmates, accept hostile teams")
+end
+
+do
+    local get, env = boot({BotSpawner=false, ServerRules={}, Loadout={Apply=noop},
+        Perf={Start=os.clock, Stop=noop}, SquadLead={}})
+    env.Game.GetGameMode = function() return "DakarSolo0" end
+    local spawner = get("BotSpawner")
+    local human = {onlineId=1, soldier={isAlive=true, worldTransform=transform}}
+    env.PlayerManager.GetPlayers = function() return {human} end
+    env.PlayerManager.GetSoldierSnapshot = function() return {} end
+    env.SpawnEntity = function(e) return e end
+    env.EntityManager = { GetIterator = function(_, kind)
+        assert(kind == "ServerCharacterSpawnEntity")
+        local item = {team=60, isValid=true, isEnabled=true, uniqueId=1}
+        return {Next=function() local value=item; item=nil; return value end}
+    end }
+    spawner.SelectKit = function(unit)
+        unit.kit = {KitId=1}
+        unit.pendingLoadout = {summary="melee"}
+        return true
+    end
+    for _, team in ipairs({60,59}) do
+        local p = {id=team, teamId=team, name="test"}
+        function p:SpawnOnSpawnPoint(point)
+            assert(point.team == self.teamId)
+            self.soldier = {worldTransform=transform}
+            return 0
+        end
+        function p:CreateSoldier(_, tf)
+            assert(team == 59 and tf.trans ~= origin)
+            return {worldTransform=tf}
+        end
+        function p:SpawnSoldierAt(s) self.soldier=s; return true end
+        local unit = {player=p, name="test", ResetLife=noop}
+        assert(spawner.Spawn(unit,true) and p.soldier)
+    end
+    print("PASS hangar team spawn and anchor fallback on high team numbers")
+end

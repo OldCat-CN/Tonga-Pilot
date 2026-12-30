@@ -15,17 +15,20 @@ public sealed class PlayerRow : ObservableObject
     private string _deaths = "—";
     private string _latency = "—";
     private int? _teamId;
+    private string _displayName = "";
 
     public PlayerRow(string name) => Name = name;
     public string Name { get; }
+    public string DisplayName { get => _displayName; private set => SetProperty(ref _displayName, value); }
     public int? TeamId { get => _teamId; private set => SetProperty(ref _teamId, value); }
     public string Kills { get => _kills; private set => SetProperty(ref _kills, value); }
     public string Deaths { get => _deaths; private set => SetProperty(ref _deaths, value); }
     public string Latency { get => _latency; private set => SetProperty(ref _latency, value); }
 
-    public void Update(RconRoomPlayer player)
+    public void Update(RconRoomPlayer player, bool firestorm)
     {
         TeamId = player.TeamId;
+        DisplayName = firestorm && TeamId is >= 1 and <= 64 ? $"[{TeamId}] {Name}" : Name;
         Kills = string.IsNullOrWhiteSpace(player.Kills) ? "—" : player.Kills!;
         Deaths = string.IsNullOrWhiteSpace(player.Deaths) ? "—" : player.Deaths!;
         Latency = string.IsNullOrWhiteSpace(player.Latency) ? "—" : player.Latency!;
@@ -62,7 +65,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         _context = context;
         _levelProvider = levelProvider;
         _dispatcher = new DispatcherQueueRunner(context.Dispatcher);
-        SwitchTeamCommand = new AsyncRelayCommand(SwitchTeamAsync, CanUseSelectedPlayer, HandleCommandError);
+        SwitchTeamCommand = new AsyncRelayCommand(SwitchTeamAsync, () => CanSwitchTeam, HandleCommandError);
         KickPlayerCommand = new AsyncRelayCommand(KickAsync, CanUseSelectedPlayer, HandleCommandError);
         AddBotsCommand = new AsyncRelayCommand(AddBotsAsync, () => CanManageBots, HandleCommandError);
         RemoveBotsCommand = new AsyncRelayCommand(RemoveBotsAsync, () => CanManageBots, HandleCommandError);
@@ -87,11 +90,14 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
                 return T("尚未收到运行时推送的玩家状态。");
             if (UnassignedPlayers.Count > 0)
                 return F("玩家状态来自运行时推送；仍有 {0} 名玩家未收到队伍信息。", UnassignedPlayers.Count);
+            if (IsFirestorm) return T("火线风暴中名字前的数字是小队编号。不同小队互为敌对。");
             return T("玩家队伍随运行时状态自动同步；换边与踢出会立即影响当前房间。");
         }
     }
-    public string Team1Title => MapFactions.FactionName(_context.RoomRoster.Team1FactionId, 1);
-    public string Team2Title => MapFactions.FactionName(_context.RoomRoster.Team2FactionId, 2);
+    private bool IsFirestorm => BotPreRoundState.IsFirestormMode(_context.RoomRoster.CurrentMode);
+    public bool ShowFactionVersus => !IsFirestorm;
+    public string Team1Title => IsFirestorm ? T("火线风暴小队") : MapFactions.FactionName(_context.RoomRoster.Team1FactionId, 1);
+    public string Team2Title => IsFirestorm ? T("火线风暴小队") : MapFactions.FactionName(_context.RoomRoster.Team2FactionId, 2);
     public string Team1CountText => $"{Team1Players.Count}";
     public string Team2CountText => $"{Team2Players.Count}";
     public string UnassignedTitle => T("未分队或旁观");
@@ -110,7 +116,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public string SelectedPlayerText => _selectedPlayer is null ? string.Empty : F("已选择 {0}", _selectedPlayer.Name);
     public string MemberActionsTitle => T("成员操作");
     public string KickReason { get => _kickReason; set => SetProperty(ref _kickReason, value ?? string.Empty); }
-    public bool CanSwitchTeam => CanUseSelectedPlayer();
+    public bool CanSwitchTeam => !IsFirestorm && CanUseSelectedPlayer();
     public bool CanKick => CanUseSelectedPlayer();
     public bool CanManageBots => !_busy && _context.IsRconAuthenticated && _context.IsHosting && !string.IsNullOrWhiteSpace(BotInstanceDirectory());
     public bool CanOpenBotBehavior
@@ -201,14 +207,18 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         var team1 = new List<PlayerRow>();
         var team2 = new List<PlayerRow>();
         var unassigned = new List<PlayerRow>();
+        var dakar = IsFirestorm;
+        var teams = dakar ? snapshot.Select(p => p.TeamId).Where(t => t is >= 1 and <= 64)
+            .Distinct().Order().ToArray() : Array.Empty<int?>();
+        var split = teams.Length == 0 ? 1 : teams[(teams.Length - 1) / 2]!.Value;
         foreach (var player in snapshot)
         {
             if (!existing.TryGetValue(player.Name, out var row))
                 row = new PlayerRow(player.Name);
-            row.Update(player);
-            if (player.TeamId == 1)
+            row.Update(player, dakar);
+            if (dakar ? player.TeamId >= 1 && player.TeamId <= split : player.TeamId == 1)
                 team1.Add(row);
-            else if (player.TeamId == 2)
+            else if (dakar ? player.TeamId > split && player.TeamId <= 64 : player.TeamId == 2)
                 team2.Add(row);
             else
                 unassigned.Add(row);
@@ -233,6 +243,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Team2CountText));
         OnPropertyChanged(nameof(Team1Title));
         OnPropertyChanged(nameof(Team2Title));
+        OnPropertyChanged(nameof(ShowFactionVersus));
         OnPropertyChanged(nameof(UnassignedTitle));
         OnPropertyChanged(nameof(HasUnassigned));
         OnPropertyChanged(nameof(HintText));
@@ -312,12 +323,13 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     private async Task SwitchTeamAsync()
     {
         var player = _selectedPlayer;
-        if (player is null)
+        if (player is null || IsFirestorm)
             return;
         if (!await _context.Dialogs.ConfirmAsync(T("房间控制"),
                 F("将玩家“{0}”切换到另一队伍？", player.Name), T("换边"), T("取消")).ConfigureAwait(true))
             return;
-        await RunPlayerActionAsync("换边", player.Name, RconCommands.SwitchTeam(player.Name)).ConfigureAwait(true);
+        if (!IsFirestorm)
+            await RunPlayerActionAsync("换边", player.Name, RconCommands.SwitchTeam(player.Name)).ConfigureAwait(true);
     }
 
     private async Task KickAsync()
@@ -367,8 +379,10 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         if (!CanManageBots)
             return;
         var selection = await _context.Dialogs.PromptBotActionAsync(T("新增 Bot"),
-            T("新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。"),
-            T("新增 Bot"), new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
+            IsFirestorm ? T("按单排、双排或四排规则补充小队，房间总人数最多 60 人。") :
+                T("新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。"),
+            T("新增 Bot"), IsFirestorm ? new[] { T("自动分队") } :
+                new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
         if (selection is null)
             return;
         var count = selection.Count;
@@ -392,8 +406,10 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         if (!CanManageBots)
             return;
         var selection = await _context.Dialogs.PromptBotActionAsync(T("移除 Bot"),
-            T("只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。"),
-            T("移除 Bot"), new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
+            IsFirestorm ? T("从火线风暴各小队移除 Bot，并降低本局补员目标。") :
+                T("只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。"),
+            T("移除 Bot"), IsFirestorm ? new[] { T("全部小队") } :
+                new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
         if (selection is null)
             return;
         var count = selection.Count;
@@ -401,11 +417,15 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         await RunBotActionAsync("移除 Bot", async bridge =>
         {
             var result = await bridge.RemoveBotsAsync(count, teamChoice, _context.Lifetime).ConfigureAwait(true);
-            SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（队伍 1 {3}，队伍 2 {4}）",
+            if (IsFirestorm)
+                SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot", DateTime.Now, result.Removed, count);
+            else
+                SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（队伍 1 {3}，队伍 2 {4}）",
                 DateTime.Now, result.Removed, count, result.Team1Removed, result.Team2Removed);
             if (result.Removed < count)
             {
                 await _context.Dialogs.ShowMessageAsync(T("房间控制"),
+                    IsFirestorm ? F("请求移除 {0} 个 Bot，实际移除 {1} 个。", count, result.Removed) :
                     result.Removed == 0 ? T("所选队伍没有可移除的 Bot，或游戏未能移除 Bot。") :
                         F("请求移除 {0} 个 Bot，实际移除 {1} 个（队伍 1 {2}，队伍 2 {3}）。",
                             count, result.Removed, result.Team1Removed, result.Team2Removed),

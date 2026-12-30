@@ -11,6 +11,7 @@ from build_lan_runtime import Coff, PE, align, compile_payload
 BASE_SIZE = 9_451_520
 BASE_SHA256 = "F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92"
 SITE = 0x2CECE7
+ROSTER_TEAM_CHECK = 0x912310  # stats replay in the verified V6 storage image
 EXTERNALS = {
     "register_methods": 0x2B49E0,
     "server_only": 0x2B4540,
@@ -34,6 +35,12 @@ def build(base: Path, output: Path, compiler: str):
     if code["name"] != ".tglan" or code["ptr"] + code["size"] != len(data):
         raise ValueError("Unexpected final code section")
     at = pe.rva_to_offset(SITE)
+    replay = pe.rva_to_offset(ROSTER_TEAM_CHECK)
+    # This is only the reporting limit in roster_stats_common. The game
+    # already supports Team1 through Team64 and owns damage resolution.
+    if data[replay:replay+11] != bytes.fromhex("8b93481c000083fa107723"):
+        raise ValueError("Unexpected roster replay team limit")
+    data[replay+8] = 64
     table = pe.rva_to_offset(0x552CA0)
     if (data[at:at+5] != b"\xe8\xf4\x5c\xfe\xff" or
             not all(struct.unpack_from("<20Q", data, table)) or any(data[table+160:table+176])):
@@ -62,6 +69,7 @@ def build(base: Path, output: Path, compiler: str):
     target = layout[index] + offset
     struct.pack_into("<i", data, at + 1, target - SITE - 5)
     allowed = set(range(at + 1, at + 5)) | set(range(code["ptr"] + code["vsize"], len(data)))
+    allowed.add(replay + 8)
     header = pe.section_table + (pe.sections_count - 1) * 40
     for pos, value in (
         (header + 8, cursor), (header + 16, raw_size),

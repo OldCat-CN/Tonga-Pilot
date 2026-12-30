@@ -168,10 +168,10 @@ local weapon, aiming, targeting = loadModule("Weapon"), loadModule("Aiming"), lo
 local gun = { gunAutomatic = true, falloffEnd = 40, burstShotsLeft = 2, burstShotIndex = 3,
 	settleTime = 1, targetSpeed = 0, proneHold = 0, crouchHold = 0, suppression = 0 }
 perception.IsShotBlocked = no
-local function sees(pos)
+local function sees(pos, team)
 	local combat = { attackerTimer = 0, suppression = 0, lastSeenTimer = 0 }
 	local me = { id = 1, team = 1, feet = origin, eye = origin, fwdX = 1, fwdZ = 0 }
-	local enemy = { id = 21, team = 2, player = { name = "enemy" }, position = pos, fwdX = -1, fwdZ = 0 }
+    local enemy = { id = 21, team = team or 2, player = { name = "enemy" }, position = pos, fwdX = -1, fwdZ = 0 }
 	targeting.Update(bots[1], combat, 3, {enemy}, me, front)
 	return combat.targetVisible
 end
@@ -188,6 +188,13 @@ local spread = aiming.DrawShotError(gun, true, 40, behavior.For(1))
 set("aim", 100)
 assert(aiming.DrawShotError(gun, true, 40, behavior.For(1)) < spread)
 print("PASS: target acquisition, weapon range, peripheral vision and shot spread")
+for _, mode in ipairs({"DakarSolo0","DakarDuo0","DakarSquad0"}) do
+    behaviorHost.Game.GetGameMode = function() return mode end
+    assert(sees(front * .1, 60) and not sees(front * .1, 1) and not sees(front * .1, 0))
+end
+behaviorHost.Game.GetGameMode = function() return "" end
+assert(not sees(front * .1, 60))
+print("PASS Dakar third-party target acquisition and normal mode isolation")
 
 local revive = loadModule("Revive")
 local medic = bots[1]

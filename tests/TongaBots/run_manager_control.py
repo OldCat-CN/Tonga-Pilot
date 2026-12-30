@@ -10,10 +10,12 @@ with tempfile.TemporaryDirectory() as temporary:
     suite = Path(temporary) / "manager_control.luau"
     config = (root / "Shared/Config.lua").read_text(encoding="utf-8-sig")
     manager = (root / "Server/BotManager.lua").read_text(encoding="utf-8-sig")
+    firestorm = (root / "Server/Firestorm.lua").read_text(encoding="utf-8-sig")
     suite.write_text(
         "local sources = {}\n"
         + 'sources["Config"] = [====[' + config + ']====]\n'
         + 'sources["BotManager"] = [====[' + manager + ']====]\n'
+        + 'sources["Firestorm"] = [====[' + firestorm + ']====]\n'
         + (Path(__file__).parent / "manager_control.luau").read_text(encoding="utf-8"),
         encoding="utf-8",
     )

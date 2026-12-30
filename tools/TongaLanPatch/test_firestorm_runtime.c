@@ -17,6 +17,12 @@ static void enter(unsigned char *p), leave(unsigned char *p), prune(unsigned cha
 #define ENROLL enroll
 #define WITHDRAW withdraw
 #define EVALUATE evaluate
+static int skip, threshold, seconds;
+static unsigned char *property(unsigned char *p, int offset) {
+    return (unsigned char *)(offset == 0xf8 ? &skip : offset == 0x108 ? &threshold : &seconds);
+}
+static void timer(unsigned char *p, int n) { *(float *)(p + 0xd0) = (float)n; }
+#define TIMER timer
 #define supported() valid
 #define disabled() flag
 #include "firestorm_runtime.c"
@@ -28,7 +34,7 @@ static Created created[61];
 Created *created_begin = created, *created_end = created + 59;
 Object created_manager = manager;
 static int (*method)(Object);
-static int request, values[5], size;
+static int request, values[10], size;
 
 void register_methods(Object state, const char *name, const Method *methods) {
     assert(strcmp(name, "PlayerManager") == 0);
@@ -38,7 +44,7 @@ void register_methods(Object state, const char *name, const Method *methods) {
 }
 void server_only(Object state, const char *name) { ++checks; }
 int check_integer(Object state, int index) { assert(index == 1); return request; }
-void push_integer(Object state, int value) { assert(size < 5); values[size++] = value; }
+void push_integer(Object state, int value) { assert(size < 10); values[size++] = value; }
 static void enter(Object p) { assert(p == dispatcher + 0x40 && !locked); locked = 1; }
 static void leave(Object p) { assert(p == dispatcher + 0x40 && locked); locked = 0; }
 static void prune(Object p) { assert(!locked && p == entity); ++prunes; }
@@ -64,8 +70,11 @@ static void withdraw(Object p, Object q) {
 static void evaluate(Object p) {
     assert(!locked && p == entity && (p[0xd8] & READY));
     assert(AT(int, p, 0xc0) <= count(p, 0));
-    p[0xd8] |= STARTED;
-    ++started;
+    if (!(p[0xd8] & STARTED)) {
+        p[0xd8] |= STARTED | TIMING;
+        timer(p, 180);
+        ++started;
+    }
 }
 static void setup(const char *mode, int target) {
     memset(entity, 0, sizeof(entity));
@@ -115,8 +124,8 @@ int main(void) {
         assert(r.players == 59 && r.bots == 58 && r.target == 64 && !started);
         created_end++;
         request = 1; size = 0;
-        assert(method(0) == 5 && size == 5 && values[0] == 1 && values[1] == 60 &&
-            values[2] == 59 && values[3] == 60 && values[4] == 1);
+        assert(method(0) == 10 && size == 10 && values[0] == 1 && values[1] == 60 &&
+            values[2] == 59 && values[3] == 60 && values[4] == 1 && values[8] == 180);
         assert(!(entity[0xd8] & READY) && started == 1 && adds == 59);
         assert(sync_round(1).players == 60 && started == 1 && adds == 59);
         ((Object)&created[0])[0x24] = 1;
@@ -129,6 +138,15 @@ int main(void) {
         assert(sync_round(1).players == 3 && !started);
         players[1][0x1c3a] = 0;
         assert(sync_round(1).players == 4 && started == 1 && (entity[0xd8] & READY));
+        setup(modes[i], 2);
+        skip = 1; threshold = 64; seconds = 30;
+        created_end = created + 20;
+        assert(sync_round(1).remaining == 180);
+        created_end = created + 59;
+        assert(sync_round(1).remaining == 30 && started == 1);
+        timer(entity, 22);
+        assert(sync_round(1).remaining == 22 && (entity[0xd8] & SKIPPED));
+        skip = 0;
     }
     assert(checks == 3);
     setup("Conquest0", 2);

@@ -43,11 +43,11 @@ internal static partial class Program
                         var payload = raw.Split('\n', StringSplitOptions.RemoveEmptyEntries).Skip(1).FirstOrDefault();
                         var result = payload switch
                         {
-                            "list" => "bot|17|1|" + Convert.ToHexString(Encoding.UTF8.GetBytes("Bot Alpha")).ToLowerInvariant() + "\n",
+                            "list" => "bot|17|1|" + Convert.ToHexString(Encoding.UTF8.GetBytes("Bot Alpha")).ToLowerInvariant() + "\nbot|18|60|426f74\n",
                             "add 2 2" => "added=2\n",
                             "remove 17" => "removed=1\n",
                             "remove 2 1" => "removed=2|2|0\n",
-                            "remove 3 0" => "removed=1|0|1\n",
+                            "remove 3 0" => "removed=2|0|1|1\n",
                             "remove 32 2" => "removed=0|0|0\n",
                             "remove 1 2" => "removed=1|1|0\n",
                             "remove 4 0" => "removed=4|1|2\n",
@@ -70,13 +70,14 @@ internal static partial class Program
             Check(rejected, "bot additions validate count before sending");
 
             var bots = await bridge.ListBotsAsync(stop.Token);
-            Check(bots.Count == 1 && bots[0] == new BotControlBot(17, 1, "Bot Alpha"), "bot list response parses UTF-8 names");
+            Check(bots.Count == 2 && bots[0] == new BotControlBot(17, 1, "Bot Alpha") &&
+                bots[1] == new BotControlBot(18, 60, "Bot"), "bot lists accept native Dakar teams");
             Check(await bridge.AddBotsAsync(2, 2, stop.Token) == 2, "bot add response parses count");
             await bridge.RemoveBotAsync(17, stop.Token);
             Check(await bridge.RemoveBotsAsync(2, 1, stop.Token) == new BotControlRemoval(2, 2, 0),
                 "bot removal result parses the requested team's count");
-            Check(await bridge.RemoveBotsAsync(3, 0, stop.Token) == new BotControlRemoval(1, 0, 1),
-                "balanced bot removal accepts a partial result");
+            Check(await bridge.RemoveBotsAsync(3, 0, stop.Token) == new BotControlRemoval(2, 0, 1),
+                "partial Dakar removals include teams above two");
             Check(await bridge.RemoveBotsAsync(32, 2, stop.Token) == new BotControlRemoval(0, 0, 0),
                 "empty Team 2 roster returns zero");
             foreach (var (count, team) in new[] { (1, 2), (4, 0) })

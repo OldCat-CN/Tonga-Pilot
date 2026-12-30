@@ -11,6 +11,10 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         nextId += 1
         table.insert(players, { id = nextId, name = "Human-" .. nextId, teamId = team, squadId = 0,
             onlineId = nextId, isValid = true, soldier = {} })
+        local p = players[#players]
+        function p:SetTeam(id) self.teamId, self.squadId = id, 0 end
+        function p:SetSquad(id) self.squadId = id end
+        function p:SetSquadLeader(value) self.isSquadLeader = value end
         return players[#players]
     end
     for _ = 1, team1Humans or 0 do addHuman(1) end
@@ -25,9 +29,10 @@ local function makeManager(team1Humans, team2Humans, source, mode)
             end
             return result
         end,
-        CreatePlayer = function(_, name, team)
+        CreatePlayer = function(_, name, team, squad)
             nextId += 1
-            local player = { id = nextId, name = name, teamId = team, squadId = 0, onlineId = 0, isValid = true }
+            local player = { id = nextId, name = name, teamId = team, squadId = squad or 0, onlineId = 0, isValid = true }
+            function player:SetTeam(id) self.teamId, self.squadId = id, 0 end
             function player:SetSquad(squad) self.squadId = squad end
             function player:SetSquadLeader(leader) self.isSquadLeader = leader end
             table.insert(players, player)
@@ -57,7 +62,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         Mcoms = { Teams = function() return 1 end },
         Bot = { new = function(player)
             return { player = player, name = player.name, Soldier = function() return {} end,
-                Update = no, IsCalm = no, ForgetLevel = no,
+                Update = no, IsCalm = no, ForgetLevel = no, IsHoldingFire = no, ReleaseInput = no,
                 IsValid = function(self) return self.player.isValid end }
         end },
         BotNames = { Generate = function() botNames += 1; return "Bot-" .. botNames end },
@@ -83,6 +88,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
             return stubs[module] or {}
         end,
     }, { __index = getfenv() })
+    stubs.Firestorm = setfenv(assert(loadstring(sources.Firestorm, "Firestorm")), host)()
     local botManager = setfenv(assert(loadstring(source or sources["BotManager"], "BotManager")), host)()
     return botManager, playerManager, addHuman, config, stubs, clock,
         function(value) gameMode = value end, function(value) preRoundEnabled = value end
@@ -95,6 +101,27 @@ local function settle(manager, players, first, second)
     assert(manager.QueuedAddCount() == 0)
 end
 
+
+local function checkDakar(m, pm, mode, count)
+    for _ = 1, 96 do m.OnEngineUpdate(0.25) end
+    local groups, cap = {}, ({ DakarSolo0=1, DakarDuo0=2, DakarSquad0=4 })[mode]
+    assert(#pm:GetPlayers() == count and m.QueuedAddCount() == 0)
+    local total = 0
+    for _, p in ipairs(pm:GetPlayers()) do
+        assert(p.teamId >= 1 and p.teamId <= 64 and p.squadId > 0)
+        if not groups[p.teamId] then
+            groups[p.teamId] = { n=0, leaders=0, squad=p.squadId }
+            total += 1
+        end
+        local team = groups[p.teamId]
+        assert(team.squad == p.squadId, "different parties shared a damage team")
+        team.n += 1
+        if p.isSquadLeader then team.leaders += 1 end
+        assert(team.n <= cap, mode .. " team overflow")
+    end
+    for _, team in pairs(groups) do assert(team.leaders == 1) end
+    return total
+end
 
 local function runAutomatic(source)
     math.randomseed(2026)
@@ -126,10 +153,10 @@ for _, mode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
     firestormConfig.AutoBotCount, firestormConfig.AutoBotDelay, firestormConfig.BotsMakeRoomForHumans = 99, 0, false
     firestorm.ApplyAutoBotCount()
     firestorm.OnLevelLoaded()
-    settle(firestorm, firestormPlayers, 30, 30)
+    assert(checkDakar(firestorm, firestormPlayers, mode, 60) == 60 / ({DakarSolo0=1,DakarDuo0=2,DakarSquad0=4})[mode])
     assert(#firestormPlayers:GetPlayers() == 60, mode .. " did not maintain 60 total players")
     firestormAddHuman(1)
-    settle(firestorm, firestormPlayers, 30, 30)
+    checkDakar(firestorm, firestormPlayers, mode, 60)
     assert(#firestormPlayers:GetPlayers() == 60, mode .. " did not make room for an arriving human")
 end
 print("PASS Firestorm automatic population targets 60 total players across all runtime variants")
@@ -143,14 +170,14 @@ for _, firestormMode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
     overflowConfig.AutoBotCount, overflowConfig.AutoBotDelay, overflowConfig.BotsMakeRoomForHumans = 99, 0, false
     firestormOverflow.OnLevelLoaded()
     assert(#overflowPlayers:GetPlayers() == 60, firestormMode .. " level load did not remove excess bots")
-    settle(firestormOverflow, overflowPlayers, 30, 30)
+    checkDakar(firestormOverflow, overflowPlayers, firestormMode, 60)
     assert(#firestormOverflow.GetBots() == 56, firestormMode .. " should retain 56 bots with four humans")
     assert(firestormOverflow.Add(1, 1) == 0, firestormMode .. " allowed a bot past the total player cap")
     overflowAddHuman(1)
-    settle(firestormOverflow, overflowPlayers, 30, 30)
+    checkDakar(firestormOverflow, overflowPlayers, firestormMode, 60)
     assert(#overflowPlayers:GetPlayers() == 60, firestormMode .. " exceeded 60 after another human joined")
 end
-print("PASS Firestorm trims a 64-player start to 60 with balanced teams and maintains the cap after joins")
+print("PASS Firestorm transitions from 64 players and enforces independent 1/2/4-player teams")
 
 for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
     local m, pm, addHuman, config, stubs, clock, changeMode, policy = makeManager(0, 0, nil, firestormMode)
@@ -174,7 +201,7 @@ for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
     assert(calls == 1, "native discovery should be throttled")
     m.OnEngineUpdate(0.25)
     assert(#m.GetBots() == 1, "only one paced slot per update")
-    settle(m, pm, 30, 30)
+    checkDakar(m, pm, firestormMode, 60)
     m.OnPreRoundUpdate()
     assert(calls == 2 and lastLog:find("valid=60/60, bots=59, countdown=1", 1, true))
     m.StopAutoBots()
@@ -220,9 +247,86 @@ for _ = 1, 24 do delayed.OnEngineUpdate(0.25) end
 assert(#delayed.GetBots() == 0, "unchecked Firestorm pre-round policy must keep Bots out of the native roster")
 local delayedHuman = delayedPlayers:GetPlayersByTeam(1)[1]
 delayedHuman.isSpawnAllowed = true
-settle(delayed, delayedPlayers, 2, 2)
+checkDakar(delayed, delayedPlayers, "DakarSolo0", 4)
 assert(#delayed.GetBots() == 3, "unchecked Firestorm policy may fill only after a human can deploy")
 print("PASS unchecked Firestorm policy defers Bot creation until human deployment")
+
+do
+    local m, pm, add, config, st, clock, change = makeManager(0, 0, nil, "DakarDuo0")
+    local a, b, c = add(1), add(1), add(1)
+    a.squadId, b.squadId, c.squadId = 3, 4, 3
+    m.OnLevelLoaded()
+    m.OnEngineUpdate(1/60)
+    assert(a.teamId == c.teamId and a.teamId ~= b.teamId)
+    assert(a.squadId == 3 and c.squadId == 3 and b.squadId == 4)
+    checkDakar(m, pm, "DakarDuo0", 60)
+    assert(m.RemoveCount(8, 0) == 8)
+    checkDakar(m, pm, "DakarDuo0", 52)
+    assert(m.QueueManualAdd(20, 1) == 8)
+    checkDakar(m, pm, "DakarDuo0", 60)
+    change("Conquest0")
+    config.AutoBotCount = 0
+    m.OnLevelLoaded()
+    for _, bot in ipairs(m.GetBots()) do assert(bot.player.teamId <= 2) end
+    print("PASS human party splits, automatic and manual team caps, high team removal and mode rotation")
+end
+
+for _, hz in ipairs({30, 60}) do
+    local m, pm, add, config, st, clock = makeManager(0, 0, nil, "DakarSolo0")
+    local human = add(1)
+    human.soldier, human.isSpawnAllowed = nil, true
+    local active, spawned, thoughts, regular = true, {}, 0, 0
+    st.Clock.TickRate = function() return hz end
+    st.Governor.Load = function() return 0 end
+    local botNew = st.Bot.new
+    st.Bot.new = function(player)
+        local bot = botNew(player)
+        player.isSpawnAllowed = true
+        bot.Soldier = function() return player.soldier end
+        bot.Update = function(_, _, _, _, warm)
+            if warm then thoughts += 1 else regular += 1 end
+        end
+        return bot
+    end
+    st.BotSpawner.Spawn = function(bot)
+        table.insert(spawned, clock.now)
+        bot.player.soldier = { isAlive = true }
+        return true
+    end
+    function pm:SyncFirestormPreRound()
+        if not active then return 0, 0, 0, 0, 0 end
+        return 1, #m.GetBots()+1, #m.GetBots(), 2, 1, 1, 60, 30, 171, 0
+    end
+    m.OnLevelLoaded()
+    local function simulate(seconds)
+        for _ = 1, math.floor(seconds * hz) do
+            m.OnPreRoundUpdate()
+            m.OnEngineUpdate(1/hz)
+        end
+    end
+    simulate(15)
+    assert(#m.GetBots() == 59 and #spawned == 0 and m.InHangar())
+    human.soldier = {isAlive=true}
+    simulate(1.5)
+    assert(#spawned == 0)
+    simulate(24)
+    assert(#spawned == 59)
+    for i = 2, #spawned do assert(spawned[i] - spawned[i-1] >= 1/3 - 1e-6) end
+    thoughts = 0
+    simulate(1)
+    assert(thoughts == 59 * 6 and regular == 0)
+    active = false
+    simulate(1)
+    assert(not m.InHangar())
+    regular = 0
+    simulate(1)
+    assert(regular == 59 * 30)
+    st.Firestorm.SetWarmup(true)
+    assert(not st.Firestorm.CanDeploy(0) and st.Firestorm.CanDeploy(1.5))
+    st.Firestorm.NoteSpawn(1.5, .025, 0)
+    assert(not st.Firestorm.CanDeploy(2.4) and st.Firestorm.CanDeploy(2.5))
+    print("PASS", hz, "Hz, hangar grace, 3/s, cost backoff, 6 Hz to 30 Hz")
+end
 
 local manager, players = makeManager(0, 0)
 assert(manager.Add(6, 1) == 6 and manager.Add(4, 2) == 4)

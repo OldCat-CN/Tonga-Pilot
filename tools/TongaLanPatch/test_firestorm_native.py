@@ -7,9 +7,9 @@ from pathlib import Path
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
 from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
                                UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RSP,
-                               UC_X86_REG_RIP, UC_X86_REG_XMM0)
+                               UC_X86_REG_RIP, UC_X86_REG_XMM0, UC_X86_REG_R13)
 
-from build_firestorm_runtime import EXTERNALS, SITE
+from build_firestorm_runtime import EXTERNALS, ROSTER_TEAM_CHECK, SITE
 from build_lan_runtime import PE
 
 GAME = 0x140000000
@@ -77,6 +77,8 @@ def test(runtime, image):
         0x5bcc50, 0x5be4a0, 0x58db10, 0x6b9d60, 0x84e930, 0x581ab0, 0x581b80,
         0x179d6c0, 0x1b899b0, 0x1b9a7c0, 0x569f30, 0x196cbe0, 0x1b8da40, 0x1b90050])
     requested = 0
+    clock = 100
+    skip = threshold = short_time = 0
 
     def service(uc, address, size, user):
         a, b, c, d, sp = [uc.reg_read(r) for r in (
@@ -98,11 +100,14 @@ def test(runtime, image):
             put(a, b + 0x100)
             value = a
         elif address == GAME + 0x179d6c0:
-            uc.reg_write(UC_X86_REG_XMM0, 0x42c80000)  # 100 seconds
+            uc.reg_write(UC_X86_REG_XMM0, struct.unpack("<I", struct.pack("<f", clock))[0])
         elif address == GAME + 0x1b9a7c0:
             events.append(d & 0xffffffff)
         elif address == GAME + 0x569f30:
-            value = settings + 0x500  # optional skip timer disabled
+            key = a - entity
+            assert b == GAME + (0x4bd9c00 if key == 0xf8 else 0x4bd9ab0)
+            value = settings + 0x500 + key
+            put(value, {0xf8: skip, 0x108: threshold, 0x118: short_time}[key], "I")
         uc.reg_write(UC_X86_REG_RAX, value)
         uc.reg_write(UC_X86_REG_RIP, get(sp))
         uc.reg_write(UC_X86_REG_RSP, sp + 8)
@@ -122,8 +127,11 @@ def test(runtime, image):
             print("Emulation stopped at", hex(cpu.reg_read(UC_X86_REG_RIP)))
             raise
         assert cpu.reg_read(UC_X86_REG_RIP) == 0x4fff00
-        return result.copy()
+        if addr in method:
+            assert len(result) == 10
+        return result[:5]
 
+    assert bytes(read(DLL + ROSTER_TEAM_CHECK, 11)) == bytes.fromhex("8b93481c000083fa407723")
     call(DLL + SITE + 5 + get(DLL + SITE + 1, "i"))
     for mode in ("DakarSolo0", "DakarDuo0", "DakarSquad0"):
         write(attrs + 0x80, mode.encode() + b"\0")
@@ -158,10 +166,67 @@ def test(runtime, image):
         assert call(method[0]) == [2, 1, 0, 60, 0], result
         assert events[-1] == 0xef3c8d
         print("PASS", mode, "59 Bots + 1 human, BFV timer, two start events, no duplicate, cancellation")
+        for skip, threshold, short_time, expected in (
+            (1, 60, 30, 30), (1, 64, 35, 35), (0, 60, 30, 171),
+            (1, 60, 180, 171), (1, 64, 180, 171), (1, 99, 30, 171)
+        ):
+            clock = 100
+            events.clear()
+            put(entity + 0xd8, 0x31, "B")
+            put(entity + 0xc0, 2, "I")
+            put(entity + 0xc8, 180, "I")
+            requested = 1
+            put(DLL + EXTERNALS["created_end"], created + 20 * 40)
+            assert call(method[0]) == [1, 21, 20, 2, 1], result
+            assert result[5:] == [skip, threshold, short_time, 180, 0], result
+            clock = 109
+            put(entity + 0xd0, 171, "f")
+            put(DLL + EXTERNALS["created_end"], created + 58 * 40)
+            assert call(method[0]) == [1, 59, 58, 2, 1] and result[8] == 171
+            put(DLL + EXTERNALS["created_end"], created + 59 * 40)
+            assert call(method[0]) == [1, 60, 59, 2, 1] and result[8] == expected, result
+            assert not (get(entity + 0xd8, "B") & 2)
+            assert get(entity + 0xd4, "f") == clock + expected
+            clock += 1
+            put(entity + 0xd0, expected - 1, "f")
+            call(method[0])
+            assert result[8] == expected - 1 and get(entity + 0xd4, "f") == clock + expected - 1
+            assert events == [0xfba702b7, 0x59247a10], events
+            requested = 0
+            assert call(method[0]) == [2, 1, 0, 2, 0], result
+        print("PASS", mode, "late fill, configured skip, full room, opt-out, no timer extension")
+        clock = 100
+        skip = threshold = short_time = 0
     write(attrs + 0x80, b"Conquest0\0")
     requested = 1
     assert call(method[0]) == [0] * 5
     print("PASS non-Dakar isolation")
+
+    # Run BFV's server team comparison and synced friendly-fire lookup,
+    # stopping before the following damage processing or cleanup. This
+    # checks eligibility, not the final health delta or network replication.
+    put(GAME + 0x464c1e8, settings)
+    put(GAME + 0x4765058 + 8, 0)
+    for team_a, team_b, friendly_fire, accepted in (
+        (1, 1, 0, False), (1, 3, 0, True), (3, 60, 0, True), (60, 60, 0, False),
+        (60, 1, 0, True), (64, 64, 1, True)
+    ):
+        put(0x200000 + 0x1c48, team_a, "I")
+        put(0x202000 + 0x1c48, team_b, "I")
+        put(settings + 0x66, friendly_fire, "B")
+        cpu.reg_write(UC_X86_REG_RSP, 0x4ffe08)
+        cpu.reg_write(UC_X86_REG_R13, 0x200000)
+        cpu.reg_write(UC_X86_REG_RCX, 0x202008)
+        cpu.emu_start(GAME + 0x18a29a6, GAME + 0x18a29b9, count=4)
+        branch = cpu.reg_read(UC_X86_REG_RIP)
+        if branch == GAME + 0x18a29b9:
+            cpu.emu_start(branch, GAME + 0x18a29c5, count=64)
+            assert cpu.reg_read(UC_X86_REG_RIP) == GAME + 0x18a29c5
+            cpu.emu_start(GAME + 0x18a29c5, GAME + 0x18a29c7, count=1)
+            branch = cpu.reg_read(UC_X86_REG_RIP)
+        assert branch in (GAME + 0x18a29c7, GAME + 0x18a29f8, GAME + 0x18a29f3), hex(branch)
+        assert (branch != GAME + 0x18a29c7) == accepted, (team_a, team_b, friendly_fire)
+    print("PASS BFV server friendly-fire branch, same and distinct native teams through 64")
 
 
 if __name__ == "__main__":

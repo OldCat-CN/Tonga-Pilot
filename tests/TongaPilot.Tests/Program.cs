@@ -2623,13 +2623,25 @@ internal static partial class Program
             "Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland",
             "Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea",
             "Dakar/Levels/DK_Norway/DK_Norway",
-            "WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras"
+            "WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras",
+            "WeeklyExperiences/Levels/MP/MP_WE_Grind_ArcticFjord/MP_WE_Grind_ArcticFjord",
+            "WeeklyExperiences/Levels/MP/MP_WE_Grind_Devastation/MP_WE_Grind_Devastation",
+            "WeeklyExperiences/Levels/MP/MP_WE_Grind_Escaut/MP_WE_Grind_Escaut",
+            "WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam",
+            "WeeklyExperiences/Levels/MP/MP_WE_Fortress_Devastation/MP_WE_Fortress_Devastation",
+            "WeeklyExperiences/Levels/MP/MP_WE_Fortress_Halfaya/MP_WE_Fortress_Halfaya"
         };
 
-        Check(maps.Count == 24, "the selector should contain the BFV regular maps, faction swaps, and Firestorm");
+        Check(maps.Count == 30, "the selector should contain the BFV regular maps, faction swaps, Firestorm, and weekly experiences");
         Check(maps.Select(map => map.LevelPath).Order(StringComparer.OrdinalIgnoreCase)
                   .SequenceEqual(expectedPaths.Order(StringComparer.OrdinalIgnoreCase)),
             "selectable map paths do not match the reviewed BFV catalog");
+        Check(maps.Skip(maps.Count - 6).Select(map => map.InternalId).SequenceEqual(new[]
+            {
+                "MP_WE_Grind_ArcticFjord", "MP_WE_Grind_Devastation", "MP_WE_Grind_Escaut",
+                "MP_WE_Grind_Rotterdam", "MP_WE_Fortress_Devastation", "MP_WE_Fortress_Halfaya"
+            }),
+            "weekly experience maps must remain at the end of the selectable map list");
         Check(maps.Select(map => map.LevelPath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == maps.Count &&
               maps.Select(map => map.InternalId).Distinct(StringComparer.OrdinalIgnoreCase).Count() == maps.Count,
             "selectable maps contain duplicated paths or internal ids");
@@ -2645,11 +2657,12 @@ internal static partial class Program
         Check(BattlefieldMapCatalog.IsSelectablePath("Dakar/Levels/DK_Norway/DK_Norway") &&
               BattlefieldMapCatalog.FindForDisplay("DK_Norway")?.InternalId == "DK_Norway" &&
               !BattlefieldMapCatalog.IsSelectablePath("Levels/MP/MP_Amiens/MP_Amiens") &&
-              !BattlefieldMapCatalog.IsSelectablePath(
+              BattlefieldMapCatalog.IsSelectablePath(
                   "WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") &&
+              BattlefieldMapCatalog.FindForDisplay("MP_WE_Grind_Rotterdam")?.InternalId == "MP_WE_Grind_Rotterdam" &&
               BattlefieldMapCatalog.TryGetChineseName("Dakar/Levels/DK_Norway/DK_Norway", out var firestormName) &&
               firestormName == "半岛",
-            "a BF1 or weekly-experience level became selectable, or Firestorm metadata is missing");
+            "a BF1 level became selectable, a weekly-experience level is missing, or Firestorm metadata is missing");
         // Map titles, matched by string ID in the game's fs_cn_loc and fs_us_loc tables.
         var titles = new Dictionary<string, (string Chinese, string English)>
         {
@@ -2676,7 +2689,13 @@ internal static partial class Program
             ["MP_WakeIsland"] = ("威克岛", "Wake Island"),
             ["MP_SandAndSea"] = ("艾尔舒丹", "Al Sundan"),
             ["DK_Norway"] = ("半岛", "Halvøy"),
-            ["MP_GOps_Chapter2_Arras"] = ("阿拉斯", "Arras")
+            ["MP_GOps_Chapter2_Arras"] = ("阿拉斯", "Arras"),
+            ["MP_WE_Grind_ArcticFjord"] = ("纳尔维克", "Narvik"),
+            ["MP_WE_Grind_Devastation"] = ("荒废之地", "Devastation"),
+            ["MP_WE_Grind_Escaut"] = ("扭曲钢铁", "Twisted Steel"),
+            ["MP_WE_Grind_Rotterdam"] = ("鹿特丹", "Rotterdam"),
+            ["MP_WE_Fortress_Devastation"] = ("荒废之地", "Devastation"),
+            ["MP_WE_Fortress_Halfaya"] = ("岩漠", "Hamada")
         };
         foreach (var map in maps)
         {
@@ -2690,7 +2709,8 @@ internal static partial class Program
         {
             ("MP_Marita", "MP_Kalamas"), ("MP_TwistedSteel", "MP_Escaut"),
             ("MP_Aerodrome", "MP_Foxhunt"), ("MP_AfricanFox", "MP_Foxhunt"),
-            ("MP_WE_Grind_Devastation", "MP_Devastation")
+            ("MP_WE_Grind_Devastation", "MP_WE_Grind_Devastation"),
+            ("MP_WE_Fortress_Devastation", "MP_WE_Fortress_Devastation")
         })
         {
             var path = $@"directory\{alias.ToLowerInvariant()}\";
@@ -2752,6 +2772,12 @@ internal static partial class Program
             ["MP_SandAndSea"] = "Breakthrough0 Conquest0 FrontlinesMedium0 SquadConquest0 TeamDeathMatch0",
             ["DK_Norway"] = "DakarDuo0 DakarSolo0 DakarSquad0",
             ["MP_GOps_Chapter2_Arras"] = "FinalStand0 Rush0 RushLarge0",
+            ["MP_WE_Grind_ArcticFjord"] = "Conquest0",
+            ["MP_WE_Grind_Devastation"] = "Conquest0",
+            ["MP_WE_Grind_Escaut"] = "Conquest0",
+            ["MP_WE_Grind_Rotterdam"] = "Conquest0",
+            ["MP_WE_Fortress_Devastation"] = "Breakthrough0",
+            ["MP_WE_Fortress_Halfaya"] = "Breakthrough0",
         };
 
         foreach (var map in maps)
@@ -2783,6 +2809,8 @@ internal static partial class Program
         Check(BattlefieldModeCatalog.ResolveMap("DakarSolo0", "MP_Arras") == "Dakar/Levels/DK_Norway/DK_Norway" &&
               BattlefieldModeCatalog.ResolveMap("Rush0", "MP_Narvik") == "Levels/MP/MP_ArcticFjord/MP_ArcticFjord" &&
               BattlefieldModeCatalog.ResolveMap("RushLarge0", "MP_Arras")?.EndsWith("/MP_GOps_Chapter2_Arras") == true &&
+              BattlefieldModeCatalog.ResolveMap("Conquest0", "MP_WE_Grind_Rotterdam")?.EndsWith("/MP_WE_Grind_Rotterdam") == true &&
+              BattlefieldModeCatalog.ResolveMap("Breakthrough0", "MP_WE_Fortress_Halfaya")?.EndsWith("/MP_WE_Fortress_Halfaya") == true &&
               BattlefieldModeCatalog.ResolveMap("GrandOperations0", "MP_Arras") is null &&
               !BattlefieldModeCatalog.IsCompatible("custom/MP_Arras", "Conquest0"),
             "mode-first fallback, alias migration or rejection of unsupported paths failed");

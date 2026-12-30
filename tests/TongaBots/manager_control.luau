@@ -155,9 +155,9 @@ for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
         makeManager(0, 0, nil, firestormMode)
     preRoundAddHuman(1)
     preRound.OnPlayerCreated(preRoundPlayers:GetPlayers()[1])
-    local minimum = firestormMode == "DakarSolo0" and 2 or (firestormMode == "DakarDuo0" and 4 or 8)
+    local minimum = 16
     assert(#preRoundPlayers:GetPlayers() == minimum,
-        firestormMode .. " did not register its minimum pre-round roster before level load")
+        firestormMode .. " did not register the native 16-player pre-round roster before level load")
     assert(#preRound.GetBots() == minimum - 1,
         firestormMode .. " registered the wrong number of pre-round Bot slots")
 

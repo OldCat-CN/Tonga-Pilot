@@ -46,8 +46,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 - **One-click launch**: Supports launching the game through Steam/EA (Epic Games Store installations are detected automatically and launched through EA); after a successful launch, room, console, settings, and administration features unlock.
 - **Online server browsing**: Supports the TONGA public server directory.
-- **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults. Online creation and successful LAN creation remember the starting map and mode for the next room.
-- **Room control and LAN list**: The player roster shows the current faction name and flag, with a neutral placeholder before faction information arrives; each team count aligns with the latency column. Bot add/remove dialogs on both room control pages label each target team with its faction name once faction data is available, falling back to team numbers otherwise. LAN room rows show map thumbnails, and members still see the host's target map information while the map is loading.
+- **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only. Both online and LAN room details pages keep their header fixed, fill the page height with both columns, and scroll the server rules inside the right card while aligning its bottom edge with the two left cards.
 - **Bot plugin adaptation**: Adapted from [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), supporting 20 in-match bot behavior controls, server equipment rule compliance, and [Pro plugin](https://space.bilibili.com/435139199) adaptation: flares, smoke, vehicle repairs, vehicle follow, Iwo Jima routes, and more. See [Bot Plugin Adaptation](docs/人机插件适配.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror.
@@ -150,6 +149,7 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] Bots obey weapon restrictions
 - [x] Fixed disable-pre-round state synchronization
 - [x] Anonymous online count
+- [x] Added Weekly Experience maps
 - [x] Fixed bots getting stuck in the Happy Hole on Iwo Jima
 - [x] Fixed bots abandoning vehicles during the retreat phase
 - [ ] Close room feature integration
@@ -257,7 +257,7 @@ The design and development documents below are written in Simplified Chinese.
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
 - [丶Open丶](https://space.bilibili.com/415556963) — Battlefield V multiplayer integration pack V4, virtual LAN play reference
-- [坤儿是萌新](https://space.bilibili.com/435139199) — author of BFV人机整合包 Pro版; reference for bot behavior logic improvements and source of the Iwo Jima routes
+- [坤儿是萌新](https://space.bilibili.com/435139199) — author of BFV 人机整合包 Pro 版; reference for bot behavior logic improvements and source of the Iwo Jima routes
 
 ## License
 

@@ -37,18 +37,29 @@
             </StackPanel>
         </DataTemplate>
     </UserControl.Resources>
-    <StackPanel x:Name="RoomRuleBoardRoot" Spacing="8">
-        <TextBlock Text="{x:Bind Header, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
-        <TextBlock Text="{x:Bind SourceText, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
-        <Grid ColumnSpacing="24" Margin="0,3,0,0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="*" />
-            </Grid.ColumnDefinitions>
-            <ItemsControl Grid.Column="0" ItemsSource="{x:Bind LeftGroups, Mode=OneWay}"
-                          ItemTemplate="{StaticResource RoomRuleGroupTemplate}" />
-            <ItemsControl Grid.Column="1" ItemsSource="{x:Bind RightGroups, Mode=OneWay}"
-                          ItemTemplate="{StaticResource RoomRuleGroupTemplate}" />
-        </Grid>
-    </StackPanel>
+    <Grid x:Name="RoomRuleBoardRoot" RowSpacing="8">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="RuleHeaderText" Grid.Row="0" Text="{x:Bind Header, Mode=OneWay}"
+                   Style="{StaticResource TongaSectionTitle}" />
+        <TextBlock x:Name="RuleSourceText" Grid.Row="1" Text="{x:Bind SourceText, Mode=OneWay}"
+                   Style="{StaticResource TongaCaption}" />
+        <ScrollViewer x:Name="RuleListScroller" Grid.Row="2"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                      Padding="0,3,4,0">
+            <Grid ColumnSpacing="24">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <ItemsControl Grid.Column="0" ItemsSource="{x:Bind LeftGroups, Mode=OneWay}"
+                              ItemTemplate="{StaticResource RoomRuleGroupTemplate}" />
+                <ItemsControl Grid.Column="1" ItemsSource="{x:Bind RightGroups, Mode=OneWay}"
+                              ItemTemplate="{StaticResource RoomRuleGroupTemplate}" />
+            </Grid>
+        </ScrollViewer>
+    </Grid>
 </UserControl>

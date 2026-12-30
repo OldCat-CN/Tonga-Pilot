@@ -154,7 +154,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     // available on every recordable page except the Main Menu and room-control
     // pages, matching the old WinForms navigation chrome.
     public bool ShowBack => CurrentPageId != PageIds.MainMenu && !ShowCloseRoom && CanGoBack;
-    public bool ShowOpenConsole => _featureUnlocked && HasJoinedRoom && CurrentPageId != PageIds.Console;
 
     public string GameStatusText => _context.Runtime.GameStatusText;
     public RuntimeStatusSeverity GameStatusSeverity => _context.Runtime.GameStatusSeverity;
@@ -223,6 +222,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     {
         if (!_pages.TryAdd(page.PageId, page))
             throw new InvalidOperationException($"Duplicate page id: {page.PageId}");
+        if (page is LocalizedViewModelBase localizedPage)
+            localizedPage.OpenConsoleRequested = OpenConsoleAsync;
     }
 
     private void WireNavigation(object page)
@@ -595,7 +596,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(ShowReturnToStart));
         OnPropertyChanged(nameof(ShowReturnToMain));
         OnPropertyChanged(nameof(ShowBack));
-        OnPropertyChanged(nameof(ShowOpenConsole));
         OnPropertyChanged(nameof(CurrentPageId));
         OnPropertyChanged(nameof(CurrentPageTitle));
         NavigationStateChanged?.Invoke(this, EventArgs.Empty);

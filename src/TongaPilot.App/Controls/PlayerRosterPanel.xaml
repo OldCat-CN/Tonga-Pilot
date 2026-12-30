@@ -72,20 +72,74 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{x:Bind ViewModel.Team1Title, Mode=OneWay}"
-                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <TextBlock Text="{x:Bind ViewModel.Team1CountText, Mode=OneWay}"
+            <Grid x:Name="Team1HeaderGrid" Grid.Row="0" Grid.Column="0" ColumnSpacing="6" Margin="6,0,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="52" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <Grid x:Name="Team1FlagSlot" Width="22" Height="13" VerticalAlignment="Center">
+                        <Border x:Name="Team1FlagFrame" CornerRadius="1.5" Background="#06131B"
+                                BorderBrush="#5C8799" BorderThickness="1">
+                            <Image x:Name="Team1FlagImage" Source="{x:Bind ViewModel.Team1Flag, Mode=OneWay}"
+                                   Stretch="UniformToFill"
+                                   Visibility="{x:Bind ViewModel.HasTeam1Flag, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                        </Border>
+                        <Grid x:Name="Team1FlagPlaceholder"
+                              Visibility="{x:Bind ViewModel.HasTeam1Flag, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
+                            <Rectangle Width="22" Height="13" RadiusX="1.5" RadiusY="1.5"
+                                       Stroke="#7A96A3" StrokeThickness="1" StrokeDashArray="2,2"
+                                       Fill="#120A1C26" />
+                            <Path Data="M 6,3 L 6,12 M 6,3 L 14,3 L 12,5.5 L 14,8 L 6,8"
+                                  Stroke="#91AAB5" StrokeThickness="1.1" StrokeLineJoin="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.Team1Title, Mode=OneWay}"
+                               FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="Team1CountTextBlock" Grid.Column="3"
+                           Text="{x:Bind ViewModel.Team1CountText, Mode=OneWay}"
                            Style="{StaticResource TongaSecondary}" FontSize="13.5"
-                           VerticalAlignment="Center" />
-            </StackPanel>
-            <StackPanel Grid.Row="0" Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                <TextBlock Text="{x:Bind ViewModel.Team2Title, Mode=OneWay}"
-                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
-                <TextBlock Text="{x:Bind ViewModel.Team2CountText, Mode=OneWay}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+            </Grid>
+            <Grid x:Name="Team2HeaderGrid" Grid.Row="0" Grid.Column="2" ColumnSpacing="6" Margin="6,0,6,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="42" />
+                    <ColumnDefinition Width="52" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <Grid x:Name="Team2FlagSlot" Width="22" Height="13" VerticalAlignment="Center">
+                        <Border x:Name="Team2FlagFrame" CornerRadius="1.5" Background="#06131B"
+                                BorderBrush="#5C8799" BorderThickness="1">
+                            <Image x:Name="Team2FlagImage" Source="{x:Bind ViewModel.Team2Flag, Mode=OneWay}"
+                                   Stretch="UniformToFill"
+                                   Visibility="{x:Bind ViewModel.HasTeam2Flag, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                        </Border>
+                        <Grid x:Name="Team2FlagPlaceholder"
+                              Visibility="{x:Bind ViewModel.HasTeam2Flag, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
+                            <Rectangle Width="22" Height="13" RadiusX="1.5" RadiusY="1.5"
+                                       Stroke="#7A96A3" StrokeThickness="1" StrokeDashArray="2,2"
+                                       Fill="#120A1C26" />
+                            <Path Data="M 6,3 L 6,12 M 6,3 L 14,3 L 12,5.5 L 14,8 L 6,8"
+                                  Stroke="#91AAB5" StrokeThickness="1.1" StrokeLineJoin="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Grid>
+                    <TextBlock Text="{x:Bind ViewModel.Team2Title, Mode=OneWay}"
+                               FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock x:Name="Team2CountTextBlock" Grid.Column="3"
+                           Text="{x:Bind ViewModel.Team2CountText, Mode=OneWay}"
                            Style="{StaticResource TongaSecondary}" FontSize="13.5"
-                           VerticalAlignment="Center" />
-            </StackPanel>
+                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+            </Grid>
 
             <Border Grid.RowSpan="3" Grid.Column="1" Width="1"
                     HorizontalAlignment="Center" Opacity="0.58"

@@ -164,6 +164,13 @@ internal static partial class Program
         Check(!LauncherAccessPolicy.CanManageHostCapabilities(false, true), "unauthenticated host capabilities must be denied");
         Check(!LauncherAccessPolicy.CanManageBotBehavior(true, false), "bot behavior requires a host session");
         Check(!LauncherAccessPolicy.CanUseFeature(true, false), "lost RCON authentication must relock features");
+        Check(LauncherAccessPolicy.CanShowPageConsole(true, true, true, PageIds.MainMenu),
+            "joined feature pages must expose the page-header Console action");
+        Check(!LauncherAccessPolicy.CanShowPageConsole(true, true, true, PageIds.Console) &&
+              !LauncherAccessPolicy.CanShowPageConsole(true, false, true, PageIds.MainMenu) &&
+              !LauncherAccessPolicy.CanShowPageConsole(true, true, false, PageIds.MainMenu) &&
+              !LauncherAccessPolicy.CanShowPageConsole(false, true, true, PageIds.Help),
+            "the page-header Console action must stay hidden on Console, before unlock, without a joined room and on non-feature pages");
         var threw = false;
         try { await context.Runtime.SendRconAsync(new JsonObject(), CancellationToken.None); }
         catch (InvalidOperationException) { threw = true; }

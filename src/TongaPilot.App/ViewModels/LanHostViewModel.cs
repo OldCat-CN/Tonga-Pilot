@@ -396,12 +396,9 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
     {
         var settings = Context.LanSession.Current?.Settings ?? initial;
         var rules = Context.LanSession.Current?.Rules ?? initialRules;
-        var level = Context.RoomRoster.CurrentLevel;
-        if (string.IsNullOrWhiteSpace(level))
-            level = settings.Level;
-        var mode = Context.RoomRoster.CurrentMode;
-        if (string.IsNullOrWhiteSpace(mode))
-            mode = settings.Mode;
+        var preview = RoomMapPreview.ResolveLanBroadcast(settings, Context.RoomRoster.CurrentLevel);
+        var level = preview.Level ?? settings.Level;
+        var mode = preview.Mode ?? settings.Mode;
         var max = Math.Clamp(settings.MaxPlayers, 0, 256);
         var count = Math.Clamp(Context.RoomRoster.Count, 0, Math.Max(0, max));
         return new LanRoomPresence(level, mode, count, max,

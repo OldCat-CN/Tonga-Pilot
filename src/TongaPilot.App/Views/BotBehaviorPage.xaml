@@ -212,15 +212,20 @@
                 <Grid Grid.Row="0" Height="38">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}"
                                VerticalAlignment="Center" />
-                    <ItemsControl x:Name="BotGroupTabs" ItemsSource="{x:Bind ViewModel.GroupTabs, Mode=OneWay}"
-                                  ItemTemplate="{StaticResource BotGroupTabTemplate}" HorizontalAlignment="Right"
-                                  VerticalAlignment="Bottom" Margin="0,0,0,1">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <StackPanel Orientation="Horizontal" Spacing="5" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                    </ItemsControl>
+                    <StackPanel Orientation="Horizontal" Spacing="10" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <ItemsControl x:Name="BotGroupTabs" ItemsSource="{x:Bind ViewModel.GroupTabs, Mode=OneWay}"
+                                      ItemTemplate="{StaticResource BotGroupTabTemplate}" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" Spacing="5" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                        </ItemsControl>
+                        <controls:PageConsoleAction x:Name="PageConsoleAction" VerticalAlignment="Center"
+                                                    Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                                    Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                                    Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                    </StackPanel>
                 </Grid>
 
                 <controls:HudFrame x:Name="BotContextBar" Grid.Row="1" Height="58" Cut="11" Padding="22,0,22,0"

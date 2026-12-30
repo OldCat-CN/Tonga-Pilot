@@ -320,12 +320,11 @@ public sealed partial class MainWindow : Window
 
     private void ApplyLanguageToChrome()
     {
-        CmdBack.Content = T("返回");
-        CmdReturnMain.Content = T("返回主菜单");
-        CmdCloseRoom.Content = T("关闭房间");
-        CmdReturnRoomConsole.Content = T("返回房间控制台");
-        CmdOpenConsole.Content = T("控制台");
-        CmdReturnStart.Content = T("返回启动页");
+        CmdBack.Label = T("返回");
+        CmdReturnMain.Label = T("主菜单");
+        CmdCloseRoom.Label = T("关闭房间");
+        CmdReturnRoomConsole.Label = T("房间控制台");
+        CmdReturnStart.Label = T("启动页");
         HelpStatusButton.Content = T("帮助");
         LanguageStatusLabel.Text = T("语言");
     }
@@ -379,15 +378,18 @@ public sealed partial class MainWindow : Window
         CmdReturnMain.Visibility = ViewModel.ShowReturnToMain ? Visibility.Visible : Visibility.Collapsed;
         CmdCloseRoom.Visibility = ViewModel.ShowCloseRoom ? Visibility.Visible : Visibility.Collapsed;
         CmdReturnRoomConsole.Visibility = ViewModel.ShowReturnRoomConsole ? Visibility.Visible : Visibility.Collapsed;
-        CmdOpenConsole.Visibility = ViewModel.ShowOpenConsole ? Visibility.Visible : Visibility.Collapsed;
         CmdReturnStart.Visibility = ViewModel.ShowReturnToStart ? Visibility.Visible : Visibility.Collapsed;
+        ActionBarDivider.Visibility = CmdBack.Visibility == Visibility.Visible &&
+            new[] { CmdReturnRoomConsole, CmdReturnMain, CmdReturnStart, CmdCloseRoom }
+                .Any(button => button.Visibility == Visibility.Visible)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
     }
 
     private async void OnBackClick(object sender, RoutedEventArgs e) => await ViewModel.GoBackAsync();
     private async void OnReturnMainClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToMainMenuAsync();
     private async void OnCloseRoomClick(object sender, RoutedEventArgs e) => await ViewModel.CloseHostedRoomAsync();
     private async void OnReturnRoomConsoleClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToRoomConsoleAsync();
-    private async void OnOpenConsoleClick(object sender, RoutedEventArgs e) => await ViewModel.OpenConsoleAsync();
     private async void OnReturnStartClick(object sender, RoutedEventArgs e) => await ViewModel.ReturnToStartAsync();
     private async void OnHelpStatusClick(object sender, RoutedEventArgs e) => await ViewModel.NavigateAsync(PageIds.Help);
 
@@ -609,6 +611,14 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException("The shared HUD CheckBox template is missing.");
                 if (!Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButton", out var topBarStyle) ||
                     topBarStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaTopBarButtonTemplate", out var topBarTemplate) ||
+                    topBarTemplate is not ControlTemplate ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageConsoleButton", out var pageConsoleStyle) ||
+                    pageConsoleStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageHeaderActionButton", out var pageHeaderActionStyle) ||
+                    pageHeaderActionStyle is not Style ||
+                    !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaPageActionButton", out var pageActionStyle) ||
+                    pageActionStyle is not Style ||
                     !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaRadioButtonTemplate", out var radioTemplate) ||
                     radioTemplate is not ControlTemplate ||
                     !Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue("TongaFlyoutPresenterStyle", out var flyoutStyle) ||
@@ -627,12 +637,28 @@ public sealed partial class MainWindow : Window
                     StatusFooter.Margin.Bottom < 6 ||
                     HelpStatusButton.FontSize != LanguageStatusLabel.FontSize ||
                     LanguageCombo is not TongaPilot.Controls.HudComboBox ||
-                    LanguageCombo.ActualHeight > 28 || CmdBack.HorizontalAlignment != HorizontalAlignment.Right ||
-                    ActionBar.HorizontalAlignment != HorizontalAlignment.Right || Grid.GetColumn(ActionBar) != 1 ||
+                    LanguageCombo.ActualHeight > 28 ||
+                    CmdBack.FontSize != 13 || CmdBack.Padding.Left != 11 || CmdBack.MinHeight != 32 ||
+                    Grid.GetColumn(ActionBar) != 1 ||
+                    !ReferenceEquals(ActionBar.Parent, AppTitleBar) ||
+                    ActionBar.HorizontalAlignment != HorizontalAlignment.Right ||
                     !ReferenceEquals(CmdBack.Parent, ActionBar) || !ReferenceEquals(CmdBack.Foreground, navigationBrush) ||
                     !ReferenceEquals(CmdBack.Style, topBarStyle) ||
-                    ActionBar.Children.OfType<Button>().Any(button => !ReferenceEquals(button.Style, topBarStyle)))
-                    throw new InvalidOperationException("The HUD status footer or right-aligned Back action is not laid out correctly.");
+                    ActionBar.Children.OfType<Button>().Any(button =>
+                        button is not Controls.TopBarNavButton || !ReferenceEquals(button.Style, topBarStyle)) ||
+                    ActionBar.Children.OfType<Controls.TopBarNavButton>().Any(button =>
+                        string.IsNullOrWhiteSpace(button.Label) || string.IsNullOrWhiteSpace(button.Glyph)) ||
+                    !ActionBar.Children.OfType<Button>().Select(button => button.Name).OrderBy(name => name)
+                        .SequenceEqual(new[]
+                        {
+                            "CmdBack", "CmdCloseRoom", "CmdReturnMain", "CmdReturnRoomConsole", "CmdReturnStart"
+                        }) ||
+                    ActionBarDivider.Visibility != (CmdBack.Visibility == Visibility.Visible &&
+                        new[] { CmdReturnRoomConsole, CmdReturnMain, CmdReturnStart, CmdCloseRoom }
+                            .Any(button => button.Visibility == Visibility.Visible)
+                        ? Visibility.Visible
+                        : Visibility.Collapsed))
+                    throw new InvalidOperationException("The HUD status footer or grouped navigation rail is not laid out correctly.");
                 if (StatusActionStack.Margin.Bottom != 0 ||
                     HelpStatusButton.FontSize != 12 || LanguageStatusLabel.FontSize != 12 || LanguageCombo.FontSize != 12 ||
                     OnlineCountLabel.FontSize != 12 || OnlineCountValue.FontSize != 12)
@@ -680,10 +706,14 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
                 if (!ViewModel.ShowBack || CmdBack.Visibility != Visibility.Visible)
                     throw new InvalidOperationException($"UI smoke test back action is missing on '{id}'.");
+                if (!ActionBar.Children.OfType<Button>().Any(button => button.Visibility == Visibility.Visible))
+                    throw new InvalidOperationException($"UI smoke test navigation group is missing on '{id}'.");
                 if (!await ViewModel.GoBackAsync() || ViewModel.CurrentPageId != PageIds.Start)
                     throw new InvalidOperationException($"UI smoke test back action did not return from '{id}' to Start.");
                 if (CmdBack.Visibility != Visibility.Collapsed)
                     throw new InvalidOperationException("The back action must hide at the Start page.");
+                if (ActionBar.Children.OfType<Button>().Any(button => button.Visibility == Visibility.Visible))
+                    throw new InvalidOperationException("The navigation rail must be empty at the Start page.");
             }
             MarkPhase("locked-navigation");
 
@@ -907,8 +937,104 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' did not lay out in the smoke host.");
                 if (featureView.FindName(GetSmokeRootName(page.PageId)) is not Grid featureRoot)
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
+                if (WantsDetail("styles"))
+                {
+                    var consoleAction = featureRoot.FindName("PageConsoleAction") as Controls.PageConsoleAction;
+                    if (page.PageId == PageIds.Console)
+                    {
+                        if (consoleAction is not null)
+                            throw new InvalidOperationException("The Console page must not show a duplicate Console header action.");
+                    }
+                    else if (consoleAction is null ||
+                             page is not LocalizedViewModelBase localizedPage ||
+                             !ReferenceEquals(consoleAction.Command, localizedPage.OpenConsoleActionCommand) ||
+                             !string.Equals(consoleAction.Label, localizedPage.ConsoleActionLabel, StringComparison.Ordinal) ||
+                             consoleAction.Visibility != Visibility.Collapsed)
+                    {
+                        throw new InvalidOperationException(
+                            $"Feature page '{page.PageId}' must carry the shared hidden-by-default Console header action.");
+                    }
+                    if (page.PageId is PageIds.LanRoomDetail or PageIds.LanRoom or PageIds.LanList)
+                    {
+                        var copyCommand = page switch
+                        {
+                            LanRoomDetailViewModel vm => vm.CopyShareCodeCommand,
+                            LanRoomViewModel vm => vm.CopyShareCodeCommand,
+                            LanBrowseViewModel vm => vm.CopyShareCodeCommand,
+                            _ => null
+                        };
+                        var copyLabel = page switch
+                        {
+                            LanRoomDetailViewModel vm => vm.CopyShareCodeLabel,
+                            LanRoomViewModel vm => vm.CopyShareCodeLabel,
+                            LanBrowseViewModel vm => vm.CopyShareCodeLabel,
+                            _ => null
+                        };
+                        if (featureRoot.FindName("CopyShareCodeAction") is not Controls.CopyShareCodeAction copyAction ||
+                            !ReferenceEquals(copyAction.Command, copyCommand) ||
+                            !string.Equals(copyAction.Label, copyLabel, StringComparison.Ordinal))
+                            throw new InvalidOperationException(
+                                $"LAN page '{page.PageId}' must use the shared copy-icon share-code action.");
+                    }
+                }
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (WantsDetail("styles") &&
+                    page.PageId is PageIds.OnlineRoomDetail or PageIds.LanRoomDetail)
+                {
+                    var bodyName = page.PageId == PageIds.LanRoomDetail
+                        ? "LanRoomDetailBody" : "OnlineRoomDetailBody";
+                    var secondaryCardName = page.PageId == PageIds.LanRoomDetail
+                        ? "BroadcastCard" : "RosterCard";
+                    if (featureRoot.RowDefinitions.Count != 2 ||
+                        featureRoot.RowDefinitions[1].Height.GridUnitType != GridUnitType.Star ||
+                        featureRoot.FindName("PageHeader") is not StackPanel pageHeader ||
+                        Grid.GetRow(pageHeader) != 0 ||
+                        featureRoot.FindName(bodyName) is not Grid detailBody ||
+                        Grid.GetRow(detailBody) != 1 ||
+                        detailBody.ColumnDefinitions.Count != 2 ||
+                        featureRoot.FindName("LeftColumnScroller") is not ScrollViewer leftScroller ||
+                        Grid.GetColumn(leftScroller) != 0 ||
+                        leftScroller.VerticalScrollBarVisibility != ScrollBarVisibility.Auto ||
+                        leftScroller.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled ||
+                        leftScroller.Content is not Controls.WeightedStackPanel leftColumn ||
+                        featureRoot.FindName("ParameterCard") is not Controls.HudFrame parameterCard ||
+                        featureRoot.FindName(secondaryCardName) is not Controls.HudFrame secondaryCard ||
+                        featureRoot.FindName("RulesCard") is not Controls.HudFrame rulesCard ||
+                        Grid.GetColumn(rulesCard) != 1 ||
+                        rulesCard.HorizontalAlignment == HorizontalAlignment.Left ||
+                        rulesCard.VerticalAlignment != VerticalAlignment.Stretch ||
+                        rulesCard.Margin != new Thickness(0) ||
+                        parameterCard.Margin != new Thickness(0) ||
+                        secondaryCard.Margin != new Thickness(0) ||
+                        parameterCard.VerticalAlignment != VerticalAlignment.Stretch ||
+                        secondaryCard.VerticalAlignment != VerticalAlignment.Stretch ||
+                        leftColumn.Children.Count != 2 ||
+                        !ReferenceEquals(leftColumn.Children[0], parameterCard) ||
+                        !ReferenceEquals(leftColumn.Children[1], secondaryCard) ||
+                        Math.Abs(Controls.WeightedStackPanel.GetWeight(parameterCard) - 47) > 0.01 ||
+                        Math.Abs(Controls.WeightedStackPanel.GetWeight(secondaryCard) - 53) > 0.01 ||
+                        FindVisualDescendant<Controls.RoomRuleBoard>(rulesCard) is not { } rulesBoard ||
+                        rulesBoard.FindName("RoomRuleBoardRoot") is not Grid ruleRoot ||
+                        ruleRoot.RowDefinitions.Count != 3 ||
+                        ruleRoot.RowDefinitions[2].Height.GridUnitType != GridUnitType.Star ||
+                        rulesBoard.FindName("RuleHeaderText") is not TextBlock ruleHeader ||
+                        rulesBoard.FindName("RuleSourceText") is not TextBlock ruleSource ||
+                        rulesBoard.FindName("RuleListScroller") is not ScrollViewer ruleScroller ||
+                        Grid.GetRow(ruleHeader) != 0 ||
+                        Grid.GetRow(ruleSource) != 1 ||
+                        Grid.GetRow(ruleScroller) != 2 ||
+                        !ReferenceEquals(ruleHeader.Parent, ruleRoot) ||
+                        !ReferenceEquals(ruleSource.Parent, ruleRoot) ||
+                        !ReferenceEquals(ruleScroller.Parent, ruleRoot) ||
+                        ruleScroller.VerticalScrollBarVisibility != ScrollBarVisibility.Auto ||
+                        ruleScroller.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled ||
+                        ruleScroller.Content is not Grid ruleColumns ||
+                        ruleColumns.ColumnDefinitions.Count != 2)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} detail page must pin its page header, stretch both left cards " +
+                            "to the shared bottom edge, and keep only the rule list in the right card's scroller.");
+                }
                 if (WantsDetail("styles"))
                     validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
                 if (WantsDetail("styles") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)
@@ -998,6 +1124,33 @@ public sealed partial class MainWindow : Window
                                               list.VerticalAlignment != VerticalAlignment.Stretch))
                         throw new InvalidOperationException(
                             $"The {page.PageId} page must let both team lists fill the star row above the member dock.");
+                    var team1Header = rosterPanel.FindName("Team1HeaderGrid") as Grid;
+                    var team2Header = rosterPanel.FindName("Team2HeaderGrid") as Grid;
+                    var team1Count = rosterPanel.FindName("Team1CountTextBlock") as TextBlock;
+                    var team2Count = rosterPanel.FindName("Team2CountTextBlock") as TextBlock;
+                    var team1FlagSlot = rosterPanel.FindName("Team1FlagSlot") as Grid;
+                    var team2FlagSlot = rosterPanel.FindName("Team2FlagSlot") as Grid;
+                    var team1Placeholder = rosterPanel.FindName("Team1FlagPlaceholder") as Grid;
+                    var team2Placeholder = rosterPanel.FindName("Team2FlagPlaceholder") as Grid;
+                    static bool HasRosterHeaderColumns(Grid? header) =>
+                        header is not null &&
+                        header.ColumnDefinitions.Count == 4 &&
+                        header.ColumnDefinitions[0].Width.GridUnitType == GridUnitType.Star &&
+                        Math.Abs(header.ColumnDefinitions[1].Width.Value - 42) < 0.5 &&
+                        Math.Abs(header.ColumnDefinitions[2].Width.Value - 42) < 0.5 &&
+                        Math.Abs(header.ColumnDefinitions[3].Width.Value - 52) < 0.5;
+                    if (!HasRosterHeaderColumns(team1Header) ||
+                        !HasRosterHeaderColumns(team2Header) ||
+                        team1Count is null || team2Count is null ||
+                        Grid.GetColumn(team1Count) != 3 || Grid.GetColumn(team2Count) != 3 ||
+                        team1Count.HorizontalAlignment != HorizontalAlignment.Center ||
+                        team2Count.HorizontalAlignment != HorizontalAlignment.Center ||
+                        team1FlagSlot is null || team2FlagSlot is null ||
+                        team1FlagSlot.Width != 22 || team1FlagSlot.Height != 13 ||
+                        team2FlagSlot.Width != 22 || team2FlagSlot.Height != 13 ||
+                        team1Placeholder is null || team2Placeholder is null)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} roster header must align each team count over the latency column and keep a neutral flag placeholder slot.");
                 }
                 if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
                 {

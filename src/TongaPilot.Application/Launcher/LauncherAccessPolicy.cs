@@ -26,6 +26,14 @@ public static class LauncherAccessPolicy
     public static bool CanRequestPlayerControl(bool busy, bool hasSelectedPlayer, bool rconAuthenticated, bool hosting) =>
         !busy && CanControlSelectedPlayer(hasSelectedPlayer, rconAuthenticated, hosting);
 
+    /// <summary>
+    /// The console shortcut belongs to page headers rather than the window
+    /// command rail. Keep it on every feature page, except the console page
+    /// itself, while a room is joined and the feature UI is unlocked.
+    /// </summary>
+    public static bool CanShowPageConsole(bool isFeaturePage, bool featureUiShown, bool hasJoinedRoom, string pageId) =>
+        isFeaturePage && featureUiShown && hasJoinedRoom && !string.Equals(pageId, PageIds.Console, StringComparison.Ordinal);
+
     public static bool CanEnterPage(
         string pageId,
         bool featureUnlocked,

@@ -40,6 +40,16 @@ public static class RoomMapPreview
         return new RoomMapPreviewResolution(target.Level, target.Mode, phase);
     }
 
+    /// <summary>
+    /// The LAN directory must advertise the room's committed target while the
+    /// host is still loading. Runtime state only confirms the target and must
+    /// never replace the Offer with a lobby/front-end level.
+    /// </summary>
+    public static RoomMapPreviewResolution ResolveLanBroadcast(
+        HostSettings? committedTarget,
+        string? observedLevel) =>
+        Resolve(committedTarget, hasActiveRoom: true, observedLevel);
+
     public static bool SameMap(string? targetLevel, string? observedLevel)
     {
         if (string.IsNullOrWhiteSpace(targetLevel) || string.IsNullOrWhiteSpace(observedLevel))

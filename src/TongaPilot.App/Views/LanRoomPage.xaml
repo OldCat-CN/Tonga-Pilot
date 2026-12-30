@@ -6,11 +6,21 @@
     <ScrollViewer x:Name="PageScroller" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
         <Grid x:Name="LanRoomPageRoot" HorizontalAlignment="Stretch" Padding="{StaticResource TongaPagePadding}">
             <StackPanel>
-                <StackPanel x:Name="PageTitleRow" Orientation="Horizontal" Spacing="12">
-                    <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-                    <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                               VerticalAlignment="Bottom" Margin="0,0,0,5" />
-                </StackPanel>
+                <Grid x:Name="PageTitleRow" ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                        <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                   VerticalAlignment="Bottom" Margin="0,0,0,5" />
+                    </StackPanel>
+                    <controls:PageConsoleAction x:Name="PageConsoleAction" Grid.Column="1" VerticalAlignment="Center"
+                                                Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                                Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                                Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                </Grid>
                 <TextBlock Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}"
                            Visibility="{x:Bind ViewModel.ShowEmptyState, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                 <Grid x:Name="RoomControlContent" ColumnSpacing="20" RowSpacing="12" Margin="0,16,0,0"
@@ -92,10 +102,10 @@
                                                        FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="12"
                                                        IsTextSelectionEnabled="True" TextWrapping="Wrap"
                                                        VerticalAlignment="Center" />
-                                            <Button Grid.Row="1" Grid.Column="2"
-                                                    Content="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}"
-                                                    Command="{x:Bind ViewModel.CopyShareCodeCommand}"
-                                                    MinWidth="0" Height="32" Padding="12,0" />
+                                            <controls:CopyShareCodeAction x:Name="CopyShareCodeAction"
+                                                                          Grid.Row="1" Grid.Column="2"
+                                                                          Command="{x:Bind ViewModel.CopyShareCodeCommand}"
+                                                                          Label="{x:Bind ViewModel.CopyShareCodeLabel, Mode=OneWay}" />
                                         </Grid>
                                     </Border>
 

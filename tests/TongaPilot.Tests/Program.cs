@@ -1644,6 +1644,16 @@ internal static partial class Program
                   MapFactions.FactionName(null, 2) == "队伍 2" &&
                   MapFactions.FactionName(99, 2) == "队伍 2",
                 "missing or unknown runtime faction ids must use neutral team labels");
+            Check(MapFactions.FactionFlagAssetName(1) == "faction-jp.png" &&
+                  MapFactions.FactionFlagAssetName(2) == "faction-uk.png" &&
+                  MapFactions.FactionFlagAssetName(3) == "faction-de.png" &&
+                  MapFactions.FactionFlagAssetName(4) == "faction-us.png" &&
+                  MapFactions.FactionFlagAssetName(5) == "faction-us.png",
+                "recognized runtime faction ids must map to their national flag assets");
+            Check(MapFactions.FactionFlagAssetName(null) is null &&
+                  MapFactions.FactionFlagAssetName(0) is null &&
+                  MapFactions.FactionFlagAssetName(99) is null,
+                "missing or unknown runtime faction ids must not select a national flag");
             Check(MapFactions.TeamName(1) == "队伍 1" && MapFactions.TeamName(2) == "队伍 2",
                 "neutral team labels must use stable team numbers");
 

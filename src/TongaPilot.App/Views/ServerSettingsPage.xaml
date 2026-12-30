@@ -20,6 +20,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" Spacing="12">
                     <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
@@ -32,6 +33,10 @@
                            MaxWidth="420" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                            FontSize="12.5" Foreground="{StaticResource TongaTextMutedBrush}"
                            ToolTipService.ToolTip="{x:Bind ViewModel.Rules.SummaryText, Mode=OneWay}" />
+                <controls:PageConsoleAction x:Name="PageConsoleAction" Grid.Column="2" VerticalAlignment="Center"
+                                            Command="{x:Bind ViewModel.OpenConsoleActionCommand}"
+                                            Label="{x:Bind ViewModel.ConsoleActionLabel, Mode=OneWay}"
+                                            Visibility="{x:Bind ViewModel.ShowOpenConsole, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
             </Grid>
             <TextBlock Grid.Row="1" Text="{x:Bind ViewModel.Subtitle, Mode=OneWay}"
                        Style="{StaticResource TongaPageSubtitle}" Margin="0,0,0,0" />

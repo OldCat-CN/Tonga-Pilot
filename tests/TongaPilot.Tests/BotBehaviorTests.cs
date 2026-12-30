@@ -220,9 +220,9 @@ internal static partial class Program
             var behaviorOnly = Path.Combine(root, "behavior-only");
             WriteFile(behaviorOnly, "Server/Behavior.lua", "return {}\n");
             WriteFile(behaviorOnly, "Server/LauncherBridge.lua", "return {}\n");
-            Check(BotPluginInstaller.SupportsBehaviorControl(behaviorOnly) &&
+            Check(!BotPluginInstaller.SupportsBehaviorControl(behaviorOnly) &&
                   !BotPluginInstaller.SupportsCountRemoval(behaviorOnly),
-                "behavior controls do not depend on counted Bot removal");
+                "an unpaired behavior placeholder is not treated as a launcher interface");
             var binaryAsset = new byte[] { 0x00, 0x80, 0xff, 0x42 };
             File.WriteAllBytes(Path.Combine(source, "Client", "asset.bin"), binaryAsset);
             var initial = BotPluginInstaller.InspectTarget(instance);
@@ -308,6 +308,10 @@ internal static partial class Program
             Check(afterInstall.BotEnabled && afterInstall.PluginStructureValid && afterInstall.LauncherBridgePresent &&
                 afterInstall.SupportsCountRemoval,
                 "target inspection verifies registered integrated plugin");
+            Check(afterInstall.Compatibility.Missing.Contains(BotPluginCapability.BotManagement) &&
+                  afterInstall.Compatibility.Missing.Contains(BotPluginCapability.ServerRules) &&
+                  afterInstall.Compatibility.Supported.Contains(BotPluginCapability.BehaviorControl),
+                "legacy source markers report unavailable protocol capabilities");
             BotPluginInstaller.Install(source, instance);
             Check(File.ReadAllLines(Path.Combine(plugins, "modlist.txt")).Count(x => x == "Tonga-Bots") == 1,
                 "idempotent modlist registration");
@@ -315,6 +319,59 @@ internal static partial class Program
                 .SequenceEqual(new byte[] { 0xef, 0xbb, 0xbf }), "UTF8 without BOM");
         }
         finally { try { Directory.Delete(root, true); } catch { } }
+
+        var partialRoot = Path.Combine(Path.GetTempPath(), "TongaPilotPartialBot-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var partialSource = Path.Combine(partialRoot, "bundle");
+            var partialInstance = Path.Combine(partialRoot, "instance");
+            WriteFile(partialSource, "plugin.json", "{\"Name\":\"Tonga-Bots\"}\n");
+            WriteFile(partialSource, "Server/init.lua", "-- legacy plugin without TPBP capabilities\n");
+            Directory.CreateDirectory(partialInstance);
+            var partialInstall = BotPluginInstaller.Install(partialSource, partialInstance);
+            var partialInspection = BotPluginInstaller.InspectTarget(partialInstance);
+            Check(partialInstall.BackupDirectory is null && partialInspection.IsInstalled &&
+                  partialInspection.Compatibility.Missing.Contains(BotPluginCapability.ServerRules) &&
+                  partialInspection.Compatibility.Missing.Contains(BotPluginCapability.BotManagement) &&
+                  partialInspection.Compatibility.Missing.Contains(BotPluginCapability.BehaviorControl) &&
+                  !partialInspection.Compatibility.HasProtocolDescriptor,
+                "a plugin missing TPBP capabilities is still installed with a compatibility report");
+
+            WriteFile(partialSource, "Server/ServerRules.lua",
+                "function ServerRules.Reset() end\nfunction ServerRules.Get() end\n" +
+                "function ServerRules.KitAllowed() end\nfunction ServerRules.WeaponAllowed() end\n");
+            WriteFile(partialSource, "Server/Loadout.lua", "require('ServerRules')\nServerRules.WeaponAllowed()\n");
+            WriteFile(partialSource, "Server/BotSpawner.lua",
+                "require('ServerRules')\nServerRules.Reset()\nServerRules.KitAllowed()\n");
+            WriteFile(partialSource, BotPluginInstaller.ProtocolDescriptorFileName,
+                "{\"protocol\":\"TPBP\",\"version\":\"1.0\",\"capabilities\":[\"server-rules\"]}\n");
+            var declared = BotPluginInstaller.InspectCompatibility(partialSource);
+            Check(declared.HasProtocolDescriptor && declared.ProtocolDescriptorValid &&
+                  declared.Supported.Contains(BotPluginCapability.ServerRules) &&
+                  declared.Missing.Contains(BotPluginCapability.BotManagement),
+                "a TPBP descriptor identifies declared capabilities without blocking installation");
+
+            WriteFile(partialSource, "Server/init.lua", "require('LauncherBridge').Install(BotManager)\n");
+            WriteFile(partialSource, "Server/Behavior.lua",
+                "Behavior.Keys = {}\nfunction Behavior.Key() end\nfunction Behavior.Parse() end\n" +
+                "function Behavior.Set() end\nfunction Behavior.Refresh() end\nfunction Behavior.Value() end\n");
+            WriteFile(partialSource, "Server/LauncherBridge.lua",
+                "local Behavior = require('Behavior')\nlocal requestFile, responseFile = " +
+                "\"tpv-request.txt\", \"tpv-response.txt\"\n" +
+                "function Bridge.Update() end\nBehavior.Set()\nBehavior.Refresh()\n" +
+                "BotManager.GetBots() QueueManualAdd RemoveById\n");
+            WriteFile(partialSource, "Server/BotManager.lua",
+                "function BotManager.GetBots() end\nfunction BotManager.QueueManualAdd() end\n" +
+                "function BotManager.RemoveById() end\nfunction BotManager.RemoveCount() end\n");
+            WriteFile(partialSource, BotPluginInstaller.ProtocolDescriptorFileName,
+                "{\"protocol\":\"TPBP\",\"version\":\"1.0\",\"capabilities\":[\"server-rules\",\"bot-management\",\"behavior-control\"]}\n");
+            var complete = BotPluginInstaller.InspectCompatibility(partialSource);
+            Check(BotPluginInstaller.SupportsBotManagement(partialSource) &&
+                  complete.Supported.SetEquals(Enum.GetValues<BotPluginCapability>()) &&
+                  complete.Missing.Count == 0,
+                "the three launcher interfaces are paired by their bridge markers");
+        }
+        finally { try { Directory.Delete(partialRoot, true); } catch { } }
 
         var invalidRoot = Path.Combine(Path.GetTempPath(), "TongaPilotBadModlist-" + Guid.NewGuid().ToString("N"));
         try

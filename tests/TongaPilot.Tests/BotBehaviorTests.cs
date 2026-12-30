@@ -212,6 +212,11 @@ internal static partial class Program
             Directory.CreateDirectory(Path.Combine(source, "Client"));
             WritePluginFixture(source, "require('LauncherBridge').Install(BotManager)",
                 "function Commands.SaveBehavior() end", includeIntegration: true);
+            WriteFile(source, "data/settings.txt", "AttackPressure 50\n");
+            WriteFile(source, "data/routes.txt", "route-alpha\n");
+            WriteFile(source, "docs/installation.md", "full archive\n");
+            WriteFile(source, "Tests/fixture.txt", "test payload\n");
+            WriteFile(source, "LICENSE", "license payload\n");
             var behaviorOnly = Path.Combine(root, "behavior-only");
             WriteFile(behaviorOnly, "Server/Behavior.lua", "return {}\n");
             WriteFile(behaviorOnly, "Server/LauncherBridge.lua", "return {}\n");
@@ -236,6 +241,13 @@ internal static partial class Program
                 freshInspection.PluginStructureValid && freshInspection.LauncherBridgePresent &&
                 Directory.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data")),
                 "first install creates and enables the plugin directory structure");
+            Check(File.ReadAllText(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data", "settings.txt")) ==
+                      "AttackPressure 50\n" &&
+                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data", "routes.txt")) &&
+                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "docs", "installation.md")) &&
+                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "Tests", "fixture.txt")) &&
+                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "LICENSE")),
+                "first install deploys every file from the plugin source tree");
             Check(freshInspection.IsInstalled &&
                   freshInspection.InstallIdentity is
                   {
@@ -259,6 +271,7 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(target, "Server", "RemovedUpstreamFile.lua"), "--stale");
             File.WriteAllText(Path.Combine(target, "Shared", "Config.lua"), "--custom admins");
             File.WriteAllText(Path.Combine(target, "data", "settings.txt"), "AttackPressure 70\n");
+            File.WriteAllText(Path.Combine(target, "data", "RemovedRemoteFile.txt"), "--stale data");
             File.WriteAllText(Path.Combine(plugins, "modlist.txt"), "Other-Mod\r\n# keep comment\r\n");
             var beforeInstall = BotPluginInstaller.InspectTarget(instance);
             Check(beforeInstall.PluginsDirectoryExists && beforeInstall.ModListExists &&
@@ -268,16 +281,24 @@ internal static partial class Program
             var result = BotPluginInstaller.Install(source, instance);
             Check(result.BackupDirectory is not null &&
                 File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "Server", "LauncherBridge.lua")) == "--old" &&
-                File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "Server", "RemovedUpstreamFile.lua")) == "--stale",
+                 File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "Server", "RemovedUpstreamFile.lua")) == "--stale" &&
+                 File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "Shared", "Config.lua")) == "--custom admins" &&
+                 File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "data", "settings.txt")) == "AttackPressure 70\n",
                 "backup old plugin source before removing stale files");
-            Check(File.ReadAllText(Path.Combine(target, "Shared", "Config.lua")) == "--custom admins" &&
-                File.ReadAllText(Path.Combine(target, "data", "settings.txt")) == "AttackPressure 70\n",
-                "preserve config and saved settings");
+            Check(File.ReadAllText(Path.Combine(target, "Shared", "Config.lua")) == "return { MaxBots = 64 }\n" &&
+                 File.ReadAllText(Path.Combine(target, "data", "settings.txt")) == "AttackPressure 50\n" &&
+                 File.Exists(Path.Combine(target, "data", "routes.txt")) &&
+                 File.Exists(Path.Combine(target, "docs", "installation.md")) &&
+                 File.Exists(Path.Combine(target, "Tests", "fixture.txt")) &&
+                 File.Exists(Path.Combine(target, "LICENSE")),
+                 "replace the active plugin with every source file");
             Check(File.ReadAllText(Path.Combine(target, "Server", "LauncherBridge.lua"))
                 .Contains("BotManager.RemoveCount(", StringComparison.Ordinal),
                 "replace bridge source");
             Check(!File.Exists(Path.Combine(target, "Server", "RemovedUpstreamFile.lua")),
                 "remove stale plugin source files from the active installation");
+            Check(!File.Exists(Path.Combine(target, "data", "RemovedRemoteFile.txt")),
+                 "remove stale files from the active plugin data tree");
             Check(File.ReadAllBytes(Path.Combine(target, "Client", "asset.bin")).SequenceEqual(binaryAsset),
                 "preserve binary plugin payload files without text conversion");
             var modlist = File.ReadAllText(Path.Combine(plugins, "modlist.txt"));

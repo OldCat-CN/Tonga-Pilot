@@ -346,6 +346,28 @@ internal static partial class Program
         Check(failed, "a blank bot mirror should disable fallback");
     }
 
+    private static Task BotPluginInstallFailureClassificationTests()
+    {
+        Check(BotPluginInstallFailureClassifier.Classify(
+                  new IOException("The process cannot access the file because it is being used by another process.")) ==
+              BotPluginInstallFailureKind.FileInUse,
+            "file-in-use errors are classified separately");
+        Check(BotPluginInstallFailureClassifier.Classify(
+                  new UnauthorizedAccessException("Access to the path is denied.")) ==
+              BotPluginInstallFailureKind.AccessDenied,
+            "access-denied errors are classified separately");
+        Check(BotPluginInstallFailureClassifier.Classify(
+                  new AggregateException("Bot plugin installation failed and rollback also failed.",
+                      new IOException("The process cannot access the file because it is being used by another process."),
+                      new UnauthorizedAccessException("Access to the path is denied."))) ==
+              BotPluginInstallFailureKind.RollbackFailed,
+            "rollback failures take precedence over nested access errors");
+        Check(BotPluginInstallFailureClassifier.Classify(new IOException("A generic file-system failure.")) ==
+              BotPluginInstallFailureKind.FileSystemError,
+            "other IO errors are classified as file-system failures");
+        return Task.CompletedTask;
+    }
+
     private static byte[] BuildBotPluginArchive()
     {
         using var output = new MemoryStream();

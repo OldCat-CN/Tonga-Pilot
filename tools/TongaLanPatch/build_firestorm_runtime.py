@@ -1,4 +1,4 @@
-"""Add a server-only PlayerManager method to the verified V6 storage runtime."""
+"""Add server-only Firestorm PlayerManager methods to the verified V6 storage runtime."""
 import argparse
 import hashlib
 import struct

@@ -134,6 +134,59 @@ do
         function p:SpawnSoldierAt(s) self.soldier=s; return true end
         local unit = {player=p, name="test", ResetLife=noop}
         assert(spawner.Spawn(unit,true) and p.soldier)
+        p.soldier = nil
+        assert(not spawner.Spawn(unit,false) and not p.soldier)
+        local route = {t=0.5, x=100, y=450, z=12, dx=1, dz=0}
+        env.RaycastManager.RaycastHits = no
+        function p:CreateSoldier(_, tf)
+            assert(tf.trans.x == 100 and tf.trans.y == 444 and math.abs(tf.trans.z-12) <= 4.5)
+            return {worldTransform=tf}
+        end
+        unit.dakar = {state="Waiting"}
+        assert(spawner.DropFromFlight(unit,route) and p.soldier)
+        assert(not spawner.DropFromFlight(unit,route))
+        p.soldier = nil
+        unit.dakar.state = "Eliminated"
+        assert(not spawner.DropFromFlight(unit,route))
     end
     print("PASS hangar team spawn and anchor fallback on high team numbers")
+end
+
+do
+    local moving, chute = false, false
+    local get, env = boot({
+        Melee={ IsLocked=no, ApplyInputLock=noop }, TankDeploys={}, Objectives={}, Driving={}, Supplies={},
+        Revive={}, LocalNav={}, Steering={ Face=noop, DoorStep=noop }, Water={ IsDeep=no, Sample=noop, InWater=no },
+        Combat={ Update=function() error("long pursuit must not preempt rotation") end, AfterMovement=noop },
+        Navigator={Reset=noop, NavigateTo=function(bot, tf, goal, dt, sprint)
+            assert(goal.x>tf.trans.x and sprint)
+            bot.move.forward, moving = 1, true
+        end},
+        Bounds={ IsOutsideOnFoot=no, Update=noop }, Perf={ Start=noop, Stop=noop },
+    })
+    env.Game.GetGameMode = function() return "DakarSquad0" end
+    env.NavMesh.IsAvailable = yes
+    env.RaycastManager.RaycastHits = no
+    env.PlayerManager.GetPlayers = function() return {} end
+    env.PlayerManager.ReadFirestorm = function()
+        return 3,1,30,1,0,0,10000,5000,0,1000,0,0,0,0,0,0,0,0
+    end
+    local actor, round = get("Bot"), get("FirestormRound")
+    local unit = {lifeTime=0, name="test", player={id=9,teamId=55}, order={kind="objective"},
+        steer={water={}}, combat={}, move={}, action={}, vehicleRoll=1, ApplyInput=noop, ApplyPose=noop,
+        ApplySeparation=noop, NoteIdle=noop, UpdateFall=actor.UpdateFall}
+    round.Reset({unit},noop)
+    round.Warmup(true,{unit},clock.now)
+    round.Warmup(false,{unit},clock.now)
+    round.Update(clock.now,{unit},{},0)
+    unit.dakar.state = "Alive"
+    actor.Update(unit,1/30,soldier,{},false)
+    assert(moving and unit.lastBranch=="Firestorm rotation")
+    for i=0,40 do
+        unit.move.parachute = false
+        actor.UpdateFall(unit,{trans=vector.create(0,500-i,0)},1/30)
+        chute = chute or unit.move.parachute
+    end
+    assert(chute)
+    print("PASS real Bot.Update gives shrinking-zone sprint priority and freefall triggers parachute")
 end

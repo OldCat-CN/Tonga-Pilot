@@ -88,29 +88,39 @@ static int dakar(Object level) {
 /* Dakar is a logic entity. Tonga's spatial EntityIterator does not cover
  * its constructor. Look up its live subscription under the dispatcher's
  * own registry lock. Skip pending removals and inactive instances. */
-static Object find_listener(Object node, unsigned depth) {
-    if (!node || !depth) return 0;
+typedef struct { Object warmup, area, flight; unsigned budget; } Listeners;
+#define AREA_TABLE ((Object)0x143655358ULL)
+#define FLIGHT_TABLE ((Object)0x143612970ULL)
+static void find_listener(Object node, unsigned depth, Listeners *out) {
+    if (!node || !depth || !out->budget) return;
+    --out->budget;
     Object listener = PTR(node, 0x20);
     if (!(AT(unsigned, node, 0x2c) & 0x80000000u) &&
-        AT(unsigned, node, 0x28) == PLAYER_MESSAGES &&
-        listener && PTR(listener, 0) == LISTENER_TABLE) {
-        Object entity = listener - 0x58;
-        if (PTR(entity, 0) == ENTITY_TABLE &&
-            (entity[0xd8] & (ACTIVE | LISTENING | WARMUP)) == (ACTIVE | LISTENING | WARMUP))
-            return entity;
+        AT(unsigned, node, 0x28) == PLAYER_MESSAGES && listener) {
+        Object table = PTR(listener, 0);
+        if (table == LISTENER_TABLE && !out->warmup) {
+            Object entity = listener - 0x58;
+            if (PTR(entity, 0) == ENTITY_TABLE &&
+                (entity[0xd8] & (ACTIVE | LISTENING | WARMUP)) == (ACTIVE | LISTENING | WARMUP))
+                out->warmup = entity;
+        } else if (table == (Object)0x143655518ULL && PTR(listener, -0x1b8) == AREA_TABLE) {
+            out->area = listener - 0x1b8;
+        } else if (table == (Object)0x143612b18ULL && PTR(listener, -0x148) == FLIGHT_TABLE) {
+            out->flight = listener - 0x148;
+        }
     }
-    Object match = find_listener(PTR(node, 8), depth - 1);
-    return match ? match : find_listener(PTR(node, 0), depth - 1);
+    find_listener(PTR(node, 8), depth - 1, out);
+    find_listener(PTR(node, 0), depth - 1, out);
 }
 
-static Object warmup(Object dispatcher) {
-    Object result = 0;
+static Listeners listeners(Object dispatcher) {
+    Listeners result = {0, 0, 0, 1024};
     ENTER(dispatcher + 0x40);
     Object node = PTR(dispatcher, 0x98);
     for (int i = 0; node && i < 48; ++i) {
         int key = AT(int, node, 0x20);
         if (key == (int)PLAYER_MESSAGES) {
-            result = find_listener(PTR(node, 0x40), 32);
+            find_listener(PTR(node, 0x40), 32, &result);
             break;
         }
         node = PTR(node, key < (int)PLAYER_MESSAGES ? 0 : 8);
@@ -137,7 +147,7 @@ static Result sync_round(int requested) {
     if (!server || !PTR(server, 0x30) || !dakar(PTR(server, 0x30))) return out;
     Object manager = PTR(server, 0x60), dispatcher = PTR(server, 0x10);
     if (!manager || !dispatcher) return out;
-    Object entity = warmup(dispatcher);
+    Object entity = listeners(dispatcher).warmup;
     if (!entity || count(entity, 0) < 0) return out;
     int allow = requested == 1 && disabled();
     out.status = allow ? 1 : (requested == 1 ? -2 : 2);
@@ -225,10 +235,90 @@ static int sync_lua(Object state) {
     return 10;
 }
 
+/* Use the game's typed property readers with the current entity's binding
+ * context. PlaneCurrentPosition is a LinearTransform, not a Vec3. */
+#ifndef FIRESTORM_TEST
+static Object bound(Object entity, Address getter, Address type) {
+    Address context[4] = {0}, ref[2] = {0};
+    if (!PTR(entity, 0x20) || !PTR(entity, 0x28)) return 0;
+    ((void (*)(Object, Address *))0x141b965d0ULL)(PTR(entity, 0x20), context);
+    ((void (*)(Object, Address *, Address *))getter)(PTR(entity, 0x28), ref, context);
+    return ((Object (*)(Address *, Address))0x140569f30ULL)(ref, type);
+}
+static int telemetry_supported(void) {
+    return AT(Address, 0x1409ebb53ULL, 0) == 0x4902c697fe058d48ULL &&
+        AT(Address, 0x14086af6aULL, 0) == 0x4902da79ff058d48ULL &&
+        AT(Address, 0x1407dfff0ULL, 0) == 0x0b08e0fc08578418bULL &&
+        AT(Address, 0x1409f8492ULL, 0) == 0xba000000037843c7ULL &&
+        AT(Address, 0x14179d6c0ULL, 0) == 0x0ff20a7400287980ULL &&
+        AT(Address, 0x141b965d0ULL, 0) == 0x418b20ec83485340ULL &&
+        AT(unsigned, 0x14329b981ULL, 0) == 0x40eb68e7u &&
+        AT(unsigned, 0x143225e71ULL, 0) == 0x56f74293u &&
+        AT(unsigned, 0x1432264beULL, 0) == 0xf610c56au &&
+        AT(unsigned, 0x14322646eULL, 0) == 0xc67c0025u &&
+        AT(unsigned, 0x14322641eULL, 0) == 0xcf3faf03u;
+}
+#define GAME_TIME ((float (*)(Object))0x14179d6c0ULL)
+#endif
+
+static int dm(Object p, int offset) {
+    float v = AT(float, p, offset);
+    return v >= -32000 && v <= 32000 ? (int)(v * 10) : -999999;
+}
+
+/* Fixed tuple, in decimetres. Do not expose a future unannounced target,
+ * engine addresses, player data or an editable interface to Lua. */
+static int read_lua(Object state) {
+    server_only(state, "PlayerManager.ReadFirestorm");
+    Object server = SERVER;
+    if (!supported() || !telemetry_supported() || !server || !PTR(server, 0x10) ||
+        !PTR(server, 0x30) || !dakar(PTR(server, 0x30))) return 0;
+    Listeners found = listeners(PTR(server, 0x10));
+    Object area = found.area, plane = found.flight;
+    int v[18] = {0};
+    v[2] = -1;
+    if (area && AT(unsigned, area, 0x78) >= 2 && AT(unsigned, area, 0x78) <= 4) {
+        v[0] = AT(int, area, 0x78);
+        v[1] = AT(int, area, 0x80);
+        Object clock = PTR(server, 0x28);
+        if (clock && v[0] != 4) {
+            float left = AT(float, area, 0x7c) - GAME_TIME(clock);
+            if (left >= 0 && left <= 3600) v[2] = (int)left;
+        }
+        Object announce = bound(area, 0x14329b960ULL, 0x144bd9c00ULL);
+        v[3] = announce && *announce;
+        v[4] = dm(area, 0x40);
+        v[5] = dm(area, 0x48);
+        v[6] = dm(area, 0x64);
+        if (v[3] || v[0] >= 3) {
+            v[7] = dm(area, 0x50);
+            v[8] = dm(area, 0x58);
+            v[9] = dm(area, 0x68);
+        }
+    }
+    if (plane) {
+        Object active = bound(plane, 0x143225e50ULL, 0x144bd9c00ULL);
+        if (active && *active) {
+            v[10] = 1;
+            Object start = bound(plane, 0x1432264a0ULL, 0x1443c82c0ULL);
+            Object end = bound(plane, 0x143226450ULL, 0x1443c82c0ULL);
+            Object pos = bound(plane, 0x143226400ULL, 0x1443c8550ULL);
+            if (start && end && pos) {
+                v[11] = dm(start, 0); v[12] = dm(start, 8);
+                v[13] = dm(end, 0); v[14] = dm(end, 8);
+                v[15] = dm(pos, 0x30); v[16] = dm(pos, 0x34); v[17] = dm(pos, 0x38);
+            }
+        }
+    }
+    for (int i = 0; i < 18; ++i) push_integer(state, v[i]);
+    return 18;
+}
+
 void register_firestorm(Object state, const char *name, const Method *original) {
-    Method methods[12];
+    Method methods[13];
     for (int i = 0; i < 10; ++i) methods[i] = original[i];
     methods[10] = (Method){"SyncFirestormPreRound", sync_lua};
-    methods[11] = (Method){0};
+    methods[11] = (Method){"ReadFirestorm", read_lua};
+    methods[12] = (Method){0};
     register_methods(state, name, methods);
 }

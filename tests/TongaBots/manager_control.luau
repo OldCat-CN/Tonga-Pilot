@@ -51,18 +51,18 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         Behavior = { For = function() return { respawn = config.RespawnDelay, giveup = config.GiveUpSeconds } end },
         Clock = clock,
         Perf = { Start = no, Stop = no, Reset = no },
-        Governor = { FarThinkEvery = function() return 1 end, Update = no, Reset = no },
+        Governor = { Load = function() return 0 end, FarThinkEvery = function() return 1 end, Update = no, Reset = no },
         Perception = { Snapshot = function() return {} end, Find = no, Downed = no },
         Heat = { Update = no, Reset = no }, NavMapExport = { Update = no, Reset = no },
         LocalNav = { UpdateAliveGrid = no }, ShotTracer = { Update = no, Reset = no },
         Log = { Warn = no, Limited = no, Notice = no, Info = no, ResetLimits = no },
         Stats = { Add = no, Reset = no },
         PlaneRecorder = { Reset = no }, AntiTank = { Reset = no },
-        BotSpawner = { FirestormDeploymentReady = function() return false end, Spawn = function() return false end },
+        BotSpawner = { Spawn = function() return false end },
         Mcoms = { Teams = function() return 1 end },
         Bot = { new = function(player)
             return { player = player, name = player.name, Soldier = function() return {} end,
-                Update = no, IsCalm = no, ForgetLevel = no, IsHoldingFire = no, ReleaseInput = no,
+                Update = no, ResetLife = no, IsCalm = no, ForgetLevel = no, IsHoldingFire = no, ReleaseInput = no,
                 IsValid = function(self) return self.player.isValid end }
         end },
         BotNames = { Generate = function() botNames += 1; return "Bot-" .. botNames end },
@@ -88,6 +88,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
             return stubs[module] or {}
         end,
     }, { __index = getfenv() })
+    stubs.FirestormRound = setfenv(assert(loadstring(sources.FirestormRound, "FirestormRound")), host)()
     stubs.Firestorm = setfenv(assert(loadstring(sources.Firestorm, "Firestorm")), host)()
     local botManager = setfenv(assert(loadstring(source or sources["BotManager"], "BotManager")), host)()
     return botManager, playerManager, addHuman, config, stubs, clock,
@@ -418,3 +419,42 @@ assert(giveUpTime(true, false, 2, 1) == 25)
 assert(giveUpTime(true, false, 1, 1) == 1)
 assert(giveUpTime(false, true, 1, 1) == nil)
 print("PASS original 25-second Airborne defender and Final Stand give-up overrides")
+
+do
+    local m, pm, add, config, st, clock, change = makeManager(1,0,nil,"DakarDuo0")
+    local warm = true
+    function pm:SyncFirestormPreRound() return warm and 1 or 0, 2, 1, 2, 1 end
+    config.AutoBotCount = 3
+    st.BotSpawner.Spawn = function() error("formal spawn must not reach the generic spawn pipeline") end
+    m.OnLevelLoaded()
+    m.OnPreRoundUpdate()
+    assert(m.Add(1)==1)
+    local bot = m.GetBots()[1]
+    function bot:Soldier() return self.player.soldier end
+    bot.player.soldier = {isAlive=true}
+    clock.now = 1
+    m.OnPreRoundUpdate()
+    warm = false
+    clock.now = 2
+    m.QueueAdd(2)
+    m.OnPreRoundUpdate()
+    bot.player.soldier = nil
+    for i=1,80 do m.OnEngineUpdate(0.25) end
+    assert(#m.GetBots()==1 and m.QueuedAddCount()==0 and bot.dakar.state=="Waiting")
+    assert(m.Add(5)==0 and m.QueueManualAdd(1,0)==0)
+    bot.player.soldier = {isAlive=true}
+    m.OnEngineUpdate(0.1)
+    assert(bot.dakar.state=="FreeFall")
+    bot.player.soldier = nil
+    for i=1,100 do m.OnEngineUpdate(0.25) end
+    assert(bot.dakar.state=="Eliminated" and #m.GetBots()==1)
+    assert(m.RemoveById(bot.player.id))
+    for i=1,40 do m.OnEngineUpdate(0.25) end
+    assert(#m.GetBots()==0)
+    m.OnLevelLoaded()
+    assert(m.Add(1)==1)
+    change("Conquest0")
+    m.OnLevelLoaded()
+    assert(m.QueueManualAdd(1,1)==1)
+    print("PASS real manager locks pending and manual additions, no late fallback or refill, next map reset")
+end

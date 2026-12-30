@@ -25,6 +25,12 @@ static void timer(unsigned char *p, int n) { *(float *)(p + 0xd0) = (float)n; }
 #define TIMER timer
 #define supported() valid
 #define disabled() flag
+#define telemetry_supported() valid
+#define GAME_TIME(p) 100.0f
+static unsigned char *bound(unsigned char *entity, unsigned long long getter, unsigned long long type) {
+    assert(!locked);
+    return entity + 0x28;
+}
 #include "firestorm_runtime.c"
 
 static unsigned char level[128], attrs[24], manager[0x300], dispatcher[0x100], topic[80],
@@ -39,7 +45,8 @@ static int request, values[10], size;
 void register_methods(Object state, const char *name, const Method *methods) {
     assert(strcmp(name, "PlayerManager") == 0);
     for (int i = 0; i < 10; ++i) assert(strcmp(methods[i].name, "original") == 0);
-    assert(!methods[11].name && !strcmp(methods[10].name, "SyncFirestormPreRound"));
+    assert(!methods[12].name && !strcmp(methods[10].name, "SyncFirestormPreRound"));
+    assert(!strcmp(methods[11].name, "ReadFirestorm"));
     method = methods[10].call;
 }
 void server_only(Object state, const char *name) { ++checks; }

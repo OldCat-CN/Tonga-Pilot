@@ -11,11 +11,13 @@ with tempfile.TemporaryDirectory() as temporary:
     config = (root / "Shared/Config.lua").read_text(encoding="utf-8-sig")
     manager = (root / "Server/BotManager.lua").read_text(encoding="utf-8-sig")
     firestorm = (root / "Server/Firestorm.lua").read_text(encoding="utf-8-sig")
+    round_source = (root / "Server/FirestormRound.lua").read_text(encoding="utf-8-sig")
     suite.write_text(
         "local sources = {}\n"
         + 'sources["Config"] = [====[' + config + ']====]\n'
         + 'sources["BotManager"] = [====[' + manager + ']====]\n'
         + 'sources["Firestorm"] = [====[' + firestorm + ']====]\n'
+        + 'sources["FirestormRound"] = [====[' + round_source + ']====]\n'
         + (Path(__file__).parent / "manager_control.luau").read_text(encoding="utf-8"),
         encoding="utf-8",
     )

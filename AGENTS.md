@@ -11,7 +11,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
-- 当前随附运行时由第十阶段 `build_firestorm_runtime.py` 生成，大小 9,454,592 字节，SHA-256 为 `C3562FAC1D2B79596D2AC4065B8E5CF7A5E49047C895C1722458D869B9819964`。火线风暴热身名单同步仅供服务端插件使用，构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#火线风暴热身名单)。
+- 当前随附运行时由第十阶段 `build_firestorm_runtime.py` 生成，大小 9,457,152 字节，SHA-256 为 `E0F30A1F64E70364A64532170865368D4AB612B6C6DF533029EE891FDD8CA113`。火线风暴热身名单同步与航线、火圈查询仅供服务端插件使用，构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#火线风暴热身名单)。
 
 ## 仓库结构
 
@@ -23,7 +23,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Startup/` | 原生 Win32 lite 引导器：启动前检查可用 .NET、显示系统任务对话框，启动 `runtime\app\TongaPilotLauncher.exe` 并透传参数；普通启动交接后退出，`--ui-smoke-test` 与 `--apply-update` 等待子进程并回传退出码；仅由 lite 发布构建 |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及来源/哈希说明 |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（79 项 Core + 19 项应用层回归，共 98 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（80 项 Core + 19 项应用层回归，共 99 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |

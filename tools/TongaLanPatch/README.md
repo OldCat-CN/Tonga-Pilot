@@ -252,7 +252,7 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 
 ## 火线风暴热身名单
 
-第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本调整注册调用的相对目标、末段和对应 PE 长度字段，并在校验原指令后将玩家状态重播的队伍编号上限从 16 扩展到 64。Clang 18.1.8 两次构建得到相同的 9,454,592 字节文件，SHA-256 为 `C3562FAC1D2B79596D2AC4065B8E5CF7A5E49047C895C1722458D869B9819964`。
+第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本调整注册调用的相对目标、末段和对应 PE 长度字段，并在校验原指令后将玩家状态重播的队伍编号上限从 16 扩展到 64。Clang 18.1.8 两次构建得到相同的 9,457,152 字节文件，SHA-256 为 `E0F30A1F64E70364A64532170865368D4AB612B6C6DF533029EE891FDD8CA113`。
 
 ```powershell
 python -B tools\TongaLanPatch\build_firestorm_runtime.py --base .\Tonga-v9.dll --output .\Tonga-v10.dll --compiler clang
@@ -269,3 +269,20 @@ python -B tools\TongaLanPatch\test_firestorm_native.py --runtime .\Tonga-v10.dll
 - 只处理同一玩家管理器中尚在场的插件创建记录，排除正在删除和游戏不允许参与的条目。调用游戏的名单增删方法，不修改玩家身份或广播模拟进场事件。
 - 开关与游戏设置同时生效，且有真人和 Bot 达到目标人数时，运行时仅在游戏原生判定期间提供本局就绪状态。原生目标高于 60 时，名单满 60 才把本局实体门槛限制到房间上限。游戏负责计时、事件、网络同步与撤销。普通模式不调用这条路径。
 - 倒计时启动后继续读取地图绑定的 `ShouldSkipTimer`、`SkipTimerPlayerCount` 和 `SkipTimerCountdown`。当地图允许快进且后到的玩家使名单达到快进门槛时，再次调用原生判定。仅在名单恰好满 60 人、含真人和 Bot 且快进门槛为 61 至 64 时，按 60 人容量适配。仅当地图给出的秒数更短时才调整本局计时，不改共享地图参数。
+
+## 火线风暴航线与火圈
+
+服务端插件在模拟线程调用 `PlayerManager:ReadFirestorm()`。该方法从当前玩家消息订阅中匹配活动的 `ServerShrinkingPlayAreaEntity` 和 `ServerDakarManager`，校验实体及监听器类型，离开订阅锁后读取属性。整个调用不修改游戏状态，不向插件返回指针，不保留跨帧实体引用。游戏代码不匹配、非 Dakar 或无服务端上下文时不返回数据。
+
+| 返回项（从 1 开始） | 内容 |
+| --- | --- |
+| 1–4 | 阶段（0 无有效圈、2 稳定、3 收缩、4 最终）、圈序号、剩余整秒（未知为 -1）、目标圈公布标志 |
+| 5–7 | 当前圈 X、Z 与半径，单位为分米 |
+| 8–10 | 目标圈 X、Z 与半径，单位为分米。稳定阶段未公布目标时为零 |
+| 11 | 运输机生成标志 |
+| 12–15 | 航线起点 X、Z 和终点 X、Z，单位为分米 |
+| 16–18 | 飞机变换中的平移 X、Y、Z，单位为分米 |
+
+位置越界或非有限数值以 `-999999` 表示。飞机生成标志不能证明座位可用或允许跳伞。插件还检查航线长度、飞机位置、进度、座位和离机结果。
+
+[原生离线测试](test_firestorm_native.py) 使用校验过的游戏代码快照和模拟实体，在原生插值例程中分别执行稳定、收缩过半及最终阶段，检查目标公布、航线属性、时间换算、监听器移除和普通模式隔离。

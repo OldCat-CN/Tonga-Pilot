@@ -7,7 +7,7 @@ from pathlib import Path
 from unicorn import Uc, UC_ARCH_X86, UC_MODE_64, UC_HOOK_CODE
 from unicorn.x86_const import (UC_X86_REG_RAX, UC_X86_REG_RCX, UC_X86_REG_RDX,
                                UC_X86_REG_R8, UC_X86_REG_R9, UC_X86_REG_RSP,
-                               UC_X86_REG_RIP, UC_X86_REG_XMM0, UC_X86_REG_R13)
+                               UC_X86_REG_RIP, UC_X86_REG_XMM0, UC_X86_REG_XMM1, UC_X86_REG_R13)
 
 from build_firestorm_runtime import EXTERNALS, ROSTER_TEAM_CHECK, SITE
 from build_lan_runtime import PE
@@ -86,7 +86,8 @@ def test(runtime, image):
         value = 0
         if address == DLL + EXTERNALS["register_methods"]:
             assert bytes(read(get(c + 160), 22)) == b"SyncFirestormPreRound\0"
-            method.append(get(c + 168))
+            assert bytes(read(get(c + 176), 14)) == b"ReadFirestorm\0" and not get(c + 192)
+            method.extend((get(c + 168), get(c + 184)))
         elif address == DLL + EXTERNALS["check_integer"]:
             assert b == 1
             value = requested
@@ -104,6 +105,12 @@ def test(runtime, image):
         elif address == GAME + 0x1b9a7c0:
             events.append(d & 0xffffffff)
         elif address == GAME + 0x569f30:
+            if a > 0x4f0000:  # No dynamic binding in the offline level
+                assert not get(a)
+                uc.reg_write(UC_X86_REG_RAX, get(a + 8))
+                uc.reg_write(UC_X86_REG_RIP, get(sp))
+                uc.reg_write(UC_X86_REG_RSP, sp + 8)
+                return
             key = a - entity
             assert b == GAME + (0x4bd9c00 if key == 0xf8 else 0x4bd9ab0)
             value = settings + 0x500 + key
@@ -127,12 +134,61 @@ def test(runtime, image):
             print("Emulation stopped at", hex(cpu.reg_read(UC_X86_REG_RIP)))
             raise
         assert cpu.reg_read(UC_X86_REG_RIP) == 0x4fff00
-        if addr in method:
+        if method and addr == method[0]:
             assert len(result) == 10
         return result[:5]
 
     assert bytes(read(DLL + ROSTER_TEAM_CHECK, 11)) == bytes.fromhex("8b93481c000083fa407723")
     call(DLL + SITE + 5 + get(DLL + SITE + 1, "i"))
+    area, flight, layer, data, route = range(0x130000, 0x135000, 0x1000)
+    write(attrs + 0x80, b"Conquest0\0")
+    assert not call(method[1])
+    write(attrs + 0x80, b"DakarDuo0\0")
+    put(server + 0x28, settings)
+    for obj, offset, table, sub, field, side in (
+        (area, 0x1b8, 0x3655358, 0x3655518, data, 0),
+        (flight, 0x148, 0x3612970, 0x3612b18, route, 8)
+    ):
+        node = obj + 0x400
+        put(listener + side, node)
+        put(node + 0x20, obj + offset)
+        put(node + 0x28, 0xf3c93dd3, "I")
+        put(obj + offset, GAME + sub)
+        put(obj, GAME + table)
+        put(obj + 0x20, layer)
+        put(obj + 0x28, field)
+    put(area + 0x78, 2, "I")
+    put(area + 0x7c, 120, "f")
+    put(area + 0x80, 1, "I")
+    for off, v in ((0x30, -120), (0x38, 40), (0x50, 80), (0x58, 60),
+                   (0x60, 700), (0x68, 300), (0x6c, 40)):
+        put(area + off, v, "f")
+    put(route + 0xec, 1, "B")
+    for off, v in ((0x30, -1500), (0x38, 55), (0x40, 1500), (0x48, 60),
+                   (0x80, -500), (0x84, 600), (0x88, 58)):
+        put(route + off, v, "f")
+    for phase in (2, 3, 4):
+        put(area + 0x78, phase, "I")
+        cpu.reg_write(UC_X86_REG_RCX, area)
+        cpu.reg_write(UC_X86_REG_XMM1, struct.unpack("<I", struct.pack("<f", clock))[0])
+        call(GAME + 0x7dfff0)  # actual native stable / interpolated / final area
+        call(method[1])
+        expected = {2: [-1200, 400, 7000], 3: [-200, 500, 5000], 4: [800, 600, 3000]}
+        assert result[:4] == [phase, 1, 20 if phase != 4 else -1, 0], result
+        assert result[4:7] == expected[phase]
+        assert result[7:10] == ([0]*3 if phase == 2 else expected[4])
+        assert result[10:] == [1, -15000, 550, 15000, 600, -5000, 6000, 580], result
+    put(data + 0xd8, 1, "B")
+    put(area + 0x78, 2, "I")
+    put(route + 0xec, 0, "B")
+    call(method[1])
+    assert result[3] == 1 and result[7:10] == expected[4] and not any(result[10:])
+    put(area + 0x42c, 0x80000000, "I")
+    call(method[1])
+    assert result[0] == 0
+    put(listener, 0)
+    put(listener + 8, 0)
+    print("PASS native zone interpolation, announcement, phase time and transport properties")
     for mode in ("DakarSolo0", "DakarDuo0", "DakarSquad0"):
         write(attrs + 0x80, mode.encode() + b"\0")
         put(entity + 0xd8, 0x31, "B")

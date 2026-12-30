@@ -4,7 +4,7 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Tonga.dll` | 9,454,592 字节 | `C3562FAC1D2B79596D2AC4065B8E5CF7A5E49047C895C1722458D869B9819964` |
+| `Tonga.dll` | 9,457,152 字节 | `E0F30A1F64E70364A64532170865368D4AB612B6C6DF533029EE891FDD8CA113` |
 
 1.3.17 使用 [build_host_rules.py](../tools/TongaLanPatch/build_host_rules.py) 在 1.3.17 重新构建的已校验规则锁运行时上生成。输入为 9,437,696 字节，SHA-256 为 `70E0AC22716FF349AEFC13EB879F12F14563DAD1C5593460FDC2CD7776D95274`。规则请求使用 TONGA 原有字符串标量格式，避免原生 JSON `false` 分支导致进程退出。普通房主的设置随开房请求送达，在服务器原生设置首次导出和刷新导出前应用，并保留原有初始化绑定、接收和刷新绑定。回读直接输出 49 个独立节点，包含两个运输节点与两个配备总项，手榴弹只出现一次。缺失值不被当成已禁用。第四阶段为本机 TONGA 会话补齐原生禁用界面的状态输入，保留名单的 LockedByRules 输出。步兵请求保留禁用品供服务器拒绝，载具和乘员继续单独过滤无关步兵禁用品。管理员身份、服务器校验和库存不变，具体边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
 
@@ -20,4 +20,4 @@
 - `Tonga.cfg`、`ServerSettings.txt`、`lan-mode.bin`、`logs`、`api-identity.pem` 等运行时状态仍由 TONGA 运行时或启动器在 `%APPDATA%\TONGA` 读写，不放在本目录。`Profiles` 中的旧版士兵配装保留原样。`lan-mode.bin` 由启动器按 LAN 操作写入，15 分钟后过期，启动器不会自动改写其他运行时文件。
 - `Tonga.dll` 是 TONGA 的第三方运行时文件，本项目的 LAN/专长/GameSettings 补丁以仓库源码形式提供，但不改变原运行时及其上游组件的许可和条款。再分发或修改前请确认已获得项目方的许可；本项目的启动器源码许可不自动覆盖它。
 
-- 第十阶段使用 [build_firestorm_runtime.py](../tools/TongaLanPatch/build_firestorm_runtime.py) 校验第九阶段配装存档版本（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。在服务器 `PlayerManager` 注册[火线风暴热身名单接口](../tools/TongaLanPatch/README.md#火线风暴热身名单)。配套插件和游戏的房间开关共同决定是否登记 Bot。游戏负责启动和取消倒计时，后续补员可按地图设置触发缩短倒计时。玩家状态重播支持 1 至 64 号队伍，供火线风暴按小队显示名单。
+- 第十阶段使用 [build_firestorm_runtime.py](../tools/TongaLanPatch/build_firestorm_runtime.py) 校验第九阶段配装存档版本（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。在服务器 `PlayerManager` 注册[火线风暴热身名单接口](../tools/TongaLanPatch/README.md#火线风暴热身名单)。配套插件和游戏的房间开关共同决定是否登记 Bot。游戏负责启动和取消倒计时，后续补员可按地图设置触发缩短倒计时。玩家状态重播支持 1 至 64 号队伍，供火线风暴按小队显示名单。服务端可通过 `ReadFirestorm` 查询运输机和火圈的实时数据，查询不改动地图、计时器或士兵。

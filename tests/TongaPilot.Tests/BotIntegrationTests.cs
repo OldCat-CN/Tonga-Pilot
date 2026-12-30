@@ -293,13 +293,16 @@ internal static partial class Program
             Check(downloadedMirrorFirst.UsedMirror && downloadedMirrorFirst.Source == "CNB" &&
                   downloadedMirrorFirst.Commit == commit &&
                   File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "plugin.json")) &&
-                   File.ReadAllText(Path.Combine(downloadedMirrorFirst.PluginDirectory, "data", "settings.txt")) ==
-                       "AttackPressure 50\n" &&
-                   File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "docs", "installation.md")) &&
-                   File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "LICENSE")) &&
+                  File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "README.md")) &&
+                  File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "Server", "init.lua")) &&
+                  File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "Shared", "Config.lua")) &&
+                  !File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "data", "settings.txt")) &&
+                  !File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "docs", "installation.md")) &&
+                  !File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "Tests", "fixture.txt")) &&
+                  !File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "LICENSE")) &&
                   requests.Contains(mirror.ArchiveUrl(commit)) &&
                   !requests.Contains(primary.ArchiveUrl(commit)),
-                 "a check served by the CNB mirror should download the complete fixed commit archive");
+                  "a check served by the CNB mirror should keep only supported plugin paths");
 
             requests.Clear();
             var githubCheck = new BotPluginUpdateCheck(commit, "GitHub", primary.Url);
@@ -309,7 +312,8 @@ internal static partial class Program
             Check(downloadedAfterGitHubFailure.UsedMirror && downloadedAfterGitHubFailure.Source == "CNB" &&
                   downloadedAfterGitHubFailure.Commit == commit &&
                   File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "plugin.json")) &&
-                   File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "data", "routes.txt")) &&
+                  File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "Server", "init.lua")) &&
+                  !File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "data", "routes.txt")) &&
                   primaryArchiveIndex >= 0 && mirrorArchiveIndex > primaryArchiveIndex,
                 "a failed GitHub archive download should retry the same fixed commit on the CNB mirror");
         }
@@ -352,12 +356,12 @@ internal static partial class Program
                          ("plugin.json", "{\"Name\":\"Tonga-Bots\"}\n"),
                          ("README.md", "# Bot plugin\n"),
                          ("Server/init.lua", "-- fixture\n"),
-                          ("Shared/Config.lua", "return {}\n"),
-                          ("data/settings.txt", "AttackPressure 50\n"),
-                          ("data/routes.txt", "route-alpha\n"),
-                          ("docs/installation.md", "full archive\n"),
-                          ("Tests/fixture.txt", "test payload\n"),
-                          ("LICENSE", "license payload\n")
+                           ("Shared/Config.lua", "return {}\n"),
+                           ("data/settings.txt", "AttackPressure 50\n"),
+                           ("data/routes.txt", "route-alpha\n"),
+                           ("docs/installation.md", "outside supported paths\n"),
+                           ("Tests/fixture.txt", "outside supported paths\n"),
+                           ("LICENSE", "outside supported paths\n")
                      })
             {
                 var entry = zip.CreateEntry("Tonga-Bots-fixture/" + name);

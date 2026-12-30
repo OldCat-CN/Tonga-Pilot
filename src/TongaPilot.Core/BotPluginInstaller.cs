@@ -349,6 +349,20 @@ public static class BotPluginInstaller
                 WriteInstallIdentity(staging, identity);
             BotPluginUpdater.ValidatePluginShape(staging);
 
+            // Keep the administrator's plugin settings and runtime state across source updates.
+            var oldConfig = Path.Combine(target, "Shared", "Config.lua");
+            if (targetExists && File.Exists(oldConfig))
+            {
+                var stagedConfig = Path.Combine(staging, "Shared", "Config.lua");
+                Directory.CreateDirectory(Path.GetDirectoryName(stagedConfig)!);
+                File.Copy(oldConfig, stagedConfig, overwrite: true);
+            }
+            var oldData = Path.Combine(target, "data");
+            if (targetExists && File.Exists(oldData))
+                throw new InvalidDataException("The existing Tonga-Bots data path is a file instead of a directory.");
+            if (targetExists && Directory.Exists(oldData))
+                CopyDirectoryTree(oldData, Path.Combine(staging, "data"));
+
             var text = originalModlist is { } bytes ? Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF') : "";
             if (!text.Replace("\r", "").Split('\n').Any(x =>
                     string.Equals(x.Trim(), "Tonga-Bots", StringComparison.OrdinalIgnoreCase)))
@@ -491,7 +505,19 @@ public static class BotPluginInstaller
     {
         RejectReparsePoints(source);
         var files = new List<(string RelativePath, string FullPath)>();
-        AddTreeFiles(source, source, files);
+        foreach (var name in new[] { "plugin.json", "README.md" })
+        {
+            var path = Path.Combine(source, name);
+            if (File.Exists(path))
+                files.Add((name, path));
+        }
+        foreach (var directoryName in new[] { "Server", "Shared", "Client" })
+        {
+            var directory = Path.Combine(source, directoryName);
+            if (!Directory.Exists(directory))
+                continue;
+            AddTreeFiles(source, directory, files);
+        }
         return files.ToArray();
     }
 
@@ -517,6 +543,20 @@ public static class BotPluginInstaller
             RejectReparsePoints(path);
             if (Directory.Exists(path))
                 ValidateTreeHasNoReparsePoints(path);
+        }
+    }
+
+    private static void CopyDirectoryTree(string source, string destination)
+    {
+        ValidateTreeHasNoReparsePoints(source);
+        Directory.CreateDirectory(destination);
+        foreach (var path in Directory.EnumerateFileSystemEntries(source))
+        {
+            var targetPath = Path.Combine(destination, Path.GetFileName(path));
+            if (Directory.Exists(path))
+                CopyDirectoryTree(path, targetPath);
+            else
+                File.Copy(path, targetPath, overwrite: true);
         }
     }
 

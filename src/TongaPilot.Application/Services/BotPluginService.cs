@@ -379,6 +379,13 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             SetOverride("更新已取消", Array.Empty<object?>(), RuntimeStatusSeverity.Warning);
             ClearProgress();
         }
+        catch (Exception ex) when (installing && IsPluginDirectoryAccessConflict(ex))
+        {
+            _context.Log.Error("Bot plugin installation failed because the game directory is in use.");
+            SetOverride("安装或更新失败，游戏根目录可能被占用，请关闭游戏根目录后重试",
+                Array.Empty<object?>(), RuntimeStatusSeverity.Error);
+            ClearProgress();
+        }
         catch (Exception ex) when (installing)
         {
             _context.Log.Error("Bot plugin installation failed: " + ex.Message);
@@ -632,6 +639,28 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     }
 
     private void NotifyAll() => RaiseAllPropertiesChanged();
+
+    private static bool IsPluginDirectoryAccessConflict(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is UnauthorizedAccessException)
+                return true;
+            if (current is not IOException)
+                continue;
+
+            var message = current.Message;
+            if ((message.Contains("Access to the path", StringComparison.OrdinalIgnoreCase) &&
+                 message.Contains("denied", StringComparison.OrdinalIgnoreCase)) ||
+                message.Contains("拒绝访问", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("being used by another process", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains("另一个进程正在使用", StringComparison.OrdinalIgnoreCase) ||
+                (message.Contains("另一个进程", StringComparison.OrdinalIgnoreCase) &&
+                 message.Contains("使用", StringComparison.OrdinalIgnoreCase)))
+                return true;
+        }
+        return false;
+    }
 
     private static string ShortCommit(string commit) => commit.Length <= 8 ? commit : commit[..8];
     private static string T(string source) => LauncherLocalization.T(source);

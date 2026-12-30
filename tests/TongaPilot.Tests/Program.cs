@@ -99,7 +99,7 @@ internal static partial class Program
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
         await RunAsync("bot plugin CNB mirror fallback", BotPluginMirrorFallbackTests);
-        await RunAsync("bot plugin installation deploys the complete archive", BotPluginInstallerTests);
+        await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
         await RunAsync("launcher update manifest validation", LauncherUpdateManifestValidation);

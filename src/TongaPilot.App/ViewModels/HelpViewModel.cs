@@ -200,7 +200,7 @@ public sealed class HelpViewModel : LocalizedViewModelBase
         }
         sections.Add(new HelpSection(L("20 项行为参数"), builder.ToString().Trim()));
         sections.Add(new HelpSection(L("Bot 数量管理"),
-            L("• 新增 Bot：选择数量（1–32）和目标队伍（均衡分配、队伍 1、队伍 2）；每队总人数含真人不超过 32。\n" +
+            L("• 新增 Bot：选择数量（1–32）和目标队伍（均衡分配、当前阵营名称；阵营未知时显示队伍 1、队伍 2）；每队总人数含真人不超过 32。\n" +
               "• 移除 Bot：选择移除数量和目标队伍；实际移除数量以插件回报为准。\n" +
               "• 这些操作只在房主对局中可用。")));
         sections.Add(new HelpSection(L("游戏内命令"),

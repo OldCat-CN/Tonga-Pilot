@@ -358,6 +358,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         return string.Empty;
     }
 
+    private IReadOnlyList<string> BotTeamOptions() =>
+        MapFactions.BotTeamOptionNames(_context.RoomRoster.Team1FactionId, _context.RoomRoster.Team2FactionId);
+
     private bool CanUseSelectedPlayer() =>
         LauncherAccessPolicy.CanRequestPlayerControl(_busy, _selectedPlayer is not null,
             _context.IsRconAuthenticated, _context.IsHosting);
@@ -423,9 +426,10 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     {
         if (!CanManageBots)
             return;
+        var teamOptions = BotTeamOptions();
         var selection = await _context.Dialogs.PromptBotActionAsync(T("新增 Bot"),
             T("新增后更新本局补员目标，受 Bot 总数上限限制。均衡时优先补充人少的一方。"),
-            T("新增 Bot"), new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
+            T("新增 Bot"), teamOptions).ConfigureAwait(true);
         if (selection is null)
             return;
         var count = selection.Count;
@@ -448,9 +452,10 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     {
         if (!CanManageBots)
             return;
+        var teamOptions = BotTeamOptions();
         var selection = await _context.Dialogs.PromptBotActionAsync(T("移除 Bot"),
             T("只移除 Bot，并降低本局补员目标。均衡时优先从人数较多的一方移除。"),
-            T("移除 Bot"), new[] { T("均衡分配"), T("队伍 1"), T("队伍 2") }).ConfigureAwait(true);
+            T("移除 Bot"), teamOptions).ConfigureAwait(true);
         if (selection is null)
             return;
         var count = selection.Count;
@@ -458,14 +463,16 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         await RunBotActionAsync("移除 Bot", async bridge =>
         {
             var result = await bridge.RemoveBotsAsync(count, teamChoice, _context.Lifetime).ConfigureAwait(true);
-            SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（队伍 1 {3}，队伍 2 {4}）",
-                DateTime.Now, result.Removed, count, result.Team1Removed, result.Team2Removed);
+            SetStatus("{0:HH:mm:ss} 已移除 {1}/{2} 个 Bot（{3} {4}，{5} {6}）",
+                DateTime.Now, result.Removed, count,
+                teamOptions[1], result.Team1Removed, teamOptions[2], result.Team2Removed);
             if (result.Removed < count)
             {
                 await _context.Dialogs.ShowMessageAsync(T("房间控制"),
                     result.Removed == 0 ? T("所选队伍没有可移除的 Bot，或游戏未能移除 Bot。") :
-                        F("请求移除 {0} 个 Bot，实际移除 {1} 个（队伍 1 {2}，队伍 2 {3}）。",
-                            count, result.Removed, result.Team1Removed, result.Team2Removed),
+                        F("请求移除 {0} 个 Bot，实际移除 {1} 个（{2} {3}，{4} {5}）。",
+                            count, result.Removed,
+                            teamOptions[1], result.Team1Removed, teamOptions[2], result.Team2Removed),
                     UserMessageKind.Information).ConfigureAwait(true);
             }
         }).ConfigureAwait(true);

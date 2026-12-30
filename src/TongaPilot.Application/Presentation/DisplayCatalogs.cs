@@ -218,6 +218,29 @@ public static class MapFactions
     }
 
     /// <summary>
+    /// Team selector labels for the add/remove Bot dialogs: balance plus the
+    /// two current factions. Missing or unknown ids fall back to neutral team
+    /// numbers, and identical labels (for example both ids map to the same
+    /// country) also fall back so every option remains unambiguous.
+    /// </summary>
+    public static IReadOnlyList<string> BotTeamOptionNames(int? team1FactionId, int? team2FactionId)
+    {
+        var team1 = FactionName(team1FactionId, 1);
+        var team2 = FactionName(team2FactionId, 2);
+        if (string.Equals(team1, team2, StringComparison.Ordinal))
+        {
+            team1 = TeamName(1);
+            team2 = TeamName(2);
+        }
+        return new[]
+        {
+            LauncherLocalization.T("均衡分配"),
+            team1,
+            team2
+        };
+    }
+
+    /// <summary>
     /// Returns the embedded flag asset for a recognized runtime faction id.
     /// Missing or unknown ids have no national flag and use the neutral
     /// placeholder in the host roster panel instead.

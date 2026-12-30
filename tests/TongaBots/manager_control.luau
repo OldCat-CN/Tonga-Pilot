@@ -150,6 +150,27 @@ for _, firestormMode in ipairs({ "DakarSquad0", "DakarDuo0", "DakarSolo0" }) do
 end
 print("PASS Firestorm trims a 64-player start to 60 with balanced teams and maintains the cap after joins")
 
+for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
+    local preRound, preRoundPlayers, preRoundAddHuman, _, _, _, _, setPreRoundPolicy =
+        makeManager(0, 0, nil, firestormMode)
+    preRoundAddHuman(1)
+    preRound.OnPlayerCreated(preRoundPlayers:GetPlayers()[1])
+    local minimum = firestormMode == "DakarSolo0" and 2 or (firestormMode == "DakarDuo0" and 4 or 8)
+    assert(#preRoundPlayers:GetPlayers() == minimum,
+        firestormMode .. " did not register its minimum pre-round roster before level load")
+    assert(#preRound.GetBots() == minimum - 1,
+        firestormMode .. " registered the wrong number of pre-round Bot slots")
+
+    local unchecked, uncheckedPlayers, uncheckedAddHuman, _, _, _, _, setUncheckedPolicy =
+        makeManager(0, 0, nil, firestormMode)
+    uncheckedAddHuman(1)
+    setUncheckedPolicy(false)
+    unchecked.OnPlayerCreated(uncheckedPlayers:GetPlayers()[1])
+    assert(#uncheckedPlayers:GetPlayers() == 1 and #unchecked.GetBots() == 0,
+        firestormMode .. " created pre-round Bots while the room policy was disabled")
+end
+print("PASS Firestorm pre-round minimum slots are registered before level load only when enabled")
+
 local delayed, delayedPlayers, delayedAddHuman, delayedConfig, _, _, _, setDelayedPolicy =
     makeManager(0, 0, nil, "DakarSolo0")
 delayedConfig.MaxBots, delayedConfig.AutoBotDelay = 4, 0

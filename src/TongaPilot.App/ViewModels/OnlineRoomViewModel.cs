@@ -197,11 +197,7 @@ public sealed class OnlineRoomViewModel : LocalizedViewModelBase
     {
         try
         {
-            var room = Context.RoomProfile.Clone();
-            room.Level = host.Level;
-            room.Mode = host.Mode;
-            room.UseProxy = host.UseProxy;
-            Context.SaveRoomProfile(room);
+            Context.RememberRoomMap(host.Level, host.Mode, host.UseProxy);
         }
         catch (Exception ex)
         {

@@ -120,6 +120,7 @@ internal static partial class Program
         await RunAsync("application map display names mark US variants", ApplicationMapDisplayNames);
         await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
+        await RunAsync("application remembers the room map without changing other defaults", ApplicationRoomMapMemory);
         await RunAsync("application return to launch closes tracked game and handles failures", ApplicationReturnToStartClosesGame);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
@@ -1656,11 +1657,19 @@ internal static partial class Program
                 "missing or unknown runtime faction ids must not select a national flag");
             Check(MapFactions.TeamName(1) == "队伍 1" && MapFactions.TeamName(2) == "队伍 2",
                 "neutral team labels must use stable team numbers");
+            Check(MapFactions.BotTeamOptionNames(4, 1).SequenceEqual(new[] { "均衡分配", "美军", "日军" }),
+                "Bot target team options must use the current faction names");
+            Check(MapFactions.BotTeamOptionNames(null, 99).SequenceEqual(new[] { "均衡分配", "队伍 1", "队伍 2" }),
+                "Bot target team options must fall back to neutral team labels without faction ids");
+            Check(MapFactions.BotTeamOptionNames(4, 5).SequenceEqual(new[] { "均衡分配", "队伍 1", "队伍 2" }),
+                "Bot target team options must stay distinct when both teams resolve to the same faction label");
 
             LauncherLocalization.SetLanguage(LauncherLocalization.English);
             Check(MapFactions.FactionName(2, 2) == "British forces" &&
                   MapFactions.FactionName(null, 1) == "Team 1",
                 "runtime faction labels must localize into English");
+            Check(MapFactions.BotTeamOptionNames(2, 1).SequenceEqual(new[] { "Balance teams", "British forces", "Japanese forces" }),
+                "Bot target team options must localize into English");
         }
         finally
         {

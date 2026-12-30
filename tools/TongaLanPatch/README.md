@@ -249,3 +249,22 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 - 新位置为 `%LOCALAPPDATA%\TongaPilot\LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`。两份文件视为一组。任一文件存在时使用本地历史，避免混入旧目录中代次更高的副本。
 - 两份都缺失时用原有 V6 读取器校验 `%APPDATA%\TONGA\Profiles` 中的同名文件，先导入最新有效副本。每份先写新目录内的临时文件并回读校验，再以不覆盖目标的方式改名。旧文件始终只读。两份都缺失时可从空配装开始，读取受阻或没有有效的现存旧档时保留原件并停止本次导入。
 - [离线测试](test_vehicle_appearance.py) 使用 Unicorn 2.1.4 和与 [原生限制测试](test_restrictions_native.py) 相同的已校验 BFV 快照。15 项载具及配装回放覆盖列表筛选、换房、模拟重启、坏档回退和两类存档隔离。9 项迁移回放覆盖首次读取、先修改后读取、本地优先、损坏或不可读的文件、中断重试、备用副本失败和目标文件并发创建。旧版读取器也已在离线回放中成功读取新版写出的 V6 存档。
+
+## 火线风暴热身名单
+
+第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本只调整注册调用的相对目标、末段和对应 PE 长度字段。Clang 18.1.8 两次构建得到相同的 9,454,080 字节文件，SHA-256 为 `7C36AD584ABB2CB1A55A6E4CA6A74EFD3D34E40A86FDCA0370DE03AA0AB00F41`。
+
+```powershell
+python -B tools\TongaLanPatch\build_firestorm_runtime.py --base .\Tonga-v9.dll --output .\Tonga-v10.dll --compiler clang
+clang -O2 -Wall -Werror -fno-strict-aliasing tools\TongaLanPatch\test_firestorm_runtime.c -o "$env:TEMP\test-firestorm.exe"
+& "$env:TEMP\test-firestorm.exe"
+python -B tools\TongaLanPatch\test_firestorm_native.py --runtime .\Tonga-v10.dll --snapshot .\bfv-runtime.bin
+```
+
+最后一项离线回归使用 Unicorn 2.1.4 和本地同版本代码副本（SHA-256 `B4A6DF1EDED0CF5B4C0AECBAbDC69586FC916919C470251C41E08C404593BAE8`）。仓库不分发游戏代码。测试从编译后的方法注册入口开始，在模拟的服务器、玩家、消息订阅和时钟环境中运行游戏的名单增删、热身判定和计时函数。三种模式均覆盖开关组合、人数不足、满员触发、重复调用和撤销。模拟环境截获两个启动事件和取消事件，不连接真实服务器。
+
+`PlayerManager:SyncFirestormPreRound(0|1)` 仅在服务端使用。返回值依次为状态、原生名单人数、已计入的 Bot 数、当前门槛和倒计时启动标志。状态 1 表示允许登记，2 表示禁用，0 表示当前没有匹配的热身实体，-1 表示游戏代码不匹配，-2 表示游戏未确认房间开关。
+
+- `ServerPlayerCreateMessage` 和 `ServerPlayerEnteredLevelMessage` 是不同事件。运行时在服务器模拟阶段读取当前玩家消息订阅，按实体和监听器类型定位已启用的 `ServerDakarPreRoundEntity`，不保留跨帧实体指针。
+- 只处理同一玩家管理器中尚在场的插件创建记录，排除正在删除和游戏不允许参与的条目。调用游戏的名单增删方法，不修改玩家身份或广播模拟进场事件。
+- 开关与游戏设置同时生效，且有真人和 Bot 达到目标人数时，运行时仅在游戏原生判定期间提供本局就绪状态。原生目标高于 60 时，名单满 60 才把本局实体门槛限制到房间上限。游戏负责计时、事件、网络同步与撤销。普通模式不调用这条路径。

@@ -48,7 +48,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only.
-- **Bot plugin adaptation**: Adapted from [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), supporting 20 in-match bot behavior controls, server equipment rule compliance, and staged Firestorm adaptation. See [Bot Plugin Adaptation](docs/人机插件适配.md).
+- **Bot plugin adaptation**. Based on [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), with 20 in-match bot controls and support for server equipment rules. In Firestorm, the compatible plugin and bundled runtime count bots toward the warmup target only when the host selects **Disable pre-round**. See [Bot Plugin Adaptation](docs/人机插件适配.md).
 - **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
 - **Language support**: Supports Simplified Chinese and English.

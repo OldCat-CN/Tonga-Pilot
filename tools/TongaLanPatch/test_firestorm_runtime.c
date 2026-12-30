@@ -1,0 +1,153 @@
+/* Offline structural test. No game, files or network. */
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+static unsigned char context[128], listener_table[16], entity_table[16];
+static int valid = 1, flag = 1, locked, started, adds, removes, checks, prunes;
+static void enter(unsigned char *p), leave(unsigned char *p), prune(unsigned char *p),
+    enroll(unsigned char *p, unsigned char *q), withdraw(unsigned char *p, unsigned char *q),
+    evaluate(unsigned char *p);
+#define FIRESTORM_TEST
+#define SERVER context
+#define LISTENER_TABLE listener_table
+#define ENTITY_TABLE entity_table
+#define ENTER enter
+#define LEAVE leave
+#define PRUNE prune
+#define ENROLL enroll
+#define WITHDRAW withdraw
+#define EVALUATE evaluate
+#define supported() valid
+#define disabled() flag
+#include "firestorm_runtime.c"
+
+static unsigned char level[128], attrs[24], manager[0x300], dispatcher[0x100], topic[80],
+    listener[80], other[80], entity[0x128], players[62][0x1e20];
+static Object slots[62], references[62], roster[62];
+static Created created[61];
+Created *created_begin = created, *created_end = created + 59;
+Object created_manager = manager;
+static int (*method)(Object);
+static int request, values[5], size;
+
+void register_methods(Object state, const char *name, const Method *methods) {
+    assert(strcmp(name, "PlayerManager") == 0);
+    for (int i = 0; i < 10; ++i) assert(strcmp(methods[i].name, "original") == 0);
+    assert(!methods[11].name && !strcmp(methods[10].name, "SyncFirestormPreRound"));
+    method = methods[10].call;
+}
+void server_only(Object state, const char *name) { ++checks; }
+int check_integer(Object state, int index) { assert(index == 1); return request; }
+void push_integer(Object state, int value) { assert(size < 5); values[size++] = value; }
+static void enter(Object p) { assert(p == dispatcher + 0x40 && !locked); locked = 1; }
+static void leave(Object p) { assert(p == dispatcher + 0x40 && locked); locked = 0; }
+static void prune(Object p) { assert(!locked && p == entity); ++prunes; }
+static void enroll(Object p, Object q) {
+    assert(!locked && p == entity && count(p, q) == 0);
+    int i = (int)((q - &players[0][0]) / sizeof(players[0]));
+    assert(i >= 0 && i < 60);
+    references[i] = q + 8;
+    *AT(Object *, p, 0xa8)++ = (Object)&references[i];
+    ++adds;
+}
+static void withdraw(Object p, Object q) {
+    assert(!locked && count(p, q) == 1 && q != players[0]);
+    for (int i = 0; i < count(p, 0); ++i) {
+        if (PTR(roster[i], 0) != q + 8) continue;
+        roster[i] = *--AT(Object *, p, 0xa8);
+        if (count(p, 0) < AT(int, p, 0xc0)) p[0xd8] &= ~STARTED;
+        ++removes;
+        return;
+    }
+    assert(0);
+}
+static void evaluate(Object p) {
+    assert(!locked && p == entity && (p[0xd8] & READY));
+    assert(AT(int, p, 0xc0) <= count(p, 0));
+    p[0xd8] |= STARTED;
+    ++started;
+}
+static void setup(const char *mode, int target) {
+    memset(entity, 0, sizeof(entity));
+    memset(created, 0, sizeof(created));
+    PTR(context, 0x10) = dispatcher;
+    PTR(context, 0x30) = level;
+    PTR(context, 0x60) = manager;
+    PTR(level, 0x30) = attrs + 8;
+    AT(int, attrs, 4) = 1;
+    PTR(attrs, 8) = (Object)"GameMode";
+    PTR(attrs, 16) = (Object)mode;
+    PTR(dispatcher, 0x98) = other;
+    AT(int, other, 0x20) = 10;
+    PTR(other, 8) = topic;
+    AT(unsigned, topic, 0x20) = PLAYER_MESSAGES;
+    PTR(topic, 0x40) = listener;
+    PTR(listener, 0x20) = entity + 0x58;
+    AT(unsigned, listener, 0x28) = PLAYER_MESSAGES;
+    PTR(entity, 0) = ENTITY_TABLE;
+    PTR(entity, 0x58) = LISTENER_TABLE;
+    entity[0xd8] = ACTIVE | LISTENING | WARMUP;
+    AT(int, entity, 0xc0) = target;
+    AT(Object *, entity, 0xa0) = AT(Object *, entity, 0xa8) = roster;
+    AT(Object *, manager, 0x2b0) = slots;
+    AT(Object *, manager, 0x2b8) = slots + 60;
+    for (int i = 0; i < 60; ++i) {
+        slots[i] = players[i];
+        if (i) created[i-1].player = slots[i];
+    }
+    created_end = created + 59;
+    enroll(entity, players[0]);
+    adds = removes = started = prunes = 0;
+}
+int main(void) {
+    Method methods[11] = {0};
+    for (int i = 0; i < 10; ++i) methods[i].name = "original";
+    register_firestorm(0, "PlayerManager", methods);
+    const char *modes[] = {"DakarSolo0", "DakarDuo0", "DakarSquad0"};
+    for (int i = 0; i < 3; ++i) {
+        setup(modes[i], 64);
+        assert(sync_round(0).players == 1 && !adds && !started);
+        flag = 0;
+        assert(sync_round(1).status == -2 && !adds);
+        flag = 1;
+        created_end = created + 58;
+        Result r = sync_round(1);
+        assert(r.players == 59 && r.bots == 58 && r.target == 64 && !started);
+        created_end++;
+        request = 1; size = 0;
+        assert(method(0) == 5 && size == 5 && values[0] == 1 && values[1] == 60 &&
+            values[2] == 59 && values[3] == 60 && values[4] == 1);
+        assert(!(entity[0xd8] & READY) && started == 1 && adds == 59);
+        assert(sync_round(1).players == 60 && started == 1 && adds == 59);
+        ((Object)&created[0])[0x24] = 1;
+        assert(sync_round(1).players == 59 && removes == 1 && !(entity[0xd8] & STARTED));
+        assert(sync_round(0).players == 1 && removes == 59);
+        setup(modes[i], 4);
+        entity[0xd8] |= READY;
+        created_end = created + 3;
+        players[1][0x1c3a] = 1;
+        assert(sync_round(1).players == 3 && !started);
+        players[1][0x1c3a] = 0;
+        assert(sync_round(1).players == 4 && started == 1 && (entity[0xd8] & READY));
+    }
+    assert(checks == 3);
+    setup("Conquest0", 2);
+    assert(sync_round(1).status == 0 && !prunes);
+    setup("DakarSolo0", 60);
+    valid = 0;
+    assert(sync_round(1).status == -1 && !adds);
+    valid = 1;
+    entity[0xd8] &= ~WARMUP;
+    assert(sync_round(1).status == 0 && !adds);
+    entity[0xd8] |= WARMUP;
+    AT(unsigned, listener, 0x2c) = 0x80000000u;
+    assert(sync_round(1).status == 0 && !adds);
+    AT(unsigned, listener, 0x2c) = 0;
+    created_manager = 0;
+    assert(sync_round(1).players == 1 && !adds);
+    created_manager = manager;
+    created[0].player = players[60];
+    assert(sync_round(1).players == 59 && !started);
+    assert(!locked);
+    puts("PASS Firestorm server method, roster, room policy, membership and timer transitions");
+}

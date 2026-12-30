@@ -1043,7 +1043,6 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         try
         {
             _context.Log.Info($"Host start request: mode={host.Mode}, level={host.Level}, disablePreRound={host.DisablePreRound}.");
-            PublishBotPreRoundState(host);
             return await HostStartSequence.RunAsync(host, rules, _context.SaveServerSettingsProfile,
                 (profile, token) => rcon.ApplyServerRulesAsync(profile, token),
                 async (command, token) =>
@@ -1053,6 +1052,23 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                         value.StartsWith("Game.DisablePreRound ", StringComparison.Ordinal))
                     {
                         _context.Log.Info($"Host start console command: {value}.");
+                    }
+                    if ((string?)command["command"] == "server")
+                    {
+                        // Only publish after validation and the pre-round command succeeded.
+                        // Read the snapshot, even if the editor changed during the first send.
+                        token.ThrowIfCancellationRequested();
+                        PublishBotPreRoundState((string)command["m_Mode"]!, (string?)command["m_DisablePreRound"] == "1");
+                        try
+                        {
+                            await rcon.SendAsync(command, token).ConfigureAwait(true);
+                        }
+                        catch
+                        {
+                            ClearBotPreRoundState();
+                            throw;
+                        }
+                        return;
                     }
                     await rcon.SendAsync(command, token).ConfigureAwait(true);
                 }, beforeServer,
@@ -1255,16 +1271,16 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         UpdateStatusLabels();
     }
 
-    private void PublishBotPreRoundState(HostSettings host)
+    private void PublishBotPreRoundState(string mode, bool disablePreRound)
     {
         var instance = _context.Settings.BotServerInstancePath;
         if (string.IsNullOrWhiteSpace(instance))
             instance = BfvLocator.NormalizeGamePath(_context.Settings.BfvPath);
         try
         {
-            if (BotPreRoundState.TryPublish(instance, host.Mode, host.DisablePreRound))
+            if (BotPreRoundState.TryPublish(instance, mode, disablePreRound))
             {
-                _context.Log.Info($"Published Bot pre-round policy: mode={host.Mode}, disablePreRound={host.DisablePreRound}.");
+                _context.Log.Info($"Published Bot pre-round policy: mode={mode}, disablePreRound={disablePreRound}.");
             }
             else
             {
@@ -1273,7 +1289,8 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _context.Log.Warn("Could not publish Bot pre-round policy: " + ex.Message);
+            ClearBotPreRoundState();
+            _context.Log.Warn("Could not publish Bot pre-round policy: " + ex.GetType().Name);
         }
     }
 
@@ -1288,7 +1305,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         catch (Exception ex)
         {
-            _context.Log.Warn("Could not clear Bot pre-round policy: " + ex.Message);
+            _context.Log.Warn("Could not clear Bot pre-round policy: " + ex.GetType().Name);
         }
     }
 

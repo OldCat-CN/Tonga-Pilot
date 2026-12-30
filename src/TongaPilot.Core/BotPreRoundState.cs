@@ -19,6 +19,10 @@ public static class BotPreRoundState
         if (string.IsNullOrWhiteSpace(instanceDirectory))
             return null;
         var instance = Path.GetFullPath(instanceDirectory.Trim());
+        // BfvLocator.NormalizeGamePath returns the executable for the fallback
+        // path. The plugin is a sibling of that executable.
+        if (string.Equals(Path.GetFileName(instance), "bfv.exe", StringComparison.OrdinalIgnoreCase))
+            instance = Path.GetDirectoryName(instance)!;
         var plugin = Path.Combine(instance, "plugins", "Tonga-Bots");
         var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
         return File.Exists(bridge) ? Path.Combine(plugin, "data") : null;
@@ -33,7 +37,8 @@ public static class BotPreRoundState
         if (normalizedMode.Any(char.IsWhiteSpace) || normalizedMode.Any(c => c is '\r' or '\n'))
             return false;
         var path = Path.Combine(data, FileName);
-        BotBehaviorBridge.AtomicWrite(path, $"{Prefix} {normalizedMode} {(disablePreRound ? "1" : "0")}\n");
+        var enabled = disablePreRound && IsFirestormMode(normalizedMode);
+        BotBehaviorBridge.AtomicWrite(path, $"{Prefix} {normalizedMode} {(enabled ? "1" : "0")}\n");
         return true;
     }
 

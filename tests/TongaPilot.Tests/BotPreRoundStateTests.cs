@@ -21,6 +21,15 @@ internal static partial class Program
                 "Firestorm mode detection must cover squad, duo and solo only");
             Check(BotPreRoundState.TryPublish(root, "DakarSquad0", true),
                 "compatible Bot instance accepts the pre-round policy");
+            var game = Path.Combine(root, "bfv.exe");
+            File.WriteAllBytes(game, []);
+            var fallback = BfvLocator.NormalizeGamePath(root);
+            Check(fallback == game && BotPreRoundState.ResolveDataDirectory(fallback) == data,
+                "the launcher fallback must resolve the plugin beside bfv.exe");
+            Check(BotPreRoundState.TryClear(fallback) &&
+                  !File.Exists(Path.Combine(data, BotPreRoundState.FileName)) &&
+                  BotPreRoundState.TryPublish(fallback, "DakarSquad0", true),
+                "the fallback path must support both cleanup and publication");
             var statePath = Path.Combine(data, BotPreRoundState.FileName);
             Check(File.ReadAllText(statePath) == "TPV1 DakarSquad0 1\n",
                 "enabled Firestorm policy uses the strict wire format");
@@ -28,7 +37,7 @@ internal static partial class Program
                   mode == "DakarSquad0" && enabled,
                 "enabled Firestorm policy parses back");
 
-            Check(BotPreRoundState.TryPublish(root, "Conquest0", false) &&
+            Check(BotPreRoundState.TryPublish(root, "Conquest0", true) &&
                   BotPreRoundState.TryParse(File.ReadAllText(statePath), out mode, out enabled) &&
                   mode == "Conquest0" && !enabled,
                 "regular mode clears Firestorm eligibility without changing the bridge");

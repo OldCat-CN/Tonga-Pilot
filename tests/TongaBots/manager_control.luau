@@ -67,10 +67,12 @@ local function makeManager(team1Humans, team2Humans, source, mode)
     }
     local host = setmetatable({
         Config = config,
+        os = { clock = function() return clock.now end },
         Game = { GetGameMode = function() return gameMode end },
         PlayerManager = playerManager,
         File = { Read = function(_, name)
             if name == "tpv-firestorm-preround.txt" and gameMode:match("^Dakar") then
+                if type(preRoundEnabled) == "string" then return preRoundEnabled end
                 return "TPV1 " .. gameMode .. " " .. (preRoundEnabled and "1" or "0") .. "\n"
             end
             return nil
@@ -151,45 +153,62 @@ end
 print("PASS Firestorm trims a 64-player start to 60 with balanced teams and maintains the cap after joins")
 
 for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
-    local preRound, preRoundPlayers, preRoundAddHuman, _, _, _, _, setPreRoundPolicy =
-        makeManager(0, 0, nil, firestormMode)
-    preRoundAddHuman(1)
-    preRound.OnPlayerCreated(preRoundPlayers:GetPlayers()[1])
-    local minimum = 16
-    assert(#preRoundPlayers:GetPlayers() == minimum,
-        firestormMode .. " did not register the native 16-player pre-round roster before level load")
-    assert(#preRound.GetBots() == minimum - 1,
-        firestormMode .. " registered the wrong number of pre-round Bot slots")
-
-    local unchecked, uncheckedPlayers, uncheckedAddHuman, _, _, _, _, setUncheckedPolicy =
-        makeManager(0, 0, nil, firestormMode)
-    uncheckedAddHuman(1)
-    setUncheckedPolicy(false)
-    unchecked.OnPlayerCreated(uncheckedPlayers:GetPlayers()[1])
-    assert(#uncheckedPlayers:GetPlayers() == 1 and #unchecked.GetBots() == 0,
-        firestormMode .. " created pre-round Bots while the room policy was disabled")
+    local m, pm, addHuman, config, stubs, clock, changeMode, policy = makeManager(0, 0, nil, firestormMode)
+    local calls, requested, lastLog = 0, nil, nil
+    stubs.Log.Notice = function(line) lastLog = line end
+    function pm:SyncFirestormPreRound(flag)
+        calls += 1
+        requested = flag
+        local n = flag == 1 and #m.GetBots() or 0
+        return flag == 1 and 1 or 2, n + 1, n, 60, n == 59 and 1 or 0
+    end
+    local human = addHuman(1)
+    human.soldier = nil
+    m.OnPlayerCreated(human)
+    m.OnClientLoaded(human)
+    m.OnLevelLoaded()
+    assert(#m.GetBots() == 0, "no synchronous burst during creation or loading")
+    m.OnPreRoundUpdate()
+    assert(calls == 1 and requested == 1 and lastLog:find("countdown=0", 1, true))
+    m.OnPreRoundUpdate()
+    assert(calls == 1, "native discovery should be throttled")
+    m.OnEngineUpdate(0.25)
+    assert(#m.GetBots() == 1, "only one paced slot per update")
+    settle(m, pm, 30, 30)
+    m.OnPreRoundUpdate()
+    assert(calls == 2 and lastLog:find("valid=60/60, bots=59, countdown=1", 1, true))
+    m.StopAutoBots()
+    m.RemoveAll()
+    clock.Advance(1)
+    m.OnPreRoundUpdate()
+    m.OnEngineUpdate(1)
+    assert(#m.GetBots() == 0, "pre-round updates must not override kickall")
+    human.isSpawnAllowed = true
+    for _, invalid in ipairs({false, "TPV1 Conquest0 1", "TPV1 " .. firestormMode .. " 2", ""}) do
+        policy(invalid)
+        clock.Advance(1)
+        m.OnPreRoundUpdate()
+        assert(requested == 0, "invalid policy must revoke warmup credit")
+    end
+    m.QueueAdd(1)
+    m.OnEngineUpdate(1)
+    m.OnPreRoundUpdate()
+    assert(#m.GetBots() == 1 and requested == 0 and lastLog:find("bots=0", 1, true),
+        "manual and spawn-allowed players must follow the same room policy")
+    local before = calls
+    changeMode("Conquest0")
+    clock.Advance(1)
+    m.OnPreRoundUpdate()
+    assert(calls == before, "normal modes must never call the native Dakar method")
 end
-print("PASS Firestorm pre-round minimum slots are registered before level load only when enabled")
-
-for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
-    local updateRound, updatePlayers, updateAddHuman =
-        makeManager(0, 0, nil, firestormMode)
-    updateAddHuman(1)
-    updateRound.OnPreRoundUpdate(0.016, nil)
-    assert(#updatePlayers:GetPlayers() == 16,
-        firestormMode .. " did not register the native 16-player roster from the pre-round update hook")
-    assert(#updateRound.GetBots() == 15,
-        firestormMode .. " registered the wrong number of Bot slots from the pre-round update hook")
-
-    local updateUnchecked, uncheckedUpdatePlayers, uncheckedUpdateAddHuman, _, _, _, _, setUncheckedUpdatePolicy =
-        makeManager(0, 0, nil, firestormMode)
-    uncheckedUpdateAddHuman(1)
-    setUncheckedUpdatePolicy(false)
-    updateUnchecked.OnPreRoundUpdate(0.016, nil)
-    assert(#uncheckedUpdatePlayers:GetPlayers() == 1 and #updateUnchecked.GetBots() == 0,
-        firestormMode .. " created pre-round Bots from the update hook while the room policy was disabled")
-end
-print("PASS Firestorm pre-round update hook registers only the enabled native roster")
+print("PASS Dakar server roster, countdown readback, revocation, kickall and mode isolation")
+local legacy, legacyManager, _, _, legacyStubs = makeManager(1, 0, nil, "DakarSolo0")
+local legacyLog
+legacyStubs.Log.Notice = function(line) legacyLog = line end
+legacy.OnLevelLoaded()
+legacy.OnPreRoundUpdate()
+assert(legacyLog:find("runtime method unavailable", 1, true))
+print("PASS legacy runtime produces an explicit diagnostic without simulating a timer")
 
 local delayed, delayedPlayers, delayedAddHuman, delayedConfig, _, _, _, setDelayedPolicy =
     makeManager(0, 0, nil, "DakarSolo0")

@@ -4,7 +4,7 @@
 
 | 文件 | 大小 | SHA-256 |
 | --- | --- | --- |
-| `Tonga.dll` | 9,451,520 字节 | `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92` |
+| `Tonga.dll` | 9,454,080 字节 | `7C36AD584ABB2CB1A55A6E4CA6A74EFD3D34E40A86FDCA0370DE03AA0AB00F41` |
 
 1.3.17 使用 [build_host_rules.py](../tools/TongaLanPatch/build_host_rules.py) 在 1.3.17 重新构建的已校验规则锁运行时上生成。输入为 9,437,696 字节，SHA-256 为 `70E0AC22716FF349AEFC13EB879F12F14563DAD1C5593460FDC2CD7776D95274`。规则请求使用 TONGA 原有字符串标量格式，避免原生 JSON `false` 分支导致进程退出。普通房主的设置随开房请求送达，在服务器原生设置首次导出和刷新导出前应用，并保留原有初始化绑定、接收和刷新绑定。回读直接输出 49 个独立节点，包含两个运输节点与两个配备总项，手榴弹只出现一次。缺失值不被当成已禁用。第四阶段为本机 TONGA 会话补齐原生禁用界面的状态输入，保留名单的 LockedByRules 输出。步兵请求保留禁用品供服务器拒绝，载具和乘员继续单独过滤无关步兵禁用品。管理员身份、服务器校验和库存不变，具体边界见 [装备禁用与部署修复](../docs/装备禁用与部署修复.md)。
 
@@ -19,3 +19,5 @@
 - 普通启动/运行不修改、不替换此文件。构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验它；普通改动不得手工替换该文件。确需更新仓库中的 `Tonga.dll` 时，必须使用可复现的补丁构建，在同一个明确说明来源和验证结果的改动中替换本目录文件，并同步更新 `scripts/common.ps1`、本文件、`AGENTS.md` 及相关设计文档中的哈希记录。用户机器上的启动器自动更新只替换安装目录中随附的副本，前提是 BFV 未运行且完整发布包、清单哈希和暂存文件均通过校验；该流程不得替换用户显式选择、`%APPDATA%\TONGA` 或 BFV 游戏目录中的运行时文件，也不改变本目录文件的构建与校验规则。
 - `Tonga.cfg`、`ServerSettings.txt`、`lan-mode.bin`、`logs`、`api-identity.pem` 等运行时状态仍由 TONGA 运行时或启动器在 `%APPDATA%\TONGA` 读写，不放在本目录。`Profiles` 中的旧版士兵配装保留原样。`lan-mode.bin` 由启动器按 LAN 操作写入，15 分钟后过期，启动器不会自动改写其他运行时文件。
 - `Tonga.dll` 是 TONGA 的第三方运行时文件，本项目的 LAN/专长/GameSettings 补丁以仓库源码形式提供，但不改变原运行时及其上游组件的许可和条款。再分发或修改前请确认已获得项目方的许可；本项目的启动器源码许可不自动覆盖它。
+
+- 第十阶段使用 [build_firestorm_runtime.py](../tools/TongaLanPatch/build_firestorm_runtime.py) 校验第九阶段配装存档版本（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。在服务器 `PlayerManager` 注册[火线风暴热身名单接口](../tools/TongaLanPatch/README.md#火线风暴热身名单)。配套插件和游戏的房间开关共同决定是否登记 Bot，游戏负责启动和取消倒计时。

@@ -10,7 +10,13 @@ public static class MapCatalog
     {
         ["MP_Escaut_US"] = "MP_Escaut",
         ["MP_Hannut_US"] = "MP_Hannut",
-        ["MP_GOps_Chapter2_Arras"] = "MP_Arras"
+        ["MP_GOps_Chapter2_Arras"] = "MP_Arras",
+        ["MP_WE_Grind_ArcticFjord"] = "MP_ArcticFjord",
+        ["MP_WE_Grind_Devastation"] = "MP_Devastation",
+        ["MP_WE_Grind_Escaut"] = "MP_Escaut",
+        ["MP_WE_Grind_Rotterdam"] = "MP_Rotterdam",
+        ["MP_WE_Fortress_Devastation"] = "MP_Devastation",
+        ["MP_WE_Fortress_Halfaya"] = "MP_Halfaya"
     };
 
     public static string DisplayName(string? levelPath)
@@ -24,7 +30,8 @@ public static class MapCatalog
         var segment = LastSegment(levelPath.Replace('\\', '/'));
         var suffix = segment.Equals("MP_GOps_Chapter2_Arras", StringComparison.OrdinalIgnoreCase)
             ? "（大规模行动）"
-            : segment.Contains("WE_Grind", StringComparison.OrdinalIgnoreCase)
+            : segment.Contains("WE_Grind", StringComparison.OrdinalIgnoreCase) ||
+              segment.Contains("WE_Fortress", StringComparison.OrdinalIgnoreCase)
                 ? "（每周体验）"
                 : definition.InternalId.EndsWith("_US", StringComparison.OrdinalIgnoreCase)
                     ? "（美军）"

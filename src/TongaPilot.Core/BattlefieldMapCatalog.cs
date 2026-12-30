@@ -41,7 +41,13 @@ public static class BattlefieldMapCatalog
         new BattlefieldMapDefinition("Live/Pacific/Levels/MP/MP_WakeIsland/MP_WakeIsland", "MP_WakeIsland", "威克岛", BattlefieldTeams.UnitedStatesJapan),
         new BattlefieldMapDefinition("Live/SandAndSea/Levels/MP_SandAndSea/MP_SandAndSea", "MP_SandAndSea", "艾尔舒丹", BattlefieldTeams.UnitedStatesGermany),
         new BattlefieldMapDefinition("Dakar/Levels/DK_Norway/DK_Norway", "DK_Norway", "半岛", BattlefieldTeams.UnitedStatesGermany),
-        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras", "MP_GOps_Chapter2_Arras", "阿拉斯", BattlefieldTeams.UnitedKingdomGermany)
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_GOps_Chapter2_Arras/MP_GOps_Chapter2_Arras", "MP_GOps_Chapter2_Arras", "阿拉斯", BattlefieldTeams.UnitedKingdomGermany),
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_WE_Grind_ArcticFjord/MP_WE_Grind_ArcticFjord", "MP_WE_Grind_ArcticFjord", "纳尔维克", BattlefieldTeams.UnitedKingdomGermany),
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_WE_Grind_Devastation/MP_WE_Grind_Devastation", "MP_WE_Grind_Devastation", "荒废之地", BattlefieldTeams.UnitedKingdomGermany),
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_WE_Grind_Escaut/MP_WE_Grind_Escaut", "MP_WE_Grind_Escaut", "扭曲钢铁", BattlefieldTeams.UnitedKingdomGermany),
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam", "MP_WE_Grind_Rotterdam", "鹿特丹", BattlefieldTeams.UnitedKingdomGermany),
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_WE_Fortress_Devastation/MP_WE_Fortress_Devastation", "MP_WE_Fortress_Devastation", "荒废之地", BattlefieldTeams.UnitedKingdomGermany),
+        new BattlefieldMapDefinition("WeeklyExperiences/Levels/MP/MP_WE_Fortress_Halfaya/MP_WE_Fortress_Halfaya", "MP_WE_Fortress_Halfaya", "岩漠", BattlefieldTeams.UnitedKingdomGermany)
     });
 
     private static readonly Dictionary<string, BattlefieldMapDefinition> ByPath = Maps
@@ -54,15 +60,10 @@ public static class BattlefieldMapCatalog
     private static readonly Dictionary<string, string> DisplayAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["MP_Narvik"] = "MP_ArcticFjord",
-        ["MP_WE_Fortress_Devastation"] = "MP_Devastation",
-        ["MP_WE_Grind_Devastation"] = "MP_Devastation",
         ["MP_TwistedSteel"] = "MP_Escaut",
-        ["MP_WE_Grind_Escaut"] = "MP_Escaut",
         ["MP_AfricanFox"] = "MP_Foxhunt",
         ["MP_Aerodrome"] = "MP_Foxhunt",
         ["MP_Hamada"] = "MP_Halfaya",
-        ["MP_WE_Fortress_Halfaya"] = "MP_Halfaya",
-        ["MP_WE_Grind_Rotterdam"] = "MP_Rotterdam",
         ["MP_Underground"] = "MP_Bunker",
         ["MP_AlMarj"] = "MP_Libya",
         ["MP_Lofoten"] = "MP_Norway",
@@ -70,7 +71,6 @@ public static class BattlefieldMapCatalog
         ["MP_Mercury"] = "MP_Crete",
         ["MP_Marita"] = "MP_Kalamas",
         ["MP_PacificStorm"] = "MP_TropicIslands",
-        ["MP_WE_Grind_ArcticFjord"] = "MP_ArcticFjord",
         ["Halvoy"] = "DK_Norway",
     };
 

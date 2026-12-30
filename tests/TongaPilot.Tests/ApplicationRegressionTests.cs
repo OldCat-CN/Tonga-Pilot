@@ -334,7 +334,13 @@ internal static partial class Program
         {
             ["MP_Escaut_US"] = "MP_Escaut",
             ["MP_Hannut_US"] = "MP_Hannut",
-            ["MP_GOps_Chapter2_Arras"] = "MP_Arras"
+            ["MP_GOps_Chapter2_Arras"] = "MP_Arras",
+            ["MP_WE_Grind_ArcticFjord"] = "MP_ArcticFjord",
+            ["MP_WE_Grind_Devastation"] = "MP_Devastation",
+            ["MP_WE_Grind_Escaut"] = "MP_Escaut",
+            ["MP_WE_Grind_Rotterdam"] = "MP_Rotterdam",
+            ["MP_WE_Fortress_Devastation"] = "MP_Devastation",
+            ["MP_WE_Fortress_Halfaya"] = "MP_Halfaya"
         };
         var thumbnailIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var map in BattlefieldMapCatalog.SelectableMaps)
@@ -347,7 +353,7 @@ internal static partial class Program
             thumbnailIds.Add(expectedId + ".jpg");
         }
         Check(thumbnailIds.Count == 21,
-            "map thumbnail aliases must reduce the 24 selectable maps to the 21 embedded assets");
+            "map thumbnail aliases must reduce the 30 selectable maps to the 21 embedded assets");
         Check(MapCatalog.ThumbnailAssetName("Levels/MP/MP_Unknown/MP_Unknown") == "MP_Unknown.jpg",
             "an unknown map must keep its own thumbnail key without guessing by display name");
         await Task.CompletedTask;
@@ -371,14 +377,31 @@ internal static partial class Program
                 "Grand Operations Arras must carry the localized Grand Operations suffix");
             Check(MapCatalog.DisplayName("Levels/MP/MP_Devastation/MP_Devastation") == "荒废之地" &&
                   MapCatalog.DisplayName("MP_WE_Grind_Devastation") == "荒废之地 （每周体验）" &&
-                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") == "鹿特丹 （每周体验）",
+                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_WE_Grind_Rotterdam/MP_WE_Grind_Rotterdam") == "鹿特丹 （每周体验）" &&
+                  MapCatalog.DisplayName("WeeklyExperiences/Levels/MP/MP_WE_Fortress_Devastation/MP_WE_Fortress_Devastation") == "荒废之地 （每周体验）" &&
+                  MapCatalog.DisplayName("MP_WE_Fortress_Halfaya") == "岩漠 （每周体验）",
                 "Weekly Experience levels must carry the localized Weekly Experience suffix");
             var conquestMaps = MapChoices.MapsForMode("Conquest0");
             Check(conquestMaps.Count(choice => choice.Display == "扭曲钢铁") == 1 &&
                   conquestMaps.Count(choice => choice.Display == "扭曲钢铁 （美军）") == 1 &&
                   conquestMaps.Count(choice => choice.Display == "战车风暴") == 1 &&
-                  conquestMaps.Count(choice => choice.Display == "战车风暴 （美军）") == 1,
+              conquestMaps.Count(choice => choice.Display == "战车风暴 （美军）") == 1,
                 "map choices must expose distinct US variant labels for duplicated map titles");
+            Check(conquestMaps.Skip(conquestMaps.Count - 4).Select(choice => choice.Display).SequenceEqual(new[]
+                {
+                    "纳尔维克 （每周体验）", "荒废之地 （每周体验）",
+                    "扭曲钢铁 （每周体验）", "鹿特丹 （每周体验）"
+                }),
+                "the Grind maps must be appended to the end of the Conquest map choices as weekly experiences");
+            var breakthroughMaps = MapChoices.MapsForMode("Breakthrough0");
+            Check(breakthroughMaps.Skip(breakthroughMaps.Count - 2).Select(choice => choice.Display).SequenceEqual(new[]
+                {
+                    "荒废之地 （每周体验）", "岩漠 （每周体验）"
+                }),
+                "the Fortress maps must be appended to the end of the Breakthrough map choices as weekly experiences");
+            Check(MapChoices.MapsForMode("TeamDeathMatch0").All(choice => !choice.Display.Contains("每周体验")) &&
+                  MapChoices.MapsForMode("Domination0").All(choice => !choice.Display.Contains("每周体验")),
+                "weekly experience maps must not leak into unrelated game modes");
             var finalStandMaps = MapChoices.MapsForMode("FinalStand0");
             Check(finalStandMaps.Count(choice => choice.Display == "阿拉斯") == 1 &&
                   finalStandMaps.Count(choice => choice.Display == "阿拉斯 （大规模行动）") == 1,
@@ -390,7 +413,8 @@ internal static partial class Program
                   MapCatalog.DisplayName("MP_Escaut") == "Twisted Steel",
                 "the US variant suffix must use the English localization");
             Check(MapCatalog.DisplayName("MP_GOps_Chapter2_Arras") == "Arras (Grand Operations)" &&
-                  MapCatalog.DisplayName("MP_WE_Grind_Devastation") == "Devastation (Weekly Experience)",
+                  MapCatalog.DisplayName("MP_WE_Grind_Devastation") == "Devastation (Weekly Experience)" &&
+                  MapCatalog.DisplayName("MP_WE_Fortress_Halfaya") == "Hamada (Weekly Experience)",
                 "the Grand Operations and Weekly Experience suffixes must use the English localization");
         }
         finally

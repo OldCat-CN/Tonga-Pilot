@@ -998,6 +998,33 @@ public sealed partial class MainWindow : Window
                                               list.VerticalAlignment != VerticalAlignment.Stretch))
                         throw new InvalidOperationException(
                             $"The {page.PageId} page must let both team lists fill the star row above the member dock.");
+                    var team1Header = rosterPanel.FindName("Team1HeaderGrid") as Grid;
+                    var team2Header = rosterPanel.FindName("Team2HeaderGrid") as Grid;
+                    var team1Count = rosterPanel.FindName("Team1CountTextBlock") as TextBlock;
+                    var team2Count = rosterPanel.FindName("Team2CountTextBlock") as TextBlock;
+                    var team1FlagSlot = rosterPanel.FindName("Team1FlagSlot") as Grid;
+                    var team2FlagSlot = rosterPanel.FindName("Team2FlagSlot") as Grid;
+                    var team1Placeholder = rosterPanel.FindName("Team1FlagPlaceholder") as Grid;
+                    var team2Placeholder = rosterPanel.FindName("Team2FlagPlaceholder") as Grid;
+                    static bool HasRosterHeaderColumns(Grid? header) =>
+                        header is not null &&
+                        header.ColumnDefinitions.Count == 4 &&
+                        header.ColumnDefinitions[0].Width.GridUnitType == GridUnitType.Star &&
+                        Math.Abs(header.ColumnDefinitions[1].Width.Value - 42) < 0.5 &&
+                        Math.Abs(header.ColumnDefinitions[2].Width.Value - 42) < 0.5 &&
+                        Math.Abs(header.ColumnDefinitions[3].Width.Value - 52) < 0.5;
+                    if (!HasRosterHeaderColumns(team1Header) ||
+                        !HasRosterHeaderColumns(team2Header) ||
+                        team1Count is null || team2Count is null ||
+                        Grid.GetColumn(team1Count) != 3 || Grid.GetColumn(team2Count) != 3 ||
+                        team1Count.HorizontalAlignment != HorizontalAlignment.Center ||
+                        team2Count.HorizontalAlignment != HorizontalAlignment.Center ||
+                        team1FlagSlot is null || team2FlagSlot is null ||
+                        team1FlagSlot.Width != 22 || team1FlagSlot.Height != 15 ||
+                        team2FlagSlot.Width != 22 || team2FlagSlot.Height != 15 ||
+                        team1Placeholder is null || team2Placeholder is null)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} roster header must align each team count over the latency column and keep a neutral flag placeholder slot.");
                 }
                 if (WantsDetail("styles") && page.PageId is PageIds.LanRoom or PageIds.RoomConsole)
                 {

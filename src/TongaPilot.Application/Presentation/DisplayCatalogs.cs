@@ -217,6 +217,20 @@ public static class MapFactions
         return faction is null ? TeamName(teamId) : LauncherLocalization.T(faction);
     }
 
+    /// <summary>
+    /// Returns the embedded flag asset for a recognized runtime faction id.
+    /// Missing or unknown ids have no national flag and use the neutral
+    /// placeholder in the host roster panel instead.
+    /// </summary>
+    public static string? FactionFlagAssetName(int? factionId) => factionId switch
+    {
+        1 => "faction-jp.png",
+        2 => "faction-uk.png",
+        3 => "faction-de.png",
+        4 or 5 => "faction-us.png",
+        _ => null
+    };
+
     public static string TeamName(int teamId) => teamId switch
     {
         1 => LauncherLocalization.T("队伍 1"),

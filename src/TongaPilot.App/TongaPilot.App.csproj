@@ -66,6 +66,9 @@
     <EmbeddedResource Include="Assets\maps\*.jpg">
       <LogicalName>TongaPilot.MapThumbnails.%(Filename)%(Extension)</LogicalName>
     </EmbeddedResource>
+    <EmbeddedResource Include="Assets\flags\*.png">
+      <LogicalName>TongaPilot.FactionFlags.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
     <!-- Static TONGA runtime shipped beside the launcher; never embedded or modified. -->
     <Content Include="..\..\runtime\Tonga.dll" Link="Tonga.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

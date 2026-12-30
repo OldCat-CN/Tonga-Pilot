@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
+using Microsoft.UI.Xaml.Media;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot.ViewModels;
 
@@ -56,6 +58,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     private CancellationTokenSource? _pollCts;
     private string _lastSnapshotSignature = string.Empty;
     private bool _hasData;
+    private ImageSource? _team1Flag;
+    private ImageSource? _team2Flag;
+    private string _flagKey = string.Empty;
 
     public PlayerRosterViewModel(LauncherContext context, Func<string?> levelProvider)
     {
@@ -94,6 +99,28 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public string Team2Title => MapFactions.FactionName(_context.RoomRoster.Team2FactionId, 2);
     public string Team1CountText => $"{Team1Players.Count}";
     public string Team2CountText => $"{Team2Players.Count}";
+    public ImageSource? Team1Flag
+    {
+        get => _team1Flag;
+        private set
+        {
+            if (!SetProperty(ref _team1Flag, value))
+                return;
+            OnPropertyChanged(nameof(HasTeam1Flag));
+        }
+    }
+    public ImageSource? Team2Flag
+    {
+        get => _team2Flag;
+        private set
+        {
+            if (!SetProperty(ref _team2Flag, value))
+                return;
+            OnPropertyChanged(nameof(HasTeam2Flag));
+        }
+    }
+    public bool HasTeam1Flag => _team1Flag is not null;
+    public bool HasTeam2Flag => _team2Flag is not null;
     public string UnassignedTitle => T("未分队或旁观");
     public string PlayerColumnHeader => T("玩家");
     public string KillsColumnHeader => T("击杀");
@@ -157,6 +184,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             _selectedSource = string.Empty;
             _lastSnapshotSignature = string.Empty;
             _hasData = false;
+            _flagKey = string.Empty;
+            Team1Flag = null;
+            Team2Flag = null;
             _team1.Clear();
             _team2.Clear();
             _unassigned.Clear();
@@ -233,6 +263,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(Team2CountText));
         OnPropertyChanged(nameof(Team1Title));
         OnPropertyChanged(nameof(Team2Title));
+        UpdateFactionFlags();
         OnPropertyChanged(nameof(UnassignedTitle));
         OnPropertyChanged(nameof(HasUnassigned));
         OnPropertyChanged(nameof(HintText));
@@ -290,6 +321,32 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     private string CurrentLevel =>
         _context.RoomRoster.CurrentLevel ?? _levelProvider() ?? _context.RoomSession.Current?.HostSettings.Level ??
         _context.LanSession.Current?.Settings.Level ?? string.Empty;
+
+    private async void UpdateFactionFlags()
+    {
+        var team1Faction = _context.RoomRoster.Team1FactionId;
+        var team2Faction = _context.RoomRoster.Team2FactionId;
+        var key = $"{team1Faction?.ToString() ?? "-"}|{team2Faction?.ToString() ?? "-"}";
+        if (string.Equals(key, _flagKey, StringComparison.Ordinal))
+            return;
+        _flagKey = key;
+        Team1Flag = null;
+        Team2Flag = null;
+        try
+        {
+            var first = await FactionFlagCache.GetAsync(team1Faction);
+            var second = await FactionFlagCache.GetAsync(team2Faction);
+            if (_disposed)
+                return;
+            if (team1Faction == _context.RoomRoster.Team1FactionId)
+                Team1Flag = first;
+            if (team2Faction == _context.RoomRoster.Team2FactionId)
+                Team2Flag = second;
+        }
+        catch
+        {
+        }
+    }
 
     private string BotInstanceDirectory()
     {

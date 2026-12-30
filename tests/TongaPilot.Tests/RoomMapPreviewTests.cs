@@ -25,6 +25,11 @@ internal static partial class Program
         Check(switching.Phase == RoomMapPreviewPhase.Loading && switching.Level == bunker,
             "a previous real map must not replace the newly committed target while it loads");
 
+        var lanLoading = RoomMapPreview.ResolveLanBroadcast(target, "FrontEnd/Conquest0");
+        Check(lanLoading.Level == bunker && lanLoading.Mode == "Breakthrough0" &&
+              lanLoading.Phase == RoomMapPreviewPhase.Loading,
+            "a LAN Offer must advertise the committed target map and mode while the host is loading");
+
         var setup = RoomMapPreview.Resolve(target, hasActiveRoom: false, observedLevel: "FrontEnd");
         Check(setup.Phase == RoomMapPreviewPhase.Preview && setup.Level == bunker,
             "room setup must preview its draft without using runtime state");

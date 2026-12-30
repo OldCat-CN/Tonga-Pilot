@@ -1,14 +1,18 @@
 using System.Collections.ObjectModel;
+using Microsoft.UI.Xaml.Media;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot.ViewModels;
 
 public sealed class LanRowViewModel : ObservableObject
 {
+    private ImageSource? _thumbnail;
+
     public LanRowViewModel(LanDiscoveredRoom discovered)
     {
         Discovered = discovered;
@@ -39,6 +43,7 @@ public sealed class LanRowViewModel : ObservableObject
             : (presence.MaxPlayers > 0 ? $"—/{presence.MaxPlayers}" : "—");
         PlayersSecondary = presence.PlayersKnown ? string.Empty : T("人数未知");
         LatencyText = ServerLatencyPresentation.Format(discovered.LatencyMs).Text;
+        _ = LoadThumbnailAsync(presence.Level);
     }
 
     public LanDiscoveredRoom Discovered { get; }
@@ -52,6 +57,21 @@ public sealed class LanRowViewModel : ObservableObject
     public string PlayersSecondary { get; }
     public string LatencyText { get; }
     public bool HasPlayersSecondary => PlayersSecondary.Length > 0;
+    public ImageSource? Thumbnail { get => _thumbnail; private set => SetProperty(ref _thumbnail, value); }
+
+    private async Task LoadThumbnailAsync(string? level)
+    {
+        try
+        {
+            var image = await MapImageCache.GetAsync(level);
+            if (image is not null)
+                Thumbnail = image;
+        }
+        catch
+        {
+        }
+    }
+
     private static string T(string source) => LauncherLocalization.T(source);
     private static string F(string source, params object?[] args) => LauncherLocalization.F(source, args);
 }

@@ -149,7 +149,10 @@ public sealed class BotBehaviorBridge
         using var locked = new FileStream(Path.Combine(_data, "tpv-client.lock"),
             FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
         var probe = Guid.NewGuid().ToString("N");
-        _ = await RequestAsync(probe, "probe", "", cancellationToken).ConfigureAwait(false);
+        // Bot management is a required capability that remains independent of
+        // the optional behavior-control snapshot. The probe only leases the
+        // next request and therefore must not require 60 behavior values.
+        _ = await RequestLinesAsync(probe, "probe", "", cancellationToken).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         return await RequestLinesAsync(Guid.NewGuid().ToString("N"), "bots " + probe, body, cancellationToken,
                 expectCount: body != "list\n")

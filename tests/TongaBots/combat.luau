@@ -52,6 +52,7 @@ local function bot()
         steer = {viewYaw = 0, water = { swimTime = 0 }, jumpCooldown = 1} }
     combat.Reset(b)
     b.combat.gunAutomatic, b.combat.falloffEnd = true, 40
+    b.combat.charger = false -- individual tests enable the independent Pro charger explicitly
     return b
 end
 local function tick(b, dt)
@@ -66,12 +67,34 @@ for _, value in ipairs({0, 50, 100}) do
     set('attack', value)
     set('battle', value)
     local b = bot()
+    b.combat.charger = false -- the independent Pro charger is covered below
     target.position = vector.create(50, 0, 0)
     b.combat.gunAutomatic = false
     assert(tick(b) == 'hold' and b.move.forward == 0 and requests == 0,
         'parameter hooks must not add an ordinary visible-enemy approach')
 end
 print('PASS original ordinary firefight holds for default and adjusted parameters')
+
+reset()
+local charging = bot()
+charging.combat.charger = true
+target.position = vector.create(50, 0, 0)
+local chargeMode, chargeGoal = tick(charging)
+assert(chargeMode == 'navigate' and chargeGoal and chargeGoal.x == 50,
+    'Pro charger should close a visible enemy between 12 and 55 m')
+print('PASS Pro charger closes to close range outside Firestorm')
+
+reset()
+local oldMode = host.Game.GetGameMode
+host.Game.GetGameMode = function() return 'DakarSquad0' end
+local firestormBot = bot()
+firestormBot.combat.charger = true
+target.position = vector.create(50, 0, 0)
+assert(tick(firestormBot) == 'hold' and firestormBot.move.forward == 0,
+    'Firestorm must suppress the Pro charger even when the per-life roll is true')
+host.Game.GetGameMode = oldMode
+print('PASS Firestorm gates the Pro charger')
+
 reset()
 local b = bot()
 target.position = vector.create(30, 0, 0)

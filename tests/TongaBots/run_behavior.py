@@ -11,7 +11,7 @@ MODULES = (
     "Server/Combat/Aiming", "Server/Combat/Weapon", "Server/Combat/Targeting",
     "Server/Objectives/Conquest", "Server/Objectives/RepairVehicles", "Server/Combat/AntiTank",
     "Server/Objectives/Director", "Server/Movement/LocalNav", "Server/Revive",
-    "Server/Combat/Firing", "Server/Objectives/Rush", "Server/Supplies",
+    "Server/Combat/Firing", "Server/Combat/Flares", "Server/Objectives/Rush", "Server/Supplies",
     "Server/Movement/Driving", "Server/Objectives/SquadLead", "Server/Objectives/init",
 )
 

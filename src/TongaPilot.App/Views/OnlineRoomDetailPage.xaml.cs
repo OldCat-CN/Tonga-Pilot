@@ -19,9 +19,30 @@ public sealed partial class OnlineRoomDetailPage : UserControl
 
     public OnlineRoomDetailViewModel ViewModel { get; }
 
-    private void OnPageLoaded(object sender, RoutedEventArgs e) => ApplyRosterLayout(ActualWidth);
+    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
+        ApplyRosterLayout(ActualWidth);
+        UpdateLeftColumnHeight();
+    }
 
     private void OnPageSizeChanged(object sender, SizeChangedEventArgs e) => ApplyRosterLayout(e.NewSize.Width);
+
+    private void OnLeftColumnScrollerSizeChanged(object sender, SizeChangedEventArgs e) => UpdateLeftColumnHeight();
+
+    /// <summary>
+    /// The parameter and roster cards fill the right rule card's height at
+    /// normal window sizes. A ScrollViewer measures with infinite height, so
+    /// mirror its viewport into MinHeight after layout; taller natural content
+    /// still wins and scrolls only the left column at small heights.
+    /// </summary>
+    private void UpdateLeftColumnHeight()
+    {
+        var viewport = LeftColumnScroller.ViewportHeight;
+        if (viewport <= 0 || double.IsNaN(viewport) || double.IsInfinity(viewport))
+            return;
+        if (Math.Abs(LeftColumn.MinHeight - viewport) > 0.5)
+            LeftColumn.MinHeight = viewport;
+    }
 
     /// <summary>
     /// The normal-width layout keeps four names per row pair visible at once.

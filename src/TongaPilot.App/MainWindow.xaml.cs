@@ -909,6 +909,62 @@ public sealed partial class MainWindow : Window
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root is invalid.");
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"Feature page view '{page.PageId}' root or page inset is invalid.");
+                if (WantsDetail("styles") &&
+                    page.PageId is PageIds.OnlineRoomDetail or PageIds.LanRoomDetail)
+                {
+                    var bodyName = page.PageId == PageIds.LanRoomDetail
+                        ? "LanRoomDetailBody" : "OnlineRoomDetailBody";
+                    var secondaryCardName = page.PageId == PageIds.LanRoomDetail
+                        ? "BroadcastCard" : "RosterCard";
+                    if (featureRoot.RowDefinitions.Count != 2 ||
+                        featureRoot.RowDefinitions[1].Height.GridUnitType != GridUnitType.Star ||
+                        featureRoot.FindName("PageHeader") is not StackPanel pageHeader ||
+                        Grid.GetRow(pageHeader) != 0 ||
+                        featureRoot.FindName(bodyName) is not Grid detailBody ||
+                        Grid.GetRow(detailBody) != 1 ||
+                        detailBody.ColumnDefinitions.Count != 2 ||
+                        featureRoot.FindName("LeftColumnScroller") is not ScrollViewer leftScroller ||
+                        Grid.GetColumn(leftScroller) != 0 ||
+                        leftScroller.VerticalScrollBarVisibility != ScrollBarVisibility.Auto ||
+                        leftScroller.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled ||
+                        leftScroller.Content is not Controls.WeightedStackPanel leftColumn ||
+                        featureRoot.FindName("ParameterCard") is not Controls.HudFrame parameterCard ||
+                        featureRoot.FindName(secondaryCardName) is not Controls.HudFrame secondaryCard ||
+                        featureRoot.FindName("RulesCard") is not Controls.HudFrame rulesCard ||
+                        Grid.GetColumn(rulesCard) != 1 ||
+                        rulesCard.HorizontalAlignment == HorizontalAlignment.Left ||
+                        rulesCard.VerticalAlignment != VerticalAlignment.Stretch ||
+                        rulesCard.Margin != new Thickness(0) ||
+                        parameterCard.Margin != new Thickness(0) ||
+                        secondaryCard.Margin != new Thickness(0) ||
+                        parameterCard.VerticalAlignment != VerticalAlignment.Stretch ||
+                        secondaryCard.VerticalAlignment != VerticalAlignment.Stretch ||
+                        leftColumn.Children.Count != 2 ||
+                        !ReferenceEquals(leftColumn.Children[0], parameterCard) ||
+                        !ReferenceEquals(leftColumn.Children[1], secondaryCard) ||
+                        Math.Abs(Controls.WeightedStackPanel.GetWeight(parameterCard) - 47) > 0.01 ||
+                        Math.Abs(Controls.WeightedStackPanel.GetWeight(secondaryCard) - 53) > 0.01 ||
+                        FindVisualDescendant<Controls.RoomRuleBoard>(rulesCard) is not { } rulesBoard ||
+                        rulesBoard.FindName("RoomRuleBoardRoot") is not Grid ruleRoot ||
+                        ruleRoot.RowDefinitions.Count != 3 ||
+                        ruleRoot.RowDefinitions[2].Height.GridUnitType != GridUnitType.Star ||
+                        rulesBoard.FindName("RuleHeaderText") is not TextBlock ruleHeader ||
+                        rulesBoard.FindName("RuleSourceText") is not TextBlock ruleSource ||
+                        rulesBoard.FindName("RuleListScroller") is not ScrollViewer ruleScroller ||
+                        Grid.GetRow(ruleHeader) != 0 ||
+                        Grid.GetRow(ruleSource) != 1 ||
+                        Grid.GetRow(ruleScroller) != 2 ||
+                        !ReferenceEquals(ruleHeader.Parent, ruleRoot) ||
+                        !ReferenceEquals(ruleSource.Parent, ruleRoot) ||
+                        !ReferenceEquals(ruleScroller.Parent, ruleRoot) ||
+                        ruleScroller.VerticalScrollBarVisibility != ScrollBarVisibility.Auto ||
+                        ruleScroller.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled ||
+                        ruleScroller.Content is not Grid ruleColumns ||
+                        ruleColumns.ColumnDefinitions.Count != 2)
+                        throw new InvalidOperationException(
+                            $"The {page.PageId} detail page must pin its page header, stretch both left cards " +
+                            "to the shared bottom edge, and keep only the rule list in the right card's scroller.");
+                }
                 if (WantsDetail("styles"))
                     validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
                 if (WantsDetail("styles") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)

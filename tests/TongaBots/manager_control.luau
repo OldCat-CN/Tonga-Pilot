@@ -171,6 +171,26 @@ for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
 end
 print("PASS Firestorm pre-round minimum slots are registered before level load only when enabled")
 
+for _, firestormMode in ipairs({ "DakarSolo0", "DakarDuo0", "DakarSquad0" }) do
+    local updateRound, updatePlayers, updateAddHuman =
+        makeManager(0, 0, nil, firestormMode)
+    updateAddHuman(1)
+    updateRound.OnPreRoundUpdate(0.016, nil)
+    assert(#updatePlayers:GetPlayers() == 16,
+        firestormMode .. " did not register the native 16-player roster from the pre-round update hook")
+    assert(#updateRound.GetBots() == 15,
+        firestormMode .. " registered the wrong number of Bot slots from the pre-round update hook")
+
+    local updateUnchecked, uncheckedUpdatePlayers, uncheckedUpdateAddHuman, _, _, _, _, setUncheckedUpdatePolicy =
+        makeManager(0, 0, nil, firestormMode)
+    uncheckedUpdateAddHuman(1)
+    setUncheckedUpdatePolicy(false)
+    updateUnchecked.OnPreRoundUpdate(0.016, nil)
+    assert(#uncheckedUpdatePlayers:GetPlayers() == 1 and #updateUnchecked.GetBots() == 0,
+        firestormMode .. " created pre-round Bots from the update hook while the room policy was disabled")
+end
+print("PASS Firestorm pre-round update hook registers only the enabled native roster")
+
 local delayed, delayedPlayers, delayedAddHuman, delayedConfig, _, _, _, setDelayedPolicy =
     makeManager(0, 0, nil, "DakarSolo0")
 delayedConfig.MaxBots, delayedConfig.AutoBotDelay = 4, 0

@@ -241,13 +241,12 @@ internal static partial class Program
                 freshInspection.PluginStructureValid && freshInspection.LauncherBridgePresent &&
                 Directory.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data")),
                 "first install creates and enables the plugin directory structure");
-            Check(File.ReadAllText(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data", "settings.txt")) ==
-                      "AttackPressure 50\n" &&
-                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data", "routes.txt")) &&
-                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "docs", "installation.md")) &&
-                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "Tests", "fixture.txt")) &&
-                  File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "LICENSE")),
-                "first install deploys every file from the plugin source tree");
+            Check(!File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data", "settings.txt")) &&
+                  !File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "data", "routes.txt")) &&
+                  !File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "docs", "installation.md")) &&
+                  !File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "Tests", "fixture.txt")) &&
+                  !File.Exists(Path.Combine(freshInstance, "plugins", "Tonga-Bots", "LICENSE")),
+                "first install keeps only the supported plugin payload paths");
             Check(freshInspection.IsInstalled &&
                   freshInspection.InstallIdentity is
                   {
@@ -285,20 +284,19 @@ internal static partial class Program
                  File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "Shared", "Config.lua")) == "--custom admins" &&
                  File.ReadAllText(Path.Combine(result.BackupDirectory, "Plugin", "data", "settings.txt")) == "AttackPressure 70\n",
                 "backup old plugin source before removing stale files");
-            Check(File.ReadAllText(Path.Combine(target, "Shared", "Config.lua")) == "return { MaxBots = 64 }\n" &&
-                 File.ReadAllText(Path.Combine(target, "data", "settings.txt")) == "AttackPressure 50\n" &&
-                 File.Exists(Path.Combine(target, "data", "routes.txt")) &&
-                 File.Exists(Path.Combine(target, "docs", "installation.md")) &&
-                 File.Exists(Path.Combine(target, "Tests", "fixture.txt")) &&
-                 File.Exists(Path.Combine(target, "LICENSE")),
-                 "replace the active plugin with every source file");
+            Check(File.ReadAllText(Path.Combine(target, "Shared", "Config.lua")) == "--custom admins" &&
+                  File.ReadAllText(Path.Combine(target, "data", "settings.txt")) == "AttackPressure 70\n" &&
+                  File.Exists(Path.Combine(target, "data", "RemovedRemoteFile.txt")) &&
+                  !File.Exists(Path.Combine(target, "data", "routes.txt")) &&
+                  !File.Exists(Path.Combine(target, "docs", "installation.md")) &&
+                  !File.Exists(Path.Combine(target, "Tests", "fixture.txt")) &&
+                  !File.Exists(Path.Combine(target, "LICENSE")),
+                  "update replaces supported source paths and preserves user data");
             Check(File.ReadAllText(Path.Combine(target, "Server", "LauncherBridge.lua"))
                 .Contains("BotManager.RemoveCount(", StringComparison.Ordinal),
                 "replace bridge source");
             Check(!File.Exists(Path.Combine(target, "Server", "RemovedUpstreamFile.lua")),
                 "remove stale plugin source files from the active installation");
-            Check(!File.Exists(Path.Combine(target, "data", "RemovedRemoteFile.txt")),
-                 "remove stale files from the active plugin data tree");
             Check(File.ReadAllBytes(Path.Combine(target, "Client", "asset.bin")).SequenceEqual(binaryAsset),
                 "preserve binary plugin payload files without text conversion");
             var modlist = File.ReadAllText(Path.Combine(plugins, "modlist.txt"));

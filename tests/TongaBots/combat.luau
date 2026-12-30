@@ -206,6 +206,13 @@ do
     unit.dakar.state = "Alive"
     actor.Update(unit,1/30,soldier,{},false)
     assert(moving and unit.lastBranch=="Firestorm rotation")
+    -- Walk through the boundary, including the old 18 m stopping point.
+    for _,x in ipairs({399,402,419}) do
+        moving, clock.now = false, clock.now+1
+        round.Update(clock.now,{unit},{},0)
+        actor.Update(unit,1/30,{worldTransform={trans=vector.create(x,0,0)}},{},false)
+        assert(moving and unit.dakar.rotating and unit.lastBranch=="Firestorm rotation")
+    end
     local resources = get("FirestormResources")
     env.EntityManager = {GetIterator=function(_,kind)
         local point = kind=="ServerCapturePointEntity" and {
@@ -233,5 +240,14 @@ do
         chute = chute or unit.move.parachute
     end
     assert(chute)
-    print("PASS real Bot.Update gives shrinking-zone sprint priority and freefall triggers parachute")
+    print("PASS shrinking-zone sprint priority and regular infantry fall helper")
+    unit.dakar.state, unit.dakar.left, unit.dakar.checkAt = "FreeFall",clock.now,clock.now
+    local departure=clock.now
+    for i=1,154 do
+        clock.now=departure+i/10
+        actor.Update(unit,0.1,{worldTransform={trans=vector.create(0,500-i,0)}},{},false)
+        if i<150 then assert(not unit.move.parachute and not unit.move.jump) end
+    end
+    assert(unit.dakar.pressed>=departure+15 and unit.dakar.pressed<departure+15.4)
+    print("PASS actual Firestorm Bot.Update withholds canopy input until 15 s")
 end

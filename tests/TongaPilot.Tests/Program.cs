@@ -120,6 +120,7 @@ internal static partial class Program
         await RunAsync("application map display names mark US variants", ApplicationMapDisplayNames);
         await RunAsync("application update package protects user data and accepts runtime files", ApplicationUpdateFilePolicy);
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
+        await RunAsync("application remembers the room map without changing other defaults", ApplicationRoomMapMemory);
         await RunAsync("application return to launch closes tracked game and handles failures", ApplicationReturnToStartClosesGame);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);

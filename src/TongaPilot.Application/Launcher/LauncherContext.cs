@@ -116,6 +116,29 @@ public sealed class LauncherContext : IAsyncDisposable
         RoomProfile = profile;
     }
 
+    /// <summary>
+    /// Remembers the last room map and mode in the shared room defaults without
+    /// replacing the other defaults. Callers may explicitly update UseProxy to
+    /// preserve the existing room-console behavior for sent map changes.
+    /// </summary>
+    public void RememberRoomMap(string? level, string? mode, bool? useProxy = null)
+    {
+        var normalizedMode = string.IsNullOrWhiteSpace(mode)
+            ? null
+            : BattlefieldModeCatalog.Find(mode)?.ModeId;
+        var resolvedLevel = BattlefieldMapCatalog.ResolveSelection(level);
+        if (normalizedMode is null || resolvedLevel is null ||
+            !BattlefieldModeCatalog.IsCompatible(resolvedLevel, normalizedMode))
+            throw new ArgumentException("The map and mode are not compatible.", nameof(level));
+
+        var room = RoomProfile.Clone();
+        room.Level = resolvedLevel;
+        room.Mode = normalizedMode;
+        if (useProxy is not null)
+            room.UseProxy = useProxy.Value;
+        SaveRoomProfile(room);
+    }
+
     /// <summary>Resets the session rotation to the saved room default plus an empty follow-up queue.</summary>
     public void ResetMapRotationToDefault() =>
         MapRotation.Reset(RoomProfile.ResolveDefaultRotation());

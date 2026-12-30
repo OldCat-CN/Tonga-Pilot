@@ -335,6 +335,7 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                 adapter.DisplayName, adapter.Address.ToString(), LanWire.GamePort)
                 { Rules = broadcastRules },
                 closeRequest: () => StopLanHostBroadcast(null));
+            RememberCreatedLevelMode(host);
             StartLifecyclePolling();
             Context.Log.Info($"LAN room is broadcasting: id={_activeRoomId}, adapter={adapter.DisplayName}, port={LanWire.GamePort}, crossSubnetQueries={AllowCrossSubnetQueries}.");
             SetStatus("局域网房间正在广播。查房码: {0}", RuntimeStatusSeverity.Success, shareCode);
@@ -389,6 +390,18 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
         {
             Context.Log.Error("Could not save the LAN room defaults: " + ex.Message);
             SetStatus("无法保存配置，请检查文件权限后重试。", RuntimeStatusSeverity.Error);
+        }
+    }
+
+    private void RememberCreatedLevelMode(HostSettings host)
+    {
+        try
+        {
+            Context.RememberRoomMap(host.Level, host.Mode);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not persist the created LAN room level/mode: " + ex.Message);
         }
     }
 

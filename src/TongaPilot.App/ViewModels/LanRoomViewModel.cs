@@ -237,11 +237,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     {
         try
         {
-            var room = Context.RoomProfile.Clone();
-            room.Level = host.Level;
-            room.Mode = host.Mode;
-            room.UseProxy = false;
-            Context.SaveRoomProfile(room);
+            Context.RememberRoomMap(host.Level, host.Mode, false);
         }
         catch (Exception ex)
         {

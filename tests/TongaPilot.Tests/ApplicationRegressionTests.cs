@@ -485,6 +485,60 @@ internal static partial class Program
         await Task.CompletedTask;
     }
 
+    private static async Task ApplicationRoomMapMemory()
+    {
+        await using var app = new TempApplication();
+        var context = app.Context;
+        var room = context.RoomProfile.Clone();
+        room.ServerName = "Remember Room";
+        room.Level = "Levels/MP/MP_Rotterdam/MP_Rotterdam";
+        room.Mode = "Conquest0";
+        room.TickRate = 144;
+        room.DisablePreRound = false;
+        room.IsSpectator = true;
+        room.UseProxy = true;
+        context.SaveRoomProfile(room);
+
+        context.RememberRoomMap("Levels/MP/MP_Arras/MP_Arras", "Conquest0");
+        Check(context.RoomProfile.Level == "Levels/MP/MP_Arras/MP_Arras" &&
+              context.RoomProfile.Mode == "Conquest0",
+            "remembering a room map must update the in-memory defaults");
+        var reloaded = LauncherRoomProfileStore.Load(context.Paths.RoomProfilePath)!;
+        Check(reloaded.Level == "Levels/MP/MP_Arras/MP_Arras" &&
+              reloaded.Mode == "Conquest0",
+            "remembering a room map must persist level and mode to room.json");
+        Check(reloaded.ServerName == "Remember Room" && reloaded.TickRate == 144 &&
+              !reloaded.DisablePreRound && reloaded.IsSpectator && reloaded.UseProxy,
+            "remembering a room map must preserve the other room defaults");
+        context.ResetMapRotationToDefault();
+        Check(context.MapRotation.Snapshot.Current.Level == "Levels/MP/MP_Arras/MP_Arras" &&
+              context.MapRotation.Snapshot.Current.Mode == "Conquest0" &&
+              context.MapRotation.Snapshot.Current.NormalizedRounds == 1 &&
+              context.MapRotation.Queue.Count == 0,
+            "resetting the rotation must restore the remembered room map without the queue");
+
+        context.RememberRoomMap("Levels/MP/MP_Rotterdam/MP_Rotterdam", "Conquest0", false);
+        reloaded = LauncherRoomProfileStore.Load(context.Paths.RoomProfilePath)!;
+        Check(reloaded.Level == "Levels/MP/MP_Rotterdam/MP_Rotterdam" &&
+              reloaded.Mode == "Conquest0" && !reloaded.UseProxy &&
+              reloaded.TickRate == 144 && reloaded.IsSpectator,
+            "an explicit proxy update must preserve the other room defaults");
+
+        var before = File.ReadAllText(context.Paths.RoomProfilePath);
+        var rejected = false;
+        try
+        {
+            context.RememberRoomMap("Levels/MP/MP_Arras/MP_Arras", "DakarSquad0");
+        }
+        catch (ArgumentException)
+        {
+            rejected = true;
+        }
+        Check(rejected && File.ReadAllText(context.Paths.RoomProfilePath) == before,
+            "an incompatible map and mode must not change the saved room defaults");
+        await Task.CompletedTask;
+    }
+
     private static async Task ApplicationReturnToStartClosesGame()
     {
         const string title = "返回启动页并关闭游戏？";

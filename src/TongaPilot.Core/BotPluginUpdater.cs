@@ -318,8 +318,6 @@ public sealed class BotPluginUpdater
             throw new InvalidDataException("The upstream Bot archive expands beyond the allowed size.");
 
         var entries = new List<(ZipArchiveEntry Entry, string Normalized, string[] Segments)>();
-        var directPlugin = false;
-        var wrappedRoots = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in zip.Entries)
         {
             token.ThrowIfCancellationRequested();
@@ -330,19 +328,23 @@ public sealed class BotPluginUpdater
             if (segments.Any(x => x is ".." or "."))
                 throw new InvalidDataException("The upstream archive contains a path traversal entry.");
             entries.Add((entry, normalized, segments));
-            if (entry.FullName.EndsWith("/", StringComparison.Ordinal))
-                continue;
-            if (IsPluginPath(normalized))
-                directPlugin = true;
-            else if (segments.Length >= 2 && IsPluginPath(string.Join('/', segments.Skip(1))))
-                wrappedRoots.Add(segments[0]);
         }
 
-        if (directPlugin && wrappedRoots.Count > 0)
-            throw new InvalidDataException("The upstream archive mixes direct and wrapped plugin roots.");
-        if (wrappedRoots.Count > 1)
-            throw new InvalidDataException("The upstream archive has multiple root directories.");
-        var archiveRoot = wrappedRoots.SingleOrDefault();
+        var fileEntries = entries.Where(x => !x.Entry.FullName.EndsWith("/", StringComparison.Ordinal)).ToArray();
+        if (fileEntries.Length == 0)
+            throw new InvalidDataException("The upstream archive does not contain any files.");
+
+        // GitHub and CNB archives put the complete repository below one generated
+        // directory. Strip that directory only when every file is below the same
+        // root and the archive has no direct root-level file. Direct archives keep
+        // every path exactly as supplied.
+        var hasDirectFile = fileEntries.Any(x => x.Segments.Length == 1);
+        var topLevelRoots = fileEntries.Select(x => x.Segments[0])
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var archiveRoot = !hasDirectFile && topLevelRoots.Length == 1
+            ? topLevelRoots[0]
+            : null;
         var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (entry, normalized, segments) in entries)
         {
@@ -352,8 +354,6 @@ public sealed class BotPluginUpdater
             string relative;
             if (archiveRoot is null)
             {
-                if (!IsPluginPath(normalized))
-                    continue;
                 relative = normalized;
             }
             else
@@ -361,8 +361,6 @@ public sealed class BotPluginUpdater
                 if (segments.Length < 2 || !string.Equals(segments[0], archiveRoot, StringComparison.Ordinal))
                     continue;
                 relative = string.Join('/', segments.Skip(1));
-                if (!IsPluginPath(relative))
-                    continue;
             }
 
             if (entry.Length > 16L * 1024 * 1024 || !written.Add(relative))
@@ -391,16 +389,10 @@ public sealed class BotPluginUpdater
         {
             RejectReparsePoints(path);
             var relative = Path.GetRelativePath(directory, path).Replace('\\', '/');
-            if (IsPluginPath(relative))
-                files.Add(relative, File.ReadAllBytes(path));
+            files.Add(relative, File.ReadAllBytes(path));
         }
         return files;
     }
-
-    private static bool IsPluginPath(string relative) => relative is "plugin.json" or "README.md" ||
-        relative.StartsWith("Server/", StringComparison.Ordinal) ||
-        relative.StartsWith("Shared/", StringComparison.Ordinal) ||
-        relative.StartsWith("Client/", StringComparison.Ordinal);
 
     public static string ComputeSnapshot(IReadOnlyDictionary<string, byte[]> files)
     {

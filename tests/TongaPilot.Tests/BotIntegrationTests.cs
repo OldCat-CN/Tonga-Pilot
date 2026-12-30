@@ -35,8 +35,9 @@ internal static partial class Program
                     var response = Path.Combine(data, BotBehaviorBridge.ResponseFile);
                     if (header[2] == "probe")
                     {
-                        BotBehaviorBridge.AtomicWrite(response,
-                            "TPV1 " + id + " ok\n" + string.Join("\n", BotSnapshotLines()) + "\n");
+                        // Bot management leases are independent of the
+                        // optional behavior-control snapshot.
+                        BotBehaviorBridge.AtomicWrite(response, "TPV1 " + id + " ok\n");
                     }
                     else
                     {
@@ -521,14 +522,26 @@ internal static partial class Program
             WriteFile(directory, "Server/LauncherBridge.lua",
                 "local Behavior = require('Behavior')\n" +
                 "local requestFile, responseFile = \"tpv-request.txt\", \"tpv-response.txt\"\n" +
+                "function snapshot() return \"global.AttackPressure=50\" end\n" +
                 "function Bridge.Update() end\nBehavior.Set()\nBehavior.Refresh()\n" +
+                "Commands.SaveBehavior() Commands.BeginLauncherSession() respond() global. team\n" +
                 "local removed = BotManager.RemoveCount(count, team)\n");
             WriteFile(directory, "Server/BotManager.lua", "function BotManager.RemoveCount(count, team) end\n");
-            WriteFile(directory, "Server/Behavior.lua",
-                "Behavior.Keys = {}\nfunction Behavior.Key() end\nfunction Behavior.Parse() end\n" +
-                "function Behavior.Set() end\nfunction Behavior.Refresh() end\nfunction Behavior.Value() end\n");
+            WriteFile(directory, "Server/Behavior.lua", BehaviorFixtureText());
+            WriteFile(directory, "Server/Commands.lua",
+                "function Commands.BeginLauncherSession() end\ntpv-launch-session.txt\n");
         }
     }
+
+    private static string BehaviorFixtureText() =>
+        "Behavior.Keys = { \"AttackPressure\", \"BattleAttraction\", \"EngagementDistance\", " +
+        "\"FlankingAbility\", \"DefenseCommitment\", \"ObjectiveDiscipline\", \"SquadCohesion\", " +
+        "\"Awareness\", \"ReactionSpeed\", \"Marksmanship\", \"CoverDiscipline\", \"ReviveWillingness\", " +
+        "\"ResupplyWillingness\", \"EngineeringWillingness\", \"AntiVehicleWillingness\", " +
+        "\"VehicleUtilization\", \"RespawnDelay\", \"GiveUpSeconds\", \"SquadSpawnChance\", \"DefaultOrder\" }\n" +
+        "function Behavior.Key() end\nfunction Behavior.Parse() end\n" +
+        "function Behavior.Set() end\nfunction Behavior.Refresh() end\n" +
+        "function Behavior.Value() end\nfunction Behavior.Override() end\n";
 
     private static void WriteFile(string root, string relative, string text)
     {

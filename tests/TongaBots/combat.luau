@@ -39,6 +39,7 @@ aiming.Aim = function(_, _, me)
     return { distance = d, dx = dx, dz = dz, horizontal = d }
 end
 aiming.Watch = function() return 1, 30 end
+local realLive,realFire = loadModule("Weapon").Live,loadModule("Firing").Update
 loadModule('Weapon').Live = noop
 loadModule('Firing').Update = function(bot) bot.action.fire = true end
 loadModule('BadGoals').TargetUnreachable = function() return blocked end
@@ -242,6 +243,7 @@ do
     assert(chute)
     print("PASS shrinking-zone sprint priority and regular infantry fall helper")
     unit.dakar.state, unit.dakar.left, unit.dakar.checkAt = "FreeFall",clock.now,clock.now
+    unit.dakar.chuteDelay = 15
     local departure=clock.now
     for i=1,154 do
         clock.now=departure+i/10
@@ -249,5 +251,5 @@ do
         if i<150 then assert(not unit.move.parachute and not unit.move.jump) end
     end
     assert(unit.dakar.pressed>=departure+15 and unit.dakar.pressed<departure+15.4)
-    print("PASS actual Firestorm Bot.Update withholds canopy input until 15 s")
+    print("PASS actual Firestorm Bot.Update uses the individual 15 s canopy schedule")
 end

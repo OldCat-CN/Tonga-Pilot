@@ -216,6 +216,28 @@ set("supply", 100)
 weapon.CheckAmmo(medic, ammo, soldier, 4)
 assert(ammo.lowAmmo)
 print("PASS: medic dispatch and low-ammo threshold")
+do
+    local rescuer = {name="ally", player={id=55,teamId=48,squadId=0}, Soldier=yes,
+        dakar={state="Alive"},steer={viewPitch=0}}
+    local body = {isValid=true,isAlive=false,isInteractiveManDown=true}
+    local victim = {id=90,team=49,position=vector.create(1,0,0),soldier=body,
+        player={teamId=49,squadId=0,isValid=true,onlineId=0,name="down",soldier=body}}
+    local members={{id=55,team=48,position=origin}}
+    local saved=perception.Downed
+    perception.Downed=function() return {victim} end
+    revive.Assign({rescuer},members,1)
+    assert(not rescuer.revive)
+    victim.team,victim.player.teamId=48,48
+    revive.Assign({rescuer},members,1)
+    assert(rescuer.revive and rescuer.revive.id==90)
+    local called = 0
+    local medicBody = {Revive=function(_,t) assert(t==body) called+=1 return 2 end}
+    assert(revive.Update(rescuer,medicBody,{trans=origin},0.2) and called==1)
+    body.isAlive=true
+    assert(not revive.Update(rescuer,medicBody,{trans=origin},0.2) and not rescuer.revive)
+    perception.Downed=saved
+    print("PASS Firestorm native revive within a high-numbered team only")
+end
 
 local supplies = loadModule("Supplies")
 local giver = { name = "giver", player = { id = 4, teamId = 1 }, action = {}, move = {}, combat = { suppression = 0 },
@@ -258,6 +280,16 @@ set("antitank", 100)
 local mode, target = hunt()
 assert(mode == "navigate" and target == truck.position)
 print("PASS: Support vehicle repair and anti-armour pursuit")
+do
+    assault.player.teamId,assault.dakar,assault.antiTank=51,{state="Alive",armed=true},at.NewState()
+    truck.crewTeam=51
+    assert(not hunt())
+    truck.crewTeam,truck.position=54,front*0.8
+    local how,p=hunt()
+    assert(how=="navigate" and p==truck.position)
+    assault.player.teamId,assault.dakar,truck.crewTeam,truck.position=1,nil,2,front*1.4
+    print("PASS Firestorm anti-vehicle pursuit skips same-team vehicles")
+end
 
 send("behavior reset all")
 local driving = loadModule("Driving")

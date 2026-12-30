@@ -1042,9 +1042,20 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
             throw new InvalidOperationException("A room or server rules operation is already in progress.");
         try
         {
+            _context.Log.Info($"Host start request: mode={host.Mode}, level={host.Level}, disablePreRound={host.DisablePreRound}.");
             PublishBotPreRoundState(host);
             return await HostStartSequence.RunAsync(host, rules, _context.SaveServerSettingsProfile,
-                (profile, token) => rcon.ApplyServerRulesAsync(profile, token), rcon.SendAsync, beforeServer,
+                (profile, token) => rcon.ApplyServerRulesAsync(profile, token),
+                async (command, token) =>
+                {
+                    if (string.Equals(command["command"]?.GetValue<string>(), "consolecmd", StringComparison.Ordinal) &&
+                        command["m_Value"]?.GetValue<string>() is { } value &&
+                        value.StartsWith("Game.DisablePreRound ", StringComparison.Ordinal))
+                    {
+                        _context.Log.Info($"Host start console command: {value}.");
+                    }
+                    await rcon.SendAsync(command, token).ConfigureAwait(true);
+                }, beforeServer,
                 _context.Lifetime).ConfigureAwait(true);
         }
         finally

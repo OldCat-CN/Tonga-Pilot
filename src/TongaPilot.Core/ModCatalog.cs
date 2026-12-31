@@ -70,7 +70,8 @@ public sealed record ModCatalogArtifact(
     IReadOnlyList<ModCatalogIncompatibility> Incompatible,
     IReadOnlyList<ModCatalogReference> LoadAfter,
     IReadOnlyList<ModCatalogReference> LoadBefore,
-    int DefaultOrder)
+    int DefaultOrder,
+    string? ReleaseTag = null)
 {
     public bool IsClientFbmod =>
         string.Equals(Kind, "fbmod", StringComparison.Ordinal) &&
@@ -154,6 +155,8 @@ public static class ModCatalogReader
     private static readonly Regex ContentTypePattern = new(
         "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:\\s*;\\s*[a-z0-9_.+-]+=[a-z0-9_.+-]+)*$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ReleaseTagPattern = new(
+        "^[A-Za-z0-9][A-Za-z0-9._-]*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static ModCatalogSnapshot Parse(string json)
     {
@@ -373,6 +376,9 @@ public static class ModCatalogReader
                 !Path.GetExtension(fileName).Equals(".fbmod", StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("A Frosty artifact must use the .fbmod extension.");
             var url = RequireHttpsUrl(item, "url");
+            var releaseTag = ReadOptionalString(item, "releaseTag", 128);
+            if (releaseTag is not null && !ReleaseTagPattern.IsMatch(releaseTag))
+                throw new InvalidDataException("The MOD catalog artifact release tag is invalid.");
             var size = RequireInt64(item, "size");
             if (size <= 0)
                 throw new InvalidDataException("A MOD catalog artifact has an invalid size.");
@@ -392,7 +398,8 @@ public static class ModCatalogReader
                 : 100;
             result.Add(new ModCatalogArtifact(
                 id, kind, target, fileName, url, size, sha256, strategy,
-                requires, recommends, incompatible, loadAfter, loadBefore, defaultOrder));
+                requires, recommends, incompatible, loadAfter, loadBefore, defaultOrder,
+                releaseTag));
         }
 
         return result;

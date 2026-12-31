@@ -83,6 +83,7 @@ internal static partial class Program
         await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
         await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
         await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
+        await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);
         await RunAsync("MOD catalog queue imports verified packages", ModCatalogDownloadQueue);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
         await RunAsync("MOD manifest unordered comparison and order capability", ModManifestComparisonPolicy);
@@ -3020,6 +3021,149 @@ internal static partial class Program
         }
     }
 
+    private static Task ModCatalogReleaseOrdering()
+    {
+        static ModCatalogArtifact Artifact(
+            string? releaseTag,
+            int defaultOrder,
+            string[]? loadAfter = null,
+            string[]? loadBefore = null) => new(
+            "main",
+            "fbmod",
+            "client",
+            "package.fbmod",
+            new Uri("https://files.tonga-pilot.test/package.fbmod"),
+            10,
+            new string('a', 64),
+            "frosty-pack",
+            Array.Empty<ModCatalogReference>(),
+            Array.Empty<ModCatalogReference>(),
+            Array.Empty<ModCatalogIncompatibility>(),
+            (loadAfter ?? Array.Empty<string>())
+                .Select(modId => new ModCatalogReference(modId, "main", "*"))
+                .ToArray(),
+            (loadBefore ?? Array.Empty<string>())
+                .Select(modId => new ModCatalogReference(modId, "main", "*"))
+                .ToArray(),
+            defaultOrder,
+            releaseTag);
+
+        var oldTime = new DateTimeOffset(2026, 12, 31, 20, 54, 48, TimeSpan.FromHours(8));
+        var newTime = new DateTimeOffset(2027, 1, 1, 2, 0, 18, TimeSpan.FromHours(8));
+        var items = new[]
+        {
+            new
+            {
+                ModId = "uv-vehicles",
+                Artifact = Artifact("uv-v3", 100, loadBefore: new[] { "uv-appearance-hud" }),
+                Tag = "uv-v3",
+                Time = oldTime,
+                Title = "Z Vehicles"
+            },
+            new
+            {
+                ModId = "uv-appearance-hud",
+                Artifact = Artifact("uv-v3", 100,
+                    loadAfter: new[] { "uv-vehicles" },
+                    loadBefore: new[] { "uv-support" }),
+                Tag = "uv-v3",
+                Time = oldTime,
+                Title = "A Appearance"
+            },
+            new
+            {
+                ModId = "uv-support",
+                Artifact = Artifact("uv-v3", 100, loadAfter: new[] { "uv-appearance-hud" }),
+                Tag = "uv-v3",
+                Time = oldTime,
+                Title = "B Support"
+            },
+            new
+            {
+                ModId = "bfv-late",
+                Artifact = Artifact("bfv-3635338-20261219", 200),
+                Tag = "bfv-3635338-20261219",
+                Time = newTime,
+                Title = "A Late"
+            },
+            new
+            {
+                ModId = "bfv-early",
+                Artifact = Artifact("bfv-3635338-20261219", 50),
+                Tag = "bfv-3635338-20261219",
+                Time = newTime,
+                Title = "Z Early"
+            },
+            new
+            {
+                ModId = "rzhev",
+                Artifact = Artifact("rzhev-v1", 100),
+                Tag = "rzhev-v1",
+                Time = newTime,
+                Title = "Rzhev"
+            },
+            new
+            {
+                ModId = "loose-new",
+                Artifact = Artifact(null, 100),
+                Tag = string.Empty,
+                Time = newTime.AddDays(1),
+                Title = "Loose New"
+            }
+        };
+
+        var ordered = ModCatalogOrdering.OrderByRelease(
+            items,
+            item => item.Tag,
+            item => item.Time,
+            item => item.ModId,
+            _ => "main",
+            item => item.Artifact,
+            item => item.Title);
+        Check(ordered.Select(item => item.ModId).SequenceEqual(new[]
+            {
+                "loose-new",
+                "bfv-early",
+                "bfv-late",
+                "rzhev",
+                "uv-vehicles",
+                "uv-appearance-hud",
+                "uv-support"
+            }),
+            "release ordering must group by tag, honor load constraints and defaultOrder, then fall back to title");
+
+        var cyclic = new[]
+        {
+            new
+            {
+                ModId = "cycle-b",
+                Artifact = Artifact("cycle", 100, loadAfter: new[] { "cycle-a" }),
+                Tag = "cycle",
+                Time = newTime,
+                Title = "B"
+            },
+            new
+            {
+                ModId = "cycle-a",
+                Artifact = Artifact("cycle", 100, loadAfter: new[] { "cycle-b" }),
+                Tag = "cycle",
+                Time = newTime,
+                Title = "A"
+            }
+        };
+        var cyclicOrdered = ModCatalogOrdering.OrderByRelease(
+            cyclic,
+            item => item.Tag,
+            item => item.Time,
+            item => item.ModId,
+            _ => "main",
+            item => item.Artifact,
+            item => item.Title);
+        Check(cyclicOrdered.Select(item => item.ModId).SequenceEqual(new[] { "cycle-a", "cycle-b" }),
+            "a cyclic custom catalog must still produce a deterministic display order");
+        return Task.CompletedTask;
+    }
+
     private static async Task ModCatalogCore()
     {
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogCoreTests-" + Guid.NewGuid().ToString("N"));
@@ -3028,7 +3172,7 @@ internal static partial class Program
             var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
             var indexJson = await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json"));
             var snapshot = ModCatalogReader.Parse(indexJson);
-            Check(snapshot.Revision == "72094b630047d140b4b94754a5e9b610f4262216d0b38f5c1a2eec6d3fd67a33",
+            Check(snapshot.Revision == "c61fc36766f1aad7eeb7e0d831ab47caac5710783ec72572fa716d9d38921a11",
                 "the real catalog fixture did not reproduce the expected canonical revision");
             Check(snapshot.Categories.Count == 8 && snapshot.Mods.Count == 3 && snapshot.CollectionCount == 0,
                 "the real catalog fixture did not expose the expected categories, MODs and collections");
@@ -3037,6 +3181,8 @@ internal static partial class Program
             Check(appearance.Artifacts.Single().IsClientFbmod &&
                   appearance.Artifacts.Single().Requires.Count == 1,
                 "the current catalog fixture must expose the required artifact relationship");
+            Check(snapshot.Mods.All(mod => mod.Artifacts.All(artifact => artifact.ReleaseTag == "uv-v3")),
+                "the catalog reader must expose optional artifact release tags");
             Check(appearanceAttachment.Id == "usage-guide" &&
                   appearanceAttachment.Role == "guide" &&
                   appearanceAttachment.Title.Chinese == "UV V3 使用说明" &&
@@ -3092,6 +3238,14 @@ internal static partial class Program
             catch (InvalidDataException) { tamperedRejected = true; }
             Check(tamperedRejected, "a catalog whose revision does not match its content must be rejected");
 
+            var badReleaseTagNode = JsonNode.Parse(indexJson)!.AsObject();
+            badReleaseTagNode["mods"]![0]!["artifacts"]![0]!["releaseTag"] = "uv v3";
+            var badReleaseTagJson = RecalculateCatalogRevision(badReleaseTagNode);
+            var badReleaseTagRejected = false;
+            try { _ = ModCatalogReader.Parse(badReleaseTagJson); }
+            catch (InvalidDataException) { badReleaseTagRejected = true; }
+            Check(badReleaseTagRejected, "an invalid artifact release tag must be rejected");
+
             var compatibilityJson = await File.ReadAllTextAsync(
                 Path.Combine(dataDirectory, "mod-catalog-compat.json"));
             var compatibility = ModCatalogReader.Parse(compatibilityJson);
@@ -3102,6 +3256,7 @@ internal static partial class Program
                   compatibility.Mods[0].Channel == "preview" &&
                   compatibility.Mods[1].Maturity == "future" &&
                   !compatibility.Mods[1].Artifacts.Single().IsClientFbmod &&
+                  compatibility.Mods.All(mod => mod.Artifacts.All(artifact => artifact.ReleaseTag is null)) &&
                   compatibility.Mods.All(mod => mod.Icon is null),
                 "new categories, labels and artifact kinds must remain readable without becoming auto-downloadable");
             Check(LauncherLocalization.T("模组库") is not null &&
@@ -3110,6 +3265,7 @@ internal static partial class Program
                   LauncherLocalization.EnglishTranslations.ContainsKey("模组库 GitHub 仓库") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("模组库 CNB 镜像仓库") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("模组库分支") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("按发布包") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("附件 / 文档") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("下载附件") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey(

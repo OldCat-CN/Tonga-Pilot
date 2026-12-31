@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": "72094b630047d140b4b94754a5e9b610f4262216d0b38f5c1a2eec6d3fd67a33",
+  "revision": "c61fc36766f1aad7eeb7e0d831ab47caac5710783ec72572fa716d9d38921a11",
   "categories": [
     {
       "id": "weapons",
@@ -161,6 +161,7 @@
           "target": "client",
           "fileName": "01_UV_Vehicles_V3.fbmod",
           "url": "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/releases/download/uv-v3/01_UV_Vehicles_V3.fbmod",
+          "releaseTag": "uv-v3",
           "size": 9438545,
           "sha256": "9909a83415a6da40bf2c152685d1cc23f2b390b4eeda18827d77b232762e97e6",
           "install": {
@@ -244,6 +245,7 @@
           "target": "client",
           "fileName": "03_UV_Support_V3.fbmod",
           "url": "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/releases/download/uv-v3/03_UV_Support_V3.fbmod",
+          "releaseTag": "uv-v3",
           "size": 9174312,
           "sha256": "f49f2dfaf4967f929b027b817bbbd06a3a0740df1ce72beaef40b651659b2a95",
           "install": {
@@ -362,6 +364,7 @@
           "target": "client",
           "fileName": "02_UV_Appearance_HUD_V3.fbmod",
           "url": "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/releases/download/uv-v3/02_UV_Appearance_HUD_V3.fbmod",
+          "releaseTag": "uv-v3",
           "size": 15673187,
           "sha256": "1c7550c314dd857574a55516c6b688e2eed0802448fc520f4d7b2078f60647b0",
           "install": {

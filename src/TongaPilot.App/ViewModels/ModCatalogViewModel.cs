@@ -141,6 +141,10 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     public string ModId => Mod.Id;
     public string ArtifactId => Artifact.Id;
     public string Key => Mod.Id + ":" + Artifact.Id + ":" + Artifact.Sha256;
+    public string ReleaseTag => Artifact.ReleaseTag ?? string.Empty;
+    public bool HasReleaseTag => !string.IsNullOrWhiteSpace(Artifact.ReleaseTag);
+    public string ReleaseTagLabel => HasReleaseTag ? "RELEASE // " + Artifact.ReleaseTag : string.Empty;
+    internal DateTimeOffset ReleaseSortTimeUtc => Mod.PublishedAtUtc ?? Mod.UpdatedAtUtc;
     public string Title => Mod.Name.Resolve(LauncherLocalization.CurrentLanguage);
     public string Summary => Mod.Summary.Resolve(LauncherLocalization.CurrentLanguage);
     public string Description => Mod.Description.Resolve(LauncherLocalization.CurrentLanguage);
@@ -1150,8 +1154,16 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
                 item.Mod.Tags.Any(tag => tag.Contains(query, StringComparison.OrdinalIgnoreCase)));
         }
 
-        var ordered = _selectedSort.Key switch
+        IEnumerable<ModCatalogItemViewModel> ordered = _selectedSort.Key switch
         {
+            "release" => ModCatalogOrdering.OrderByRelease(
+                filtered,
+                item => item.ReleaseTag,
+                item => item.ReleaseSortTimeUtc,
+                item => item.ModId,
+                item => item.ArtifactId,
+                item => item.Artifact,
+                item => item.Title),
             "name" => filtered.OrderBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(item => item.ModId, StringComparer.Ordinal),
             "size" => filtered.OrderBy(item => item.Artifact.Size)
@@ -1481,6 +1493,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
 
     private static IReadOnlyList<ModCatalogSortOption> BuildSortOptions() => new[]
     {
+        new ModCatalogSortOption("release", LauncherLocalization.T("按发布包")),
         new ModCatalogSortOption("recent", LauncherLocalization.T("最近更新")),
         new ModCatalogSortOption("name", LauncherLocalization.T("按名称")),
         new ModCatalogSortOption("size", LauncherLocalization.T("按大小"))

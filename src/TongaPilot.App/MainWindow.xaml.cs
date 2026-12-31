@@ -832,6 +832,13 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "The MOD Catalog must render sizes below 1 MB in KB and keep larger sizes in MB.");
                     }
+                    if (ViewModel.Catalog.SortOptions.Count < 2 ||
+                        !string.Equals(ViewModel.Catalog.SortOptions[0].Key, "release", StringComparison.Ordinal) ||
+                        !string.Equals(ViewModel.Catalog.SelectedSort.Key, "release", StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog must offer release-package sorting and select it by default.");
+                    }
                     ViewModel.Catalog.OpenQueueCommand.Execute(null);
                     if (queueOverlay.Visibility != Visibility.Visible)
                     {

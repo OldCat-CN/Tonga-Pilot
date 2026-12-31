@@ -312,6 +312,15 @@
                                                             <TextBlock Text="{x:Bind CategoryLabel, Mode=OneWay}"
                                                                        Style="{StaticResource CatalogTagText}" />
                                                         </Border>
+                                                        <Border Style="{StaticResource CatalogTagBorder}"
+                                                                Background="#1800CEE8" BorderBrush="#5A00CEE8"
+                                                                Visibility="{x:Bind HasReleaseTag, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                                ToolTipService.ToolTip="{x:Bind ReleaseTag, Mode=OneWay}">
+                                                            <TextBlock Text="{x:Bind ReleaseTagLabel, Mode=OneWay}"
+                                                                       Style="{StaticResource CatalogTagText}"
+                                                                       Foreground="{StaticResource TongaAccentBrush}"
+                                                                       MaxWidth="180" TextTrimming="CharacterEllipsis" />
+                                                        </Border>
                                                         <Border Style="{StaticResource CatalogTagBorder}">
                                                             <TextBlock Text="{x:Bind SizeText, Mode=OneWay}"
                                                                        Style="{StaticResource CatalogTagText}" />
@@ -451,6 +460,13 @@
                                             <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
                                                        FontSize="21" TextWrapping="Wrap" />
                                             <controls:WrapPanel HorizontalSpacing="6" VerticalSpacing="4">
+                                                <Border Style="{StaticResource CatalogBadgeBorder}"
+                                                        BorderBrush="#5A00CEE8" Background="#1800CEE8"
+                                                        Visibility="{x:Bind HasReleaseTag, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                        ToolTipService.ToolTip="{x:Bind ReleaseTag, Mode=OneWay}">
+                                                    <TextBlock Text="{x:Bind ReleaseTagLabel, Mode=OneWay}"
+                                                               Style="{StaticResource CatalogBadgeText}" Foreground="{StaticResource TongaAccentBrush}" />
+                                                </Border>
                                                 <Border Style="{StaticResource CatalogBadgeBorder}"
                                                         BorderBrush="#5A00CEE8" Background="#1800CEE8"
                                                         Visibility="{x:Bind ShowTargetLabel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">

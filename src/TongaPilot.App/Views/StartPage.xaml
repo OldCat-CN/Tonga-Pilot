@@ -226,7 +226,7 @@
                             <!-- Bot plugin card mirrors the original HUD deck: tech label
                                  and actions on the header row, then locally aligned commit
                                  fields and a severity-colored summary. -->
-                            <controls:HudFrame Fill="{StaticResource TongaCardSoftBrush}" Stroke="{StaticResource TongaCardBorderBrush}" Padding="12,10" Cut="12" ShowDecorations="True">
+                            <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}" Stroke="{StaticResource TongaCardBorderBrush}" Padding="12,10" Cut="12" ShowDecorations="True">
                                 <StackPanel Spacing="8">
                                     <Grid ColumnSpacing="8">
                                         <Grid.ColumnDefinitions>

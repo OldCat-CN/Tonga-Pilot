@@ -17,8 +17,25 @@
                        VerticalAlignment="Bottom" Margin="0,0,0,5" />
         </StackPanel>
 
-        <TextBlock Grid.Row="1" Style="{StaticResource TongaSecondary}" TextWrapping="Wrap"
-                   Text="{x:Bind ViewModel.OrderHint, Mode=OneWay}" />
+        <Grid Grid.Row="1" ColumnSpacing="14" MinHeight="36">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Grid.Column="0" Style="{StaticResource TongaSecondary}" TextWrapping="Wrap"
+                       VerticalAlignment="Center"
+                       Text="{x:Bind ViewModel.OrderHint, Mode=OneWay}" />
+            <StackPanel x:Name="ModsStatusArea" Grid.Column="1" Spacing="6"
+                        MinWidth="260" MaxWidth="430"
+                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
+                             Visibility="{x:Bind ViewModel.IsBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock x:Name="ModsStatusMessage" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                           Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                           Style="{StaticResource TongaBody}" TextWrapping="Wrap" TextAlignment="Right"
+                           Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+            </StackPanel>
+        </Grid>
 
         <Grid x:Name="ModsColumns" Grid.Row="2" ColumnSpacing="14">
             <Grid.ColumnDefinitions>
@@ -84,11 +101,12 @@
                                                     <ColumnDefinition Width="*" />
                                                     <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <CheckBox Grid.Column="0" Content="{x:Bind SelectionLabel, Mode=OneWay}"
+                                                <CheckBox Grid.Column="0"
                                                           IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
                                                           IsEnabled="{x:Bind Selectable, Mode=OneWay}"
                                                           Visibility="{x:Bind ShowSelection, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
                                                           VerticalAlignment="Center"
+                                                          MinWidth="0"
                                                           AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
                                                 <Border Grid.Column="1" Width="44" Height="44"
                                                         Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
@@ -147,7 +165,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
-                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
 
                     <Grid ColumnSpacing="10">
@@ -302,14 +319,6 @@
                         </ListView>
                     </Grid>
 
-                    <StackPanel Grid.Row="3" Spacing="8">
-                        <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
-                                     Visibility="{x:Bind ViewModel.IsBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                                   Style="{StaticResource TongaBody}" TextWrapping="Wrap"
-                                   Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                    </StackPanel>
                 </Grid>
             </controls:HudFrame>
         </Grid>

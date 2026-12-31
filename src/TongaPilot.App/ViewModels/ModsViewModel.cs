@@ -76,7 +76,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
         }
     }
     public bool HasIcon => Icon is not null;
-    public string SelectionLabel => LauncherLocalization.T("选择");
     public string InstalledBadgeText => LauncherLocalization.T("已在插件管理");
     public string DeleteLabel => LauncherLocalization.T("删除");
     public AsyncRelayCommand DeleteCommand { get; }
@@ -108,7 +107,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
             _suppressSelectionCallback = false;
         }
         UpdateIcon(mod.IconHash);
-        OnPropertyChanged(nameof(SelectionLabel));
         OnPropertyChanged(nameof(InstalledBadgeText));
         OnPropertyChanged(nameof(DeleteLabel));
         DeleteCommand.RaiseCanExecuteChanged();

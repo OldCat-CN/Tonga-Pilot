@@ -298,7 +298,7 @@
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Text="MOD LOADOUT" Style="{StaticResource TongaTechLabel}"
+                                        <TextBlock Text="MOD MANAGER" Style="{StaticResource TongaTechLabel}"
                                                    VerticalAlignment="Center" />
                                         <Button Grid.Column="1" Content="{x:Bind ViewModel.OpenModsLabel, Mode=OneWay}"
                                                 Command="{x:Bind ViewModel.OpenModsCommand}"

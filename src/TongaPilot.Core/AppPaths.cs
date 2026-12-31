@@ -67,7 +67,9 @@ public sealed class AppPaths
         LauncherUpdateCachePath = Path.Combine(LauncherUpdatesDirectory, "manifest-cache.json");
         ModsDirectory = Path.Combine(LauncherDataDirectory, "mods");
         ModProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "mods.json");
+        ModActiveBuildPath = Path.Combine(LauncherDataDirectory, "profiles", "active-mod-build.json");
         ModBuildsDirectory = Path.Combine(LauncherDataDirectory, "mod-builds");
+        ModIconsDirectory = Path.Combine(LauncherDataDirectory, "mod-icons");
         ModRuntimeDirectory = useRuntimeDirectoryLayout
             ? Path.Combine(BaseDirectory, "runtime", "app", "Frosty")
             : Path.Combine(BaseDirectory, "Frosty");
@@ -95,7 +97,9 @@ public sealed class AppPaths
     public string LauncherUpdateCachePath { get; }
     public string ModsDirectory { get; }
     public string ModProfilePath { get; }
+    public string ModActiveBuildPath { get; }
     public string ModBuildsDirectory { get; }
+    public string ModIconsDirectory { get; }
     public string ModRuntimeDirectory { get; }
     public string ModBuilderPath { get; }
     public string LegacyPortableLauncherDataDirectory { get; }

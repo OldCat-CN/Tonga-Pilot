@@ -1,6 +1,6 @@
 # TongaPilot.FrostyBuilder
 
-独立的 .NET Framework 4.7.2 WPF 构建器，负责在用户点击启动游戏且已启用 MOD 时生成 BFV 的 Frosty `ModData`。主启动器通过请求/结果 JSON 调用它，不在自身进程中加载 Frosty 类型。
+独立的 .NET Framework 4.7.2 WPF 构建器，负责在用户于「MOD 管理」页点击「构建所选 MOD」时生成 BFV 的 Frosty `ModData`。主启动器通过请求/结果 JSON 调用它，并通过同名 `.progress` 文件显示阶段与百分比，不在自身进程中加载 Frosty 类型。启动游戏只加载已经构建激活的结果，不调用本工具。
 
 ## 安全约束
 
@@ -9,7 +9,8 @@
   - `FrostyModExecutor.LaunchGame` 首指令改为 `ret`；
   - `FrostyModExecutor.Run` 在 BFV 游戏目录 `CryptBase.dll` 复制/`bcrypt.dll` 删除的条件判断之前直接跳转到判断之后。
 - 构建请求开始执行前会通过反射验证以上两项修改；格式与固定的 Frosty 1.0.6.3 不符时拒绝构建，避免绕过启动器的 EAAC 处理或修改原始游戏文件。
-- 构建完成后由主启动器校验退出码、结果路径、`layout.toc`、`initfs_win32`、`chunkmanifest` 和 `mods.json` 顺序，再写入缓存清单。
+- 构建过程中把中文阶段和当前阶段百分比写入任务目录的 `.progress` 文件；进度写入失败不会影响构建。
+- 构建完成后由主启动器校验退出码、结果路径、`layout.toc`、`initfs_win32`、`chunkmanifest` 和 `mods.json` 顺序，再写入 v2 缓存清单和活动构建记录；只有成功构建才更新活动结果。
 - 请求中的 MOD 会先复制到请求同名的 `.mods` 暂存目录，再以文件名传给 Frosty，确保生成的 `mods.json` 不包含本机绝对路径。两个同时启用的 MOD 文件名不能重复。
 
 ## 用法

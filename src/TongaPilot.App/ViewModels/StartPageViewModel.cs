@@ -156,7 +156,8 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         get
         {
             var summary = Context.Mods.GetSummary();
-            return F("已安装 {0} 个 · 已启用 {1} 个", summary.Installed, summary.Enabled);
+            var active = Context.ModBuilder.GetActiveBuildInfo();
+            return F("已安装 {0} 个 · 已构建启用 {1} 个", summary.Installed, active?.Mods.Count ?? 0);
         }
     }
     public string ModUpdateText
@@ -164,20 +165,66 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         get
         {
             var summary = Context.Mods.GetSummary();
+            if (Context.ModBuilder.HasActiveBuild && Context.ModBuilder.GetActiveBuildInfo() is null)
+                return T("已构建记录异常，请前往 MOD 管理页重新构建");
+            if (!Context.ModBuilder.HasActiveBuild && summary.Enabled > 0)
+                return T("所选 MOD 尚未构建");
+            if (HasPendingBuildChanges())
+                return T("左侧有未构建的更改");
             return summary.UpdatesAvailable > 0
                 ? F("有 {0} 个已导入的新版本", summary.UpdatesAvailable)
                 : T("没有待应用的本地更新");
         }
     }
-    public RuntimeStatusSeverity ModUpdateSeverity =>
-        Context.Mods.GetSummary().UpdatesAvailable > 0
-            ? RuntimeStatusSeverity.Warning
-            : RuntimeStatusSeverity.Success;
-    public string ModHintText => Context.Mods.GetSummary().Enabled > 0
-        ? T("启动游戏时会自动构建并加载已启用的 MOD。")
-        : T("未启用 MOD；可在 MOD 管理页导入、勾选和排序。");
+    public RuntimeStatusSeverity ModUpdateSeverity
+    {
+        get
+        {
+            var summary = Context.Mods.GetSummary();
+            return (Context.ModBuilder.HasActiveBuild && Context.ModBuilder.GetActiveBuildInfo() is null) ||
+                   (!Context.ModBuilder.HasActiveBuild && summary.Enabled > 0) ||
+                   HasPendingBuildChanges() ||
+                   summary.UpdatesAvailable > 0
+                ? RuntimeStatusSeverity.Warning
+                : RuntimeStatusSeverity.Success;
+        }
+    }
+    public string ModHintText
+    {
+        get
+        {
+            if (Context.ModBuilder.HasActiveBuild)
+            {
+                if (Context.ModBuilder.GetActiveBuildInfo() is null)
+                    return T("已构建记录异常，请前往 MOD 管理页重新构建。");
+                return HasPendingBuildChanges()
+                    ? T("左侧有尚未构建的更改；启动游戏仍会加载已构建版本。")
+                    : T("启动游戏时将直接加载已构建的 MOD。");
+            }
+
+            return Context.Mods.GetSummary().Enabled > 0
+                ? T("所选 MOD 尚未构建；启动时可选择不带 MOD 启动，或先在 MOD 管理页构建。")
+                : T("未构建启用 MOD；可在 MOD 管理页导入并构建。");
+        }
+    }
     public string OpenModsLabel => T("MOD 管理");
-    public bool IsModBuilding => Context.ModBuilder.IsBuilding;
+
+    private bool HasPendingBuildChanges()
+    {
+        var active = Context.ModBuilder.GetActiveBuildInfo();
+        if (active is null)
+            return false;
+        var selected = Context.Mods.Mods.Where(mod => mod.Enabled).ToArray();
+        if (selected.Length != active.Mods.Count)
+            return true;
+        for (var index = 0; index < selected.Length; index++)
+        {
+            if (!string.Equals(selected[index].Id, active.Mods[index].Id, StringComparison.Ordinal) ||
+                !string.Equals(selected[index].Sha256, active.Mods[index].Sha256, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     public async Task InitializeAsync()
     {
@@ -249,8 +296,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         try
         {
             string? launchArguments = null;
-            var enabledMods = Context.Mods.GetEnabledMods();
-            if (enabledMods.Count > 0)
+            if (Context.ModBuilder.HasActiveBuild)
             {
                 var gamePath = BfvLocator.FindInstalled(Context.Settings.BfvPath);
                 if (gamePath is null)
@@ -283,13 +329,21 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
 
                 Context.Settings.BfvPath = gamePath;
                 Context.SaveSettings();
-                Context.Runtime.SetStartStatus("正在生成所选 MOD 数据…", RuntimeStatusSeverity.Info);
-                var modDataPath = await Context.ModBuilder.BuildAsync(
-                    gamePath, enabledMods, Context.Lifetime).ConfigureAwait(true);
-                Context.Runtime.SetStartStatus("MOD 数据已生成，正在按原启动方式启动 BFV…", RuntimeStatusSeverity.Info);
+                Context.Runtime.SetStartStatus("正在加载已构建的 MOD 数据…", RuntimeStatusSeverity.Info);
+                var modDataPath = await Context.ModBuilder.GetActiveModDataPathAsync(
+                    gamePath, Context.Lifetime).ConfigureAwait(true)
+                    ?? throw new InvalidOperationException("已构建的 MOD 数据不存在，请前往 MOD 管理页重新构建。");
                 var launchPath = await Context.ModBuilder.PrepareLaunchPathAsync(
                     modDataPath, Context.Lifetime).ConfigureAwait(true);
                 launchArguments = BfvLaunchOptions.GetModDataLaunchArguments(launchPath);
+            }
+            else if (Context.Mods.GetSummary().Enabled > 0)
+            {
+                var proceed = await Context.Dialogs.ConfirmAsync(T("MOD 尚未构建"),
+                    T("左侧选用的 MOD 尚未构建。继续启动将不加载 MOD；请先前往 MOD 管理页点击“构建所选 MOD”以启用 MOD。"),
+                    T("继续启动"), T("取消"), defaultCancel: true).ConfigureAwait(true);
+                if (!proceed)
+                    return;
             }
 
             await Context.Runtime.EnsureRuntimeAsync(launchArguments).ConfigureAwait(true);

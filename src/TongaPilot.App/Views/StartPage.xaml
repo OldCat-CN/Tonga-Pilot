@@ -311,8 +311,6 @@
                                                Foreground="{x:Bind ViewModel.ModUpdateSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                                     <TextBlock Text="{x:Bind ViewModel.ModHintText, Mode=OneWay}"
                                                Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
-                                    <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
-                                                 Visibility="{x:Bind ViewModel.IsModBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                 </StackPanel>
                             </controls:HudFrame>
                         </StackPanel>

@@ -19,6 +19,7 @@ public sealed class InstalledMod
     public string Category { get; set; } = string.Empty;
     public string Version { get; set; } = string.Empty;
     public string ModPageLink { get; set; } = string.Empty;
+    public string IconHash { get; set; } = string.Empty;
     public string FilePath { get; set; } = string.Empty;
     public string Sha256 { get; set; } = string.Empty;
     public long Size { get; set; }
@@ -165,7 +166,8 @@ public static class ModProfileStore
                 entry.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 ||
                 entry.Size <= 0 ||
                 entry.Sha256.Length != 64 ||
-                !entry.Sha256.All(Uri.IsHexDigit))
+                !entry.Sha256.All(Uri.IsHexDigit) ||
+                (!string.IsNullOrEmpty(entry.IconHash) && !ModIconCache.IsValidHash(entry.IconHash)))
             {
                 throw new InvalidDataException("MOD 列表中有无效条目。");
             }

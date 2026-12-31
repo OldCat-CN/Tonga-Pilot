@@ -12,7 +12,8 @@ public sealed record ModPackageMetadata(
     string Category,
     string Version,
     string Description,
-    string ModPageLink);
+    string ModPageLink,
+    byte[]? IconData = null);
 
 /// <summary>
 /// Small, read-only reader for the prefix of Frosty .fbmod packages. The
@@ -25,6 +26,7 @@ public static class ModPackageReader
 
     private const ulong Magic = 0x01005954534F5246;
     private const int MaximumStringBytes = 64 * 1024;
+    private const int MaximumIconBytes = 8 * 1024 * 1024;
 
     public static ModPackageMetadata ReadMetadata(string path)
     {
@@ -45,8 +47,8 @@ public static class ModPackageReader
         if (formatVersion is < 5 or > 6)
             throw new InvalidDataException("当前只支持 Frosty 1.0.x 的 V5 和 V6 .fbmod 文件。");
 
-        _ = reader.ReadInt64(); // data offset
-        _ = reader.ReadInt32(); // data count
+        var dataOffset = reader.ReadInt64();
+        var dataCount = reader.ReadInt32();
         var profile = formatVersion >= 6
             ? ReadNullTerminatedString(reader, 64)
             : ReadSizedString(reader, 64);
@@ -60,6 +62,7 @@ public static class ModPackageReader
         var version = ReadNullTerminatedString(reader, MaximumStringBytes);
         var description = ReadNullTerminatedString(reader, MaximumStringBytes);
         var link = ReadNullTerminatedString(reader, MaximumStringBytes);
+        var iconData = TryReadIcon(reader, dataOffset, dataCount, info.Length);
 
         return new ModPackageMetadata(
             formatVersion,
@@ -68,7 +71,76 @@ public static class ModPackageReader
             category.Trim(),
             version.Trim(),
             description.Trim(),
-            link.Trim());
+            link.Trim(),
+            iconData);
+    }
+
+    /// <summary>
+    /// Frosty stores the first embedded resource as the MOD icon. Icon bytes
+    /// are optional display data: malformed or unsupported icon resources are
+    /// ignored so they never prevent the MOD itself from being imported.
+    /// </summary>
+    private static byte[]? TryReadIcon(BinaryReader reader, long dataOffset, int dataCount, long fileLength)
+    {
+        try
+        {
+            if (dataCount <= 0 || dataOffset < 0 || dataOffset > fileLength)
+                return null;
+
+            var resourceCount = reader.ReadInt32();
+            if (resourceCount <= 0)
+                return null;
+            _ = reader.ReadByte(); // resource type; the data table is shared by all resource kinds
+            var resourceIndex = reader.ReadInt32();
+            if (resourceIndex < 0 || resourceIndex >= dataCount)
+                return null;
+
+            var dataTableEnd = dataOffset + (long)dataCount * 16;
+            var entryOffset = dataOffset + (long)resourceIndex * 16;
+            if (dataTableEnd < dataOffset || dataTableEnd > fileLength || entryOffset + 16 > fileLength)
+                return null;
+
+            reader.BaseStream.Position = entryOffset;
+            var iconOffset = reader.ReadInt64();
+            var iconLength = reader.ReadInt64();
+            if (iconOffset < 0 || iconLength is <= 0 or > MaximumIconBytes)
+                return null;
+
+            var iconStart = dataTableEnd + iconOffset;
+            if (iconStart < dataTableEnd || iconStart > fileLength || iconLength > fileLength - iconStart)
+                return null;
+            reader.BaseStream.Position = iconStart;
+            var icon = reader.ReadBytes((int)iconLength);
+            return icon.Length == iconLength && IsSupportedImage(icon) ? icon : null;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or OverflowException or ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsSupportedImage(byte[] data)
+    {
+        if (data.Length >= 8 &&
+            data[0] == 0x89 && data[1] == 0x50 && data[2] == 0x4E && data[3] == 0x47 &&
+            data[4] == 0x0D && data[5] == 0x0A && data[6] == 0x1A && data[7] == 0x0A)
+        {
+            return true;
+        }
+        if (data.Length >= 3 && data[0] == 0xFF && data[1] == 0xD8 && data[2] == 0xFF)
+            return true;
+        if (data.Length >= 6 &&
+            data[0] == (byte)'G' && data[1] == (byte)'I' && data[2] == (byte)'F' &&
+            data[3] == (byte)'8' && (data[4] == (byte)'7' || data[4] == (byte)'9') &&
+            data[5] == (byte)'a')
+        {
+            return true;
+        }
+        if (data.Length >= 2 && data[0] == (byte)'B' && data[1] == (byte)'M')
+            return true;
+        return data.Length >= 4 &&
+               ((data[0] == (byte)'I' && data[1] == (byte)'I' && data[2] == 0x2A && data[3] == 0x00) ||
+                (data[0] == (byte)'M' && data[1] == (byte)'M' && data[2] == 0x00 && data[3] == 0x2A));
     }
 
     private static string ReadSizedString(BinaryReader reader, int maximumBytes)

@@ -51,7 +51,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 功能页只有在“启动游戏”完成流程且本地控制连接认证成功后才可解锁；断开、返回启动页或退出时重新锁定并清理会话。
 - EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。MOD 构建器绝不能自行启动 BFV；所有 MOD 启动都必须继续经过现有 `LauncherRuntimeService.EnsureRuntimeAsync` 启动链。
 - 不自动关闭 BFV；返回启动页与退出启动器一样，必须先经用户明确确认，才可关闭本次启动器跟踪的 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
-- 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态。MOD 功能唯一的显式例外是：用户点击启动游戏后，独立的管理员权限 `TongaPilot.FrostyBuilder.exe` 可在 `<BFV>\ModData\TongaPilot-<构建标识>` 下生成启动器自有的 MOD 数据；不得复制 `CryptBase.dll`、改写或删除游戏目录中的 `bcrypt.dll`，也不得改动原始游戏文件。构建器由用户启动游戏触发并经过 UAC，不能在自动更新或后台静默提权；除该构建器外，主启动器仍不自动提权。只允许随附运行时在本地士兵存档均缺失时从 `Profiles` 只读导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，保留原文件，不迁移其他 TONGA 运行时数据。启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序、随附运行时和 Frosty 组件，不修改用户数据、游戏目录、`%APPDATA%\TONGA`、MOD 库或人机插件目录；禁止自动提权或单独下载运行时。
+- 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态。MOD 功能唯一的显式例外是：用户在 MOD 管理页点击「构建所选 MOD」后，独立的管理员权限 `TongaPilot.FrostyBuilder.exe` 可在 `<BFV>\ModData\TongaPilot-<构建标识>` 下生成启动器自有的 MOD 数据；不得复制 `CryptBase.dll`、改写或删除游戏目录中的 `bcrypt.dll`，也不得改动原始游戏文件。构建器由用户在 MOD 管理页的显式构建操作触发并经过 UAC，不能在自动更新或后台静默提权；除该构建器外，主启动器仍不自动提权。启动游戏时只校验并加载右侧已构建启用的活动结果，不得在启动流程中调用构建器或重新构建。只允许随附运行时在本地士兵存档均缺失时从 `Profiles` 只读导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，保留原文件，不迁移其他 TONGA 运行时数据。启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序、随附运行时和 Frosty 组件，不修改用户数据、游戏目录、`%APPDATA%\TONGA`、MOD 库或人机插件目录；禁止自动提权或单独下载运行时。
 - 不注册 `tonga://` 协议处理程序；它只作为房间链接解析。
 - 真实 BFV、EAAC、RCON 或双机局域网验证只能在用户明确要求后使用其本机环境进行；常规自动化必须保持离线、可重复。细节与不变量见 `docs/TONGA运行时接口与行为约束.md`、`docs/局域网运行时模式.md` 等文档。
 

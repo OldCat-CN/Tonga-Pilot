@@ -23,6 +23,7 @@ public sealed class ModManagerService
         try
         {
             _profile = ModProfileStore.Load(_paths.ModProfilePath, _paths.ModsDirectory);
+            BackfillMissingIcons();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -132,6 +133,7 @@ public sealed class ModManagerService
                         Category = metadata.Category,
                         Version = metadata.Version,
                         ModPageLink = metadata.ModPageLink,
+                        IconHash = TryStoreIcon(metadata.IconData),
                         FilePath = destination,
                         Sha256 = hash,
                         Size = new FileInfo(destination).Length,
@@ -288,6 +290,7 @@ public sealed class ModManagerService
                 target.Category = newer.Category;
                 target.Version = newer.Version;
                 target.ModPageLink = newer.ModPageLink;
+                target.IconHash = newer.IconHash;
                 target.FilePath = destination;
                 target.Sha256 = newer.Sha256;
                 target.Size = newer.Size;
@@ -369,6 +372,41 @@ public sealed class ModManagerService
     private void SaveProfile() =>
         ModProfileStore.Save(_paths.ModProfilePath, _paths.ModsDirectory, _profile);
 
+    private void BackfillMissingIcons()
+    {
+        foreach (var mod in _profile.Mods)
+        {
+            if (ModIconCache.ResolvePath(_paths.ModIconsDirectory, mod.IconHash) is not null)
+                continue;
+            try
+            {
+                var metadata = ModPackageReader.ReadMetadata(mod.FilePath);
+                var iconHash = TryStoreIcon(metadata.IconData);
+                if (!string.IsNullOrWhiteSpace(iconHash))
+                    mod.IconHash = iconHash;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // Icons are optional; keep the MOD usable when its icon is missing or unreadable.
+            }
+        }
+
+        // The in-memory hash is persisted by the next profile change; avoiding
+        // SaveProfile here prevents hashing every large MOD just to show icons.
+    }
+
+    private string TryStoreIcon(byte[]? iconData)
+    {
+        try
+        {
+            return ModIconCache.TryStore(_paths.ModIconsDirectory, iconData) ?? string.Empty;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return string.Empty;
+        }
+    }
+
     private void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
 
     private static InstalledMod Clone(InstalledMod item) => new()
@@ -380,6 +418,7 @@ public sealed class ModManagerService
         Category = item.Category,
         Version = item.Version,
         ModPageLink = item.ModPageLink,
+        IconHash = item.IconHash,
         FilePath = item.FilePath,
         Sha256 = item.Sha256,
         Size = item.Size,

@@ -1,11 +1,27 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using TongaPilot.Core;
 
 namespace TongaPilot.Application.Services;
+
+public sealed record BuiltModInfo(
+    string Id,
+    string Name,
+    string Title,
+    string Version,
+    string Sha256,
+    string Author,
+    string Category,
+    string IconHash);
+
+public sealed record ModActiveBuildInfo(
+    string BuildId,
+    DateTime CreatedUtc,
+    IReadOnlyList<BuiltModInfo> Mods);
 
 /// <summary>
 /// Builds Frosty ModData through a separately elevated helper. The launcher
@@ -15,7 +31,8 @@ namespace TongaPilot.Application.Services;
 /// </summary>
 public sealed class ModBuildService
 {
-    private const int ManifestVersion = 1;
+    private const int ManifestVersion = 2;
+    private const int ActiveStateVersion = 1;
     private const string BuildPrefix = "TongaPilot-";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
     private static readonly string[] RuntimeFiles =
@@ -51,7 +68,8 @@ public sealed class ModBuildService
     public async Task<string> BuildAsync(
         string gamePath,
         IReadOnlyList<InstalledMod> enabledMods,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IProgress<OperationProgressUpdate>? progress = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(gamePath);
         ArgumentNullException.ThrowIfNull(enabledMods);
@@ -69,11 +87,15 @@ public sealed class ModBuildService
         Changed?.Invoke(this, EventArgs.Empty);
         try
         {
+            progress?.Report(new OperationProgressUpdate(null, LauncherLocalization.T("正在校验 MOD 与游戏资源…")));
             var plan = await Task.Run(
                 () => CreateBuildPlan(gamePath, enabledMods, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
             if (TryGetReusablePack(plan, out var reusablePath))
             {
+                WriteActiveBuildState(plan.BuildId);
+                progress?.Report(new OperationProgressUpdate(100,
+                    LauncherLocalization.T("已复用现有构建结果。")));
                 _log.Info($"Reused generated MOD data {plan.ModDataName}.");
                 return reusablePath;
             }
@@ -82,9 +104,12 @@ public sealed class ModBuildService
             if (!File.Exists(_paths.ModBuilderPath))
                 throw new FileNotFoundException("启动器内置 MOD 构建组件缺失，请重新解压完整启动器目录。", _paths.ModBuilderPath);
             Directory.CreateDirectory(_paths.ModBuildsDirectory);
-            var result = await RunBuilderAsync(plan).ConfigureAwait(false);
+            var result = await RunBuilderAsync(plan, progress).ConfigureAwait(false);
             var modDataPath = ValidateBuilderResult(plan, result);
             WriteManifest(plan, modDataPath);
+            WriteActiveBuildState(plan.BuildId);
+            progress?.Report(new OperationProgressUpdate(100,
+                LauncherLocalization.T("MOD 构建完成。")));
             _log.Info($"Built MOD data {plan.ModDataName} with {enabledMods.Count} enabled MOD(s).");
             return modDataPath;
         }
@@ -156,19 +181,15 @@ public sealed class ModBuildService
         var gameDirectory = Path.GetDirectoryName(gameExecutable)
                             ?? throw new InvalidDataException("BFV 游戏目录无效。");
 
+        var environment = ComputeEnvironmentDigests(gameExecutable, gameDirectory, cancellationToken);
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        AppendText(hash, "tongapilot-mod-build-v1");
-        var runtimeDigest = HashFiles(RuntimeFiles.Select(
-            relative => Path.Combine(_paths.ModRuntimeDirectory, relative)).ToArray(), cancellationToken);
-        AppendText(hash, runtimeDigest);
-        AppendText(hash, HashFiles(new[]
-        {
-            gameExecutable,
-            Path.Combine(gameDirectory, "Data", "layout.toc")
-        }, cancellationToken));
+        AppendText(hash, "tongapilot-mod-build-v2");
+        AppendText(hash, environment.RuntimeDigest);
+        AppendText(hash, environment.GameDigest);
 
         var fileNames = new string[mods.Count];
         var modPaths = new string[mods.Count];
+        var builtMods = new BuiltModSnapshot[mods.Count];
         var seenFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < mods.Count; index++)
         {
@@ -185,6 +206,17 @@ public sealed class ModBuildService
             if (!seenFileNames.Add(info.Name))
                 throw new InvalidDataException("已启用的 MOD 文件名不能重复，请调整启用的 MOD。");
             modPaths[index] = path;
+            builtMods[index] = new BuiltModSnapshot
+            {
+                Id = mod.Id,
+                Name = info.Name,
+                Title = string.IsNullOrWhiteSpace(mod.Title) ? info.Name : mod.Title,
+                Version = mod.Version,
+                Sha256 = actualHash,
+                Author = mod.Author,
+                Category = mod.Category,
+                IconHash = mod.IconHash
+            };
             AppendText(hash, string.Join("|", "mod-v1", info.Name.ToUpperInvariant(), actualHash.ToUpperInvariant(), info.Length));
         }
 
@@ -195,11 +227,14 @@ public sealed class ModBuildService
         return new BuildPlan(
             gameDirectory,
             fingerprint,
+            environment.RuntimeDigest,
+            environment.GameDigest,
             buildId,
             modDataName,
             modDataPath,
             fileNames,
-            modPaths);
+            modPaths,
+            builtMods);
     }
 
     internal bool TryGetReusablePack(BuildPlan plan, out string modDataPath)
@@ -213,11 +248,14 @@ public sealed class ModBuildService
             var info = new FileInfo(manifestPath);
             if (info.Length > 64 * 1024)
                 return false;
-            var manifest = JsonSerializer.Deserialize<BuildManifest>(File.ReadAllText(manifestPath), JsonOptions);
+            var manifest = ReadManifest(manifestPath);
             if (manifest is null ||
                 manifest.Version != ManifestVersion ||
                 !string.Equals(manifest.Fingerprint, plan.Fingerprint, StringComparison.Ordinal) ||
+                !string.Equals(manifest.RuntimeDigest, plan.RuntimeDigest, StringComparison.Ordinal) ||
+                !string.Equals(manifest.GameDigest, plan.GameDigest, StringComparison.Ordinal) ||
                 !string.Equals(manifest.ModDataName, plan.ModDataName, StringComparison.OrdinalIgnoreCase) ||
+                !string.Equals(manifest.ModDataPath, plan.ModDataPath, StringComparison.OrdinalIgnoreCase) ||
                 !string.Equals(Path.GetFullPath(manifest.GameDirectory), Path.GetFullPath(plan.GameDirectory),
                     StringComparison.OrdinalIgnoreCase) ||
                 !IsCompleteData(plan.ModDataPath, plan.ModFileNames))
@@ -228,18 +266,21 @@ public sealed class ModBuildService
             modDataPath = plan.ModDataPath;
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
         {
             return false;
         }
     }
 
-    private async Task<BuildResult> RunBuilderAsync(BuildPlan plan)
+    private async Task<BuildResult> RunBuilderAsync(
+        BuildPlan plan,
+        IProgress<OperationProgressUpdate>? progress)
     {
         var jobId = Guid.NewGuid().ToString("N");
         var requestPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".json");
         var resultPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".result.json");
         var logPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".log");
+        var progressPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".progress");
         var stagingDirectory = Path.Combine(_paths.ModBuildsDirectory, jobId + ".mods");
         var request = new BuildRequest
         {
@@ -251,6 +292,8 @@ public sealed class ModBuildService
         try
         {
             await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(request, JsonOptions)).ConfigureAwait(false);
+            progress?.Report(new OperationProgressUpdate(null,
+                LauncherLocalization.T("正在等待 Windows 权限确认…")));
             using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = _paths.ModBuilderPath,
@@ -260,12 +303,30 @@ public sealed class ModBuildService
                 Verb = "runas",
                 WindowStyle = ProcessWindowStyle.Hidden
             }) ?? throw new InvalidOperationException("无法启动 MOD 构建组件。");
+            progress?.Report(new OperationProgressUpdate(null,
+                LauncherLocalization.T("正在启动 MOD 构建组件…")));
 
             // A builder launched with UAC is independent from the launcher.
             // Canceling only the wait would leave it writing after its job
             // files were deleted, so the build is deliberately allowed to
             // finish once started.
-            await process.WaitForExitAsync().ConfigureAwait(false);
+            using var pollCancellation = new CancellationTokenSource();
+            var pollTask = progress is null
+                ? Task.CompletedTask
+                : PollProgressAsync(progressPath, progress, pollCancellation.Token);
+            try
+            {
+                await process.WaitForExitAsync().ConfigureAwait(false);
+            }
+            finally
+            {
+                pollCancellation.Cancel();
+                if (progress is not null)
+                {
+                    try { await pollTask.ConfigureAwait(false); }
+                    catch (OperationCanceledException) { }
+                }
+            }
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(ReadFailure(resultPath, "MOD 构建组件返回失败。"));
 
@@ -288,6 +349,7 @@ public sealed class ModBuildService
             TryDelete(requestPath);
             TryDelete(resultPath);
             TryDelete(logPath);
+            TryDelete(progressPath);
             TryDeleteDirectory(stagingDirectory);
         }
     }
@@ -314,10 +376,13 @@ public sealed class ModBuildService
             Version = ManifestVersion,
             BuildId = plan.BuildId,
             Fingerprint = plan.Fingerprint,
+            RuntimeDigest = plan.RuntimeDigest,
+            GameDigest = plan.GameDigest,
             GameDirectory = plan.GameDirectory,
             ModDataName = plan.ModDataName,
             ModDataPath = modDataPath,
             ModFileNames = plan.ModFileNames,
+            BuiltMods = plan.BuiltMods,
             CreatedUtc = DateTime.UtcNow
         };
         try
@@ -402,6 +467,208 @@ public sealed class ModBuildService
         return fallback;
     }
 
+    public bool HasActiveBuild => File.Exists(_paths.ModActiveBuildPath);
+
+    public ModActiveBuildInfo? GetActiveBuildInfo()
+    {
+        if (!File.Exists(_paths.ModActiveBuildPath))
+            return null;
+        try
+        {
+            var state = ReadActiveBuildState();
+            if (state is null || !IsValidBuildId(state.BuildId))
+                return null;
+            var manifest = ReadManifest(GetManifestPath(state.BuildId));
+            if (manifest is null ||
+                manifest.Version != ManifestVersion ||
+                !string.Equals(manifest.BuildId, state.BuildId, StringComparison.OrdinalIgnoreCase) ||
+                !IsCompleteData(manifest.ModDataPath, manifest.ModFileNames))
+            {
+                return null;
+            }
+
+            return new ModActiveBuildInfo(
+                manifest.BuildId,
+                manifest.CreatedUtc,
+                manifest.BuiltMods.Select(mod => new BuiltModInfo(
+                    mod.Id, mod.Name, mod.Title, mod.Version, mod.Sha256,
+                    mod.Author, mod.Category, mod.IconHash)).ToArray());
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException)
+        {
+            return null;
+        }
+    }
+
+    public void ClearActiveBuild()
+    {
+        if (!File.Exists(_paths.ModActiveBuildPath))
+            return;
+        File.Delete(_paths.ModActiveBuildPath);
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public async Task<string?> GetActiveModDataPathAsync(string gamePath, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!File.Exists(_paths.ModActiveBuildPath))
+            return null;
+
+        var state = ReadActiveBuildState();
+        if (state is null || !IsValidBuildId(state.BuildId))
+            throw new InvalidDataException("已构建的 MOD 记录损坏，请前往 MOD 管理页重新构建。");
+        var manifest = ReadManifest(GetManifestPath(state.BuildId));
+        if (manifest is null ||
+            manifest.Version != ManifestVersion ||
+            !string.Equals(manifest.BuildId, state.BuildId, StringComparison.OrdinalIgnoreCase) ||
+            manifest.BuiltMods is null)
+            throw new InvalidDataException("已构建的 MOD 记录损坏，请前往 MOD 管理页重新构建。");
+        if (!IsCompleteData(manifest.ModDataPath, manifest.ModFileNames))
+            throw new InvalidOperationException("已构建的 MOD 数据不完整，请前往 MOD 管理页重新构建。");
+
+        var gameExecutable = BfvLocator.NormalizeGamePath(gamePath)
+                             ?? throw new FileNotFoundException("找不到 BFV 游戏程序。请在设置与诊断中重新选择 bfv.exe。");
+        var gameDirectory = Path.GetDirectoryName(gameExecutable)
+                            ?? throw new InvalidDataException("BFV 游戏目录无效。");
+        if (!string.Equals(Path.GetFullPath(gameDirectory), Path.GetFullPath(manifest.GameDirectory),
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("已构建的 MOD 属于其他 BFV 游戏目录，请前往 MOD 管理页重新构建。");
+        if (!string.Equals(manifest.ModDataName, BuildPrefix + manifest.BuildId, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(Path.GetFullPath(manifest.ModDataPath),
+                Path.GetFullPath(Path.Combine(gameDirectory, "ModData", manifest.ModDataName)),
+                StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("已构建的 MOD 路径无效，请前往 MOD 管理页重新构建。");
+
+        var environment = await Task.Run(
+            () => ComputeEnvironmentDigests(gameExecutable, gameDirectory, cancellationToken),
+            cancellationToken).ConfigureAwait(false);
+        if (!string.Equals(environment.RuntimeDigest, manifest.RuntimeDigest, StringComparison.Ordinal) ||
+            !string.Equals(environment.GameDigest, manifest.GameDigest, StringComparison.Ordinal))
+            throw new InvalidOperationException("BFV 或启动器 MOD 组件已更新，已构建的 MOD 需要重新构建。");
+
+        return manifest.ModDataPath;
+    }
+
+    private EnvironmentDigests ComputeEnvironmentDigests(
+        string gameExecutable,
+        string gameDirectory,
+        CancellationToken cancellationToken)
+    {
+        var runtimeDigest = HashFiles(RuntimeFiles.Select(
+            relative => Path.Combine(_paths.ModRuntimeDirectory, relative)).ToArray(), cancellationToken);
+        var gameDigest = HashFiles(new[]
+        {
+            gameExecutable,
+            Path.Combine(gameDirectory, "Data", "layout.toc")
+        }, cancellationToken);
+        return new EnvironmentDigests(runtimeDigest, gameDigest);
+    }
+
+    private static async Task PollProgressAsync(
+        string progressPath,
+        IProgress<OperationProgressUpdate> progress,
+        CancellationToken cancellationToken)
+    {
+        string? lastStage = null;
+        double? lastPercent = null;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            try
+            {
+                if (File.Exists(progressPath))
+                {
+                    var text = await File.ReadAllTextAsync(progressPath, cancellationToken).ConfigureAwait(false);
+                    var lines = text.Split('\n');
+                    var stage = lines.Length > 0 ? lines[0].TrimEnd('\r') : string.Empty;
+                    double? percent = null;
+                    if (lines.Length > 1 &&
+                        double.TryParse(lines[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+                        percent = Math.Clamp(value, 0, 100);
+
+                    if (!string.Equals(stage, lastStage, StringComparison.Ordinal) || percent != lastPercent)
+                    {
+                        lastStage = stage;
+                        lastPercent = percent;
+                        progress.Report(new OperationProgressUpdate(
+                            percent,
+                            string.IsNullOrWhiteSpace(stage) ? null : LauncherLocalization.T(stage)));
+                    }
+                }
+            }
+            catch (IOException)
+            {
+                // The builder may be replacing the small progress file.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // A transient sharing conflict is retried on the next poll.
+            }
+
+            await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    private void WriteActiveBuildState(string buildId)
+    {
+        if (!IsValidBuildId(buildId))
+            throw new InvalidDataException("构建标识无效。");
+        Directory.CreateDirectory(Path.GetDirectoryName(_paths.ModActiveBuildPath)!);
+        var temporary = _paths.ModActiveBuildPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None,
+                       4096, FileOptions.WriteThrough))
+            {
+                JsonSerializer.Serialize(stream, new ActiveBuildState
+                {
+                    Version = ActiveStateVersion,
+                    BuildId = buildId
+                }, JsonOptions);
+                stream.Flush(flushToDisk: true);
+            }
+            File.Move(temporary, _paths.ModActiveBuildPath, overwrite: true);
+        }
+        finally
+        {
+            TryDelete(temporary);
+        }
+    }
+
+    private ActiveBuildState? ReadActiveBuildState()
+    {
+        if (!File.Exists(_paths.ModActiveBuildPath) ||
+            new FileInfo(_paths.ModActiveBuildPath).Length > 64 * 1024)
+            return null;
+        try
+        {
+            var state = JsonSerializer.Deserialize<ActiveBuildState>(
+                File.ReadAllText(_paths.ModActiveBuildPath), JsonOptions);
+            return state is { Version: ActiveStateVersion } ? state : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static BuildManifest? ReadManifest(string path)
+    {
+        if (!File.Exists(path) || new FileInfo(path).Length > 64 * 1024)
+            return null;
+        try
+        {
+            return JsonSerializer.Deserialize<BuildManifest>(File.ReadAllText(path), JsonOptions);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static bool IsValidBuildId(string? buildId) =>
+        buildId is { Length: 12 } && buildId.All(Uri.IsHexDigit);
+
     private static string HashFiles(IEnumerable<string> paths, CancellationToken cancellationToken)
     {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -456,11 +723,14 @@ public sealed class ModBuildService
     internal sealed record BuildPlan(
         string GameDirectory,
         string Fingerprint,
+        string RuntimeDigest,
+        string GameDigest,
         string BuildId,
         string ModDataName,
         string ModDataPath,
         string[] ModFileNames,
-        string[] ModPaths);
+        string[] ModPaths,
+        BuiltModSnapshot[] BuiltMods);
 
     private sealed class BuildRequest
     {
@@ -481,10 +751,33 @@ public sealed class ModBuildService
         public int Version { get; set; }
         public string BuildId { get; set; } = string.Empty;
         public string Fingerprint { get; set; } = string.Empty;
+        public string RuntimeDigest { get; set; } = string.Empty;
+        public string GameDigest { get; set; } = string.Empty;
         public string GameDirectory { get; set; } = string.Empty;
         public string ModDataName { get; set; } = string.Empty;
         public string ModDataPath { get; set; } = string.Empty;
         public string[] ModFileNames { get; set; } = Array.Empty<string>();
+        public BuiltModSnapshot[] BuiltMods { get; set; } = Array.Empty<BuiltModSnapshot>();
         public DateTime CreatedUtc { get; set; }
     }
+
+    internal sealed class BuiltModSnapshot
+    {
+        public string Id { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Title { get; set; } = string.Empty;
+        public string Version { get; set; } = string.Empty;
+        public string Sha256 { get; set; } = string.Empty;
+        public string Author { get; set; } = string.Empty;
+        public string Category { get; set; } = string.Empty;
+        public string IconHash { get; set; } = string.Empty;
+    }
+
+    private sealed class ActiveBuildState
+    {
+        public int Version { get; set; }
+        public string BuildId { get; set; } = string.Empty;
+    }
+
+    private sealed record EnvironmentDigests(string RuntimeDigest, string GameDigest);
 }

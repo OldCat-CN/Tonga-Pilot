@@ -745,6 +745,32 @@ public sealed partial class MainWindow : Window
                 };
                 if (view.FindName(rootName) is not Grid shellRoot)
                     throw new InvalidOperationException($"UI smoke test page '{id}' root is invalid.");
+                if (id == PageIds.Mods)
+                {
+                    if (shellRoot.FindName("ModsColumns") is not Grid modsColumns ||
+                        modsColumns.ColumnDefinitions.Count != 2 ||
+                        modsColumns.ColumnDefinitions.Any(column => column.Width.GridUnitType != GridUnitType.Star) ||
+                        shellRoot.FindName("AddedFilesCard") is not FrameworkElement addedFiles ||
+                        shellRoot.FindName("BuiltModsCard") is not FrameworkElement builtMods ||
+                        Grid.GetColumn(addedFiles) != 0 || Grid.GetColumn(builtMods) != 1 ||
+                        shellRoot.FindName("BuildModsButton") is not Button buildMods ||
+                        !ReferenceEquals(buildMods.Command, ViewModel.Mods.BuildCommand) ||
+                        !Equals(buildMods.Content, ViewModel.Mods.BuildLabel))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management page must keep added files on the left, built and enabled MODs on the right, and the build action bound to the MOD build command.");
+                    }
+                    var iconHash = ModIconCache.TryStore(
+                        _context.Paths.ModIconsDirectory,
+                        Convert.FromBase64String(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+                    if (iconHash is null ||
+                        await ModIconImageCache.GetAsync(_context.Paths.ModIconsDirectory, iconHash) is null)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management page icon cache must decode an embedded PNG icon.");
+                    }
+                }
                 if (WantsDetail("styles") && (shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
                 if (WantsDetail("styles"))

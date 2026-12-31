@@ -17,6 +17,9 @@ public sealed record UserDialogDetail(
     UserMessageKind BadgeKind = UserMessageKind.Information,
     bool Monospace = false);
 
+/// <summary>Progress for a non-dismissible launcher operation dialog.</summary>
+public sealed record OperationProgressUpdate(double? Percent, string? Message);
+
 /// <summary>
 /// Platform-neutral interaction boundary. The WinUI adapter implements these
 /// with serialized ContentDialogs, file/folder pickers and the clipboard; the
@@ -26,7 +29,7 @@ public interface IUserDialogService
 {
     Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information);
     Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
-        bool dangerous = false);
+        bool dangerous = false, bool defaultCancel = false);
     Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options);
     Task<int> ChooseWithDetailsAsync(string title, string message, IReadOnlyList<UserDialogDetail> details,
         IReadOnlyList<string> options, UserMessageKind kind = UserMessageKind.Information);
@@ -46,6 +49,10 @@ public interface IUserDialogService
     /// open until the work finishes; the dialog is hidden even when it throws.
     /// </summary>
     Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work);
+    Task<T> RunBlockingProgressAsync<T>(
+        string title,
+        string message,
+        Func<IProgress<OperationProgressUpdate>, Task<T>> work);
 }
 
 public interface ILocalizationEvents

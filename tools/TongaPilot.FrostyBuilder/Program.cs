@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -17,8 +18,14 @@ internal static class Program
 {
     private static string _runtimeDirectory = string.Empty;
     private static string _logPath = string.Empty;
+    private static string _progressPath = string.Empty;
+    private static string _progressStage = string.Empty;
+    private static double? _progressPercent;
+    private static string _lastProgressStage = string.Empty;
+    private static int? _lastProgressPercent;
     private static Mutex? _buildMutex;
     private static readonly object LogGate = new();
+    private static readonly object ProgressGate = new();
 
     [STAThread]
     private static int Main(string[] args)
@@ -49,7 +56,9 @@ internal static class Program
         try
         {
             _runtimeDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-            _logPath = Path.Combine(requestDirectory, Path.GetFileNameWithoutExtension(requestPath) + ".log");
+            var jobName = Path.GetFileNameWithoutExtension(requestPath);
+            _logPath = Path.Combine(requestDirectory, jobName + ".log");
+            _progressPath = Path.Combine(requestDirectory, jobName + ".progress");
             Directory.SetCurrentDirectory(_runtimeDirectory);
             AppDomain.CurrentDomain.AssemblyResolve += ResolveAssembly;
 
@@ -57,6 +66,7 @@ internal static class Program
             ValidateRequest(request);
             AcquireBuildLock(request);
             EnsureSafeSupportAssembly();
+            ReportProgressStage("正在读取 BFV 游戏资源…");
             Log("正在读取 BFV 游戏资源。");
             RunBuilder(request);
 
@@ -71,6 +81,8 @@ internal static class Program
                 Success = true,
                 ModDataPath = Path.Combine(request.GamePath, "ModData", request.ModDataName)
             });
+            ReportProgressStage("MOD 构建完成。");
+            ReportProgressPercent(100);
             Log("MOD 构建完成。");
             return 0;
         }
@@ -95,6 +107,106 @@ internal static class Program
         finally
         {
             ReleaseBuildLock();
+        }
+    }
+
+    private static string? MapProgressStage(string message)
+    {
+        var text = message.Trim();
+        if (text.StartsWith("Loading Mods", StringComparison.OrdinalIgnoreCase))
+            return "正在读取 MOD 文件…";
+        if (text.StartsWith("Initializing Resources", StringComparison.OrdinalIgnoreCase))
+            return "正在初始化游戏资源…";
+        if (text.StartsWith("Loading Catalogs", StringComparison.OrdinalIgnoreCase))
+            return "正在加载资源目录…";
+        if (text.StartsWith("Loading bfv.cache", StringComparison.OrdinalIgnoreCase))
+            return "正在读取游戏缓存…";
+        if (text.StartsWith("Loading Data From Manifest", StringComparison.OrdinalIgnoreCase))
+            return "正在读取游戏数据清单…";
+        if (text.StartsWith("Writing to cache", StringComparison.OrdinalIgnoreCase))
+        {
+            if (text.IndexOf("Superbundles", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在写入缓存：超级包…";
+            if (text.IndexOf("(Bundles)", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在写入缓存：资源包…";
+            if (text.IndexOf("(EBX)", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在写入缓存：EBX 数据…";
+            if (text.IndexOf("(RES)", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在写入缓存：资源…";
+            if (text.IndexOf("(CHUNK)", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "正在写入缓存：块数据…";
+            return "正在准备构建缓存…";
+        }
+        if (text.StartsWith("Applying Handlers", StringComparison.OrdinalIgnoreCase))
+            return "正在应用资源处理器…";
+        if (text.StartsWith("Cleaning Up ModData", StringComparison.OrdinalIgnoreCase))
+            return "正在清理旧 MOD 数据…";
+        if (text.StartsWith("Creating ModData", StringComparison.OrdinalIgnoreCase))
+            return "正在创建 MOD 数据…";
+        if (text.StartsWith("Applying Mods", StringComparison.OrdinalIgnoreCase))
+            return "正在写入 MOD 资源…";
+        if (text.StartsWith("Writing Manifest", StringComparison.OrdinalIgnoreCase))
+            return "正在写入 MOD 清单…";
+        if (text.StartsWith("Writing Archive Data", StringComparison.OrdinalIgnoreCase))
+            return "正在写入归档数据…";
+        if (text.StartsWith("Applied Mods", StringComparison.OrdinalIgnoreCase))
+            return "MOD 资源已写入，正在完成构建…";
+        if (text.StartsWith("Launching Game", StringComparison.OrdinalIgnoreCase) ||
+            text.StartsWith("Done", StringComparison.OrdinalIgnoreCase))
+            return "正在完成构建…";
+        return null;
+    }
+
+    private static void ReportProgressStage(string stage)
+    {
+        lock (ProgressGate)
+        {
+            if (string.Equals(_progressStage, stage, StringComparison.Ordinal))
+                return;
+            _progressStage = stage;
+            _progressPercent = null;
+            _lastProgressStage = stage;
+            _lastProgressPercent = null;
+            WriteProgressLocked();
+        }
+    }
+
+    private static void ReportProgressPercent(double percent)
+    {
+        percent = Math.Max(0, Math.Min(100, percent));
+        var rounded = (int)Math.Round(percent, MidpointRounding.AwayFromZero);
+        lock (ProgressGate)
+        {
+            if (_progressStage.Length == 0 ||
+                (string.Equals(_lastProgressStage, _progressStage, StringComparison.Ordinal) &&
+                 _lastProgressPercent == rounded))
+                return;
+            _progressPercent = percent;
+            _lastProgressStage = _progressStage;
+            _lastProgressPercent = rounded;
+            WriteProgressLocked();
+        }
+    }
+
+    private static void WriteProgressLocked()
+    {
+        if (_progressPath.Length == 0)
+            return;
+        try
+        {
+            var temp = _progressPath + ".tmp";
+            var text = _progressStage + "\n" +
+                       (_progressPercent is double percent
+                           ? percent.ToString("0.##", CultureInfo.InvariantCulture)
+                           : string.Empty);
+            File.WriteAllText(temp, text, new UTF8Encoding(false));
+            if (File.Exists(_progressPath))
+                File.Delete(_progressPath);
+            File.Move(temp, _progressPath);
+        }
+        catch
+        {
+            // Progress reporting must never fail a build.
         }
     }
 
@@ -388,8 +500,31 @@ internal static class Program
 
         private static void Write(string level, string message, object[] args)
         {
-            if (message.StartsWith("progress:", StringComparison.OrdinalIgnoreCase))
+            var progressText = message;
+            if (args.Length != 0 && message.StartsWith("progress:", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    progressText = string.Format(CultureInfo.InvariantCulture, message, args);
+                }
+                catch
+                {
+                    // Fall through to the raw message without affecting the build.
+                }
+            }
+            if (progressText.StartsWith("progress:", StringComparison.OrdinalIgnoreCase))
+            {
+                if (double.TryParse(
+                        progressText.Substring("progress:".Length),
+                        NumberStyles.Float,
+                        CultureInfo.InvariantCulture,
+                        out var percent))
+                    Program.ReportProgressPercent(percent);
                 return;
+            }
+            var stage = Program.MapProgressStage(message);
+            if (stage is not null)
+                Program.ReportProgressStage(stage);
             try
             {
                 Program.Log(level + "：" + string.Format(message, args));

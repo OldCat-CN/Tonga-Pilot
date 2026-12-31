@@ -74,8 +74,8 @@ internal sealed class WinUiDialogService : IUserDialogService
         });
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
-        bool dangerous = false) =>
-        WithHostAsync(host => host.ConfirmAsync(title, message, confirmText, cancelText, dangerous));
+        bool dangerous = false, bool defaultCancel = false) =>
+        WithHostAsync(host => host.ConfirmAsync(title, message, confirmText, cancelText, dangerous, defaultCancel));
 
     public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options) =>
         WithHostAsync(host =>
@@ -201,5 +201,11 @@ internal sealed class WinUiDialogService : IUserDialogService
         });
 
     public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) =>
+        WithHostAsync(host => host.RunProgressAsync(title, message, work));
+
+    public Task<T> RunBlockingProgressAsync<T>(
+        string title,
+        string message,
+        Func<IProgress<OperationProgressUpdate>, Task<T>> work) =>
         WithHostAsync(host => host.RunProgressAsync(title, message, work));
 }

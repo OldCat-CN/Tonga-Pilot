@@ -2597,6 +2597,14 @@ internal static partial class Program
                     $"V{formatVersion} MOD metadata did not round-trip");
             }
 
+            var icon = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            var iconPath = Path.Combine(root, "icon.fbmod");
+            WriteModPackage(iconPath, 5, "Icon MOD", "Author", "Vehicles", "3", "Description", "", icon: icon);
+            var iconMetadata = ModPackageReader.ReadMetadata(iconPath);
+            Check(iconMetadata.IconData is not null && iconMetadata.IconData.SequenceEqual(icon),
+                "a V5 MOD icon resource must round-trip without changing the metadata");
+
             var wrongProfile = Path.Combine(root, "wrong-profile.fbmod");
             WriteRawModHeader(wrongProfile, 5, "bfv-other", "x", "a", "c", "1", "d", "l");
             var rejected = false;
@@ -2628,13 +2636,23 @@ internal static partial class Program
             var alpha = Path.Combine(sources, "alpha.fbmod");
             var beta = Path.Combine(sources, "beta.fbmod");
             var gamma = Path.Combine(sources, "gamma.fbmod");
-            WriteModPackage(alpha, 5, "Alpha", "Author", "Vehicles", "3", "alpha", string.Empty, "alpha-payload");
+            var alphaIcon = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            var alphaUpdatedIcon = alphaIcon.Concat(new byte[] { 0 }).ToArray();
+            WriteModPackage(alpha, 5, "Alpha", "Author", "Vehicles", "3", "alpha", string.Empty,
+                "alpha-payload", alphaIcon);
             WriteModPackage(beta, 5, "Beta", "Author", "HUD", "3", "beta", string.Empty, "beta-payload");
             WriteModPackage(gamma, 5, "Gamma", "Author", "Gameplay", "3", "gamma", string.Empty, "gamma-payload");
 
             var manager = new ModManagerService(paths);
             var firstImport = manager.Import(new[] { alpha, beta, gamma });
             Check(firstImport.Added == 3, "three distinct MOD packages must import");
+            var importedAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "3");
+            var cachedAlphaIcon = ModIconCache.ResolvePath(paths.ModIconsDirectory, importedAlpha.IconHash);
+            Check(ModIconCache.IsValidHash(importedAlpha.IconHash) &&
+                  cachedAlphaIcon is not null &&
+                  File.ReadAllBytes(cachedAlphaIcon).SequenceEqual(alphaIcon),
+                "import must store the bounded MOD icon in the content-addressed icon cache");
             var summary = manager.GetSummary();
             Check(summary == new ModLibrarySummary(3, 3, 0),
                 "new MOD packages must start enabled with no local update available");
@@ -2642,7 +2660,8 @@ internal static partial class Program
                 "importing the same file hash again must be skipped");
 
             var alphaUpdated = Path.Combine(sources, "alpha-v4.fbmod");
-            WriteModPackage(alphaUpdated, 5, "Alpha", "Author", "Vehicles", "4", "alpha v4", string.Empty, "alpha-v4-payload");
+            WriteModPackage(alphaUpdated, 5, "Alpha", "Author", "Vehicles", "4", "alpha v4", string.Empty,
+                "alpha-v4-payload", alphaUpdatedIcon);
             var updateImport = manager.Import(new[] { alphaUpdated });
             Check(updateImport.Added == 1, "a newer MOD version must be imported");
             summary = manager.GetSummary();
@@ -2657,6 +2676,12 @@ internal static partial class Program
             var applied = manager.Mods.Single(mod => mod.Title == "Alpha");
             Check(applied.Id == oldAlpha.Id && applied.Version == "4" && applied.Enabled,
                 "applying an update must preserve the entry id, position and enabled state");
+            var updatedIconPath = ModIconCache.ResolvePath(paths.ModIconsDirectory, applied.IconHash);
+            Check(ModIconCache.IsValidHash(applied.IconHash) &&
+                  applied.IconHash != oldAlpha.IconHash &&
+                  updatedIconPath is not null &&
+                  File.ReadAllBytes(updatedIconPath).SequenceEqual(alphaUpdatedIcon),
+                "applying an update must replace the displayed MOD icon and keep its metadata");
             Check(manager.GetSummary() == new ModLibrarySummary(3, 3, 0),
                 "after applying the update the older version and update slot must disappear");
             Check(!Directory.Exists(Path.Combine(paths.ModsDirectory, newAlpha.Id)),
@@ -2671,11 +2696,20 @@ internal static partial class Program
             Check(afterMove.SequenceEqual(new[] { beforeMove[0], gammaId, beforeMove[1] }),
                 "moving a MOD up must change the shared load order");
 
+            var profileDocument = JsonNode.Parse(File.ReadAllText(paths.ModProfilePath))!;
+            foreach (var entry in profileDocument["Mods"]!.AsArray())
+                entry!["IconHash"] = string.Empty;
+            File.WriteAllText(paths.ModProfilePath,
+                profileDocument.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
             var reloaded = new ModManagerService(paths);
             Check(reloaded.Mods.Count == 3 &&
                   reloaded.Mods.Single(mod => mod.Title == "Alpha").Version == "4" &&
                   !reloaded.Mods.Single(mod => mod.Title == "Beta").Enabled,
                 "MOD order, versions and enabled state must persist across service instances");
+            var backfilledAlpha = reloaded.Mods.Single(mod => mod.Title == "Alpha");
+            Check(ModIconCache.IsValidHash(backfilledAlpha.IconHash) &&
+                  ModIconCache.ResolvePath(paths.ModIconsDirectory, backfilledAlpha.IconHash) is not null,
+                "an older MOD profile without icon metadata must backfill its icon from the package");
         }
         finally
         {
@@ -2754,9 +2788,39 @@ internal static partial class Program
             Check(builder.TryGetReusablePack(plan, out var cachedPath) &&
                   string.Equals(cachedPath, plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
                 "a complete pack with a matching manifest must be reusable");
-            Check(string.Equals(await builder.BuildAsync(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None),
+            var progressUpdates = new List<OperationProgressUpdate>();
+            Check(string.Equals(await builder.BuildAsync(Path.Combine(gameRoot, "bfv.exe"), mods,
+                        CancellationToken.None, new ImmediateProgress<OperationProgressUpdate>(progressUpdates.Add)),
                     plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
                 "BuildAsync must reuse a matching pack without launching the builder");
+            Check(progressUpdates.Count >= 2 &&
+                  progressUpdates[^1].Percent == 100 &&
+                  !string.IsNullOrWhiteSpace(progressUpdates[^1].Message),
+                "BuildAsync must report validation and completion progress");
+            Check(builder.HasActiveBuild, "a successful build must create the active build record");
+            var active = builder.GetActiveBuildInfo();
+            Check(active is not null &&
+                  string.Equals(active.BuildId, plan.BuildId, StringComparison.OrdinalIgnoreCase) &&
+                  active.Mods.Count == 2 &&
+                  active.Mods[0].Name == "01.fbmod" &&
+                  active.Mods[1].Name == "02.fbmod" &&
+                  string.Equals(active.Mods[1].Sha256, mods[1].Sha256, StringComparison.OrdinalIgnoreCase),
+                "the active build must list the built MODs in build order");
+            var manifestPath = Path.Combine(paths.ModBuildsDirectory, plan.BuildId + ".json");
+            using (var manifestDocument = JsonDocument.Parse(File.ReadAllText(manifestPath)))
+            {
+                var manifest = manifestDocument.RootElement;
+                Check(manifest.GetProperty("Version").GetInt32() == 2 &&
+                      manifest.GetProperty("RuntimeDigest").GetString() == plan.RuntimeDigest &&
+                      manifest.GetProperty("GameDigest").GetString() == plan.GameDigest &&
+                      manifest.GetProperty("BuiltMods").GetArrayLength() == 2 &&
+                      manifest.GetProperty("BuiltMods")[0].GetProperty("Sha256").GetString() == mods[0].Sha256,
+                    "the v2 build manifest must retain component, game and per-MOD identity");
+            }
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "the active build must resolve without rebuilding");
 
             File.WriteAllText(modPaths[1], "mod-two-changed");
             var changedMods = mods.Select(CloneInstalledMod).ToArray();
@@ -2768,6 +2832,35 @@ internal static partial class Program
                 "changing MOD contents under the same file name must invalidate the build identity");
             Check(!builder.TryGetReusablePack(changedPlan, out _),
                 "a pack for different MOD contents must not be reused");
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "changing an installed source file must not alter the already active build");
+            builder.ClearActiveBuild();
+            Check(!builder.HasActiveBuild &&
+                  await builder.GetActiveModDataPathAsync(
+                      Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None) is null,
+                "clearing the active build must stop MOD launch without deleting cached data");
+            Check(Directory.Exists(plan.ModDataPath),
+                "clearing the active build must leave cached MOD data available for reuse");
+            File.WriteAllText(paths.ModActiveBuildPath, "{broken");
+            Check(builder.HasActiveBuild && builder.GetActiveBuildInfo() is null,
+                "a corrupted active build record must not be shown as a built result");
+            var corruptedActiveRejected = false;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(
+                    Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None);
+            }
+            catch (InvalidDataException)
+            {
+                corruptedActiveRejected = true;
+            }
+            Check(corruptedActiveRejected,
+                "a corrupted active build record must block MOD launch instead of silently dropping MODs");
+            builder.ClearActiveBuild();
+            Check(!builder.HasActiveBuild,
+                "a corrupted active build record must remain clearable from MOD management");
 
             var duplicateDirectory = Path.Combine(root, "duplicate-mod");
             Directory.CreateDirectory(duplicateDirectory);
@@ -2826,6 +2919,7 @@ internal static partial class Program
         Category = mod.Category,
         Version = mod.Version,
         ModPageLink = mod.ModPageLink,
+        IconHash = mod.IconHash,
         FilePath = mod.FilePath,
         Sha256 = mod.Sha256,
         Size = mod.Size,
@@ -2841,9 +2935,10 @@ internal static partial class Program
         string version,
         string description,
         string link,
-        string payload = "payload")
+        string payload = "payload",
+        byte[]? icon = null)
     {
-        WriteRawModHeader(path, formatVersion, "bfv", title, author, category, version, description, link, payload);
+        WriteRawModHeader(path, formatVersion, "bfv", title, author, category, version, description, link, payload, icon);
     }
 
     private static void WriteRawModHeader(
@@ -2856,14 +2951,17 @@ internal static partial class Program
         string version,
         string description,
         string link,
-        string payload = "payload")
+        string payload = "payload",
+        byte[]? icon = null)
     {
         using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
         using var writer = new BinaryWriter(stream, new UTF8Encoding(false), leaveOpen: false);
+        var hasIcon = icon is { Length: > 0 };
         writer.Write(0x01005954534F5246UL);
         writer.Write(formatVersion);
+        var dataOffsetPosition = stream.Position;
         writer.Write(0L);
-        writer.Write(0);
+        writer.Write(hasIcon ? 1 : 0);
         if (formatVersion >= 6)
             WriteNullTerminated(writer, profile);
         else
@@ -2875,7 +2973,33 @@ internal static partial class Program
         writer.Write(0u);
         foreach (var value in new[] { title, author, category, version, description, link })
             WriteNullTerminated(writer, value);
-        writer.Write(Encoding.UTF8.GetBytes(payload));
+        if (hasIcon)
+        {
+            writer.Write(1); // resource count
+            writer.Write((byte)0); // embedded resource
+            writer.Write(0); // resource index
+            WriteNullTerminated(writer, "icon");
+            writer.Write(new byte[20]); // SHA-1 placeholder
+            writer.Write((long)icon!.Length);
+            writer.Write((byte)0); // flags
+            writer.Write(0); // handler hash
+            WriteNullTerminated(writer, string.Empty);
+            writer.Write(0); // bundles to add
+            writer.Flush();
+            var dataOffset = stream.Position;
+            writer.Write(0L); // icon data offset within the data section
+            writer.Write((long)icon.Length);
+            writer.Write(icon);
+            writer.Flush();
+            stream.Position = dataOffsetPosition;
+            writer.Write(dataOffset);
+            writer.Flush();
+            stream.Position = stream.Length;
+        }
+        else
+        {
+            writer.Write(Encoding.UTF8.GetBytes(payload));
+        }
     }
 
     private static void WriteNullTerminated(BinaryWriter writer, string value)
@@ -3593,5 +3717,10 @@ internal static partial class Program
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
+    }
+
+    private sealed class ImmediateProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
     }
 }

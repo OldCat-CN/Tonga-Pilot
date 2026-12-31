@@ -34,7 +34,8 @@ internal static partial class Program
             Messages.Add(title + ": " + message);
             return Task.CompletedTask;
         }
-        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous = false)
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
+            bool dangerous = false, bool defaultCancel = false)
         {
             ConfirmCalls.Add(new ConfirmRequest(title, message, confirmText, cancelText, dangerous));
             return Task.FromResult(ConfirmResult);
@@ -77,6 +78,14 @@ internal static partial class Program
         {
             ProgressCalls.Add(title);
             return work();
+        }
+        public Task<T> RunBlockingProgressAsync<T>(
+            string title,
+            string message,
+            Func<IProgress<OperationProgressUpdate>, Task<T>> work)
+        {
+            ProgressCalls.Add(title);
+            return work(new Progress<OperationProgressUpdate>());
         }
     }
 

@@ -35,6 +35,8 @@ internal sealed class HudDialogHost : Grid
     private bool _allowClose;
     private bool _showing;
     private Control? _previousFocus;
+    private TextBlock? _progressMessage;
+    private ProgressBar? _progressBar;
 
     public HudDialogHost()
     {
@@ -64,7 +66,13 @@ internal sealed class HudDialogHost : Grid
         }, 0, accent, allowClose: true);
     }
 
-    public async Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous)
+    public async Task<bool> ConfirmAsync(
+        string title,
+        string message,
+        string confirmText,
+        string cancelText,
+        bool dangerous,
+        bool defaultCancel = false)
     {
         var buttons = new[]
         {
@@ -72,7 +80,7 @@ internal sealed class HudDialogHost : Grid
             new ButtonSpec(cancelText, HudDialogChoice.Close, false, false)
         };
         var result = await PresentAsync(title, message, 500, buttons,
-            defaultIndex: dangerous ? 1 : 0,
+            defaultIndex: dangerous || defaultCancel ? 1 : 0,
             accentKey: dangerous ? "TongaWarningBrush" : "TongaAccentBrush",
             allowClose: true);
         return result == HudDialogChoice.Primary;
@@ -210,18 +218,49 @@ internal sealed class HudDialogHost : Grid
 
     public async Task<T> RunProgressAsync<T>(string title, string message, Func<Task<T>> work)
     {
+        return await RunProgressAsync<T>(title, message, _ => work());
+    }
+
+    public async Task<T> RunProgressAsync<T>(
+        string title,
+        string message,
+        Func<IProgress<OperationProgressUpdate>, Task<T>> work)
+    {
+        _progressMessage = null;
+        _progressBar = null;
         var showTask = PresentAsync(title, message, 360, Array.Empty<ButtonSpec>(), defaultIndex: -1,
             "TongaAccentBrush", allowClose: false, centered: true, progress: true);
+        var reporter = new Progress<OperationProgressUpdate>(update =>
+            DispatcherQueue.TryEnqueue(() => ApplyProgressUpdate(update)));
         try
         {
             await Task.Yield();
-            return await work();
+            return await work(reporter);
         }
         finally
         {
+            _progressMessage = null;
+            _progressBar = null;
             if (_pending is not null)
                 Complete(HudDialogChoice.Close);
             try { await showTask; } catch { }
+        }
+    }
+
+    private void ApplyProgressUpdate(OperationProgressUpdate update)
+    {
+        if (!string.IsNullOrWhiteSpace(update.Message) && _progressMessage is not null)
+            _progressMessage.Text = update.Message;
+        if (_progressBar is null)
+            return;
+        if (update.Percent is double percent)
+        {
+            _progressBar.IsIndeterminate = false;
+            _progressBar.Value = Math.Clamp(percent, 0, 100);
+        }
+        else
+        {
+            _progressBar.IsIndeterminate = true;
         }
     }
 
@@ -378,7 +417,7 @@ internal sealed class HudDialogHost : Grid
                 Height = 4,
                 Background = new SolidColorBrush(Color.FromArgb(96, 0, 166, 191))
             });
-            barHost.Children.Add(new ProgressBar
+            var progressBar = new ProgressBar
             {
                 IsIndeterminate = true,
                 Height = 4,
@@ -386,7 +425,10 @@ internal sealed class HudDialogHost : Grid
                 Foreground = accent,
                 Background = new SolidColorBrush(Colors.Transparent),
                 HorizontalAlignment = HorizontalAlignment.Center
-            });
+            };
+            barHost.Children.Add(progressBar);
+            _progressMessage = messageBlock;
+            _progressBar = progressBar;
             body.Children.Add(barHost);
         }
         else

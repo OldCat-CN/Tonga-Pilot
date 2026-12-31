@@ -24,8 +24,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
     private string _metadataText = string.Empty;
     private string _updateText = string.Empty;
     private bool _hasUpdate;
-    private bool _isInstalled;
-    private bool _showSelection;
     private bool _selectable;
     private bool _isSelected;
     private bool _suppressSelectionCallback;
@@ -50,8 +48,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
     public string MetadataText { get => _metadataText; private set => SetProperty(ref _metadataText, value); }
     public string UpdateText { get => _updateText; private set => SetProperty(ref _updateText, value); }
     public bool HasUpdate { get => _hasUpdate; private set => SetProperty(ref _hasUpdate, value); }
-    public bool IsInstalled { get => _isInstalled; private set => SetProperty(ref _isInstalled, value); }
-    public bool ShowSelection { get => _showSelection; private set => SetProperty(ref _showSelection, value); }
     public bool Selectable { get => _selectable; private set => SetProperty(ref _selectable, value); }
     public bool IsSelected
     {
@@ -76,7 +72,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
         }
     }
     public bool HasIcon => Icon is not null;
-    public string InstalledBadgeText => LauncherLocalization.T("已在插件管理");
     public string DeleteLabel => LauncherLocalization.T("删除");
     public AsyncRelayCommand DeleteCommand { get; }
 
@@ -90,8 +85,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
         UpdateText = update is null
             ? string.Empty
             : LauncherLocalization.F("发现新版本 {0}", update.Version);
-        IsInstalled = mod.Installed;
-        ShowSelection = !mod.Installed;
         Selectable = !mod.Installed && canManage;
         _suppressSelectionCallback = true;
         try
@@ -107,7 +100,6 @@ public sealed class CatalogModItemViewModel : ObservableObject
             _suppressSelectionCallback = false;
         }
         UpdateIcon(mod.IconHash);
-        OnPropertyChanged(nameof(InstalledBadgeText));
         OnPropertyChanged(nameof(DeleteLabel));
         DeleteCommand.RaiseCanExecuteChanged();
     }
@@ -398,7 +390,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public bool HasItems => CatalogItems.Count > 0;
     public bool HasManagedItems => ManagedItems.Count > 0;
     public bool HasActiveBuild => Context.ModBuilder.HasActiveBuild;
-    public bool HasInstalledNames => _activeBuildInfo is { Mods.Count: > 0 };
     public bool HasPendingBuildChanges => _hasPendingBuildChanges;
     public bool IsBuilding => Context.ModBuilder.IsBuilding;
     public bool CanManage => _canManage;
@@ -415,6 +406,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             return F("已启用 {0} 个 · 已安装 {1} 个", summary.Enabled, installed);
         }
     }
+    public bool HasUpdateNotice => Context.Mods.GetSummary().UpdatesAvailable > 0;
     public string UpdateNoticeText
     {
         get
@@ -422,7 +414,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             var updates = Context.Mods.GetSummary().UpdatesAvailable;
             return updates > 0
                 ? F("有 {0} 个新版本已导入。已安装的旧版本可在右侧应用更新；否则直接选择新版本安装。", updates)
-                : T("未发现本地已导入的新版本。");
+                : string.Empty;
         }
     }
     public string CatalogSectionLabel => T("本地插件目录");
@@ -439,7 +431,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string DragHandleLabel => T("拖动调整顺序");
     public string OrderHint => T("左侧勾选要安装的本地插件，确认后点击右上角“安装所选 MOD”；安装成功后在右侧管理顺序和启用状态。");
     public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
-    public string ManagementHint => T("已安装插件可拖动或使用箭头调整安装顺序；取消启用后小卡片会变灰。");
     public string InstallStateText
     {
         get
@@ -461,19 +452,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             return _pendingChangeCount > 0
                 ? F("有 {0} 项切换或排序尚未保存；启动游戏仍会加载当前已安装版本。", _pendingChangeCount)
                 : T("启用列表与已安装版本一致。");
-        }
-    }
-    public string InstalledTimeText => _activeBuildInfo is null
-        ? string.Empty
-        : F("安装于 {0}", _activeBuildInfo.CreatedUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"));
-    public string InstalledNamesText
-    {
-        get
-        {
-            if (_activeBuildInfo is not { Mods.Count: > 0 })
-                return string.Empty;
-            return F("已安装：{0}", string.Join("、",
-                _activeBuildInfo.Mods.Select(mod => string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title)));
         }
     }
     public string StatusMessage => _statusMessage;
@@ -995,15 +973,13 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasManagedItems));
         OnPropertyChanged(nameof(HasActiveBuild));
-        OnPropertyChanged(nameof(HasInstalledNames));
         OnPropertyChanged(nameof(HasPendingBuildChanges));
         OnPropertyChanged(nameof(CanManage));
         OnPropertyChanged(nameof(CatalogSummaryText));
         OnPropertyChanged(nameof(ManagedSummaryText));
+        OnPropertyChanged(nameof(HasUpdateNotice));
         OnPropertyChanged(nameof(UpdateNoticeText));
         OnPropertyChanged(nameof(InstallStateText));
-        OnPropertyChanged(nameof(InstalledTimeText));
-        OnPropertyChanged(nameof(InstalledNamesText));
         OnPropertyChanged(nameof(IsBuilding));
         InstallCommand.RaiseCanExecuteChanged();
         SaveChangesCommand.RaiseCanExecuteChanged();

@@ -305,10 +305,11 @@
                                                 AutomationProperties.Name="{x:Bind ViewModel.OpenModsLabel, Mode=OneWay}" />
                                     </Grid>
                                     <TextBlock Text="{x:Bind ViewModel.ModCountText, Mode=OneWay}"
-                                               Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
+                                               Style="{StaticResource TongaBody}" FontWeight="SemiBold"
+                                               Foreground="{StaticResource TongaSuccessBrush}" />
                                     <TextBlock Text="{x:Bind ViewModel.ModUpdateText, Mode=OneWay}"
                                                Style="{StaticResource TongaBody}"
-                                               Visibility="{x:Bind ViewModel.HasModNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                               MinHeight="20"
                                                Foreground="{x:Bind ViewModel.ModUpdateSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
                                 </StackPanel>
                             </controls:HudFrame>

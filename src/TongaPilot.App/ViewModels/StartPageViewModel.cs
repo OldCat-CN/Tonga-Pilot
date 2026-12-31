@@ -275,6 +275,25 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         RaiseAllPropertiesChanged();
         try
         {
+            if (HasPendingBuildChanges())
+            {
+                var modChoice = await Context.Dialogs.ChooseAsync(T("MOD 有尚未保存的更改"),
+                    T("MOD 启用列表有尚未安装的更改。前往 MOD 管理页保存后将按新列表启动；舍弃更改将恢复为当前已安装的 MOD 配置并直接启动。"),
+                    new[] { T("前往保存"), T("舍弃更改并启动"), T("取消") }).ConfigureAwait(true);
+                if (modChoice == 0)
+                {
+                    await OpenModsAsync().ConfigureAwait(true);
+                    return;
+                }
+                if (modChoice != 1)
+                    return;
+                var activeBuild = Context.ModBuilder.GetActiveBuildInfo();
+                if (activeBuild is not null)
+                {
+                    Context.Mods.RestoreFromActiveBuild(activeBuild.Mods.Select(mod => mod.Id).ToArray());
+                    Context.Log.Info("Pending MOD changes were discarded before launch.");
+                }
+            }
             string? launchArguments = null;
             if (Context.ModBuilder.HasActiveBuild)
             {

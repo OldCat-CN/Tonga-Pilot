@@ -104,7 +104,6 @@
                                                 <CheckBox Grid.Column="0"
                                                           IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
                                                           IsEnabled="{x:Bind Selectable, Mode=OneWay}"
-                                                          Visibility="{x:Bind ShowSelection, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
                                                           VerticalAlignment="Center"
                                                           MinWidth="0"
                                                           AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
@@ -129,12 +128,6 @@
                                                                 Visibility="{x:Bind HasUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                                                             <TextBlock Text="{x:Bind UpdateText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                                        Foreground="{StaticResource TongaWarningBrush}" />
-                                                        </Border>
-                                                        <Border BorderBrush="{StaticResource TongaSuccessBrush}" BorderThickness="1"
-                                                                Background="#1E2CFF9C" Padding="6,1" VerticalAlignment="Center"
-                                                                Visibility="{x:Bind IsInstalled, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                                            <TextBlock Text="{x:Bind InstalledBadgeText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                                       Foreground="{StaticResource TongaSuccessBrush}" />
                                                         </Border>
                                                     </controls:WrapPanel>
                                                     <TextBlock Text="{x:Bind MetadataText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
@@ -178,14 +171,6 @@
                             <TextBlock Text="{x:Bind ViewModel.ManagedSummaryText, Mode=OneWay}"
                                        Style="{StaticResource TongaCaption}"
                                        Foreground="{StaticResource TongaTextMutedBrush}" />
-                            <TextBlock Text="{x:Bind ViewModel.InstalledTimeText, Mode=OneWay}"
-                                       Style="{StaticResource TongaCaption}"
-                                       Foreground="{StaticResource TongaTextMutedBrush}" />
-                            <TextBlock Text="{x:Bind ViewModel.InstalledNamesText, Mode=OneWay}"
-                                       Style="{StaticResource TongaCaption}"
-                                       Foreground="{StaticResource TongaSuccessBrush}" TextWrapping="Wrap"
-                                       MaxLines="2" TextTrimming="CharacterEllipsis"
-                                       Visibility="{x:Bind ViewModel.HasInstalledNames, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Top">
                             <Button x:Name="InstallModsButton"
@@ -204,10 +189,9 @@
                     </Grid>
 
                     <StackPanel Grid.Row="1" Spacing="4">
-                        <TextBlock Text="{x:Bind ViewModel.ManagementHint, Mode=OneWay}"
-                                   Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
                         <TextBlock Text="{x:Bind ViewModel.UpdateNoticeText, Mode=OneWay}"
-                                   Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+                                   Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
+                                   Visibility="{x:Bind ViewModel.HasUpdateNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.InstallStateText, Mode=OneWay}"
                                    Style="{StaticResource TongaBody}" TextWrapping="Wrap" />
                     </StackPanel>

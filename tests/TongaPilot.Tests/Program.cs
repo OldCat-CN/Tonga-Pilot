@@ -886,7 +886,12 @@ internal static partial class Program
                   LauncherLocalization.T("局域网对战") == "LAN Match" &&
                   LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
                   LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms." &&
-                  LauncherLocalization.F("已启用 {0} 个 MOD", 2) == "Enabled MODs: 2",
+                  LauncherLocalization.F("已启用 {0} 个 MOD", 2) == "Enabled MODs: 2" &&
+                  LauncherLocalization.T("MOD 有尚未保存的更改") == "Unsaved MOD Changes" &&
+                  LauncherLocalization.T("前往保存") == "Go to Save Changes" &&
+                  LauncherLocalization.T("舍弃更改并启动") == "Discard Changes and Launch" &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "MOD 启用列表有尚未安装的更改。前往 MOD 管理页保存后将按新列表启动；舍弃更改将恢复为当前已安装的 MOD 配置并直接启动。"),
                 "dual-theater main-menu copy was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(
@@ -2838,6 +2843,22 @@ internal static partial class Program
             Check(ModIconCache.IsValidHash(backfilledAlpha.IconHash) &&
                   ModIconCache.ResolvePath(paths.ModIconsDirectory, backfilledAlpha.IconHash) is not null,
                 "an older MOD profile without icon metadata must backfill its icon from the package");
+            reloaded.SetEnabled(betaId, true);
+            reloaded.Move(alphaId, -1);
+            Check(reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId }) &&
+                  reloaded.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled),
+                "pending enabled-state and order changes must differ from the active MOD build");
+            var restoredFromActive = reloaded.RestoreFromActiveBuild(new[] { betaId });
+            Check(restoredFromActive &&
+                  reloaded.Mods.Single(mod => mod.Id == betaId).Enabled &&
+                  !reloaded.Mods.Single(mod => mod.Id == alphaId).Enabled &&
+                  reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }) &&
+                  !reloaded.Mods.Single(mod => mod.Id == refreshedDelta.Id).Installed,
+                "discarding pending MOD changes must restore enabled state and order from the active build");
+            Check(!reloaded.RestoreFromActiveBuild(new[] { betaId }),
+                "restoring an already synchronized MOD configuration must be a no-op");
 
             var legacyPaths = new AppPaths(
                 Path.Combine(root, "legacy-roaming"),

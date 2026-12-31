@@ -534,6 +534,60 @@ public sealed class ModManagerService
         return changed;
     }
 
+    /// <summary>
+    /// Discards pending enabled-state and ordering changes by restoring the
+    /// managed configuration to the active installed build. Active plugins are
+    /// enabled in active order; other installed plugins stay managed but are
+    /// disabled after them.
+    /// </summary>
+    public bool RestoreFromActiveBuild(IReadOnlyList<string> activeModIds)
+    {
+        ArgumentNullException.ThrowIfNull(activeModIds);
+        var activeOrder = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in activeModIds)
+        {
+            if (string.IsNullOrWhiteSpace(id) || !activeOrder.Add(id))
+                throw new InvalidDataException(LauncherLocalization.T("插件顺序无效。"));
+        }
+
+        var changed = false;
+        lock (_gate)
+        {
+            var byId = _profile.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+            var installed = _profile.Mods.Where(mod => mod.Installed).ToList();
+            var restored = activeModIds
+                .Select(id => byId.TryGetValue(id, out var mod) && mod.Installed ? mod : null)
+                .Where(mod => mod is not null)
+                .Select(mod => mod!)
+                .ToList();
+            restored.AddRange(installed.Where(mod => !activeOrder.Contains(mod.Id)));
+
+            foreach (var mod in installed)
+            {
+                var enabled = activeOrder.Contains(mod.Id);
+                if (mod.Enabled == enabled)
+                    continue;
+                mod.Enabled = enabled;
+                changed = true;
+            }
+
+            var normalized = restored.Concat(_profile.Mods.Where(mod => !mod.Installed)).ToList();
+            if (!_profile.Mods.SequenceEqual(normalized))
+            {
+                _profile.Mods = normalized;
+                changed = true;
+            }
+            if (NormalizeInstalledOrderLocked())
+                changed = true;
+            if (changed)
+                SaveProfile();
+        }
+
+        if (changed)
+            RaiseChanged();
+        return changed;
+    }
+
     public string[] GetEnabledModPaths()
     {
         lock (_gate)

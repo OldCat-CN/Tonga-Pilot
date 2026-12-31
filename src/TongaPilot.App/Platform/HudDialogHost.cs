@@ -1,5 +1,6 @@
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using System.Globalization;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -247,6 +248,34 @@ internal sealed class HudDialogHost : Grid
         }
     }
 
+    public async Task<T> RunStepProgressAsync<T>(
+        string title,
+        string message,
+        IReadOnlyList<OperationStepDefinition> steps,
+        Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work)
+    {
+        _progressMessage = null;
+        _progressBar = null;
+        using var cancellation = new CancellationTokenSource();
+        var content = new StepProgressUi(steps, message, cancellation);
+        var showTask = PresentAsync(title, message, 620, Array.Empty<ButtonSpec>(), defaultIndex: -1,
+            "TongaAccentBrush", allowClose: false, centered: false, progress: false,
+            contentOverride: content.Root);
+        var reporter = new Progress<OperationProgressUpdate>(update =>
+            DispatcherQueue.TryEnqueue(() => content.Apply(update)));
+        try
+        {
+            await Task.Yield();
+            return await work(reporter, cancellation.Token);
+        }
+        finally
+        {
+            if (_pending is not null)
+                Complete(HudDialogChoice.Close);
+            try { await showTask; } catch { }
+        }
+    }
+
     private void ApplyProgressUpdate(OperationProgressUpdate update)
     {
         if (!string.IsNullOrWhiteSpace(update.Message) && _progressMessage is not null)
@@ -268,7 +297,7 @@ internal sealed class HudDialogHost : Grid
         IReadOnlyList<ButtonSpec> buttons, int defaultIndex, string accentKey, bool allowClose,
         bool centered = false, bool progress = false, UIElement? extra = null,
         bool secondaryMessage = false, double maxMessageHeight = 500, Control? focusControl = null,
-        bool selectAllInput = false)
+        bool selectAllInput = false, UIElement? contentOverride = null)
     {
         if (_showing)
             throw new InvalidOperationException("A HUD dialog is already open.");
@@ -383,7 +412,13 @@ internal sealed class HudDialogHost : Grid
             Content = messageBlock,
             HorizontalAlignment = centered ? HorizontalAlignment.Center : HorizontalAlignment.Stretch
         };
-        if (progress)
+        if (contentOverride is not null)
+        {
+            body.Spacing = 0;
+            body.Margin = new Thickness(4, 8, 4, 4);
+            body.Children.Add(contentOverride);
+        }
+        else if (progress)
         {
             body.Spacing = 10;
             body.Margin = new Thickness(8, 10, 8, 10);
@@ -618,6 +653,350 @@ internal sealed class HudDialogHost : Grid
         Grid.SetRow(control, row);
         Grid.SetColumn(control, 1);
         form.Children.Add(control);
+    }
+
+    private sealed class StepProgressUi
+    {
+        private const double RowHeight = 42;
+        private enum StepState
+        {
+            Pending,
+            Current,
+            Done,
+            Skipped
+        }
+
+        private readonly IReadOnlyList<OperationStepDefinition> _steps;
+        private readonly StepState[] _states;
+        private readonly Border[] _rows;
+        private readonly TextBlock[] _markers;
+        private readonly TextBlock[] _numbers;
+        private readonly TextBlock[] _labels;
+        private readonly TextBlock[] _sideLabels;
+        private readonly TextBlock _counter;
+        private readonly TextBlock _title;
+        private readonly TextBlock _percent;
+        private readonly TextBlock _detail;
+        private readonly ProgressBar _bar;
+        private readonly ScrollViewer _scroll;
+        private readonly Button _cancel;
+        private readonly CancellationTokenSource _cancellation;
+        private readonly Brush _transparent;
+        private readonly Brush _currentBackground;
+        private bool _cancelRequested;
+        private int _currentIndex = -1;
+
+        public StepProgressUi(
+            IReadOnlyList<OperationStepDefinition> steps,
+            string message,
+            CancellationTokenSource cancellation)
+        {
+            _steps = steps;
+            _cancellation = cancellation;
+            _states = new StepState[steps.Count];
+            _rows = new Border[steps.Count];
+            _markers = new TextBlock[steps.Count];
+            _numbers = new TextBlock[steps.Count];
+            _labels = new TextBlock[steps.Count];
+            _sideLabels = new TextBlock[steps.Count];
+            _transparent = new SolidColorBrush(Colors.Transparent);
+            _currentBackground = new SolidColorBrush(Color.FromArgb(42, 0, 166, 191));
+            var accent = Brush("TongaAccentBrush");
+            var muted = Brush("TongaTextMutedBrush");
+            var secondary = Brush("TongaTextSecondaryBrush");
+            var success = Brush("TongaSuccessBrush");
+
+            var root = new StackPanel { Spacing = 10, Margin = new Thickness(8, 10, 8, 10) };
+            var summary = new Grid { ColumnSpacing = 14 };
+            summary.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            summary.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var heading = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+            _counter = new TextBlock
+            {
+                FontFamily = new FontFamily("Bahnschrift"),
+                FontSize = 12.5,
+                Foreground = accent,
+                Text = LauncherLocalization.F("步骤 {0} / {1}", 0, steps.Count)
+            };
+            _title = new TextBlock
+            {
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 19,
+                FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                Foreground = Brush("TongaTextPrimaryBrush"),
+                TextWrapping = TextWrapping.Wrap,
+                Text = steps.Count > 0 ? LauncherLocalization.T(steps[0].Label) : message
+            };
+            heading.Children.Add(_counter);
+            heading.Children.Add(_title);
+            summary.Children.Add(heading);
+
+            var percentBlock = new StackPanel
+            {
+                Spacing = 0,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            _percent = new TextBlock
+            {
+                Text = "—",
+                FontFamily = new FontFamily("Bahnschrift"),
+                FontSize = 38,
+                FontWeight = Microsoft.UI.Text.FontWeights.Bold,
+                Foreground = accent,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            percentBlock.Children.Add(_percent);
+            percentBlock.Children.Add(new TextBlock
+            {
+                Text = LauncherLocalization.T("当前步骤百分比"),
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 11,
+                Foreground = muted,
+                HorizontalAlignment = HorizontalAlignment.Right
+            });
+            Grid.SetColumn(percentBlock, 1);
+            summary.Children.Add(percentBlock);
+            root.Children.Add(summary);
+
+            _bar = new ProgressBar
+            {
+                IsIndeterminate = true,
+                Height = 5,
+                Foreground = accent,
+                Background = new SolidColorBrush(Colors.Transparent),
+                HorizontalAlignment = HorizontalAlignment.Stretch
+            };
+            root.Children.Add(_bar);
+
+            _detail = new TextBlock
+            {
+                Text = message,
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12.3,
+                Foreground = secondary,
+                TextWrapping = TextWrapping.Wrap,
+                MinHeight = 18
+            };
+            root.Children.Add(_detail);
+
+            var rows = new StackPanel();
+            for (var index = 0; index < steps.Count; index++)
+            {
+                var row = new Border
+                {
+                    Height = RowHeight,
+                    Padding = new Thickness(8, 0, 8, 0),
+                    Background = _transparent,
+                    BorderThickness = new Thickness(0)
+                };
+                AutomationProperties.SetName(row, LauncherLocalization.T(steps[index].Label));
+                var rowGrid = new Grid { ColumnSpacing = 8 };
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                rowGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+                var marker = new TextBlock
+                {
+                    FontFamily = new FontFamily("Segoe UI Symbol"),
+                    FontSize = 14,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center
+                };
+                var number = new TextBlock
+                {
+                    FontFamily = new FontFamily("Consolas"),
+                    FontSize = 11.5,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                var label = new TextBlock
+                {
+                    FontFamily = new FontFamily("Microsoft YaHei UI"),
+                    FontSize = 13.2,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.NoWrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    Text = LauncherLocalization.T(steps[index].Label)
+                };
+                var side = new TextBlock
+                {
+                    FontFamily = new FontFamily("Microsoft YaHei UI"),
+                    FontSize = 11.2,
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(marker, 0);
+                Grid.SetColumn(number, 1);
+                Grid.SetColumn(label, 2);
+                Grid.SetColumn(side, 3);
+                rowGrid.Children.Add(marker);
+                rowGrid.Children.Add(number);
+                rowGrid.Children.Add(label);
+                rowGrid.Children.Add(side);
+                row.Child = rowGrid;
+                rows.Children.Add(row);
+                _rows[index] = row;
+                _markers[index] = marker;
+                _numbers[index] = number;
+                _labels[index] = label;
+                _sideLabels[index] = side;
+                UpdateRow(index, accent, muted, secondary, success);
+            }
+            _scroll = new ScrollViewer
+            {
+                Height = RowHeight * 5,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                VerticalScrollMode = ScrollMode.Enabled,
+                Content = rows
+            };
+            root.Children.Add(_scroll);
+
+            var footer = new Grid { ColumnSpacing = 12 };
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            _cancel = new Button
+            {
+                Content = LauncherLocalization.T("取消安装"),
+                MinWidth = 112,
+                Height = 32,
+                Padding = new Thickness(16, 4, 16, 4),
+                Style = StyleOf("TongaDangerButton")
+            };
+            _cancel.Click += (_, _) => RequestCancel();
+            footer.Children.Add(_cancel);
+            var note = new TextBlock
+            {
+                Text = LauncherLocalization.T("取消会清理本次未完成的安装数据，保留已有安装结果。"),
+                FontFamily = new FontFamily("Microsoft YaHei UI"),
+                FontSize = 12,
+                Foreground = muted,
+                TextWrapping = TextWrapping.Wrap,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(note, 1);
+            footer.Children.Add(note);
+            root.Children.Add(footer);
+            Root = root;
+        }
+
+        public UIElement Root { get; }
+        public Button CancelButton => _cancel;
+
+        public void Apply(OperationProgressUpdate update)
+        {
+            if (_cancelRequested)
+                return;
+
+            var stepIndex = ModBuildSteps.IndexOf(update.StepId);
+            if (stepIndex >= 0)
+                SetStep(stepIndex);
+            if (!string.IsNullOrWhiteSpace(update.Message))
+                _detail.Text = update.Message;
+            if (update.AllowCancel is bool allowCancel)
+                _cancel.IsEnabled = allowCancel;
+            if (update.Percent is double percent)
+            {
+                _bar.IsIndeterminate = false;
+                _bar.Value = Math.Clamp(percent, 0, 100);
+                _percent.Text = Math.Round(Math.Clamp(percent, 0, 100), MidpointRounding.AwayFromZero)
+                    .ToString("0", CultureInfo.InvariantCulture) + "%";
+            }
+            else
+            {
+                _bar.IsIndeterminate = true;
+                _percent.Text = "—";
+            }
+        }
+
+        private void SetStep(int index)
+        {
+            if (index == _currentIndex)
+                return;
+            if (index > _currentIndex)
+            {
+                if (_currentIndex >= 0 && _states[_currentIndex] == StepState.Current)
+                    _states[_currentIndex] = StepState.Done;
+                for (var skipped = _currentIndex + 1; skipped < index; skipped++)
+                    _states[skipped] = StepState.Skipped;
+            }
+            else
+            {
+                for (var reset = index + 1; reset < _states.Length; reset++)
+                    _states[reset] = StepState.Pending;
+            }
+            _states[index] = StepState.Current;
+            _currentIndex = index;
+            var accent = Brush("TongaAccentBrush");
+            var muted = Brush("TongaTextMutedBrush");
+            var secondary = Brush("TongaTextSecondaryBrush");
+            var success = Brush("TongaSuccessBrush");
+            for (var row = 0; row < _rows.Length; row++)
+                UpdateRow(row, accent, muted, secondary, success);
+            _counter.Text = LauncherLocalization.F("步骤 {0} / {1}", index + 1, _steps.Count);
+            _title.Text = LauncherLocalization.T(_steps[index].Label);
+            var offset = Math.Max(0, index * RowHeight - (RowHeight * 5 - RowHeight) / 2);
+            _scroll.DispatcherQueue.TryEnqueue(() =>
+                _scroll.ChangeView(null, offset, null, disableAnimation: false));
+        }
+
+        private void UpdateRow(int index, Brush accent, Brush muted, Brush secondary, Brush success)
+        {
+            var state = _states[index];
+            var current = state == StepState.Current;
+            _rows[index].Background = current ? _currentBackground : _transparent;
+            _rows[index].BorderThickness = current ? new Thickness(2, 0, 0, 0) : new Thickness(0);
+            _rows[index].BorderBrush = accent;
+            _markers[index].Text = state switch
+            {
+                StepState.Done => "✓",
+                StepState.Current => "●",
+                StepState.Skipped => "–",
+                _ => "○"
+            };
+            _markers[index].Foreground = state switch
+            {
+                StepState.Done => success,
+                StepState.Current => accent,
+                _ => muted
+            };
+            _numbers[index].Foreground = current ? accent : muted;
+            _labels[index].Foreground = state switch
+            {
+                StepState.Current => accent,
+                StepState.Done => secondary,
+                StepState.Skipped => muted,
+                _ => muted
+            };
+            _labels[index].FontWeight = current
+                ? Microsoft.UI.Text.FontWeights.SemiBold
+                : Microsoft.UI.Text.FontWeights.Normal;
+            _sideLabels[index].Text = state switch
+            {
+                StepState.Current => LauncherLocalization.T("进行中"),
+                StepState.Skipped => LauncherLocalization.T("已跳过"),
+                _ => string.Empty
+            };
+            _sideLabels[index].Foreground = current ? accent : muted;
+        }
+
+        private void RequestCancel()
+        {
+            if (_cancelRequested)
+                return;
+            _cancelRequested = true;
+            _cancel.IsEnabled = false;
+            _cancel.Content = LauncherLocalization.T("正在取消…");
+            _detail.Text = LauncherLocalization.T("正在取消安装并清理未完成的数据…");
+            try
+            {
+                _cancellation.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
     }
 
     private void Complete(HudDialogChoice choice)

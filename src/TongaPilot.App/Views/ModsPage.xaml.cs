@@ -12,4 +12,9 @@ public sealed partial class ModsPage : UserControl
     }
 
     public ModsViewModel ViewModel { get; }
+
+    private void ManagedModsList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
+    {
+        ViewModel.CommitDraggedOrder();
+    }
 }

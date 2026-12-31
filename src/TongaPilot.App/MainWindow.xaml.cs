@@ -750,15 +750,17 @@ public sealed partial class MainWindow : Window
                     if (shellRoot.FindName("ModsColumns") is not Grid modsColumns ||
                         modsColumns.ColumnDefinitions.Count != 2 ||
                         modsColumns.ColumnDefinitions.Any(column => column.Width.GridUnitType != GridUnitType.Star) ||
-                        shellRoot.FindName("AddedFilesCard") is not FrameworkElement addedFiles ||
-                        shellRoot.FindName("BuiltModsCard") is not FrameworkElement builtMods ||
-                        Grid.GetColumn(addedFiles) != 0 || Grid.GetColumn(builtMods) != 1 ||
-                        shellRoot.FindName("BuildModsButton") is not Button buildMods ||
-                        !ReferenceEquals(buildMods.Command, ViewModel.Mods.BuildCommand) ||
-                        !Equals(buildMods.Content, ViewModel.Mods.BuildLabel))
+                        shellRoot.FindName("CatalogCard") is not FrameworkElement catalogCard ||
+                        shellRoot.FindName("ManagementCard") is not FrameworkElement managementCard ||
+                        Grid.GetColumn(catalogCard) != 0 || Grid.GetColumn(managementCard) != 1 ||
+                        shellRoot.FindName("InstallModsButton") is not Button installMods ||
+                        !ReferenceEquals(installMods.Command, ViewModel.Mods.InstallCommand) ||
+                        !Equals(installMods.Content, ViewModel.Mods.InstallLabel) ||
+                        shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
+                        !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep added files on the left, built and enabled MODs on the right, and the build action bound to the MOD build command.");
+                            "The MOD Management page must keep the read-only local catalog on the left, management and draggable ordering on the right, and the install action bound to the install command.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,

@@ -23,9 +23,9 @@
 
 ## Frosty MOD 运行时
 
-`runtime\Frosty` 来自 Frosty Toolsuite `1.0.6.3`，用于把启动器导入的 `.fbmod` 构建为 BFV 可读取的 `ModData`。其中 `FrostyModSupport.dll`（108,032 字节，SHA-256 `3BDD763CBC01426A15237D729B14AF4C6FBD4043122AF54E857E25EB6EA19B7E`）由 [FrostyLaunchMethodPatcher.cs](../tools/TongaPilot.FrostyBuilder/FrostyLaunchMethodPatcher.cs) 做了两处最小 IL 修改：
+`runtime\Frosty` 来自 Frosty Toolsuite `1.0.6.3`，用于把启动器导入的 `.fbmod` 安装为 BFV 可读取的 `ModData`。其中 `FrostyModSupport.dll`（108,032 字节，SHA-256 `3BDD763CBC01426A15237D729B14AF4C6FBD4043122AF54E857E25EB6EA19B7E`）由 [FrostyLaunchMethodPatcher.cs](../tools/TongaPilot.FrostyBuilder/FrostyLaunchMethodPatcher.cs) 做了两处最小 IL 修改：
 
 - `FrostyModExecutor.LaunchGame` 直接返回，禁止 Frosty 自行启动 BFV；
 - BFV 数据版本分支直接跳到复制逻辑之后，禁止 Frosty 向游戏目录复制 `CryptBase.dll` 或删除 `bcrypt.dll`。
 
-独立构建器 [TongaPilot.FrostyBuilder](../tools/TongaPilot.FrostyBuilder) 在每次构建前验证这两处修改；对应方法格式不符时拒绝构建。发布脚本会对复制到产物中的 `FrostyModSupport.dll` 再次运行 `--patch-support`，禁止安装未处理的副本。其余 Frosty 组件保持上游版本。第三方来源说明、修改范围和许可提示见 [NOTICE.txt](Frosty/NOTICE.txt)，完整功能流程见 [MOD 功能](../docs/MOD功能.md)。
+独立安装组件 [TongaPilot.FrostyBuilder](../tools/TongaPilot.FrostyBuilder) 在每次安装前验证这两处修改；对应方法格式不符时拒绝安装。发布脚本会对复制到产物中的 `FrostyModSupport.dll` 再次运行 `--patch-support`，禁止安装未处理的副本。其余 Frosty 组件保持上游版本。第三方来源说明、修改范围和许可提示见 [NOTICE.txt](Frosty/NOTICE.txt)，完整功能流程见 [MOD 功能](../docs/MOD功能.md)。

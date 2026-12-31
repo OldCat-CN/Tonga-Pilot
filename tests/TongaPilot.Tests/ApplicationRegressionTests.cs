@@ -87,6 +87,15 @@ internal static partial class Program
             ProgressCalls.Add(title);
             return work(new Progress<OperationProgressUpdate>());
         }
+        public Task<T> RunCancellableProgressAsync<T>(
+            string title,
+            string message,
+            IReadOnlyList<OperationStepDefinition> steps,
+            Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work)
+        {
+            ProgressCalls.Add(title);
+            return work(new Progress<OperationProgressUpdate>(), CancellationToken.None);
+        }
     }
 
     private sealed class TempApplication : IAsyncDisposable

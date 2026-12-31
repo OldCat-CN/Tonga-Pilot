@@ -196,6 +196,39 @@ public sealed class ModManagerService
         RaiseChanged();
     }
 
+    public void Reorder(IReadOnlyList<string> orderedIds)
+    {
+        ArgumentNullException.ThrowIfNull(orderedIds);
+        var changed = false;
+        lock (_gate)
+        {
+            if (orderedIds.Count != _profile.Mods.Count)
+                throw new InvalidDataException("MOD 顺序无效。");
+            var byId = _profile.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var reordered = new List<InstalledMod>(orderedIds.Count);
+            foreach (var id in orderedIds)
+            {
+                if (string.IsNullOrWhiteSpace(id) ||
+                    !seen.Add(id) ||
+                    !byId.TryGetValue(id, out var mod))
+                {
+                    throw new InvalidDataException("MOD 顺序无效。");
+                }
+                reordered.Add(mod);
+            }
+
+            if (_profile.Mods.SequenceEqual(reordered))
+                return;
+            _profile.Mods = reordered;
+            SaveProfile();
+            changed = true;
+        }
+
+        if (changed)
+            RaiseChanged();
+    }
+
     public void Remove(string id)
     {
         lock (_gate)

@@ -20,8 +20,11 @@ internal static class Program
     private static string _logPath = string.Empty;
     private static string _progressPath = string.Empty;
     private static string _progressStage = string.Empty;
+    private static string _progressStepId = string.Empty;
+    private static string _progressSubphase = string.Empty;
+    private static bool _progressCanCancel = true;
     private static double? _progressPercent;
-    private static string _lastProgressStage = string.Empty;
+    private static string _lastProgressKey = string.Empty;
     private static int? _lastProgressPercent;
     private static Mutex? _buildMutex;
     private static readonly object LogGate = new();
@@ -44,19 +47,27 @@ internal static class Program
             }
         }
 
+        if (args.Length == 5 && args[0] == "--worker")
+            return RunWorker(args[1], args[2], args[3], args[4]);
         if (args.Length != 1)
             return 2;
+        return RunParent(Path.GetFullPath(args[0]));
+    }
 
-        var requestPath = Path.GetFullPath(args[0]);
+    private static int RunParent(string requestPath)
+    {
         var requestDirectory = Path.GetDirectoryName(requestPath)!;
-        var resultPath = Path.Combine(requestDirectory, Path.GetFileNameWithoutExtension(requestPath) + ".result.json");
-        var error = string.Empty;
+        var jobName = Path.GetFileNameWithoutExtension(requestPath);
+        var resultPath = Path.Combine(requestDirectory, jobName + ".result.json");
+        var workerResultPath = Path.Combine(requestDirectory, jobName + ".worker.json");
+        var cancelPath = Path.Combine(requestDirectory, jobName + ".cancel");
+        var stagingDirectory = Path.Combine(requestDirectory, jobName + ".mods");
         BuildRequest? request = null;
-
+        ResourceCacheTransaction? cache = null;
+        var validated = false;
         try
         {
             _runtimeDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-            var jobName = Path.GetFileNameWithoutExtension(requestPath);
             _logPath = Path.Combine(requestDirectory, jobName + ".log");
             _progressPath = Path.Combine(requestDirectory, jobName + ".progress");
             Directory.SetCurrentDirectory(_runtimeDirectory);
@@ -64,39 +75,142 @@ internal static class Program
 
             request = ReadRequest(requestPath);
             ValidateRequest(request);
+            validated = true;
             AcquireBuildLock(request);
             EnsureSafeSupportAssembly();
-            ReportProgressStage("正在读取 BFV 游戏资源…");
-            Log("正在读取 BFV 游戏资源。");
-            RunBuilder(request);
+            cache = new ResourceCacheTransaction(request, requestDirectory, jobName, _runtimeDirectory);
+            cache.Prepare();
+            ReportProgressStage("prepare", "正在准备安装环境…", "启动安装环境", true);
+            Log("正在准备安装环境。");
 
-            var outputDataPath = Path.Combine(request.GamePath, "ModData", request.ModDataName, "Data");
-            if (!File.Exists(Path.Combine(outputDataPath, "layout.toc")))
-                throw new InvalidDataException("Frosty 未生成有效的游戏数据清单。");
-            if (!File.Exists(Path.Combine(outputDataPath, "initfs_Win32")))
-                throw new InvalidDataException("Frosty 未生成 BFV 初始化数据。");
+            var cancelled = File.Exists(cancelPath);
+            if (!cancelled)
+            {
+                using var worker = StartWorker(requestPath, workerResultPath);
+                while (!worker.WaitForExit(200))
+                {
+                    if (!File.Exists(cancelPath))
+                        continue;
+                    cancelled = true;
+                    KillWorker(worker);
+                    break;
+                }
 
+                if (!cancelled && File.Exists(cancelPath))
+                    cancelled = true;
+                if (!cancelled && worker.ExitCode != 0)
+                    throw new InvalidOperationException(ReadWorkerError(workerResultPath));
+            }
+
+            if (cancelled || File.Exists(cancelPath))
+            {
+                CleanupOutput(request, stagingDirectory);
+                cache.Rollback();
+                Log("安装已取消，已清理未完成的输出。");
+                WriteResult(resultPath, new BuildResult
+                {
+                    Success = false,
+                    Cancelled = true,
+                    Error = "安装已取消。"
+                });
+                return 3;
+            }
+
+            ValidateOutput(request);
+            if (File.Exists(cancelPath))
+                throw new OperationCanceledException();
+            ReportProgressStage("activate", "正在完成安装…", "校验安装结果", false);
+            cache.Commit();
             WriteResult(resultPath, new BuildResult
             {
                 Success = true,
                 ModDataPath = Path.Combine(request.GamePath, "ModData", request.ModDataName)
             });
-            ReportProgressStage("MOD 构建完成。");
+            ReportProgressStage("activate", "MOD 安装完成。", "完成安装", false);
             ReportProgressPercent(100);
-            Log("MOD 构建完成。");
+            Log("MOD 安装完成。");
             return 0;
         }
         catch (Exception ex)
         {
-            error = ex is AggregateException
+            var wasCancelled = ex is OperationCanceledException || File.Exists(cancelPath);
+            var error = wasCancelled
+                ? "安装已取消。"
+                : ex is AggregateException
+                    ? "Frosty MOD 资源处理失败，请检查 MOD 与当前 BFV 游戏数据是否匹配。"
+                    : ex.GetBaseException().Message;
+            error = SanitizeDiagnostic(error, request);
+            if (validated && request is not null)
+                CleanupOutput(request, stagingDirectory);
+            try { cache?.Rollback(); } catch { }
+            Log(wasCancelled ? "安装已取消，已清理未完成的输出。" : "安装失败：" + error);
+            if (!wasCancelled)
+                LogExceptionDetails(ex, request);
+            try
+            {
+                WriteResult(resultPath, new BuildResult
+                {
+                    Success = false,
+                    Cancelled = wasCancelled,
+                    Error = error
+                });
+            }
+            catch
+            {
+                // The parent process also checks the exit code and log.
+            }
+            return wasCancelled ? 3 : 1;
+        }
+        finally
+        {
+            TryDeleteFile(workerResultPath);
+            TryDeleteFile(cancelPath);
+            cache?.Dispose();
+            TryDeleteDirectory(stagingDirectory);
+            ReleaseBuildLock();
+        }
+    }
+
+    private static int RunWorker(
+        string requestPath,
+        string progressPath,
+        string logPath,
+        string workerResultPath)
+    {
+        BuildRequest? request = null;
+        try
+        {
+            _runtimeDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            _logPath = Path.GetFullPath(logPath);
+            _progressPath = Path.GetFullPath(progressPath);
+            Directory.SetCurrentDirectory(_runtimeDirectory);
+            AppDomain.CurrentDomain.AssemblyResolve += ResolveAssembly;
+
+            request = ReadRequest(requestPath);
+            ValidateRequest(request);
+            EnsureSafeSupportAssembly();
+            ReportProgressStage("prepare", "正在准备安装环境…", "启动安装环境", true);
+            Log("开始处理 MOD 安装。");
+            RunBuilder(request);
+            ValidateOutput(request);
+            WriteResult(workerResultPath, new BuildResult
+            {
+                Success = true,
+                ModDataPath = Path.Combine(request.GamePath, "ModData", request.ModDataName)
+            });
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            var error = ex is AggregateException
                 ? "Frosty MOD 资源处理失败，请检查 MOD 与当前 BFV 游戏数据是否匹配。"
                 : ex.GetBaseException().Message;
             error = SanitizeDiagnostic(error, request);
-            Log("构建失败：" + error);
+            Log("安装失败：" + error);
             LogExceptionDetails(ex, request);
             try
             {
-                WriteResult(resultPath, new BuildResult { Success = false, Error = error });
+                WriteResult(workerResultPath, new BuildResult { Success = false, Error = error });
             }
             catch
             {
@@ -104,68 +218,89 @@ internal static class Program
             }
             return 1;
         }
-        finally
-        {
-            ReleaseBuildLock();
-        }
     }
 
-    private static string? MapProgressStage(string message)
+    private static ProgressStage? MapProgressStage(string message)
     {
         var text = message.Trim();
+        if (text.StartsWith("Loading Mods (", StringComparison.OrdinalIgnoreCase))
+            return new ProgressStage("load-mods", "正在读取 MOD 内容…", null, true);
         if (text.StartsWith("Loading Mods", StringComparison.OrdinalIgnoreCase))
-            return "正在读取 MOD 文件…";
+        {
+            return _progressStepId.Length == 0 || _progressStepId == "prepare"
+                ? new ProgressStage("prepare", "正在准备安装环境…", "读取 MOD 列表", true)
+                : new ProgressStage("load-mods", "正在读取 MOD 内容…", null, true);
+        }
+        if (text.Equals("Launching", StringComparison.OrdinalIgnoreCase))
+            return new ProgressStage("prepare", "正在准备安装环境…", "启动安装环境", true);
         if (text.StartsWith("Initializing Resources", StringComparison.OrdinalIgnoreCase))
-            return "正在初始化游戏资源…";
+            return new ProgressStage("load-resources", "正在加载游戏资源…", "初始化资源", true);
         if (text.StartsWith("Loading Catalogs", StringComparison.OrdinalIgnoreCase))
-            return "正在加载资源目录…";
+            return new ProgressStage("load-resources", "正在加载游戏资源…", "加载资源目录", true);
         if (text.StartsWith("Loading bfv.cache", StringComparison.OrdinalIgnoreCase))
-            return "正在读取游戏缓存…";
+            return new ProgressStage("load-resources", "正在加载游戏资源…", "读取资源索引缓存", true);
         if (text.StartsWith("Loading Data From Manifest", StringComparison.OrdinalIgnoreCase))
-            return "正在读取游戏数据清单…";
+            return new ProgressStage("index-resources", "正在建立资源索引…", "读取数据清单", true);
+        if (text.StartsWith("Initial load - Indexing data", StringComparison.OrdinalIgnoreCase))
+            return new ProgressStage("index-resources", "正在建立资源索引…", "建立索引", true);
         if (text.StartsWith("Writing to cache", StringComparison.OrdinalIgnoreCase))
         {
+            string subphase;
             if (text.IndexOf("Superbundles", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "正在写入缓存：超级包…";
-            if (text.IndexOf("(Bundles)", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "正在写入缓存：资源包…";
-            if (text.IndexOf("(EBX)", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "正在写入缓存：EBX 数据…";
-            if (text.IndexOf("(RES)", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "正在写入缓存：资源…";
-            if (text.IndexOf("(CHUNK)", StringComparison.OrdinalIgnoreCase) >= 0)
-                return "正在写入缓存：块数据…";
-            return "正在准备构建缓存…";
+                subphase = "超级包";
+            else if (text.IndexOf("(Bundles)", StringComparison.OrdinalIgnoreCase) >= 0)
+                subphase = "资源包";
+            else if (text.IndexOf("(EBX)", StringComparison.OrdinalIgnoreCase) >= 0)
+                subphase = "EBX 数据";
+            else if (text.IndexOf("(RES)", StringComparison.OrdinalIgnoreCase) >= 0)
+                subphase = "资源";
+            else if (text.IndexOf("(CHUNK)", StringComparison.OrdinalIgnoreCase) >= 0)
+                subphase = "块数据";
+            else
+                subphase = "准备";
+            return new ProgressStage("write-resource-cache", "正在写入资源索引缓存…", subphase, true);
         }
         if (text.StartsWith("Applying Handlers", StringComparison.OrdinalIgnoreCase))
-            return "正在应用资源处理器…";
+            return new ProgressStage("apply-handlers", "正在应用资源处理器…", null, true);
         if (text.StartsWith("Cleaning Up ModData", StringComparison.OrdinalIgnoreCase))
-            return "正在清理旧 MOD 数据…";
+            return new ProgressStage("create-moddata", "正在清理旧 ModData…", "清理旧 ModData", true);
         if (text.StartsWith("Creating ModData", StringComparison.OrdinalIgnoreCase))
-            return "正在创建 MOD 数据…";
+            return new ProgressStage("create-moddata", "正在创建 ModData…", "创建 ModData", true);
         if (text.StartsWith("Applying Mods", StringComparison.OrdinalIgnoreCase))
-            return "正在写入 MOD 资源…";
-        if (text.StartsWith("Writing Manifest", StringComparison.OrdinalIgnoreCase))
-            return "正在写入 MOD 清单…";
+            return new ProgressStage("apply-mods", "正在应用 MOD 资源…", null, true);
         if (text.StartsWith("Writing Archive Data", StringComparison.OrdinalIgnoreCase))
-            return "正在写入归档数据…";
-        if (text.StartsWith("Applied Mods", StringComparison.OrdinalIgnoreCase))
-            return "MOD 资源已写入，正在完成构建…";
-        if (text.StartsWith("Launching Game", StringComparison.OrdinalIgnoreCase) ||
+            return new ProgressStage("write-archive", "正在写入归档与清单…", "归档数据", true);
+        if (text.StartsWith("Writing Manifest", StringComparison.OrdinalIgnoreCase))
+            return new ProgressStage("write-archive", "正在写入归档与清单…", "MOD 清单", true);
+        if (text.StartsWith("Applied Mods", StringComparison.OrdinalIgnoreCase) ||
+            text.StartsWith("Launching Game", StringComparison.OrdinalIgnoreCase) ||
             text.StartsWith("Done", StringComparison.OrdinalIgnoreCase))
-            return "正在完成构建…";
+            return new ProgressStage("activate", "正在完成安装…", "完成安装", false);
         return null;
     }
 
-    private static void ReportProgressStage(string stage)
+    private static void ReportProgressStage(
+        string stepId,
+        string stage,
+        string? subphase,
+        bool allowCancel)
     {
         lock (ProgressGate)
         {
-            if (string.Equals(_progressStage, stage, StringComparison.Ordinal))
+            subphase ??= string.Empty;
+            if (string.Equals(_progressStepId, stepId, StringComparison.Ordinal) &&
+                string.Equals(_progressStage, stage, StringComparison.Ordinal) &&
+                string.Equals(_progressSubphase, subphase, StringComparison.Ordinal) &&
+                _progressCanCancel == allowCancel)
+            {
                 return;
+            }
+            _progressStepId = stepId;
             _progressStage = stage;
+            _progressSubphase = subphase;
+            _progressCanCancel = allowCancel;
             _progressPercent = null;
-            _lastProgressStage = stage;
+            _lastProgressKey = CurrentProgressKey();
             _lastProgressPercent = null;
             WriteProgressLocked();
         }
@@ -177,16 +312,20 @@ internal static class Program
         var rounded = (int)Math.Round(percent, MidpointRounding.AwayFromZero);
         lock (ProgressGate)
         {
-            if (_progressStage.Length == 0 ||
-                (string.Equals(_lastProgressStage, _progressStage, StringComparison.Ordinal) &&
+            if (_progressStepId.Length == 0 ||
+                (string.Equals(_lastProgressKey, CurrentProgressKey(), StringComparison.Ordinal) &&
                  _lastProgressPercent == rounded))
                 return;
             _progressPercent = percent;
-            _lastProgressStage = _progressStage;
+            _lastProgressKey = CurrentProgressKey();
             _lastProgressPercent = rounded;
             WriteProgressLocked();
         }
     }
+
+    private static string CurrentProgressKey() =>
+        _progressStepId + "\n" + _progressStage + "\n" + _progressSubphase + "\n" +
+        (_progressCanCancel ? "1" : "0");
 
     private static void WriteProgressLocked()
     {
@@ -194,11 +333,15 @@ internal static class Program
             return;
         try
         {
-            var temp = _progressPath + ".tmp";
-            var text = _progressStage + "\n" +
-                       (_progressPercent is double percent
-                           ? percent.ToString("0.##", CultureInfo.InvariantCulture)
-                           : string.Empty);
+            var temp = _progressPath + "." + Process.GetCurrentProcess().Id + ".tmp";
+            var text = new JavaScriptSerializer().Serialize(new ProgressPayload
+            {
+                StepId = _progressStepId,
+                Label = _progressStage,
+                Subphase = _progressSubphase,
+                Percent = _progressPercent,
+                CanCancel = _progressCanCancel
+            });
             File.WriteAllText(temp, text, new UTF8Encoding(false));
             if (File.Exists(_progressPath))
                 File.Delete(_progressPath);
@@ -221,7 +364,7 @@ internal static class Program
         try
         {
             if (!_buildMutex.WaitOne(TimeSpan.FromMinutes(30)))
-                throw new InvalidOperationException("另一个 MOD 构建任务正在写入相同数据，请等待其完成后重试。");
+                throw new InvalidOperationException("另一个 MOD 安装任务正在写入相同数据，请等待其完成后重试。");
         }
         catch (AbandonedMutexException)
         {
@@ -264,7 +407,7 @@ internal static class Program
             BindingFlags.Public | BindingFlags.Static);
         var il = method?.GetMethodBody()?.GetILAsByteArray();
         if (il is null || il.Length == 0 || il[0] != 0x2A)
-            throw new InvalidDataException("Frosty 自动启动尚未禁用，已停止构建以避免绕过启动器的 EAAC 处理。");
+            throw new InvalidDataException("Frosty 自动启动尚未禁用，已停止安装以避免绕过启动器的 EAAC 处理。");
 
         var run = typeof(FrostyModExecutor)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance)
@@ -281,7 +424,7 @@ internal static class Program
             runIl[0x22A5] != 0x00 ||
             runIl[0x22CF] != 0x2E ||
             runIl[0x22D0] != 0x56)
-            throw new InvalidDataException("Frosty 游戏目录写入逻辑尚未禁用，已停止构建以避免修改 BFV 的 CryptBase.dll 或 bcrypt.dll。");
+            throw new InvalidDataException("Frosty 游戏目录写入逻辑尚未禁用，已停止安装以避免修改 BFV 的 CryptBase.dll 或 bcrypt.dll。");
         Log("已确认 Frosty 不会启动 BFV 或修改游戏目录中的 CryptBase.dll / bcrypt.dll。");
     }
 
@@ -335,7 +478,7 @@ internal static class Program
             Log("Frosty executor returned " + result + ".");
             if (result < 0)
                 throw new InvalidOperationException(
-                    "Frosty 无法完成 MOD 数据生成。请关闭 BFV，并允许 MOD 构建组件以管理员权限运行。若仍失败，请检查游戏磁盘是否支持创建符号链接。");
+                    "Frosty 无法完成 MOD 数据生成。请关闭 BFV，并允许 MOD 安装组件以管理员权限运行。若仍失败，请检查游戏磁盘是否支持创建符号链接。");
         }
         finally
         {
@@ -380,11 +523,11 @@ internal static class Program
     private static BuildRequest ReadRequest(string path)
     {
         if (new FileInfo(path).Length > 128 * 1024)
-            throw new InvalidDataException("MOD 构建请求文件过大。");
+            throw new InvalidDataException("MOD 安装请求文件过大。");
 
         var serializer = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
         return serializer.Deserialize<BuildRequest>(File.ReadAllText(path, Encoding.UTF8))
-               ?? throw new InvalidDataException("MOD 构建请求无效。");
+               ?? throw new InvalidDataException("MOD 安装请求无效。");
     }
 
     private static void ValidateRequest(BuildRequest request)
@@ -392,7 +535,7 @@ internal static class Program
         if (string.IsNullOrWhiteSpace(request.GamePath) ||
             string.IsNullOrWhiteSpace(request.ModDataName) ||
             request.ModPaths is null || request.ModPaths.Length is 0 or > 256)
-            throw new InvalidDataException("MOD 构建请求缺少必要信息。");
+            throw new InvalidDataException("MOD 安装请求缺少必要信息。");
 
         request.GamePath = Path.GetFullPath(request.GamePath);
         if (File.Exists(request.GamePath) &&
@@ -404,6 +547,21 @@ internal static class Program
             request.ModDataName is "." or "..")
             throw new InvalidDataException("MOD 数据目录名称无效。");
 
+        request.CacheDirectory ??= string.Empty;
+        request.CacheKey ??= string.Empty;
+        if (request.CacheDirectory.Length > 0 || request.CacheKey.Length > 0)
+        {
+            if (string.IsNullOrWhiteSpace(request.CacheDirectory) ||
+                string.IsNullOrWhiteSpace(request.CacheKey) ||
+                request.CacheKey.Length is < 8 or > 64 ||
+                request.CacheKey.Any(character => !Uri.IsHexDigit(character) && character != '-'))
+            {
+                throw new InvalidDataException("MOD 资源索引缓存请求无效。");
+            }
+            request.CacheDirectory = Path.GetFullPath(request.CacheDirectory);
+            request.CacheKey = request.CacheKey.ToLowerInvariant();
+        }
+
         var modFileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var modPath in request.ModPaths)
         {
@@ -413,6 +571,105 @@ internal static class Program
                 throw new InvalidDataException("当前只支持 .fbmod 文件。");
             if (!modFileNames.Add(Path.GetFileName(modPath)))
                 throw new InvalidDataException("已启用的 MOD 文件名不能重复。");
+        }
+    }
+
+    private static void ValidateOutput(BuildRequest request)
+    {
+        var outputDataPath = Path.Combine(request.GamePath, "ModData", request.ModDataName, "Data");
+        if (!File.Exists(Path.Combine(outputDataPath, "layout.toc")))
+            throw new InvalidDataException("Frosty 未生成有效的游戏数据清单。");
+        if (!File.Exists(Path.Combine(outputDataPath, "initfs_Win32")))
+            throw new InvalidDataException("Frosty 未生成 BFV 初始化数据。");
+    }
+
+    private static Process StartWorker(string requestPath, string workerResultPath)
+    {
+        var executable = Path.Combine(_runtimeDirectory, "TongaPilot.FrostyBuilder.exe");
+        var arguments = "--worker " + Quote(requestPath) + " " + Quote(_progressPath) + " " +
+                        Quote(_logPath) + " " + Quote(workerResultPath);
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = executable,
+            Arguments = arguments,
+            WorkingDirectory = _runtimeDirectory,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden
+        };
+        return Process.Start(startInfo) ?? throw new InvalidOperationException("无法启动 Frosty 安装进程。");
+    }
+
+    private static void KillWorker(Process worker)
+    {
+        try
+        {
+            if (!worker.HasExited)
+                worker.Kill();
+        }
+        catch
+        {
+        }
+        try { worker.WaitForExit(5000); } catch { }
+    }
+
+    private static string ReadWorkerError(string workerResultPath)
+    {
+        try
+        {
+            if (File.Exists(workerResultPath) && new FileInfo(workerResultPath).Length <= 64 * 1024)
+            {
+                var result = new JavaScriptSerializer().Deserialize<BuildResult>(
+                    File.ReadAllText(workerResultPath, Encoding.UTF8));
+                if (result is not null && !string.IsNullOrWhiteSpace(result.Error))
+                    return result.Error;
+            }
+        }
+        catch
+        {
+            // Fall back to the stable message below.
+        }
+        return "MOD 安装组件返回失败。";
+    }
+
+    private static void CleanupOutput(BuildRequest request, string stagingDirectory)
+    {
+        try
+        {
+            var target = Path.Combine(request.GamePath, "ModData", request.ModDataName);
+            if (Directory.Exists(target))
+                Directory.Delete(target, recursive: true);
+        }
+        catch (Exception ex)
+        {
+            Log("清理未完成的 MOD 数据失败（" + ex.GetType().Name + "）。");
+        }
+        TryDeleteDirectory(stagingDirectory);
+    }
+
+    private static string Quote(string value) => "\"" + value.Replace("\"", "\\\"") + "\"";
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+        }
+    }
+
+    private static void TryDeleteDirectory(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        catch
+        {
         }
     }
 
@@ -492,6 +749,155 @@ internal static class Program
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     }
 
+    /// <summary>
+    /// Keeps the durable Frosty index outside the installation directory and
+    /// only promotes a completed build's working cache. On failure or cancel
+    /// the previous working cache is restored or discarded.
+    /// </summary>
+    private sealed class ResourceCacheTransaction
+    {
+        private enum CacheMode
+        {
+            None,
+            SeededFromDurable,
+            BackupRuntime
+        }
+
+        private readonly bool _enabled;
+        private readonly string _runtimeCachePath;
+        private readonly string _durableCachePath = string.Empty;
+        private readonly string _backupPath;
+        private CacheMode _mode;
+        private bool _prepared;
+        private bool _resolved;
+
+        public ResourceCacheTransaction(
+            BuildRequest request,
+            string jobDirectory,
+            string jobName,
+            string runtimeDirectory)
+        {
+            _runtimeCachePath = Path.Combine(runtimeDirectory, "Caches", "bfv.cache");
+            _backupPath = Path.Combine(jobDirectory, jobName + ".seed.cache");
+            _enabled = !string.IsNullOrWhiteSpace(request.CacheDirectory) &&
+                       !string.IsNullOrWhiteSpace(request.CacheKey);
+            if (_enabled)
+                _durableCachePath = Path.Combine(request.CacheDirectory, request.CacheKey, "bfv.cache");
+        }
+
+        public void Prepare()
+        {
+            if (!_enabled)
+                return;
+            _prepared = true;
+            try
+            {
+                var cacheDirectory = Path.GetDirectoryName(_runtimeCachePath)!;
+                Directory.CreateDirectory(cacheDirectory);
+                if (File.Exists(_durableCachePath))
+                {
+                    File.Copy(_durableCachePath, _runtimeCachePath, overwrite: true);
+                    _mode = CacheMode.SeededFromDurable;
+                    Log("资源索引缓存：使用用户缓存。");
+                }
+                else if (File.Exists(_runtimeCachePath))
+                {
+                    File.Copy(_runtimeCachePath, _backupPath, overwrite: true);
+                    _mode = CacheMode.BackupRuntime;
+                    Log("资源索引缓存：保留运行目录缓存。");
+                }
+                else
+                {
+                    _mode = CacheMode.None;
+                    Log("资源索引缓存：首次建立。");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _mode = CacheMode.None;
+                Log("资源索引缓存准备失败（" + ex.GetType().Name + "），本次不使用缓存。");
+                TryDeleteFile(_runtimeCachePath);
+            }
+        }
+
+        public void Commit()
+        {
+            if (!_enabled || !_prepared || _resolved)
+                return;
+            string? temporary = null;
+            try
+            {
+                if (!File.Exists(_runtimeCachePath))
+                {
+                    Log("资源索引缓存：本次没有生成缓存文件。");
+                    return;
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(_durableCachePath)!);
+                temporary = _durableCachePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.Copy(_runtimeCachePath, temporary, overwrite: true);
+                if (File.Exists(_durableCachePath))
+                    File.Replace(temporary, _durableCachePath, destinationBackupFileName: null);
+                else
+                    File.Move(temporary, _durableCachePath);
+                Log("资源索引缓存：已保存。");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log("资源索引缓存保存失败（" + ex.GetType().Name + "），本次安装结果不受影响。");
+            }
+            finally
+            {
+                if (temporary is not null)
+                    TryDeleteFile(temporary);
+                TryDeleteFile(_backupPath);
+                _resolved = true;
+            }
+        }
+
+        public void Rollback()
+        {
+            if (!_enabled || !_prepared || _resolved)
+                return;
+            try
+            {
+                if (_mode == CacheMode.SeededFromDurable)
+                {
+                    TryDeleteFile(_runtimeCachePath);
+                }
+                else if (_mode == CacheMode.BackupRuntime && File.Exists(_backupPath))
+                {
+                    File.Copy(_backupPath, _runtimeCachePath, overwrite: true);
+                }
+                else if (_mode == CacheMode.BackupRuntime)
+                {
+                    TryDeleteFile(_runtimeCachePath);
+                }
+                else
+                {
+                    TryDeleteFile(_runtimeCachePath);
+                }
+                Log("资源索引缓存：已丢弃本次工作缓存。");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log("资源索引缓存回退失败（" + ex.GetType().Name + "）。");
+            }
+            finally
+            {
+                TryDeleteFile(_backupPath);
+                _resolved = true;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (!_resolved)
+                Rollback();
+            else
+                TryDeleteFile(_backupPath);
+        }
+    }
+
     private sealed class BuilderLogger : ILogger
     {
         public void Log(string message, params object[] args) => Write("信息", message, args);
@@ -524,7 +930,7 @@ internal static class Program
             }
             var stage = Program.MapProgressStage(message);
             if (stage is not null)
-                Program.ReportProgressStage(stage);
+                Program.ReportProgressStage(stage.StepId, stage.Label, stage.Subphase, stage.CanCancel);
             try
             {
                 Program.Log(level + "：" + string.Format(message, args));
@@ -541,12 +947,40 @@ internal static class Program
         public string GamePath { get; set; } = string.Empty;
         public string ModDataName { get; set; } = string.Empty;
         public string[] ModPaths { get; set; } = Array.Empty<string>();
+        public string CacheDirectory { get; set; } = string.Empty;
+        public string CacheKey { get; set; } = string.Empty;
     }
 
     public sealed class BuildResult
     {
         public bool Success { get; set; }
+        public bool Cancelled { get; set; }
         public string ModDataPath { get; set; } = string.Empty;
         public string Error { get; set; } = string.Empty;
+    }
+
+    private sealed class ProgressStage
+    {
+        public ProgressStage(string stepId, string label, string? subphase, bool canCancel)
+        {
+            StepId = stepId;
+            Label = label;
+            Subphase = subphase;
+            CanCancel = canCancel;
+        }
+
+        public string StepId { get; }
+        public string Label { get; }
+        public string? Subphase { get; }
+        public bool CanCancel { get; }
+    }
+
+    private sealed class ProgressPayload
+    {
+        public string StepId { get; set; } = string.Empty;
+        public string Label { get; set; } = string.Empty;
+        public string Subphase { get; set; } = string.Empty;
+        public double? Percent { get; set; }
+        public bool CanCancel { get; set; }
     }
 }

@@ -17,8 +17,18 @@ public sealed record UserDialogDetail(
     UserMessageKind BadgeKind = UserMessageKind.Information,
     bool Monospace = false);
 
-/// <summary>Progress for a non-dismissible launcher operation dialog.</summary>
-public sealed record OperationProgressUpdate(double? Percent, string? Message);
+public sealed record OperationStepDefinition(string Id, string Label);
+
+/// <summary>
+/// Progress for a non-dismissible launcher operation dialog. Percent is the
+/// progress of the current step (or subphase), not a synthetic total percent.
+/// </summary>
+public sealed record OperationProgressUpdate(
+    double? Percent,
+    string? Message,
+    string? StepId = null,
+    string? Subphase = null,
+    bool? AllowCancel = null);
 
 /// <summary>
 /// Platform-neutral interaction boundary. The WinUI adapter implements these
@@ -53,6 +63,11 @@ public interface IUserDialogService
         string title,
         string message,
         Func<IProgress<OperationProgressUpdate>, Task<T>> work);
+    Task<T> RunCancellableProgressAsync<T>(
+        string title,
+        string message,
+        IReadOnlyList<OperationStepDefinition> steps,
+        Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work);
 }
 
 public interface ILocalizationEvents

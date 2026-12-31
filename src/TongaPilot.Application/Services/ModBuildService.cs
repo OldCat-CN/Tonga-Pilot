@@ -43,6 +43,13 @@ public sealed class ModBuildService
         "FrostySdk.dll",
         Path.Combine("Profiles", "BFVSDK.dll")
     };
+    private static readonly string[] FrostyCacheFiles =
+    {
+        "FrostyCore.dll",
+        "FrostyModSupport.dll",
+        "FrostySdk.dll",
+        Path.Combine("Profiles", "BFVSDK.dll")
+    };
     private readonly AppPaths _paths;
     private readonly LauncherLog _log;
     private readonly object _gate = new();
@@ -80,38 +87,79 @@ public sealed class ModBuildService
         lock (_gate)
         {
             if (_building)
-                throw new InvalidOperationException("已有 MOD 构建任务正在进行，请等待完成。");
+                throw new InvalidOperationException("已有 MOD 安装任务正在进行，请等待完成。");
             _building = true;
         }
 
         Changed?.Invoke(this, EventArgs.Empty);
         try
         {
-            progress?.Report(new OperationProgressUpdate(null, LauncherLocalization.T("正在校验 MOD 与游戏资源…")));
+            progress?.Report(new OperationProgressUpdate(
+                null,
+                LauncherLocalization.T("正在校验 MOD 与游戏资源…"),
+                ModBuildSteps.Verify));
             var plan = await Task.Run(
                 () => CreateBuildPlan(gamePath, enabledMods, cancellationToken),
                 cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
             if (TryGetReusablePack(plan, out var reusablePath))
             {
                 WriteActiveBuildState(plan.BuildId);
                 progress?.Report(new OperationProgressUpdate(100,
-                    LauncherLocalization.T("已复用现有构建结果。")));
+                    LauncherLocalization.T("已复用现有安装结果。"),
+                    ModBuildSteps.Activate, AllowCancel: false));
                 _log.Info($"Reused generated MOD data {plan.ModDataName}.");
                 return reusablePath;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
             if (!File.Exists(_paths.ModBuilderPath))
-                throw new FileNotFoundException("启动器内置 MOD 构建组件缺失，请重新解压完整启动器目录。", _paths.ModBuilderPath);
+                throw new FileNotFoundException("启动器内置 MOD 安装组件缺失，请重新解压完整启动器目录。", _paths.ModBuilderPath);
             Directory.CreateDirectory(_paths.ModBuildsDirectory);
-            var result = await RunBuilderAsync(plan, progress).ConfigureAwait(false);
-            var modDataPath = ValidateBuilderResult(plan, result);
-            WriteManifest(plan, modDataPath);
-            WriteActiveBuildState(plan.BuildId);
-            progress?.Report(new OperationProgressUpdate(100,
-                LauncherLocalization.T("MOD 构建完成。")));
-            _log.Info($"Built MOD data {plan.ModDataName} with {enabledMods.Count} enabled MOD(s).");
-            return modDataPath;
+            BuildResult result;
+            try
+            {
+                result = await RunBuilderAsync(plan, progress, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // The helper cleans up a cancellation it observes itself. If
+                // the user cancels just after the helper exits successfully,
+                // the launcher is responsible for removing that unactivated output.
+                TryDeleteDirectory(plan.ModDataPath);
+                TryDelete(GetManifestPath(plan.BuildId));
+                throw;
+            }
+            var activated = false;
+            try
+            {
+                progress?.Report(new OperationProgressUpdate(
+                    null,
+                    LauncherLocalization.T("正在校验安装结果…"),
+                    ModBuildSteps.Activate,
+                    AllowCancel: false));
+                cancellationToken.ThrowIfCancellationRequested();
+                var modDataPath = ValidateBuilderResult(plan, result);
+                cancellationToken.ThrowIfCancellationRequested();
+                WriteManifest(plan, modDataPath);
+                cancellationToken.ThrowIfCancellationRequested();
+                WriteActiveBuildState(plan.BuildId);
+                activated = true;
+                progress?.Report(new OperationProgressUpdate(100,
+                    LauncherLocalization.T("MOD 安装完成。"),
+                    ModBuildSteps.Activate, AllowCancel: false));
+                _log.Info($"Built MOD data {plan.ModDataName} with {enabledMods.Count} enabled MOD(s).");
+                return modDataPath;
+            }
+            catch (OperationCanceledException)
+            {
+                if (!activated)
+                {
+                    TryDeleteDirectory(plan.ModDataPath);
+                    TryDelete(GetManifestPath(plan.BuildId));
+                }
+                throw;
+            }
         }
         finally
         {
@@ -229,6 +277,7 @@ public sealed class ModBuildService
             fingerprint,
             environment.RuntimeDigest,
             environment.GameDigest,
+            environment.FrostyCacheDigest,
             buildId,
             modDataName,
             modDataPath,
@@ -274,72 +323,94 @@ public sealed class ModBuildService
 
     private async Task<BuildResult> RunBuilderAsync(
         BuildPlan plan,
-        IProgress<OperationProgressUpdate>? progress)
+        IProgress<OperationProgressUpdate>? progress,
+        CancellationToken cancellationToken)
     {
         var jobId = Guid.NewGuid().ToString("N");
         var requestPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".json");
         var resultPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".result.json");
         var logPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".log");
         var progressPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".progress");
+        var cancelPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".cancel");
         var stagingDirectory = Path.Combine(_paths.ModBuildsDirectory, jobId + ".mods");
         var request = new BuildRequest
         {
             GamePath = plan.GameDirectory,
             ModDataName = plan.ModDataName,
-            ModPaths = plan.ModPaths
+            ModPaths = plan.ModPaths,
+            CacheDirectory = _paths.ModFrostyCacheDirectory,
+            CacheKey = BuildCacheKey(plan)
         };
 
         try
         {
             await File.WriteAllTextAsync(requestPath, JsonSerializer.Serialize(request, JsonOptions)).ConfigureAwait(false);
-            progress?.Report(new OperationProgressUpdate(null,
-                LauncherLocalization.T("正在等待 Windows 权限确认…")));
-            using var process = Process.Start(new ProcessStartInfo
-            {
-                FileName = _paths.ModBuilderPath,
-                Arguments = Quote(requestPath),
-                WorkingDirectory = _paths.ModRuntimeDirectory,
-                UseShellExecute = true,
-                Verb = "runas",
-                WindowStyle = ProcessWindowStyle.Hidden
-            }) ?? throw new InvalidOperationException("无法启动 MOD 构建组件。");
-            progress?.Report(new OperationProgressUpdate(null,
-                LauncherLocalization.T("正在启动 MOD 构建组件…")));
-
-            // A builder launched with UAC is independent from the launcher.
-            // Canceling only the wait would leave it writing after its job
-            // files were deleted, so the build is deliberately allowed to
-            // finish once started.
-            using var pollCancellation = new CancellationTokenSource();
-            var pollTask = progress is null
-                ? Task.CompletedTask
-                : PollProgressAsync(progressPath, progress, pollCancellation.Token);
+            using var signalStop = new CancellationTokenSource();
+            var signalTask = SignalCancellationAsync(cancelPath, cancellationToken, signalStop.Token);
             try
             {
-                await process.WaitForExitAsync().ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new OperationProgressUpdate(null,
+                    LauncherLocalization.T("正在等待 Windows 权限确认…"),
+                    ModBuildSteps.Permission));
+                using var process = Process.Start(new ProcessStartInfo
+                {
+                    FileName = _paths.ModBuilderPath,
+                    Arguments = Quote(requestPath),
+                    WorkingDirectory = _paths.ModRuntimeDirectory,
+                    UseShellExecute = true,
+                    Verb = "runas",
+                    WindowStyle = ProcessWindowStyle.Hidden
+                }) ?? throw new InvalidOperationException("无法启动 MOD 安装组件。");
+                progress?.Report(new OperationProgressUpdate(null,
+                    LauncherLocalization.T("正在启动 MOD 安装组件…"),
+                    ModBuildSteps.Prepare));
+
+                using var pollCancellation = new CancellationTokenSource();
+                var pollTask = progress is null
+                    ? Task.CompletedTask
+                    : PollProgressAsync(progressPath, progress, pollCancellation.Token);
+                try
+                {
+                    await process.WaitForExitAsync().ConfigureAwait(false);
+                }
+                finally
+                {
+                    pollCancellation.Cancel();
+                    if (progress is not null)
+                    {
+                        try { await pollTask.ConfigureAwait(false); }
+                        catch (OperationCanceledException) { }
+                    }
+                }
+
+                var result = await ReadResultAsync(resultPath).ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested || result?.Cancelled == true)
+                    throw new OperationCanceledException(cancellationToken);
+                if (process.ExitCode != 0)
+                {
+                    throw new InvalidOperationException(
+                        string.IsNullOrWhiteSpace(result?.Error)
+                            ? ReadFailure(resultPath, "MOD 安装组件返回失败。")
+                            : result.Error);
+                }
+                if (result is null)
+                    throw new InvalidDataException("MOD 安装组件没有返回结果。");
+                if (!result.Success)
+                    throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error)
+                        ? "MOD 安装失败，请重试或检查 BFV 游戏文件。"
+                        : result.Error);
+                return result;
             }
             finally
             {
-                pollCancellation.Cancel();
-                if (progress is not null)
-                {
-                    try { await pollTask.ConfigureAwait(false); }
-                    catch (OperationCanceledException) { }
-                }
+                signalStop.Cancel();
+                try { await signalTask.ConfigureAwait(false); } catch (OperationCanceledException) { }
             }
-            if (process.ExitCode != 0)
-                throw new InvalidOperationException(ReadFailure(resultPath, "MOD 构建组件返回失败。"));
-
-            var result = await ReadResultAsync(resultPath).ConfigureAwait(false)
-                         ?? throw new InvalidDataException("MOD 构建组件没有返回结果。");
-            if (!result.Success)
-                throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error)
-                    ? "MOD 构建失败，请重试或检查 BFV 游戏文件。"
-                    : result.Error);
-            return result;
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             throw new InvalidOperationException("Windows 权限确认已取消，未生成 MOD 数据。", ex);
         }
         finally
@@ -350,6 +421,9 @@ public sealed class ModBuildService
             TryDelete(resultPath);
             TryDelete(logPath);
             TryDelete(progressPath);
+            TryDelete(cancelPath);
+            TryDelete(Path.Combine(_paths.ModBuildsDirectory, jobId + ".worker.json"));
+            TryDelete(Path.Combine(_paths.ModBuildsDirectory, jobId + ".seed.cache"));
             TryDeleteDirectory(stagingDirectory);
         }
     }
@@ -360,7 +434,7 @@ public sealed class ModBuildService
                 Path.GetFullPath(plan.ModDataPath), StringComparison.OrdinalIgnoreCase) ||
             !IsCompleteData(plan.ModDataPath, plan.ModFileNames))
         {
-            throw new InvalidDataException("MOD 构建结果校验失败，游戏不会带着不完整的 MOD 数据启动。");
+            throw new InvalidDataException("MOD 安装结果校验失败，游戏不会带着不完整的 MOD 数据启动。");
         }
 
         return plan.ModDataPath;
@@ -516,15 +590,15 @@ public sealed class ModBuildService
 
         var state = ReadActiveBuildState();
         if (state is null || !IsValidBuildId(state.BuildId))
-            throw new InvalidDataException("已构建的 MOD 记录损坏，请前往 MOD 管理页重新构建。");
+            throw new InvalidDataException("已安装的 MOD 记录损坏，请前往 MOD 管理页重新安装。");
         var manifest = ReadManifest(GetManifestPath(state.BuildId));
         if (manifest is null ||
             manifest.Version != ManifestVersion ||
             !string.Equals(manifest.BuildId, state.BuildId, StringComparison.OrdinalIgnoreCase) ||
             manifest.BuiltMods is null)
-            throw new InvalidDataException("已构建的 MOD 记录损坏，请前往 MOD 管理页重新构建。");
+            throw new InvalidDataException("已安装的 MOD 记录损坏，请前往 MOD 管理页重新安装。");
         if (!IsCompleteData(manifest.ModDataPath, manifest.ModFileNames))
-            throw new InvalidOperationException("已构建的 MOD 数据不完整，请前往 MOD 管理页重新构建。");
+            throw new InvalidOperationException("已安装的 MOD 数据不完整，请前往 MOD 管理页重新安装。");
 
         var gameExecutable = BfvLocator.NormalizeGamePath(gamePath)
                              ?? throw new FileNotFoundException("找不到 BFV 游戏程序。请在设置与诊断中重新选择 bfv.exe。");
@@ -532,19 +606,19 @@ public sealed class ModBuildService
                             ?? throw new InvalidDataException("BFV 游戏目录无效。");
         if (!string.Equals(Path.GetFullPath(gameDirectory), Path.GetFullPath(manifest.GameDirectory),
                 StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException("已构建的 MOD 属于其他 BFV 游戏目录，请前往 MOD 管理页重新构建。");
+            throw new InvalidOperationException("已安装的 MOD 属于其他 BFV 游戏目录，请前往 MOD 管理页重新安装。");
         if (!string.Equals(manifest.ModDataName, BuildPrefix + manifest.BuildId, StringComparison.OrdinalIgnoreCase) ||
             !string.Equals(Path.GetFullPath(manifest.ModDataPath),
                 Path.GetFullPath(Path.Combine(gameDirectory, "ModData", manifest.ModDataName)),
                 StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("已构建的 MOD 路径无效，请前往 MOD 管理页重新构建。");
+            throw new InvalidDataException("已安装的 MOD 路径无效，请前往 MOD 管理页重新安装。");
 
         var environment = await Task.Run(
             () => ComputeEnvironmentDigests(gameExecutable, gameDirectory, cancellationToken),
             cancellationToken).ConfigureAwait(false);
         if (!string.Equals(environment.RuntimeDigest, manifest.RuntimeDigest, StringComparison.Ordinal) ||
             !string.Equals(environment.GameDigest, manifest.GameDigest, StringComparison.Ordinal))
-            throw new InvalidOperationException("BFV 或启动器 MOD 组件已更新，已构建的 MOD 需要重新构建。");
+            throw new InvalidOperationException("BFV 或启动器 MOD 组件已更新，已安装的 MOD 需要重新安装。");
 
         return manifest.ModDataPath;
     }
@@ -561,7 +635,41 @@ public sealed class ModBuildService
             gameExecutable,
             Path.Combine(gameDirectory, "Data", "layout.toc")
         }, cancellationToken);
-        return new EnvironmentDigests(runtimeDigest, gameDigest);
+        var frostyCacheDigest = HashFiles(FrostyCacheFiles.Select(
+            relative => Path.Combine(_paths.ModRuntimeDirectory, relative)).ToArray(), cancellationToken);
+        return new EnvironmentDigests(runtimeDigest, gameDigest, frostyCacheDigest);
+    }
+
+    private static string BuildCacheKey(BuildPlan plan) =>
+        plan.GameDigest[..16].ToLowerInvariant() + "-" + plan.FrostyCacheDigest[..16].ToLowerInvariant();
+
+    private static async Task SignalCancellationAsync(
+        string cancelPath,
+        CancellationToken cancellationToken,
+        CancellationToken stopToken)
+    {
+        if (!cancellationToken.CanBeCanceled)
+            return;
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stopToken);
+        try
+        {
+            await Task.Delay(Timeout.Infinite, linked.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        if (!cancellationToken.IsCancellationRequested)
+            return;
+        try
+        {
+            await File.WriteAllTextAsync(cancelPath, "cancel").ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static async Task PollProgressAsync(
@@ -569,8 +677,11 @@ public sealed class ModBuildService
         IProgress<OperationProgressUpdate> progress,
         CancellationToken cancellationToken)
     {
-        string? lastStage = null;
+        string? lastStepId = null;
+        string? lastMessage = null;
+        string? lastSubphase = null;
         double? lastPercent = null;
+        bool? lastAllowCancel = null;
         while (true)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -579,20 +690,34 @@ public sealed class ModBuildService
                 if (File.Exists(progressPath))
                 {
                     var text = await File.ReadAllTextAsync(progressPath, cancellationToken).ConfigureAwait(false);
-                    var lines = text.Split('\n');
-                    var stage = lines.Length > 0 ? lines[0].TrimEnd('\r') : string.Empty;
-                    double? percent = null;
-                    if (lines.Length > 1 &&
-                        double.TryParse(lines[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
-                        percent = Math.Clamp(value, 0, 100);
-
-                    if (!string.Equals(stage, lastStage, StringComparison.Ordinal) || percent != lastPercent)
+                    var snapshot = ParseBuilderProgress(text);
+                    if (snapshot is not null)
                     {
-                        lastStage = stage;
-                        lastPercent = percent;
-                        progress.Report(new OperationProgressUpdate(
-                            percent,
-                            string.IsNullOrWhiteSpace(stage) ? null : LauncherLocalization.T(stage)));
+                        var label = string.IsNullOrWhiteSpace(snapshot.Label)
+                            ? null
+                            : LauncherLocalization.T(snapshot.Label);
+                        var subphase = string.IsNullOrWhiteSpace(snapshot.Subphase)
+                            ? null
+                            : LauncherLocalization.T(snapshot.Subphase);
+                        var message = subphase ?? label;
+                        if (!string.Equals(snapshot.StepId, lastStepId, StringComparison.Ordinal) ||
+                            !string.Equals(message, lastMessage, StringComparison.Ordinal) ||
+                            !string.Equals(subphase, lastSubphase, StringComparison.Ordinal) ||
+                            snapshot.Percent != lastPercent ||
+                            snapshot.AllowCancel != lastAllowCancel)
+                        {
+                            lastStepId = snapshot.StepId;
+                            lastMessage = message;
+                            lastSubphase = subphase;
+                            lastPercent = snapshot.Percent;
+                            lastAllowCancel = snapshot.AllowCancel;
+                            progress.Report(new OperationProgressUpdate(
+                                snapshot.Percent,
+                                message,
+                                snapshot.StepId,
+                                subphase,
+                                snapshot.AllowCancel));
+                        }
                     }
                 }
             }
@@ -609,10 +734,47 @@ public sealed class ModBuildService
         }
     }
 
+    internal static BuilderProgressSnapshot? ParseBuilderProgress(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+            return null;
+        if (text.TrimStart().StartsWith('{'))
+        {
+            try
+            {
+                var payload = JsonSerializer.Deserialize<BuilderProgressPayload>(
+                    text, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                if (payload is null)
+                    return null;
+                return new BuilderProgressSnapshot(
+                    payload.StepId,
+                    payload.Label,
+                    payload.Subphase,
+                    payload.Percent is double percent ? Math.Clamp(percent, 0, 100) : null,
+                    payload.CanCancel);
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n');
+        var label = lines.Length > 0 ? lines[0].Trim() : string.Empty;
+        double? legacyPercent = null;
+        if (lines.Length > 1 &&
+            double.TryParse(lines[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
+        {
+            legacyPercent = Math.Clamp(value, 0, 100);
+        }
+
+        return new BuilderProgressSnapshot(null, label, null, legacyPercent, null);
+    }
+
     private void WriteActiveBuildState(string buildId)
     {
         if (!IsValidBuildId(buildId))
-            throw new InvalidDataException("构建标识无效。");
+            throw new InvalidDataException("安装标识无效。");
         Directory.CreateDirectory(Path.GetDirectoryName(_paths.ModActiveBuildPath)!);
         var temporary = _paths.ModActiveBuildPath + "." + Guid.NewGuid().ToString("N") + ".tmp";
         try
@@ -725,6 +887,7 @@ public sealed class ModBuildService
         string Fingerprint,
         string RuntimeDigest,
         string GameDigest,
+        string FrostyCacheDigest,
         string BuildId,
         string ModDataName,
         string ModDataPath,
@@ -737,14 +900,33 @@ public sealed class ModBuildService
         public string GamePath { get; set; } = string.Empty;
         public string ModDataName { get; set; } = string.Empty;
         public string[] ModPaths { get; set; } = Array.Empty<string>();
+        public string CacheDirectory { get; set; } = string.Empty;
+        public string CacheKey { get; set; } = string.Empty;
     }
 
     private sealed class BuildResult
     {
         public bool Success { get; set; }
+        public bool Cancelled { get; set; }
         public string ModDataPath { get; set; } = string.Empty;
         public string Error { get; set; } = string.Empty;
     }
+
+    private sealed class BuilderProgressPayload
+    {
+        public string? StepId { get; set; }
+        public string? Label { get; set; }
+        public string? Subphase { get; set; }
+        public double? Percent { get; set; }
+        public bool? CanCancel { get; set; }
+    }
+
+    internal sealed record BuilderProgressSnapshot(
+        string? StepId,
+        string? Label,
+        string? Subphase,
+        double? Percent,
+        bool? AllowCancel);
 
     private sealed class BuildManifest
     {
@@ -779,5 +961,5 @@ public sealed class ModBuildService
         public string BuildId { get; set; } = string.Empty;
     }
 
-    private sealed record EnvironmentDigests(string RuntimeDigest, string GameDigest);
+    private sealed record EnvironmentDigests(string RuntimeDigest, string GameDigest, string FrostyCacheDigest);
 }

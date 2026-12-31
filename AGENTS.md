@@ -7,7 +7,7 @@
 Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.6.0，最新 release 版本为 1.5.3，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
 - 仅支持 Windows 10 1809 及以上 / 11 x64。Core、Application、测试目标框架为 `net8.0-windows`；App 为 `net8.0-windows10.0.19041.0` + `win-x64`，最低系统版本 `10.0.17763.0`。
-- Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。lite 为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64），根目录只放不依赖 .NET 的原生引导器 `TongaPilotLauncher.exe`、受保护的 `bots\` 与 `runtime\`；随附运行时位于 `runtime\Tonga.dll`，WinUI 托管主体位于 `runtime\app\`，MOD 构建组件位于 `runtime\app\Frosty\`。full 仍以 .NET 与 Windows App SDK 自包含单文件为主程序，但同目录还需 `Tonga.dll`、`bots\` 与 `Frosty\`。Release ZIP 分别以 `-win-x64-lite.zip` / `-win-x64-full.zip` 结尾，清单 flavor 仍为 `framework-dependent` / `self-contained`。
+- Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。lite 为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64），根目录只放不依赖 .NET 的原生引导器 `TongaPilotLauncher.exe`、受保护的 `bots\` 与 `runtime\`；随附运行时位于 `runtime\Tonga.dll`，WinUI 托管主体位于 `runtime\app\`，MOD 安装组件位于 `runtime\app\Frosty\`。full 仍以 .NET 与 Windows App SDK 自包含单文件为主程序，但同目录还需 `Tonga.dll`、`bots\` 与 `Frosty\`。Release ZIP 分别以 `-win-x64-lite.zip` / `-win-x64-full.zip` 结尾，清单 flavor 仍为 `framework-dependent` / `self-contained`。
 - 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
@@ -23,7 +23,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Startup/` | 原生 Win32 lite 引导器：启动前检查可用 .NET、显示系统任务对话框，启动 `runtime\app\TongaPilotLauncher.exe` 并透传参数；普通启动交接后退出，`--ui-smoke-test` 与 `--apply-update` 等待子进程并回传退出码；仅由 lite 发布构建 |
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动与游戏目录写入的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
-| `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 构建器、Frosty 自动启动/游戏目录写入防护与缓存请求协议 |
+| `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 安装组件、Frosty 自动启动/游戏目录写入防护、取消/清理与持久资源索引缓存协议 |
 | `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（84 项 Core + 21 项应用层回归，共 105 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
@@ -50,9 +50,10 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 启动器只是外壳，不能绕过启动流程、功能页门禁或本地 RCON 认证；不要在提交代码中保留绕过门禁的调试入口。
 - 功能页只有在“启动游戏”完成流程且本地控制连接认证成功后才可解锁；断开、返回启动页或退出时重新锁定并清理会话。
 - 启动器仅允许用于 TONGA 服务器和已授权的私有局域网服务器，禁止用于《战地 5》官方服务器和官方社区服务器。每次启动或连接游戏前必须校验所选 `Tonga.dll` 包含 `TongaPilot-AutoOffline-v1`，不支持时拒绝继续并提示选择随附运行时；连接认证成功后始终通过现有 `keepalive` 请求 TONGA 切离线，不提供用户开关或跳过该门禁的调试入口。
-- EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。MOD 构建器绝不能自行启动 BFV；所有 MOD 启动都必须继续经过现有 `LauncherRuntimeService.EnsureRuntimeAsync` 启动链。
+- EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。MOD 安装组件绝不能自行启动 BFV；所有 MOD 启动都必须继续经过现有 `LauncherRuntimeService.EnsureRuntimeAsync` 启动链。
 - 不自动关闭 BFV；返回启动页与退出启动器一样，必须先经用户明确确认，才可关闭本次启动器跟踪的 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
-- 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态。MOD 功能唯一的显式例外是：用户在 MOD 管理页点击「构建所选 MOD」后，独立的管理员权限 `TongaPilot.FrostyBuilder.exe` 可在 `<BFV>\ModData\TongaPilot-<构建标识>` 下生成启动器自有的 MOD 数据；不得复制 `CryptBase.dll`、改写或删除游戏目录中的 `bcrypt.dll`，也不得改动原始游戏文件。构建器由用户在 MOD 管理页的显式构建操作触发并经过 UAC，不能在自动更新或后台静默提权；除该构建器外，主启动器仍不自动提权。启动游戏时只校验并加载右侧已构建启用的活动结果，不得在启动流程中调用构建器或重新构建。只允许随附运行时在本地士兵存档均缺失时从 `Profiles` 只读导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，保留原文件，不迁移其他 TONGA 运行时数据。启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序、随附运行时和 Frosty 组件，不修改用户数据、游戏目录、`%APPDATA%\TONGA`、MOD 库或人机插件目录；禁止自动提权或单独下载运行时。
+- 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态。MOD 功能唯一的显式例外是：用户在 MOD 管理页点击「安装所选 MOD」后，独立的管理员权限 `TongaPilot.FrostyBuilder.exe` 可在 `<BFV>\ModData\TongaPilot-<安装标识>` 下生成启动器自有的 MOD 数据；不得复制 `CryptBase.dll`、改写或删除游戏目录中的 `bcrypt.dll`，也不得改动原始游戏文件。安装组件由用户在 MOD 管理页的显式安装操作触发并经过 UAC，不能在自动更新或后台静默提权；除该安装组件外，主启动器仍不自动提权。启动游戏时只校验并加载已安装结果，不得在启动流程中调用安装组件或重新安装。只允许随附运行时在本地士兵存档均缺失时从 `Profiles` 只读导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，保留原文件，不迁移其他 TONGA 运行时数据。启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序、随附运行时和 Frosty 组件，不修改用户数据、游戏目录、`%APPDATA%\TONGA`、MOD 库或人机插件目录；禁止自动提权或单独下载运行时。
+- MOD 管理页左列固定为只读「本地插件目录」，右列「插件管理」集中启用、排序、卸载、应用更新和安装；用户可见文案统一使用“安装/启用”，不出现“构建”。安装时显示固定步骤、当前步骤数字百分比和自动滚动高亮；取消由提权父进程结束其 Frosty 工作进程并清理本次未完成的 ModData/暂存、回退缓存，已有活动安装和持久资源索引缓存不得被删除。
 - 不注册 `tonga://` 协议处理程序；它只作为房间链接解析。
 - 真实 BFV、EAAC、RCON 或双机局域网验证只能在用户明确要求后使用其本机环境进行；常规自动化必须保持离线、可重复。细节与不变量见 `docs/TONGA运行时接口与行为约束.md`、`docs/局域网运行时模式.md` 等文档。
 
@@ -75,7 +76,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
 - `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助/MOD 管理页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 13 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素、游戏模式占位和 Bot 行为双栏对账、单行只读上下文栏及双方/单队一致性状态等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout,server-rules` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。UI 冒烟以行为和结构断言为主，不要依赖宿主屏幕尺寸，也不要加入固定像素尺寸、亚像素级行列对齐或默认窗口无滚动等脆弱断言。冒烟首帧等待为 20 秒（常规启动交接保持 5 秒），单个冒烟进程的脚本超时默认 90 秒。
 - **UI 冒烟只跑与修改对应的分组，不默认跑全量**：日常修改/修复在 `core` 上按改动范围追加 `--ui-smoke-detail=<组>`，或运行 `.\scripts\ui-smoke-test.ps1 -Configuration Release -NoBuild -Detail <组>`（已有构建时；需要时先去构建），不要为了省事或“已修好”就跑 `--ui-smoke-profile=full`。分组对应：`HudComboBox`/语言下拉/状态栏语言选择 → `popup`；`App.xaml`/共享控件/窗口外壳/底栏/标题栏/页面边距/在线列表视觉控件 → `styles`；设置页操作区 → `settings-layout`；`ReleaseNotesView`/启动页更新日志 → `release-notes`；`MainMenuPage.xaml`/双战区 → `main-menu`；`LanHostViewModel`/模式目录/游戏模式占位 → `lan-mode`；`BotBehaviorPage`/`BotBehaviorViewModel`/Bot 行为目录与文案 → `bot-layout`；独立服务器设置页的三列分栏、滑块双向同步与值通知 → `server-rules`；只改其他页面或 ViewModel 且不涉及细节组时只跑默认 `core`。一次改动跨多个组时用逗号只列出涉及的组；只有发布前或项目负责人明确要求完整验证时才运行 `full` 或 `scripts\verify.ps1`。
-- `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。MOD 构建器的真实 BFV 资源构建验证属于本机探针，不应加入日常离线测试；日常测试只使用临时文件、合成 .fbmod 和伪运行组件。
+- `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。MOD 安装组件的真实 BFV 资源安装验证属于本机探针，不应加入日常离线测试；日常测试只使用临时文件、合成 .fbmod 和伪运行组件。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。
 
 ## 版本与发布

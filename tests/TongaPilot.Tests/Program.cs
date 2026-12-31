@@ -2747,6 +2747,23 @@ internal static partial class Program
             var afterMove = manager.Mods.Select(mod => mod.Id).ToArray();
             Check(afterMove.SequenceEqual(new[] { beforeMove[0], gammaId, beforeMove[1] }),
                 "moving a MOD up must change the shared load order");
+            var betaId = manager.Mods.Single(mod => mod.Title == "Beta").Id;
+            var alphaId = manager.Mods.Single(mod => mod.Title == "Alpha").Id;
+            manager.Reorder(new[] { betaId, gammaId, alphaId });
+            Check(manager.Mods.Select(mod => mod.Id).SequenceEqual(new[] { betaId, gammaId, alphaId }),
+                "drag reordering must replace the complete persisted load order");
+            var invalidOrderRejected = false;
+            try
+            {
+                manager.Reorder(new[] { betaId, betaId, alphaId });
+            }
+            catch (InvalidDataException)
+            {
+                invalidOrderRejected = true;
+            }
+            Check(invalidOrderRejected &&
+                  manager.Mods.Select(mod => mod.Id).SequenceEqual(new[] { betaId, gammaId, alphaId }),
+                "an invalid drag order must be rejected without changing the existing order");
 
             var profileDocument = JsonNode.Parse(File.ReadAllText(paths.ModProfilePath))!;
             foreach (var entry in profileDocument["Mods"]!.AsArray())
@@ -2756,7 +2773,8 @@ internal static partial class Program
             var reloaded = new ModManagerService(paths);
             Check(reloaded.Mods.Count == 3 &&
                   reloaded.Mods.Single(mod => mod.Title == "Alpha").Version == "4" &&
-                  !reloaded.Mods.Single(mod => mod.Title == "Beta").Enabled,
+                  !reloaded.Mods.Single(mod => mod.Title == "Beta").Enabled &&
+                  reloaded.Mods.Select(mod => mod.Id).SequenceEqual(new[] { betaId, gammaId, alphaId }),
                 "MOD order, versions and enabled state must persist across service instances");
             var backfilledAlpha = reloaded.Mods.Single(mod => mod.Title == "Alpha");
             Check(ModIconCache.IsValidHash(backfilledAlpha.IconHash) &&
@@ -2828,6 +2846,25 @@ internal static partial class Program
             Check(builder.CreateBuildPlan(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None).Fingerprint ==
                   plan.Fingerprint,
                 "the same MODs, helper files and game files must produce the same build fingerprint");
+            Check(ModBuildSteps.All.Count == 12 &&
+                  ModBuildSteps.All.Select(step => step.Id).Distinct(StringComparer.Ordinal).Count() == 12 &&
+                  ModBuildSteps.IndexOf(ModBuildSteps.ApplyMods) == 9,
+                "the installation dialog and the Frosty helper must share twelve unique ordered steps");
+            var structuredProgress = ModBuildService.ParseBuilderProgress(
+                "{\"StepId\":\"apply-mods\",\"Label\":\"正在应用 MOD 资源…\",\"Subphase\":\"\",\"Percent\":42.5,\"CanCancel\":true}");
+            var legacyProgress = ModBuildService.ParseBuilderProgress("正在加载游戏资源…\n37.5");
+            Check(structuredProgress is
+                  {
+                      StepId: ModBuildSteps.ApplyMods,
+                      Percent: 42.5,
+                      AllowCancel: true
+                  } &&
+                  legacyProgress is
+                  {
+                      StepId: null,
+                      Percent: 37.5
+                  },
+                "builder progress must accept both structured steps and the legacy two-line format");
 
             var dataDirectory = Path.Combine(plan.ModDataPath, "Data");
             Directory.CreateDirectory(dataDirectory);

@@ -208,4 +208,11 @@ internal sealed class WinUiDialogService : IUserDialogService
         string message,
         Func<IProgress<OperationProgressUpdate>, Task<T>> work) =>
         WithHostAsync(host => host.RunProgressAsync(title, message, work));
+
+    public Task<T> RunCancellableProgressAsync<T>(
+        string title,
+        string message,
+        IReadOnlyList<OperationStepDefinition> steps,
+        Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work) =>
+        WithHostAsync(host => host.RunStepProgressAsync(title, message, steps, work));
 }

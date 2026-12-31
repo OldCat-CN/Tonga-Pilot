@@ -264,6 +264,9 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     {
         if (!CanStartGame)
             return;
+        var wasRunningAtStart = BfvLocator.FindRunning() is not null;
+        var candidateMods = ModManifest.Empty;
+        var candidateKnown = true;
         if (BfvLaunchOptions.Normalize(Context.Settings.LaunchMethod) == BfvLaunchMethod.Custom &&
             !BfvLaunchOptions.IsValidCustomUri(Context.Settings.CustomLaunchUri))
         {
@@ -329,6 +332,16 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
                 Context.Settings.BfvPath = gamePath;
                 Context.SaveSettings();
                 Context.Runtime.SetStartStatus("正在加载已安装的 MOD 数据…", RuntimeStatusSeverity.Info);
+                var activeBuildInfo = Context.ModBuilder.GetActiveBuildInfo();
+                var loadedMods = ModLaunchSession.TryFromBuiltMods(activeBuildInfo?.Mods);
+                if (loadedMods is null)
+                {
+                    candidateKnown = false;
+                }
+                else
+                {
+                    candidateMods = loadedMods;
+                }
                 var modDataPath = await Context.ModBuilder.GetActiveModDataPathAsync(
                     gamePath, Context.Lifetime).ConfigureAwait(true)
                     ?? throw new InvalidOperationException("已安装的 MOD 数据不存在，请前往 MOD 管理页重新安装。");
@@ -345,7 +358,23 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
                     return;
             }
 
-            await Context.Runtime.EnsureRuntimeAsync(launchArguments).ConfigureAwait(true);
+            var started = await Context.Runtime.EnsureRuntimeAsync(launchArguments).ConfigureAwait(true);
+            if (started)
+            {
+                if (!wasRunningAtStart)
+                {
+                    if (candidateKnown)
+                        Context.ModLaunch.SetKnown(candidateMods);
+                    else
+                        Context.ModLaunch.SetUnknown();
+                }
+                else if (!Context.ModLaunch.IsKnown)
+                {
+                    // BFV was already running before this launcher attached. Its
+                    // loaded data path cannot be proven, so do not claim a match.
+                    Context.ModLaunch.SetUnknown();
+                }
+            }
         }
         catch (OperationCanceledException)
         {

@@ -1113,6 +1113,19 @@ public sealed partial class MainWindow : Window
                             $"The {page.PageId} detail page must pin its page header, stretch both left cards " +
                             "to the shared bottom edge, and keep only the rule list in the right card's scroller.");
                 }
+                if (WantsDetail("styles") && page.PageId == PageIds.LanRoomDetail)
+                {
+                    if (featureRoot.FindName("ModCheckStrip") is not Border modCheckStrip ||
+                        featureRoot.FindName("ModDiffOverlay") is not Grid modDiffOverlay ||
+                        featureRoot.FindName("ModDiffRowsList") is not ItemsControl modDiffRows ||
+                        modDiffRows.ItemsSource is null ||
+                        modCheckStrip.Visibility != Visibility.Visible ||
+                        modDiffOverlay.Visibility != Visibility.Collapsed)
+                    {
+                        throw new InvalidOperationException(
+                            "The LAN room detail page must host the collapsible MOD check strip and its result overlay.");
+                    }
+                }
                 if (WantsDetail("styles"))
                     validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
                 if (WantsDetail("styles") && page.PageId is PageIds.OnlineSetup or PageIds.LanSetup)
@@ -2024,6 +2037,9 @@ public sealed partial class MainWindow : Window
                 _context.Log.Info("UI smoke DPI/resize transition checked through a window resize; no secondary-DPI display move was performed.");
                 MarkPhase("dpi");
             }
+
+            if (!string.IsNullOrWhiteSpace(_launch.SmokeReviewDirectory))
+                await CaptureModReviewAsync(_launch.SmokeReviewDirectory);
 
             var detailLabel = fullProfile
                 ? "all"

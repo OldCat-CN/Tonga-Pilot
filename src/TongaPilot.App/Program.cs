@@ -80,6 +80,7 @@ internal static class Program
             SmokeProfile = smoke.Profile,
             SmokeInvalidProfile = smoke.InvalidProfile,
             SmokeDetailGroups = smoke.DetailGroups,
+            SmokeReviewDirectory = smoke.ReviewDirectory,
             SmokeDataRoot = smokeRoot,
             SingleInstance = guard
         };

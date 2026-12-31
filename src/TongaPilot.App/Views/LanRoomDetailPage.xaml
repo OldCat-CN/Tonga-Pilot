@@ -2,7 +2,48 @@
     xmlns:controls="using:TongaPilot.Controls"
     x:Class="TongaPilot.Views.LanRoomDetailPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:models="using:TongaPilot.ViewModels">
+    <UserControl.Resources>
+        <DataTemplate x:Key="ModDiffRowTemplate" x:DataType="models:LanModDiffRowViewModel">
+            <Border Padding="8,6" Margin="0,0,0,4"
+                    Background="{StaticResource TongaPanelSurfaceBrush}"
+                    BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
+                <Grid ColumnSpacing="10">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="112" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="132" />
+                        <ColumnDefinition Width="132" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{x:Bind StatusText}" Style="{StaticResource TongaBody}" FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{x:Bind Severity, Converter={StaticResource SeverityToBrush}}" />
+                        <TextBlock Text="{x:Bind Subtitle}" Style="{StaticResource TongaCompactHint}" FontSize="10.5" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="{x:Bind ModTitle}" Style="{StaticResource TongaBody}" FontSize="13"
+                                   FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind ModMeta}" Style="{StaticResource TongaCompactHint}" FontSize="10.5"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="1"
+                                ToolTipService.ToolTip="{x:Bind HostHashTip}">
+                        <TextBlock Text="{x:Bind HostVersion}" Style="{StaticResource TongaBody}" FontSize="12"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind HostHash}" Style="{StaticResource TongaCaption}" />
+                    </StackPanel>
+                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Spacing="1"
+                                ToolTipService.ToolTip="{x:Bind LocalHashTip}">
+                        <TextBlock Text="{x:Bind LocalVersion}" Style="{StaticResource TongaBody}" FontSize="12"
+                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
+                        <TextBlock Text="{x:Bind LocalHash}" Style="{StaticResource TongaCaption}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
     <Grid x:Name="LanRoomDetailPageRoot" Padding="{StaticResource TongaPagePaddingFooter}" RowSpacing="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -140,29 +181,58 @@
                                 </Grid>
                             </StackPanel>
                             <Border Grid.Row="2" Margin="0,1,0,0" Padding="0,8,0,0" BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="2">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{x:Bind ViewModel.ActionTitle, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                                       FontSize="13" FontWeight="SemiBold" />
-                                            <TextBlock Text="{x:Bind ViewModel.JoinStateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                                       FontSize="12" FontWeight="SemiBold"
-                                                       Visibility="{x:Bind ViewModel.ShowJoinStateBadge, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                <StackPanel Spacing="8">
+                                    <Border x:Name="ModCheckStrip" Padding="9,6" Background="{StaticResource TongaPanelSurfaceBrush}"
+                                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{x:Bind ViewModel.ModCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <TextBlock Text="{x:Bind ViewModel.ModCheckTitle, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                                               FontSize="11" VerticalAlignment="Center" />
+                                                    <TextBlock Text="·" Style="{StaticResource TongaSecondary}" FontSize="12" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{x:Bind ViewModel.ModCheckStatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               Foreground="{x:Bind ViewModel.ModCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                                </StackPanel>
+                                                <TextBlock Text="{x:Bind ViewModel.ModCheckDetailText, Mode=OneWay}" Style="{StaticResource TongaCompactHint}"
+                                                           FontSize="11.5" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Button Grid.Column="2" Content="{x:Bind ViewModel.ModCheckActionText, Mode=OneWay}"
+                                                    Command="{x:Bind ViewModel.ModCheckActionCommand}"
+                                                    Style="{StaticResource TongaPageHeaderActionButton}" Height="30" MinHeight="30"
+                                                    FontSize="12" Padding="11,3,12,3" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{x:Bind ViewModel.ActionTitle, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                           FontSize="13" FontWeight="SemiBold" />
+                                                <TextBlock Text="{x:Bind ViewModel.JoinStateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                           FontSize="12" FontWeight="SemiBold"
+                                                           Visibility="{x:Bind ViewModel.ShowJoinStateBadge, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                            </StackPanel>
+                                            <TextBlock Text="{x:Bind ViewModel.ActionHint, Mode=OneWay}" Style="{StaticResource TongaCompactHint}" />
                                         </StackPanel>
-                                        <TextBlock Text="{x:Bind ViewModel.ActionHint, Mode=OneWay}" Style="{StaticResource TongaCompactHint}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button Content="{x:Bind ViewModel.JoinLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinRoomCommand}"
-                                                Style="{StaticResource AccentButtonStyle}"
-                                                Visibility="{x:Bind ViewModel.ShowJoinButton, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                        <Button Content="{x:Bind ViewModel.ExitLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ExitRoomCommand}"
-                                                Visibility="{x:Bind ViewModel.IsJoinedCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                    </StackPanel>
-                                </Grid>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Content="{x:Bind ViewModel.JoinLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinRoomCommand}"
+                                                    Style="{StaticResource AccentButtonStyle}"
+                                                    Visibility="{x:Bind ViewModel.ShowJoinButton, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                            <Button Content="{x:Bind ViewModel.ExitLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ExitRoomCommand}"
+                                                    Visibility="{x:Bind ViewModel.IsJoinedCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
                         </Grid>
                     </controls:HudFrame>
@@ -214,6 +284,80 @@
                                         SourceText="{x:Bind ViewModel.RulesSource, Mode=OneWay}"
                                         LeftGroups="{x:Bind ViewModel.LeftRuleGroups, Mode=OneWay}"
                                         RightGroups="{x:Bind ViewModel.RightRuleGroups, Mode=OneWay}" />
+            </controls:HudFrame>
+        </Grid>
+
+        <Grid x:Name="ModDiffOverlay" Grid.RowSpan="2" Canvas.ZIndex="20"
+              Padding="24" Background="#A6000509"
+              Visibility="{x:Bind ViewModel.IsModDiffOpen, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+            <controls:HudFrame x:Name="ModDiffCard" Style="{StaticResource TongaCard}"
+                               Width="820" MaxHeight="760" Margin="0" Padding="22,18,22,18"
+                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3">
+                            <TextBlock Text="{x:Bind ViewModel.ModCheckTitle, Mode=OneWay}" Style="{StaticResource TongaTechLabel}" />
+                            <TextBlock Text="{x:Bind ViewModel.ModDiffTitle, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
+                                       FontSize="22" TextWrapping="Wrap" />
+                            <TextBlock Text="{x:Bind ViewModel.ModDiffSubtitle, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                                       TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Button Grid.Column="1" Command="{x:Bind ViewModel.CloseModDiffCommand}"
+                                Style="{StaticResource TongaPlainButton}" VerticalAlignment="Top"
+                                AutomationProperties.Name="{x:Bind ViewModel.ModDiffCloseAccessibleName, Mode=OneWay}">
+                            <FontIcon Glyph="&#xE711;" FontSize="16" />
+                        </Button>
+                    </Grid>
+
+                    <TextBlock Text="{x:Bind ViewModel.ModDiffSummaryText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                               FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TongaWarningBrush}" />
+
+                    <Grid ColumnSpacing="10" Padding="8,0,8,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="112" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="132" />
+                            <ColumnDefinition Width="132" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{x:Bind ViewModel.ModDiffResultHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        <TextBlock Grid.Column="1" Text="MOD" Style="{StaticResource TongaCaption}" />
+                        <TextBlock Grid.Column="2" Text="{x:Bind ViewModel.ModDiffHostHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                        <TextBlock Grid.Column="3" Text="{x:Bind ViewModel.ModDiffLocalHeader, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                    </Grid>
+
+                    <ScrollViewer MaxHeight="410" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <ItemsControl x:Name="ModDiffRowsList"
+                                      ItemsSource="{x:Bind ViewModel.ModDiffRows, Mode=OneWay}"
+                                      ItemTemplate="{StaticResource ModDiffRowTemplate}" />
+                    </ScrollViewer>
+                    <TextBlock Text="{x:Bind ViewModel.ModDiffEmptyText, Mode=OneWay}" Style="{StaticResource TongaSecondary}"
+                               Visibility="{x:Bind ViewModel.HasModRows, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+
+                    <Border Padding="9,7" Background="{StaticResource TongaCardSoftBrush}"
+                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
+                        <TextBlock Text="{x:Bind ViewModel.ModDiffNoteText, Mode=OneWay}" Style="{StaticResource TongaCompactHint}"
+                                   FontSize="11.5" TextWrapping="Wrap" />
+                    </Border>
+
+                    <Border BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0" Padding="0,9,0,0">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{x:Bind ViewModel.ModDiffActionNote, Mode=OneWay}" Style="{StaticResource TongaCompactHint}"
+                                       FontSize="11.5" />
+                            <controls:WrapPanel HorizontalAlignment="Right" HorizontalSpacing="8" VerticalSpacing="6">
+                                <Button Content="{x:Bind ViewModel.ModDiffCloseLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CloseModDiffCommand}" />
+                                <Button Content="{x:Bind ViewModel.ModDiffRecheckLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CheckModCommand}" />
+                                <Button Content="{x:Bind ViewModel.ModDiffCopyHostLabel, Mode=OneWay}" Command="{x:Bind ViewModel.CopyHostModListCommand}" />
+                                <Button Content="{x:Bind ViewModel.ModDiffGoToModsLabel, Mode=OneWay}" Command="{x:Bind ViewModel.GoToModsCommand}"
+                                        Style="{StaticResource TongaDangerButton}"
+                                        Visibility="{x:Bind ViewModel.CanGoToMods, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            </controls:WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </controls:HudFrame>
         </Grid>
     </Grid>

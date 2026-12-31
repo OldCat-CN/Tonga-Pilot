@@ -85,6 +85,14 @@
 - 公共目录的 `natType` 在原版启动器中显示为信号格：0/1 为绿色三格、2 为橙色两格、3 为红色一格。启动器在线列表沿用该显示，只呈现目录返回值，不把 NAT 列当作本地 NAT 检测或可加入保证；局域网 LL1 Offer 没有 NAT 字段，不显示 NAT 列。
 - 服务器列表延迟由启动器本地测量，不是公共目录字段：在线为可见行主机的近似 ICMP 往返（1 秒超时、30 秒缓存），局域网为现有 LL1 Query→Offer 往返；无结果/无响应显示 `—`，不附加防火墙/代理屏蔽提示，也不作为游戏端口可达性或可加入保证。
 
+### 在线 MOD 信息核对结论
+
+启动器不在在线房间执行 MOD 一致性校验。公共目录列表接口不返回 `modList`，只有房间详情返回；条目结构为 `category`、`name`、`file_name`、`version` 和 `link`，其中 `server-only` 是服务端插件，`mod` 是带 `.fbmod` 文件名的客户端 MOD 类条目。当前目录同时返回的 `isModded`、`needSameMods`、`allowMoreMods` 不足以代表客户端 MOD 要求。
+
+本次只读抽样 29 个可读取的房间详情：2 个房间包含 `category = mod` 条目，共 76 条；这些条目的 `version` 与 `link` 均为空，没有任何哈希/SHA/digest 字段；所有样本的 `isModded` 都是 `false`，包括上述 2 个带客户端 MOD 类条目的房间。另一次列表快照中 165 个房间的 `needSameMods` 均为 `false`、`allowMoreMods` 均为 `true`，与 [TONGA Settings](https://marne.io/wiki/tonga/settings) 没有 `NeedSameMods` / `AllowMoreMods` 设置项的说明一致。
+
+因此启动器无法从 TONGA 公共目录可靠取得客户端 MOD 的版本或内容哈希，也没有文档化的成员级清单或核对结果接口。在线房间继续只显示目录原有信息，不增加“MOD 要求”校验页面，不根据这些字段阻止参战或观战，也不向目录上传本机清单。如果只读取 `category = mod` 的名称作提示，也只能是只读提示，不能称为校验。
+
 ## 5. 配置文件与数据约束
 
 - `%APPDATA%\TONGA\Tonga.cfg`、`%APPDATA%\TONGA\logs\*-TONGA.log`、`%APPDATA%\TONGA\ServerSettings.txt`、`api-identity.pem` 等属于 TONGA 运行时，位置固定，不随启动器数据目录迁移。`Profiles` 中仅旧版士兵配装的两份 V6 文件作为只读导入来源。

@@ -19,6 +19,7 @@ internal sealed class AppLaunchState
     public required SmokeProfile SmokeProfile { get; init; }
     public string? SmokeInvalidProfile { get; init; }
     public required IReadOnlyList<string> SmokeDetailGroups { get; init; }
+    public string? SmokeReviewDirectory { get; init; }
     public string? SmokeDataRoot { get; init; }
     public SingleInstanceGuard? SingleInstance { get; init; }
     public LauncherContext? Context { get; set; }
@@ -47,6 +48,7 @@ internal sealed class SmokeOptions
     public SmokeProfile Profile { get; private init; }
     public string? InvalidProfile { get; private init; }
     public IReadOnlyList<string> DetailGroups { get; private init; } = Array.Empty<string>();
+    public string? ReviewDirectory { get; private init; }
 
     public static SmokeOptions Parse(string[] args)
     {
@@ -56,6 +58,7 @@ internal sealed class SmokeOptions
         var profile = SmokeProfile.Core;
         string? invalidProfile = null;
         var detailGroups = new List<string>();
+        string? reviewDirectory = null;
         foreach (var argument in args)
         {
             if (argument.StartsWith("--ui-smoke-page=", StringComparison.OrdinalIgnoreCase))
@@ -80,6 +83,8 @@ internal sealed class SmokeOptions
                 detailGroups.AddRange(argument["--ui-smoke-detail=".Length..].Split(
                     ',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
             }
+            if (argument.StartsWith("--ui-smoke-review-dir=", StringComparison.OrdinalIgnoreCase))
+                reviewDirectory = argument["--ui-smoke-review-dir=".Length..].Trim();
         }
         return new SmokeOptions
         {
@@ -88,7 +93,8 @@ internal sealed class SmokeOptions
             DpiTransition = dpi,
             Profile = profile,
             InvalidProfile = invalidProfile,
-            DetailGroups = detailGroups
+            DetailGroups = detailGroups,
+            ReviewDirectory = string.IsNullOrWhiteSpace(reviewDirectory) ? null : reviewDirectory
         };
     }
 }

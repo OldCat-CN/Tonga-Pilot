@@ -29,6 +29,14 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     private ServerSettingsProfile? _broadcastRules;
     private ImageSource? _mapThumbnail;
     private string _thumbnailMap = string.Empty;
+    private CancellationTokenSource? _modCheckCts;
+    private LanModCheckStatus? _modCheckStatus;
+    private ModManifestComparison? _modComparison;
+    private ModOrderPolicy _modPolicy = ModOrderPolicy.IgnoreOrder;
+    private IReadOnlyList<LanModDiffRowViewModel> _modRows = Array.Empty<LanModDiffRowViewModel>();
+    private bool _modCheckRunning;
+    private bool _isModDiffOpen;
+    private int _modCheckVersion;
 
     public LanRoomDetailViewModel(LauncherContext context)
         : base(context, PageIds.LanRoomDetail, "局域网房间详情")
@@ -36,6 +44,11 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         JoinRoomCommand = new AsyncRelayCommand(JoinAsync, () => CanJoin, HandleError);
         ExitRoomCommand = new AsyncRelayCommand(ExitAsync, () => CanExit, HandleError);
         CopyShareCodeCommand = new AsyncRelayCommand(CopyShareCodeAsync, () => _room is not null, HandleError);
+        CheckModCommand = new AsyncRelayCommand(RefreshModCheckAsync, () => _room is not null && !_modCheckRunning, HandleError);
+        ModCheckActionCommand = new AsyncRelayCommand(ModCheckActionAsync, () => _room is not null && !_modCheckRunning, HandleError);
+        CloseModDiffCommand = new RelayCommand(() => SetModDiffOpen(false));
+        CopyHostModListCommand = new AsyncRelayCommand(CopyHostModListAsync, () => CanCopyHostModList, HandleError);
+        GoToModsCommand = new AsyncRelayCommand(GoToModsAsync, () => CanGoToMods, HandleError);
         Context.LanJoinedRoom.Changed += OnJoinedChanged;
         Context.JoinedRoom.Changed += OnJoinedChanged;
     }
@@ -43,6 +56,12 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     public AsyncRelayCommand JoinRoomCommand { get; }
     public AsyncRelayCommand ExitRoomCommand { get; }
     public AsyncRelayCommand CopyShareCodeCommand { get; }
+    public AsyncRelayCommand CheckModCommand { get; }
+    public AsyncRelayCommand ModCheckActionCommand { get; }
+    public RelayCommand CloseModDiffCommand { get; }
+    public AsyncRelayCommand CopyHostModListCommand { get; }
+    public AsyncRelayCommand GoToModsCommand { get; }
+    public Func<string, Task>? NavigateRequested { get; set; }
     public bool HasSnapshot => _room is not null;
     public bool Unavailable => _unavailable;
     public string EmptyText => T("请先从局域网房间列表选择一个房间。");
@@ -78,6 +97,99 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     public string CopyShareCodeLabel => T("复制查房码");
     public string JoinLabel => T("加入房间");
     public string ExitLabel => T("退出房间");
+    public string ModCheckTitle => T("MOD 校验");
+    public string ModCheckStatusText
+    {
+        get
+        {
+            if (_room is null)
+                return T("等待读取房间信息");
+            if (_modCheckRunning)
+                return T("正在核对房主的 MOD…");
+            return _modCheckStatus switch
+            {
+                LanModCheckStatus.Compatible => T("与房主一致"),
+                LanModCheckStatus.Incompatible => T("与房主不一致"),
+                LanModCheckStatus.LocalUnknown => T("无法核验本次启动的 MOD"),
+                LanModCheckStatus.HostUnavailable => T("房主未提供 MOD 校验"),
+                LanModCheckStatus.HostUnsupported => T("无法连接房主的 MOD 校验"),
+                LanModCheckStatus.Failed => T("读取房主 MOD 清单失败"),
+                _ => T("尚未核对 MOD")
+            };
+        }
+    }
+    public string ModCheckDetailText
+    {
+        get
+        {
+            if (_room is null)
+                return string.Empty;
+            if (_modCheckRunning)
+                return T("比较本次启动实际加载的内容，不检查加载顺序。");
+            return _modCheckStatus switch
+            {
+                LanModCheckStatus.Compatible => F("已加载 {0} 个 MOD · 内容一致", LocalModCount()),
+                LanModCheckStatus.Incompatible => ModMismatchSummary(),
+                LanModCheckStatus.LocalUnknown => T("请通过本启动器重新启动游戏并加载 MOD 后再试。"),
+                LanModCheckStatus.HostUnavailable => T("房主当前无法提供本次启动的 MOD 清单。"),
+                LanModCheckStatus.HostUnsupported => T("房主需要使用支持 MOD 校验的同一版本 Tonga-Pilot。"),
+                LanModCheckStatus.Failed => T("请稍后重新检查。"),
+                _ => T("正在准备…")
+            };
+        }
+    }
+    public RuntimeStatusSeverity ModCheckSeverity
+    {
+        get
+        {
+            if (_modCheckRunning || _modCheckStatus is null)
+                return RuntimeStatusSeverity.Info;
+            return _modCheckStatus.Value switch
+            {
+                LanModCheckStatus.Compatible => RuntimeStatusSeverity.Success,
+                LanModCheckStatus.Incompatible => RuntimeStatusSeverity.Error,
+                _ => RuntimeStatusSeverity.Warning
+            };
+        }
+    }
+    public string ModCheckActionText => _modCheckRunning
+        ? T("核对中…")
+        : _modComparison is not null
+            ? (_modCheckStatus == LanModCheckStatus.Compatible ? T("查看清单") : T("查看差异"))
+            : T("重新检查");
+    public bool HasModRows => _modRows.Count > 0;
+    public bool IsModDiffOpen => _isModDiffOpen;
+    public IReadOnlyList<LanModDiffRowViewModel> ModDiffRows => _modRows;
+    public string ModDiffTitle => _modCheckStatus == LanModCheckStatus.Compatible
+        ? T("MOD 校验结果")
+        : T("无法加入：MOD 与房主不一致");
+    public string ModDiffSubtitle
+    {
+        get
+        {
+            if (_modComparison is null)
+                return string.Empty;
+            var hostCount = _modComparison.Rows.Count(row => row.Host is not null);
+            var localCount = _modComparison.Rows.Count(row => row.Local is not null);
+            return F("房主本次启动使用 {0} 个 MOD，本机使用 {1} 个。比较实际加载的内容，不检查加载顺序。",
+                hostCount, localCount);
+        }
+    }
+    public string ModDiffSummaryText => ModMismatchSummary();
+    public string ModDiffEmptyText => T("房主和本机本次启动均未加载 MOD，内容一致。");
+    public string ModDiffNoteText => T("版本号只用于解释差异；版本号相同但内容哈希不同也不能加入。短哈希只用于界面显示，比较时使用完整 SHA-256。");
+    public string ModDiffActionNote => T("调整 MOD 需要重新安装并重新启动 Battlefield V。");
+    public string ModDiffResultHeader => T("结果");
+    public string ModDiffHostHeader => T("房主");
+    public string ModDiffLocalHeader => T("本机");
+    public string ModDiffCloseLabel => T("关闭");
+    public string ModDiffRecheckLabel => T("重新检查");
+    public string ModDiffCopyHostLabel => T("复制房主清单");
+    public string ModDiffGoToModsLabel => T("关闭游戏并前往 MOD 管理");
+    public string ModDiffCloseAccessibleName => T("关闭 MOD 校验结果");
+    public bool CanCopyHostModList => _modComparison is not null &&
+                                      _modCheckStatus is LanModCheckStatus.Compatible or LanModCheckStatus.Incompatible;
+    public bool CanGoToMods => _modCheckStatus == LanModCheckStatus.Incompatible;
     public string CapacityBadgeText => _room is null ? string.Empty :
         !_room.Presence.PlayersKnown ? T("人数未知") :
         _room.Presence.IsFull ? T("已满") : T("可加入");
@@ -150,7 +262,13 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
                 return T("房间已下线或暂时无法发现。");
             if (IsOtherJoined)
                 return T("已有其他房间的加入请求，请先退出。");
-            return T("使用当前局域网地址连接；房间设有密码时，会在加入前询问。");
+            if (_modCheckRunning)
+                return T("正在核对房主的 MOD，完成后才能加入。");
+            if (_modCheckStatus == LanModCheckStatus.Incompatible)
+                return T("MOD 与房主不一致，请调整并重新启动游戏。");
+            if (_modCheckStatus != LanModCheckStatus.Compatible)
+                return T("无法完成 MOD 校验，不能加入房间。");
+            return T("MOD 校验通过；房间设有密码时，会在加入前询问。");
         }
     }
     public string JoinStateBadgeText
@@ -191,7 +309,9 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         }
     }
     public bool ShowJoinButton => !IsJoinedCurrent;
-    public bool CanJoin => _room is not null && _room.IsDirectJoinable && !_unavailable && !_joining &&
+    public bool CanJoin => _room is not null && _adapter is not null && _room.IsDirectJoinable &&
+                           !_unavailable && !_joining && !_modCheckRunning &&
+                           _modCheckStatus == LanModCheckStatus.Compatible &&
                            !IsJoinedCurrent && !IsOtherJoined && Context.IsRconAuthenticated;
     public bool CanExit => IsJoinedCurrent && Context.LanJoinedRoom.Current?.State == LanJoinedRoomState.JoinRequested;
 
@@ -205,6 +325,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
             _snapshot = null;
             _room = null;
             _adapter = null;
+            ResetModCheck();
             RefreshBroadcastRules();
             _ = UpdateMapThumbnailAsync(null);
             RaiseAllPropertiesChanged();
@@ -220,13 +341,14 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         StartRefresh();
         RaiseAllPropertiesChanged();
         RaiseCommandStates();
-        await Task.CompletedTask;
+        await RefreshModCheckAsync().ConfigureAwait(true);
     }
 
     public override void OnDeactivated()
     {
         _active = false;
         StopRefresh();
+        CancelModCheck();
         base.OnDeactivated();
     }
 
@@ -237,6 +359,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
             _active = false;
             _joining = false;
             StopRefresh();
+            ResetModCheck();
             OnJoinedChanged(this, EventArgs.Empty);
         }
     }
@@ -333,6 +456,299 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(RightRuleGroups));
     }
 
+    private async Task ModCheckActionAsync()
+    {
+        if (_modComparison is not null)
+        {
+            SetModDiffOpen(true);
+            return;
+        }
+
+        await RefreshModCheckAsync().ConfigureAwait(true);
+    }
+
+    private async Task RefreshModCheckAsync()
+    {
+        var room = _room;
+        var adapter = _adapter;
+        if (room is null || adapter is null || !_active)
+            return;
+
+        CancelModCheck();
+        var version = _modCheckVersion;
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        _modCheckCts = cts;
+        _modCheckRunning = true;
+        RaiseModCheckProperties();
+        RaiseCommandStates();
+        try
+        {
+            var result = await Context.LanModVerification
+                .CheckAsync(adapter, room, cts.Token)
+                .ConfigureAwait(true);
+            if (version != _modCheckVersion || !_active)
+                return;
+            ApplyModCheckResult(result);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (version != _modCheckVersion)
+                return;
+            Context.Log.Warn("Could not verify the LAN host MOD manifest: " + ex.Message);
+            _modCheckStatus = LanModCheckStatus.Failed;
+            _modComparison = null;
+            _modRows = Array.Empty<LanModDiffRowViewModel>();
+            SetModDiffOpen(false);
+            RaiseModCheckProperties();
+        }
+        finally
+        {
+            if (version == _modCheckVersion)
+            {
+                _modCheckRunning = false;
+                RaiseModCheckProperties();
+                RaiseCommandStates();
+            }
+        }
+    }
+
+    private void ApplyModCheckResult(LanModCheckResult result)
+    {
+        _modCheckStatus = result.Status;
+        _modComparison = result.Comparison;
+        _modPolicy = result.Policy;
+        _modRows = BuildModRows(result.Comparison);
+        if (result.Comparison is null)
+            SetModDiffOpen(false);
+        RaiseModCheckProperties();
+        RaiseCommandStates();
+    }
+
+    private IReadOnlyList<LanModDiffRowViewModel> BuildModRows(ModManifestComparison? comparison)
+    {
+        if (comparison is null)
+            return Array.Empty<LanModDiffRowViewModel>();
+
+        return comparison.Rows
+            .OrderBy(row => ModRowPriority(row.Kind))
+            .ThenBy(row => row.Host?.Title ?? row.Local?.Title ?? string.Empty, StringComparer.CurrentCultureIgnoreCase)
+            .Select(row =>
+            {
+                var host = row.Host;
+                var local = row.Local;
+                var title = host?.Title ?? local?.Title;
+                var author = host?.Author ?? local?.Author;
+                return new LanModDiffRowViewModel(
+                    ModKindLabel(row.Kind),
+                    ModKindSubtitle(row.Kind),
+                    ModKindSeverity(row.Kind),
+                    string.IsNullOrWhiteSpace(title) ? T("未命名 MOD") : title,
+                    string.IsNullOrWhiteSpace(author) ? T("未知作者") : author,
+                    EntryVersion(host),
+                    EntryVersion(local),
+                    EntryShortHash(host),
+                    EntryShortHash(local),
+                    EntryHashTip(host),
+                    EntryHashTip(local));
+            })
+            .ToArray();
+    }
+
+    private static int ModRowPriority(ModMatchKind kind) => kind switch
+    {
+        ModMatchKind.VersionMismatch => 0,
+        ModMatchKind.ContentMismatch => 1,
+        ModMatchKind.Missing => 2,
+        ModMatchKind.Extra => 3,
+        ModMatchKind.OrderMismatch => 4,
+        _ => 5
+    };
+
+    private string ModKindLabel(ModMatchKind kind) => kind switch
+    {
+        ModMatchKind.Matched => T("一致"),
+        ModMatchKind.Missing => T("缺少"),
+        ModMatchKind.Extra => T("多出"),
+        ModMatchKind.VersionMismatch => T("版本不一致"),
+        ModMatchKind.ContentMismatch => T("内容不一致"),
+        ModMatchKind.OrderMismatch => T("顺序不一致"),
+        _ => string.Empty
+    };
+
+    private string ModKindSubtitle(ModMatchKind kind) => kind switch
+    {
+        ModMatchKind.Matched => T("内容一致"),
+        ModMatchKind.Missing => T("本机未加载"),
+        ModMatchKind.Extra => T("房主未加载"),
+        ModMatchKind.VersionMismatch => T("内容不同"),
+        ModMatchKind.ContentMismatch => T("版本号相同"),
+        ModMatchKind.OrderMismatch => T("加载顺序不同"),
+        _ => string.Empty
+    };
+
+    private static RuntimeStatusSeverity ModKindSeverity(ModMatchKind kind) => kind switch
+    {
+        ModMatchKind.Matched => RuntimeStatusSeverity.Success,
+        ModMatchKind.Extra => RuntimeStatusSeverity.Warning,
+        ModMatchKind.OrderMismatch => RuntimeStatusSeverity.Warning,
+        _ => RuntimeStatusSeverity.Error
+    };
+
+    private static string EntryVersion(ModManifestEntry? entry)
+    {
+        if (entry is null)
+            return "—";
+        return string.IsNullOrWhiteSpace(entry.Version) ? "已加载" : entry.Version;
+    }
+
+    private static string EntryShortHash(ModManifestEntry? entry)
+    {
+        if (entry is null)
+            return string.Empty;
+        return entry.Sha256.Length <= 8
+            ? entry.Sha256
+            : entry.Sha256[..4] + "…" + entry.Sha256[^4..];
+    }
+
+    private static string EntryHashTip(ModManifestEntry? entry) =>
+        entry is null ? string.Empty : "SHA-256: " + entry.Sha256;
+
+    private int LocalModCount() =>
+        _modComparison?.Rows.Count(row => row.Local is not null)
+        ?? Context.ModLaunch.Current?.Count
+        ?? 0;
+
+    private string ModMismatchSummary()
+    {
+        if (_modComparison is null || _modComparison.IsMatch)
+            return string.Empty;
+
+        var parts = new List<string>();
+        AddCount(ModMatchKind.VersionMismatch, T("版本不一致"));
+        AddCount(ModMatchKind.ContentMismatch, T("内容不一致"));
+        AddCount(ModMatchKind.Missing, T("缺少"));
+        AddCount(ModMatchKind.Extra, T("多出"));
+        if (_modComparison.Policy == ModOrderPolicy.RequireSameOrder)
+            AddCount(ModMatchKind.OrderMismatch, T("顺序不一致"));
+        return string.Join(" · ", parts);
+
+        void AddCount(ModMatchKind kind, string label)
+        {
+            var count = _modComparison.CountOf(kind);
+            if (count > 0)
+                parts.Add(F("{0} {1}", label, count));
+        }
+    }
+
+    private void RaiseModCheckProperties()
+    {
+        OnPropertyChanged(nameof(ModCheckStatusText));
+        OnPropertyChanged(nameof(ModCheckDetailText));
+        OnPropertyChanged(nameof(ModCheckSeverity));
+        OnPropertyChanged(nameof(ModCheckActionText));
+        OnPropertyChanged(nameof(HasModRows));
+        OnPropertyChanged(nameof(ModDiffRows));
+        OnPropertyChanged(nameof(ModDiffTitle));
+        OnPropertyChanged(nameof(ModDiffSubtitle));
+        OnPropertyChanged(nameof(ModDiffSummaryText));
+        OnPropertyChanged(nameof(ModDiffEmptyText));
+        OnPropertyChanged(nameof(CanCopyHostModList));
+        OnPropertyChanged(nameof(CanGoToMods));
+        OnPropertyChanged(nameof(IsModDiffOpen));
+        OnPropertyChanged(nameof(ActionHint));
+    }
+
+    private void CancelModCheck()
+    {
+        _modCheckVersion++;
+        try { _modCheckCts?.Cancel(); } catch { }
+        _modCheckCts?.Dispose();
+        _modCheckCts = null;
+        _modCheckRunning = false;
+    }
+
+    private void ResetModCheck()
+    {
+        CancelModCheck();
+        _modCheckStatus = null;
+        _modComparison = null;
+        _modPolicy = ModOrderPolicy.IgnoreOrder;
+        _modRows = Array.Empty<LanModDiffRowViewModel>();
+        _isModDiffOpen = false;
+        RaiseModCheckProperties();
+        RaiseCommandStates();
+    }
+
+    private void SetModDiffOpen(bool open)
+    {
+        if (_isModDiffOpen == open)
+            return;
+        _isModDiffOpen = open;
+        OnPropertyChanged(nameof(IsModDiffOpen));
+    }
+
+    private async Task CopyHostModListAsync()
+    {
+        if (_modComparison is null)
+            return;
+        var lines = new List<string> { T("房主本次启动加载的 MOD（当前不检查加载顺序）") };
+        var number = 0;
+        foreach (var row in _modComparison.Rows.Where(row => row.Host is not null).Select(row => row.Host!))
+        {
+            number++;
+            var title = string.IsNullOrWhiteSpace(row.Title) ? T("未命名 MOD") : row.Title;
+            var version = string.IsNullOrWhiteSpace(row.Version) ? "—" : row.Version;
+            var author = string.IsNullOrWhiteSpace(row.Author) ? T("未知作者") : row.Author;
+            lines.Add(F("{0}. {1} · {2} · {3}", number, title, version, author));
+            lines.Add("   SHA-256 " + row.Sha256);
+        }
+
+        if (number == 0)
+            lines.Add(T("（无 MOD）"));
+        try
+        {
+            await Context.Dialogs.CopyTextAsync(string.Join("\n", lines)).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Warn("Could not copy the host MOD manifest: " + ex.Message);
+        }
+    }
+
+    private async Task GoToModsAsync()
+    {
+        if (!await Context.Dialogs.ConfirmAsync(
+                T("前往 MOD 管理"),
+                T("需要关闭本次启动器跟踪的 Battlefield V 并返回启动页。未保存的游戏进度可能丢失。关闭后请在 MOD 管理页安装与房主一致的内容，并重新启动游戏。"),
+                T("关闭游戏并继续"), T("取消"), dangerous: true, defaultCancel: true).ConfigureAwait(true))
+            return;
+
+        var result = await Context.Runtime.ShutdownTrackedGameAsync().ConfigureAwait(true);
+        if (!result.Succeeded)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("前往 MOD 管理"),
+                T("无法关闭本次启动器跟踪的 Battlefield V。请手动退出游戏后重试。"),
+                UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+
+        if (Context.Runtime.IsObservedGameRunning || Context.Runtime.IsTrackedGameRunning)
+        {
+            await Context.Dialogs.ShowMessageAsync(T("前往 MOD 管理"),
+                T("游戏仍在运行。请完全退出 Battlefield V 后再重试。"),
+                UserMessageKind.Warning).ConfigureAwait(true);
+            return;
+        }
+
+        await Context.Runtime.ReturnToStartAsync().ConfigureAwait(true);
+        SetModDiffOpen(false);
+        if (NavigateRequested is not null)
+            await NavigateRequested(PageIds.Mods).ConfigureAwait(true);
+    }
+
     private async Task UpdateMapThumbnailAsync(string? mapName)
     {
         var path = mapName ?? string.Empty;
@@ -412,6 +828,36 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         RaiseCommandStates();
         try
         {
+            if (_adapter is null)
+                return;
+            SetStatus("正在核对 MOD 并请求房主确认...", RuntimeStatusSeverity.Info);
+            var joinCheck = await Context.LanModVerification
+                .VerifyJoinAsync(_adapter, room, Context.Lifetime)
+                .ConfigureAwait(true);
+            ApplyModCheckResult(joinCheck.Check);
+            if (joinCheck.Status != LanModJoinCheckStatus.Accepted)
+            {
+                if (joinCheck.Status == LanModJoinCheckStatus.Incompatible)
+                {
+                    SetModDiffOpen(true);
+                    SetStatus("房主清单已变化，MOD 不一致，未发送加入请求。", RuntimeStatusSeverity.Warning);
+                }
+                else if (joinCheck.Status == LanModJoinCheckStatus.Rejected)
+                {
+                    await RefreshModCheckAsync().ConfigureAwait(true);
+                    SetStatus("房主拒绝了本次加入核对，请重新检查 MOD 清单。", RuntimeStatusSeverity.Warning);
+                }
+                else if (joinCheck.Status != LanModJoinCheckStatus.Canceled)
+                {
+                    SetStatus("未能完成 MOD 校验，未发送加入请求。", RuntimeStatusSeverity.Warning);
+                    await Context.Dialogs.ShowMessageAsync(T("MOD 校验"),
+                        $"{ModCheckStatusText}。{ModCheckDetailText}", UserMessageKind.Warning).ConfigureAwait(true);
+                }
+
+                return;
+            }
+
+            SetStatus("MOD 校验通过，正在发送加入请求...", RuntimeStatusSeverity.Success);
             await JoinFlows.JoinLanAsync(Context, room, password).ConfigureAwait(true);
         }
         finally
@@ -467,6 +913,10 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         JoinRoomCommand.RaiseCanExecuteChanged();
         ExitRoomCommand.RaiseCanExecuteChanged();
         CopyShareCodeCommand.RaiseCanExecuteChanged();
+        CheckModCommand.RaiseCanExecuteChanged();
+        ModCheckActionCommand.RaiseCanExecuteChanged();
+        CopyHostModListCommand.RaiseCanExecuteChanged();
+        GoToModsCommand.RaiseCanExecuteChanged();
         OnPropertyChanged(nameof(CanJoin));
         OnPropertyChanged(nameof(CanExit));
         OnPropertyChanged(nameof(Unavailable));
@@ -493,6 +943,11 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     protected override void RefreshLocalization()
     {
         RefreshBroadcastRules();
+        if (_modComparison is not null)
+        {
+            _modRows = BuildModRows(_modComparison);
+            RaiseModCheckProperties();
+        }
     }
 
     public override void Dispose()
@@ -500,6 +955,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         Context.LanJoinedRoom.Changed -= OnJoinedChanged;
         Context.JoinedRoom.Changed -= OnJoinedChanged;
         StopRefresh();
+        CancelModCheck();
         base.Dispose();
     }
 }

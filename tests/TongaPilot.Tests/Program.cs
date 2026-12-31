@@ -80,6 +80,9 @@ internal static partial class Program
         await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
         await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
+        await RunAsync("MOD manifest unordered comparison and order capability", ModManifestComparisonPolicy);
+        await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);
+        await RunAsync("MOD launch session snapshot", ModLaunchSessionSnapshot);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);

@@ -1352,6 +1352,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         if (!granted)
         {
             _context.RoomSession.Clear();
+            _context.ModLaunch.Clear();
             _context.ResetMapRotationToDefault();
             _context.JoinedRoom.Clear();
             _context.LanJoinedRoom.Clear();

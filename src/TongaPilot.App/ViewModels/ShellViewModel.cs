@@ -242,6 +242,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             case LanHostViewModel lanHost: lanHost.NavigateRequested = navigate; break;
             case LanRoomViewModel lanRoom: lanRoom.NavigateRequested = navigate; break;
             case LanBrowseViewModel lanBrowse: lanBrowse.NavigateRequested = navigate; break;
+            case LanRoomDetailViewModel lanDetail: lanDetail.NavigateRequested = navigate; break;
         }
     }
 

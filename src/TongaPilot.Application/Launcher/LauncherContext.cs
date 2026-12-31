@@ -43,6 +43,8 @@ public sealed class LauncherContext : IAsyncDisposable
         Log = new LauncherLog(paths.LauncherLogPath);
         Mods = new ModManagerService(paths);
         ModBuilder = new ModBuildService(paths, Log);
+        ModLaunch = new ModLaunchSession();
+        LanModVerification = new LanModVerificationService(ModLaunch);
         if (!ModBuilder.HasActiveBuild)
         {
             Mods.SyncFromActiveBuild(Array.Empty<string>());
@@ -88,6 +90,8 @@ public sealed class LauncherContext : IAsyncDisposable
     public LauncherLog Log { get; }
     public ModManagerService Mods { get; }
     public ModBuildService ModBuilder { get; }
+    public ModLaunchSession ModLaunch { get; }
+    public LanModVerificationService LanModVerification { get; }
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }
     public PresenceService Presence { get; }
@@ -254,6 +258,7 @@ public sealed class LauncherContext : IAsyncDisposable
         LanJoinedRoom.Clear();
         if (LanSession.Current is not null)
             LanSession.RequestClose();
+        ModLaunch.Clear();
         ResetMapRotationToDefault();
         RoomRoster.Clear();
     }

@@ -23,6 +23,11 @@
                             Command="{x:Bind ViewModel.SaveSettingsCommand}" Style="{StaticResource AccentButtonStyle}"
                             HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,0,3" MinWidth="116" />
                 </Grid>
+                <controls:HudFrame x:Name="UnsavedSettingsBanner" Style="{StaticResource TongaCard}" Margin="0,18,0,0"
+                        Visibility="{x:Bind ViewModel.HasUnsavedSettings, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                    <TextBlock Text="{x:Bind ViewModel.UnsavedSettingsText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                               Foreground="{StaticResource TongaWarningBrush}" TextWrapping="Wrap" />
+                </controls:HudFrame>
                 <controls:HudFrame Style="{StaticResource TongaCard}" Margin="0,22,0,16"
                         Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                     <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}" Style="{StaticResource TongaBody}"
@@ -150,9 +155,7 @@
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                         <TextBlock Text="{x:Bind ViewModel.MirrorHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
 
-                        <CheckBox Content="{x:Bind ViewModel.AutoOfflineAfterLaunchLabel, Mode=OneWay}"
-                                  IsChecked="{x:Bind ViewModel.AutoOfflineAfterLaunch, Mode=TwoWay}" />
-                        <TextBlock Text="{x:Bind ViewModel.AutoOfflineAfterLaunchHint, Mode=OneWay}"
+                        <TextBlock Text="{x:Bind ViewModel.ForcedOfflineHint, Mode=OneWay}"
                                    Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
 
                         <Grid ColumnSpacing="12" RowSpacing="8">

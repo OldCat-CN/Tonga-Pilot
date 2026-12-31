@@ -20,7 +20,6 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _launcherUpdateRepositoryUrl;
     private string _launcherUpdateMirrorUrl;
     private bool _autoCheckLauncherUpdates;
-    private bool _autoOfflineAfterLaunch;
     private string _controlHost;
     private double _controlPort;
     private double _rconAuthTimeoutSeconds;
@@ -60,7 +59,6 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _launcherUpdateRepositoryUrl = context.Settings.LauncherUpdateRepositoryUrl;
         _launcherUpdateMirrorUrl = context.Settings.LauncherUpdateMirrorUrl;
         _autoCheckLauncherUpdates = context.Settings.AutoCheckLauncherUpdates;
-        _autoOfflineAfterLaunch = context.Settings.AutoOfflineAfterLaunch;
         _controlHost = string.IsNullOrWhiteSpace(context.Settings.ControlHost) ? "127.0.0.1" : context.Settings.ControlHost;
         _controlPort = context.Settings.ControlPort;
         _rconAuthTimeoutSeconds = Math.Clamp(context.Settings.RconAuthTimeoutSeconds,
@@ -136,13 +134,21 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string BfvPath
     {
         get => _bfvPath;
-        set => SetProperty(ref _bfvPath, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _bfvPath, value ?? string.Empty))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string TongaDllPath
     {
         get => _tongaDllPath;
-        set => SetProperty(ref _tongaDllPath, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _tongaDllPath, value ?? string.Empty))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string BotPluginRepositoryUrl
@@ -154,6 +160,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             {
                 BotRepositoryError = string.Empty;
                 InvalidateRemoteBotBranches();
+                NotifyUnsavedSettingsChanged();
             }
         }
     }
@@ -166,11 +173,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             var next = value ?? string.Empty;
             if (_updatingBotBranches)
             {
-                SetProperty(ref _botPluginBranch, next);
+                if (SetProperty(ref _botPluginBranch, next))
+                    NotifyUnsavedSettingsChanged();
                 return;
             }
             if (SetProperty(ref _botPluginBranch, next))
+            {
                 BotBranchError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
         }
     }
 
@@ -182,7 +193,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set
         {
             if (SetProperty(ref _launcherUpdateRepositoryUrl, value ?? string.Empty))
+            {
                 LauncherUpdateRepositoryError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
         }
     }
 
@@ -192,7 +206,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set
         {
             if (SetProperty(ref _launcherUpdateMirrorUrl, value ?? string.Empty))
+            {
                 LauncherUpdateMirrorError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
         }
     }
 
@@ -205,6 +222,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             {
                 BotMirrorError = string.Empty;
                 InvalidateRemoteBotBranches();
+                NotifyUnsavedSettingsChanged();
             }
         }
     }
@@ -212,33 +230,44 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public bool AutoCheckLauncherUpdates
     {
         get => _autoCheckLauncherUpdates;
-        set => SetProperty(ref _autoCheckLauncherUpdates, value);
-    }
-
-    public bool AutoOfflineAfterLaunch
-    {
-        get => _autoOfflineAfterLaunch;
-        set => SetProperty(ref _autoOfflineAfterLaunch, value);
+        set
+        {
+            if (SetProperty(ref _autoCheckLauncherUpdates, value))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string ControlHost
     {
         get => _controlHost;
-        set => SetProperty(ref _controlHost, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _controlHost, value ?? string.Empty))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public double ControlPort
     {
         get => _controlPort;
-        set => SetProperty(ref _controlPort, double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value), 0, 65535));
+        set
+        {
+            var next = double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value), 0, 65535);
+            if (SetProperty(ref _controlPort, next))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public double RconAuthTimeoutSeconds
     {
         get => _rconAuthTimeoutSeconds;
-        set => SetProperty(ref _rconAuthTimeoutSeconds,
-            double.IsNaN(value) ? 10 : Math.Clamp(Math.Round(value),
-                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds));
+        set
+        {
+            var next = double.IsNaN(value) ? 10 : Math.Clamp(Math.Round(value),
+                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds);
+            if (SetProperty(ref _rconAuthTimeoutSeconds, next))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string RconPassword
@@ -336,6 +365,16 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     }
 
     public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
+    public int UnsavedSettingsCount => CountUnsavedSettings();
+    public bool HasUnsavedSettings => UnsavedSettingsCount > 0;
+    public string UnsavedSettingsText
+    {
+        get
+        {
+            var count = UnsavedSettingsCount;
+            return count > 0 ? F("有 {0} 项未保存修改，点击“保存修改”后生效。", count) : string.Empty;
+        }
+    }
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool CanDisconnect => Context.IsRconAuthenticated;
     public string ConfigPath => Context.Paths.ConfigPath;
@@ -353,8 +392,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string UpdateRepositoryHint => T("优先访问 GitHub 正式 Release；GitHub 不可访问时再尝试 CNB 镜像。更新包含可执行文件，请只使用可信仓库。");
     public string MirrorHint => T("GitHub 不可访问时启用；留空可禁用回退。");
     public string AutoCheckLabel => T("启动时自动检查更新");
-    public string AutoOfflineAfterLaunchLabel => T("启动游戏后自动离线");
-    public string AutoOfflineAfterLaunchHint => T("连接成功后等待游戏进入主菜单，再自动请求 TONGA 切到离线状态。需要随附的 Tonga.dll；不会让游戏完全离线，仍需要 EA/Steam 登录。");
+    public string ForcedOfflineHint => T("启动游戏后强制自动离线，不提供关闭选项；禁止使用启动器进入官方服务器。所选 Tonga.dll 必须支持强制离线握手，否则启动器会拒绝启动或连接。");
     public string SectionEnvironment => T("环境与连接");
     public string BfvPathLabel => T("bfv.exe 路径");
     public string AutoFindLabel => T("自动查找");
@@ -412,7 +450,6 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
             LauncherUpdateMirrorUrl = Context.Settings.LauncherUpdateMirrorUrl;
             AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
-            AutoOfflineAfterLaunch = Context.Settings.AutoOfflineAfterLaunch;
             ControlHost = string.IsNullOrWhiteSpace(Context.Settings.ControlHost) ? "127.0.0.1" : Context.Settings.ControlHost;
             ControlPort = Context.Settings.ControlPort;
             RconAuthTimeoutSeconds = Context.Settings.RconAuthTimeoutSeconds;
@@ -423,6 +460,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             _loading = false;
         }
         _ = RefreshDllHashAsync();
+        NotifyUnsavedSettingsChanged();
     }
 
     public override void OnActivated()
@@ -460,6 +498,90 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return false;
         }
         return true;
+    }
+
+    private static bool TextEquals(string? left, string? right) =>
+        string.Equals((left ?? string.Empty).Trim(), (right ?? string.Empty).Trim(),
+            StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Counts form values that differ from the launcher settings applied by
+    /// the save command. The RCON password is saved separately and excluded.
+    /// </summary>
+    private int CountUnsavedSettings()
+    {
+        var saved = Context.Settings;
+        var count = 0;
+
+        if (!TextEquals(BfvPath, saved.BfvPath))
+            count++;
+        if (_dllExplicit != saved.TongaDllPathExplicit || !TextEquals(TongaDllPath, saved.TongaDllPath))
+            count++;
+
+        var savedBotRepository = BotPluginRepository.Resolve(saved.BotPluginRepositoryUrl).Url;
+        var botRepository = BotPluginRepository.TryParse(BotPluginRepositoryUrl, out var parsedBotRepository)
+            ? parsedBotRepository!.Url
+            : BotPluginRepositoryUrl.Trim();
+        if (!string.Equals(botRepository, savedBotRepository, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedBotMirror = BotPluginRepository.ResolveMirror(saved.BotPluginMirrorUrl)?.Url ?? string.Empty;
+        var botMirror = string.IsNullOrWhiteSpace(BotPluginMirrorUrl)
+            ? string.Empty
+            : BotPluginRepository.TryParseMirror(BotPluginMirrorUrl, out var parsedBotMirror)
+                ? parsedBotMirror!.Url
+                : BotPluginMirrorUrl.Trim();
+        if (!string.Equals(botMirror, savedBotMirror, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        if (ShowBotBranch)
+        {
+            var savedBranch = BotPluginBranchPolicy.Resolve(saved.BotPluginBranch);
+            var branch = BotPluginBranch.Trim();
+            if (BotPluginBranchPolicy.TryParse(branch, out var parsedBranch))
+                branch = parsedBranch!;
+            if (!string.Equals(branch, savedBranch, StringComparison.Ordinal))
+                count++;
+        }
+
+        var savedUpdateRepository = LauncherUpdateRepository.Resolve(saved.LauncherUpdateRepositoryUrl).Url;
+        var updateRepository = LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var parsedUpdate)
+            ? parsedUpdate!.Url
+            : LauncherUpdateRepositoryUrl.Trim();
+        if (!string.Equals(updateRepository, savedUpdateRepository, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedUpdateMirror = LauncherUpdateRepository.ResolveMirror(saved.LauncherUpdateMirrorUrl)?.Url ?? string.Empty;
+        var updateMirror = string.IsNullOrWhiteSpace(LauncherUpdateMirrorUrl)
+            ? string.Empty
+            : LauncherUpdateRepository.TryParseMirror(LauncherUpdateMirrorUrl, out var parsedUpdateMirror)
+                ? parsedUpdateMirror!.Url
+                : LauncherUpdateMirrorUrl.Trim();
+        if (!string.Equals(updateMirror, savedUpdateMirror, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        if (AutoCheckLauncherUpdates != saved.AutoCheckLauncherUpdates)
+            count++;
+
+        var savedHost = string.IsNullOrWhiteSpace(saved.ControlHost) ? "127.0.0.1" : saved.ControlHost.Trim();
+        var host = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
+        if (!string.Equals(host, savedHost, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        if ((int)Math.Round(ControlPort) != saved.ControlPort)
+            count++;
+        if ((int)Math.Round(RconAuthTimeoutSeconds) != Math.Clamp(saved.RconAuthTimeoutSeconds,
+                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds))
+            count++;
+
+        return count;
+    }
+
+    private void NotifyUnsavedSettingsChanged()
+    {
+        OnPropertyChanged(nameof(UnsavedSettingsCount));
+        OnPropertyChanged(nameof(HasUnsavedSettings));
+        OnPropertyChanged(nameof(UnsavedSettingsText));
     }
 
     private void InvalidateRemoteBotBranches()
@@ -635,8 +757,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 await Context.Dialogs.ShowMessageAsync(T("自动查找 BFV"), T("未找到 BFV 安装目录。"), UserMessageKind.Information).ConfigureAwait(true);
                 return;
             }
-            BfvPath = found;
             Context.Settings.BfvPath = found;
+            BfvPath = found;
+            NotifyUnsavedSettingsChanged();
             Context.Log.Info("BFV path found automatically: " + found);
         }
         catch (Exception ex)
@@ -656,8 +779,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             await Context.Dialogs.ShowMessageAsync(T("BFV 路径"), T("选择的文件不是 bfv.exe，请重新选择。"), UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
-        BfvPath = normalized;
         Context.Settings.BfvPath = normalized;
+        BfvPath = normalized;
+        NotifyUnsavedSettingsChanged();
         Context.Log.Info("BFV path set by user: " + normalized);
     }
 
@@ -665,9 +789,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     {
         var path = Context.Paths.FindRuntimeDll() ?? string.Empty;
         _dllExplicit = false;
-        TongaDllPath = path;
         Context.Settings.TongaDllPath = path;
         Context.Settings.TongaDllPathExplicit = false;
+        TongaDllPath = path;
+        NotifyUnsavedSettingsChanged();
         Context.Log.Info("Tonga.dll path reset to the default location.");
         _ = RefreshDllHashAsync();
     }
@@ -679,10 +804,11 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return;
         if (!File.Exists(picked))
             return;
-        TongaDllPath = picked;
         _dllExplicit = true;
         Context.Settings.TongaDllPath = picked;
         Context.Settings.TongaDllPathExplicit = true;
+        TongaDllPath = picked;
+        NotifyUnsavedSettingsChanged();
         Context.Log.Info("Tonga.dll path set by user.");
         await RefreshDllHashAsync().ConfigureAwait(true);
     }
@@ -754,10 +880,22 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return;
         }
 
+        var settings = Context.Settings;
+        var previousBfvPathSetting = settings.BfvPath;
+        var previousTongaDllPathSetting = settings.TongaDllPath;
+        var previousTongaDllExplicitSetting = settings.TongaDllPathExplicit;
+        var previousBotRepositorySetting = settings.BotPluginRepositoryUrl;
+        var previousBotMirrorSetting = settings.BotPluginMirrorUrl;
+        var previousBotBranchSetting = settings.BotPluginBranch;
+        var previousUpdateRepositorySetting = settings.LauncherUpdateRepositoryUrl;
+        var previousUpdateMirrorSetting = settings.LauncherUpdateMirrorUrl;
+        var previousAutoCheckSetting = settings.AutoCheckLauncherUpdates;
+        var previousControlHostSetting = settings.ControlHost;
+        var previousControlPortSetting = settings.ControlPort;
+        var previousRconTimeoutSetting = settings.RconAuthTimeoutSeconds;
+        var settingsSaved = false;
         try
         {
-            var previousAutoCheck = Context.Settings.AutoCheckLauncherUpdates;
-            var settings = Context.Settings;
             settings.BfvPath = BfvPath.Trim();
             settings.TongaDllPath = TongaDllPath.Trim();
             settings.TongaDllPathExplicit = _dllExplicit;
@@ -767,11 +905,11 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             settings.LauncherUpdateRepositoryUrl = updateRepository.Url;
             settings.LauncherUpdateMirrorUrl = updateMirror?.Url ?? string.Empty;
             settings.AutoCheckLauncherUpdates = AutoCheckLauncherUpdates;
-            settings.AutoOfflineAfterLaunch = AutoOfflineAfterLaunch;
             settings.ControlHost = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
             settings.ControlPort = (int)Math.Round(ControlPort);
             settings.RconAuthTimeoutSeconds = (int)Math.Round(RconAuthTimeoutSeconds);
             Context.SaveSettings();
+            settingsSaved = true;
             BotPluginRepositoryUrl = botRepository.Url;
             BotPluginMirrorUrl = settings.BotPluginMirrorUrl;
             if (BotPluginBranchPolicy.AllowSelection)
@@ -783,6 +921,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             _statusSeverity = RuntimeStatusSeverity.Success;
             OnPropertyChanged(nameof(StatusSeverity));
             Context.Log.Info("Launcher settings saved.");
+            NotifyUnsavedSettingsChanged();
             _ = RefreshDllHashAsync();
 
             if (botChanged)
@@ -799,7 +938,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 if (OnLauncherUpdateRepositoryChangedAsync is not null)
                     await OnLauncherUpdateRepositoryChangedAsync().ConfigureAwait(true);
             }
-            else if (AutoCheckLauncherUpdates && !previousAutoCheck && OnAutoCheckEnabledAsync is not null)
+            else if (AutoCheckLauncherUpdates && !previousAutoCheckSetting && OnAutoCheckEnabledAsync is not null)
             {
                 await OnAutoCheckEnabledAsync().ConfigureAwait(true);
             }
@@ -808,6 +947,22 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         }
         catch (Exception ex)
         {
+            if (!settingsSaved)
+            {
+                settings.BfvPath = previousBfvPathSetting;
+                settings.TongaDllPath = previousTongaDllPathSetting;
+                settings.TongaDllPathExplicit = previousTongaDllExplicitSetting;
+                settings.BotPluginRepositoryUrl = previousBotRepositorySetting;
+                settings.BotPluginMirrorUrl = previousBotMirrorSetting;
+                settings.BotPluginBranch = previousBotBranchSetting;
+                settings.LauncherUpdateRepositoryUrl = previousUpdateRepositorySetting;
+                settings.LauncherUpdateMirrorUrl = previousUpdateMirrorSetting;
+                settings.AutoCheckLauncherUpdates = previousAutoCheckSetting;
+                settings.ControlHost = previousControlHostSetting;
+                settings.ControlPort = previousControlPortSetting;
+                settings.RconAuthTimeoutSeconds = previousRconTimeoutSetting;
+                NotifyUnsavedSettingsChanged();
+            }
             Context.Log.Warn("Could not save launcher settings: " + ex.Message);
             StatusMessage = T("无法保存设置，请检查文件权限后重试。");
             _statusSeverity = RuntimeStatusSeverity.Error;
@@ -947,7 +1102,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             sb.AppendLine("Launcher update CNB mirror: " +
                           (LauncherUpdateRepository.ResolveMirror(Context.Settings.LauncherUpdateMirrorUrl)?.Url ?? "(disabled)"));
             sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
-            sb.AppendLine("Auto offline after launch: " + (Context.Settings.AutoOfflineAfterLaunch ? "yes" : "no"));
+            sb.AppendLine("Forced offline after launch: enabled (runtime handshake required)");
             sb.AppendLine("Running BFV: " + (running is null ? "no" :
                 $"PID {running.Pid}, Tonga.dll={running.TongaModuleState}, EAAC={BfvLocator.IsEaacActive()}"));
             sb.AppendLine("EAAC processes: " + string.Join(", ", BfvLocator.GetEaacProcessNames()));
@@ -1015,13 +1170,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
 
     private async Task ShowProtocolHelpAsync()
     {
-        const string source =
-            "Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
-            "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
-            "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
-            "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；支持同网段自动发现和单个目标的跨子网定向查询，不支持 IPv6、中继或绕过 EA/Steam 的完全离线模式。\r\n" +
-            "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。";
-        await Context.Dialogs.ShowMessageAsync(T("协议与边界说明"), T(source), UserMessageKind.Information).ConfigureAwait(true);
+        var source =
+            T("禁止使用启动器进入《战地 5》官方服务器和官方社区服务器；仅允许用于 TONGA 服务器与已授权的私有局域网服务器。") + "\r\n" +
+            T("启动游戏后强制自动离线，不提供关闭选项；所选 Tonga.dll 必须支持强制离线握手，否则启动器会拒绝启动或连接。") + "\r\n" +
+            T("Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
+              "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
+              "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
+              "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；支持同网段自动发现和单个目标的跨子网定向查询，不支持 IPv6、中继或绕过 EA/Steam 的完全离线模式。\r\n" +
+              "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。");
+        await Context.Dialogs.ShowMessageAsync(T("协议与边界说明"), source, UserMessageKind.Information).ConfigureAwait(true);
     }
 
     private async Task DisconnectAsync()

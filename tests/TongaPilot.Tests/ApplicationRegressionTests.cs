@@ -197,6 +197,32 @@ internal static partial class Program
         Check(threw, "StartHostAsync must reject an unauthenticated host action");
     }
 
+    private static async Task ApplicationForcedOfflineRuntimeGate()
+    {
+        await using var app = new TempApplication();
+        var unsupported = Path.Combine(app.Root, "plain-Tonga.dll");
+        File.WriteAllText(unsupported, "plain runtime without the offline hook");
+        app.Context.Settings.TongaDllPath = unsupported;
+        app.Context.Settings.TongaDllPathExplicit = true;
+
+        var connected = await app.Context.Runtime.EnsureRuntimeAsync();
+
+        Check(!connected, "a runtime without the forced-offline marker must not launch or connect");
+        Check(!app.Context.Runtime.IsRconAuthenticated && !app.Context.Runtime.IsFeatureUiShown,
+            "a rejected forced-offline runtime must keep the runtime and feature pages locked");
+        Check(app.Dialogs.Messages.Any(message => message.Contains("不支持启动后强制离线", StringComparison.Ordinal)),
+            "a rejected forced-offline runtime must explain why the game was not started");
+
+        app.Context.Settings.TongaDllPath = string.Empty;
+        app.Context.Settings.TongaDllPathExplicit = false;
+        var bundledRuntime = app.Context.Paths.LauncherRuntimeDllPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(bundledRuntime)!);
+        File.WriteAllText(bundledRuntime, "bundled runtime without the offline hook");
+        var connectedDefault = await app.Context.Runtime.EnsureRuntimeAsync();
+        Check(!connectedDefault,
+            "the bundled runtime fallback must also pass the forced-offline check before connecting");
+    }
+
     private static async Task ApplicationPlayerActionGate()
     {
         Check(LauncherAccessPolicy.CanRequestPlayerControl(false, true, true, true),

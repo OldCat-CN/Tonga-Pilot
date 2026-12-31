@@ -109,9 +109,6 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
     public bool RuntimeSupportsLanMode => LanRuntimeMode.RuntimeSupportsLan(
         _runtimeDllPath ?? _context.Paths.FindConfiguredRuntimeDll(
             _context.Settings.TongaDllPath, _context.Settings.TongaDllPathExplicit));
-    public bool RuntimeSupportsAutoOffline => AutoOfflineRuntime.RuntimeSupports(
-        _runtimeDllPath ?? _context.Paths.FindConfiguredRuntimeDll(
-            _context.Settings.TongaDllPath, _context.Settings.TongaDllPathExplicit));
     public RuntimeSettingsSnapshot? RuntimeSettings => Volatile.Read(ref _runtimeSettings);
     public RuntimeConsoleFeedback? RuntimeConsoleFeedback => Volatile.Read(ref _runtimeConsoleFeedback);
     public string? RuntimeDllPath => _runtimeDllPath;
@@ -224,6 +221,9 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                 SetFeatureUi(true);
                 return true;
             }
+
+            if (!await EnsureForcedOfflineRuntimeAsync().ConfigureAwait(true))
+                return false;
 
             MarkRuntimeSessionEndedSilently();
             _context.Log.Info("Starting/attaching the TONGA runtime...");
@@ -554,6 +554,25 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         _runtimeDllPath = path;
         _context.Settings.TongaDllPath = path;
         return true;
+    }
+
+    /// <summary>
+    /// Going offline after launch is mandatory. Refuse to launch or attach
+    /// with a Tonga.dll build that cannot perform the native go-offline call,
+    /// so the launcher never unlocks the game without the forced handshake.
+    /// </summary>
+    private async Task<bool> EnsureForcedOfflineRuntimeAsync()
+    {
+        var runtimePath = _context.Paths.FindConfiguredRuntimeDll(
+            _context.Settings.TongaDllPath, _context.Settings.TongaDllPathExplicit);
+        if (AutoOfflineRuntime.RuntimeSupports(runtimePath))
+            return true;
+
+        _context.Log.Warn("The selected Tonga.dll lacks the forced auto-offline runtime marker; launch/attach refused.");
+        await _dialogs.ShowMessageAsync(LauncherLocalization.T("启动游戏"),
+            LauncherLocalization.T("当前 Tonga.dll 不支持启动后强制离线，无法启动或连接游戏。\n\n请选择随启动器附带的 Tonga.dll，或更新运行时后重试。"),
+            UserMessageKind.Error).ConfigureAwait(true);
+        return false;
     }
 
     private bool EnsureRconPasswordForLaunch()
@@ -1007,19 +1026,15 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         _context.IsHosting || _context.JoinedRoom.Current is not null || _context.LanJoinedRoom.Current is not null;
 
     /// <summary>
-    /// Request a single native TONGA go-offline call after the game has had
-    /// time to reach its front-end. The marker is sent over the launcher's
-    /// existing authenticated connection; an older or different runtime ignores it.
+    /// Request the mandatory native TONGA go-offline call after the game has
+    /// had time to reach its front-end. The marker is sent over the launcher's
+    /// existing authenticated connection. The runtime is checked for the hook
+    /// before launch/attach, so unsupported builds never reach this point.
     /// </summary>
     private void ScheduleAutoOfflineRequest()
     {
-        if (_closing || !_context.Settings.AutoOfflineAfterLaunch)
+        if (_closing)
             return;
-        if (!RuntimeSupportsAutoOffline)
-        {
-            _context.Log.Warn("Automatic offline was enabled, but the selected Tonga.dll has no auto-offline runtime marker.");
-            return;
-        }
         _ = RequestAutoOfflineAsync(_runtimeSessionVersion);
     }
 

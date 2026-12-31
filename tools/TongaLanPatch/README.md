@@ -252,7 +252,7 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 
 ## 启动后自动离线
 
-第十阶段 [build_auto_offline.py](build_auto_offline.py) 接受上述第九阶段的输出（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。它在 `.tglan` 追加 [auto_offline.c](auto_offline.c)，并只把 RCON 命令处理入口包装函数 `0xFC2A4` 处对 `0x1AD80` 的调用改接到注入代码。该命令处理入口按 `(response, request)` 接收参数，其中第二个参数是原始 JSON 请求文本；包装器在调用原命令处理函数**之前**扫描该文本中的 `"command":"keepalive"` 和 `"m_TPAutoOffline":"1"`（启动器紧凑序列化会保持该字段顺序和拼写），因为原处理函数会消费请求文本；记录是否命中后仍调用原命令处理函数，命中时才调用 TONGA 开房/进房路径原本使用的切离线函数 `0x257800`。触发线程与 `server`/`client` 命令相同，不改变 RCON 命令分发链，也不影响普通 `keepalive`。注入代码包含 ASCII 运行时标记 `TongaPilot-AutoOffline-v1`，启动器用它判断所选运行时是否支持该握手；没有标记或旧版运行时会忽略该字段。
+第十阶段 [build_auto_offline.py](build_auto_offline.py) 接受上述第九阶段的输出（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。它在 `.tglan` 追加 [auto_offline.c](auto_offline.c)，并只把 RCON 命令处理入口包装函数 `0xFC2A4` 处对 `0x1AD80` 的调用改接到注入代码。该命令处理入口按 `(response, request)` 接收参数，其中第二个参数是原始 JSON 请求文本；包装器在调用原命令处理函数**之前**扫描该文本中的 `"command":"keepalive"` 和 `"m_TPAutoOffline":"1"`（启动器紧凑序列化会保持该字段顺序和拼写），因为原处理函数会消费请求文本；记录是否命中后仍调用原命令处理函数，命中时才调用 TONGA 开房/进房路径原本使用的切离线函数 `0x257800`。触发线程与 `server`/`client` 命令相同，不改变 RCON 命令分发链，也不影响普通 `keepalive`。注入代码包含 ASCII 运行时标记 `TongaPilot-AutoOffline-v1`；启动器在启动或连接前用它校验所选运行时，不支持强制离线握手的旧版运行时会被拒绝继续，支持时每次连接成功后都会请求离线且不提供关闭选项。
 
 构建（本次使用 w64devkit GCC 14.2.0）：
 

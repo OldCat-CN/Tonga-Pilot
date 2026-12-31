@@ -86,13 +86,20 @@ public sealed class HelpViewModel : LocalizedViewModelBase
         if (Topics.Count == 0)
             return;
         var key = Topics[Math.Clamp(_selectedIndex, 0, Topics.Count - 1)].Key;
-        Sections = key switch
+        var topicSections = key switch
         {
             "online" => BuildOnline(),
             "lan" => BuildLan(),
             "room" => BuildRoom(),
             _ => BuildBot()
         };
+        var sections = new List<HelpSection>(topicSections.Count + 1)
+        {
+            new HelpSection(L("强制离线与使用限制"),
+                L("禁止使用本启动器进入《战地 5》官方服务器和官方社区服务器；仅允许用于 TONGA 服务器与已授权的私有局域网服务器。启动游戏后强制自动离线，不提供关闭选项；所选 Tonga.dll 不支持强制离线握手时，启动器会拒绝启动或连接。强制离线只切换 BFV/EA 的在线状态，仍需 EA/Steam 登录。"))
+        };
+        sections.AddRange(topicSections);
+        Sections = sections;
     }
 
     private static string JoinSections(params (string Title, string Body)[] sections) => string.Empty;

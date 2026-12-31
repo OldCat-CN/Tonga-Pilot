@@ -147,6 +147,11 @@
   "{0} 张地图": "{0} map(s)",
   "创建并主持局域网房间。": "Create and host a LAN room.",
   "通过自动发现或手动查询加入局域网房间。": "Join LAN rooms through automatic discovery or manual lookup.",
-  "启动游戏后自动离线": "Go offline automatically after launch",
-  "连接成功后等待游戏进入主菜单，再自动请求 TONGA 切到离线状态。需要随附的 Tonga.dll；不会让游戏完全离线，仍需要 EA/Steam 登录。": "After connecting, wait for the game to reach the main menu and then ask TONGA to go offline automatically. Requires the bundled Tonga.dll; this does not make the game fully offline, and EA/Steam sign-in is still required."
+  "启动游戏后强制自动离线，不提供关闭选项；禁止使用启动器进入官方服务器。所选 Tonga.dll 必须支持强制离线握手，否则启动器会拒绝启动或连接。": "Going offline after launch is mandatory and cannot be disabled; do not use the launcher to join official servers. The selected Tonga.dll must support the forced-offline handshake, or the launcher refuses to launch or connect.",
+  "有 {0} 项未保存修改，点击“保存修改”后生效。": "{0} unsaved change(s). Click “Save Changes” to apply them.",
+  "当前 Tonga.dll 不支持启动后强制离线，无法启动或连接游戏。\n\n请选择随启动器附带的 Tonga.dll，或更新运行时后重试。": "The selected Tonga.dll does not support mandatory go-offline after launch, so the game cannot be launched or connected.\n\nSelect the Tonga.dll bundled with the launcher or update the runtime and try again.",
+  "禁止使用启动器进入《战地 5》官方服务器和官方社区服务器；仅允许用于 TONGA 服务器与已授权的私有局域网服务器。": "Do not use the launcher to join official Battlefield V servers or official community servers; use it only on TONGA servers and authorized private LAN servers.",
+  "启动游戏后强制自动离线，不提供关闭选项；所选 Tonga.dll 必须支持强制离线握手，否则启动器会拒绝启动或连接。": "Going offline after launch is mandatory and cannot be disabled; the selected Tonga.dll must support the forced-offline handshake, or the launcher refuses to launch or connect.",
+  "强制离线与使用限制": "Mandatory Offline Mode and Usage Restrictions",
+  "禁止使用本启动器进入《战地 5》官方服务器和官方社区服务器；仅允许用于 TONGA 服务器与已授权的私有局域网服务器。启动游戏后强制自动离线，不提供关闭选项；所选 Tonga.dll 不支持强制离线握手时，启动器会拒绝启动或连接。强制离线只切换 BFV/EA 的在线状态，仍需 EA/Steam 登录。": "Do not use this launcher to join official Battlefield V servers or official community servers; it may only be used on TONGA servers and authorized private LAN servers. Going offline after launch is mandatory and cannot be disabled; if the selected Tonga.dll does not support the forced-offline handshake, the launcher refuses to launch or connect. Forced offline only changes BFV/EA online status; EA/Steam sign-in is still required."
 }

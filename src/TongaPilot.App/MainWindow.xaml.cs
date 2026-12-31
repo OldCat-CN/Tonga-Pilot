@@ -771,6 +771,41 @@ public sealed partial class MainWindow : Window
                             "The MOD Management page icon cache must decode an embedded PNG icon.");
                     }
                 }
+                if (id == PageIds.Settings)
+                {
+                    var settings = ViewModel.Settings;
+                    if (shellRoot.FindName("UnsavedSettingsBanner") is not FrameworkElement unsavedBanner ||
+                        typeof(SettingsViewModel).GetProperty("AutoOfflineAfterLaunch") is not null)
+                    {
+                        throw new InvalidOperationException(
+                            "The Settings page must show an unsaved-changes banner and must not expose an auto-offline switch.");
+                    }
+                    var originalHost = settings.ControlHost;
+                    try
+                    {
+                        settings.ControlHost = originalHost + ".invalid";
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                settings.HasUnsavedSettings &&
+                                settings.UnsavedSettingsCount > 0 &&
+                                !string.IsNullOrEmpty(settings.UnsavedSettingsText) &&
+                                unsavedBanner.Visibility == Visibility.Visible))
+                        {
+                            throw new InvalidOperationException(
+                                "Editing a Settings field must show the unsaved-changes banner with a non-zero count.");
+                        }
+                        settings.ControlHost = originalHost;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                !settings.HasUnsavedSettings && unsavedBanner.Visibility == Visibility.Collapsed))
+                        {
+                            throw new InvalidOperationException(
+                                "Restoring a Settings field must clear the unsaved-changes banner.");
+                        }
+                    }
+                    finally
+                    {
+                        settings.ControlHost = originalHost;
+                    }
+                }
                 if (WantsDetail("styles") && (shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
                 if (WantsDetail("styles"))

@@ -117,6 +117,7 @@ internal static partial class Program
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
         await RunAsync("application navigation cancel preserves history", ApplicationNavigationCancel);
         await RunAsync("application access gate rejects unauthenticated and host-only actions", ApplicationAccessGate);
+        await RunAsync("application forced offline runtime gate rejects unsupported runtimes", ApplicationForcedOfflineRuntimeGate);
         await RunAsync("application player actions allow in-flight validation after their busy gate is set", ApplicationPlayerActionGate);
         await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
         await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
@@ -553,7 +554,6 @@ internal static partial class Program
                 ControlPort = 11790,
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
-                AutoOfflineAfterLaunch = true,
                 RoomListPageSize = 50,
                 AllowCrossSubnetLanQueries = true,
                 LanDiscoveryModes = new Dictionary<string, string>
@@ -572,7 +572,6 @@ internal static partial class Program
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh &&
-                  loaded.AutoOfflineAfterLaunch &&
                   loaded.RoomListPageSize == 50 &&
                   loaded.AllowCrossSubnetLanQueries &&
                   loaded.LanDiscoveryModes.TryGetValue("adapter-guid", out var adapterMode) &&
@@ -586,11 +585,18 @@ internal static partial class Program
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
-                  !missing.AutoOfflineAfterLaunch &&
                   missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
                   missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize &&
                   missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue,
                 "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout, 20 rooms per page and Steam launch");
+            Check(typeof(LauncherSettings).GetProperty("AutoOfflineAfterLaunch") is null,
+                "launcher settings must not expose an optional auto-offline switch");
+            File.WriteAllText(path, "{\"autoOfflineAfterLaunch\":true,\"controlPort\":11790}");
+            var legacy = LauncherSettings.Load(path);
+            legacy.Save(path);
+            Check(legacy.ControlPort == 11790 &&
+                  !File.ReadAllText(path).Contains("autoOfflineAfterLaunch", StringComparison.Ordinal),
+                "a legacy auto-offline setting must be ignored and removed when settings are saved again");
             File.WriteAllText(path, "{\"roomListPageSize\":30}");
             Check(LauncherSettings.Load(path).RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
                 "an unsupported room-list page size must fall back to 20");

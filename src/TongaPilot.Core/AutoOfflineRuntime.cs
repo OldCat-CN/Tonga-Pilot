@@ -6,8 +6,9 @@ namespace TongaPilot.Core;
 
 /// <summary>
 /// Coordinates the launcher with the auto-offline hook in Tonga.dll. The
-/// launcher requests the one-shot trigger through the existing keepalive
-/// command; the runtime only enters offline mode when that marker is present.
+/// launcher requires this hook before launch/attach and requests the one-shot
+/// trigger through the existing keepalive command; the runtime only enters
+/// offline mode when that marker is present.
 /// </summary>
 public static class AutoOfflineRuntime
 {

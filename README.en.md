@@ -30,6 +30,8 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 
 > **Read before use: this launcher and all of its features may only be used on TONGA servers and private LAN servers. They must not be used on official Battlefield V servers or official community servers.**
 
+> **Going offline after launch is mandatory and cannot be disabled.** Before launching or connecting, the launcher verifies that the selected `Tonga.dll` supports the forced-offline handshake and refuses to continue otherwise. Forced offline only changes the BFV/EA online status display; it does not bypass EA/Steam sign-in or the server restrictions below.
+
 - **Permitted use**: This launcher and related features (including but not limited to launch and injection, temporary EAAC handling, RCON connections, room creation/joining, the room console, console, administrative commands, map rotation, server settings, and LAN discovery/direct connections) may only be used on:
   - TONGA servers accessed through the TONGA runtime;
   - Private LAN servers on a private IPv4 network or on a joined virtual LAN (for example, Radmin VPN) that you host yourself or that the server owner has explicitly authorized.
@@ -45,7 +47,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ## Key Features
 
 - **One-click launch**: Supports launching the game through Steam/EA (Epic Games Store installations are detected automatically and launched through EA); after a successful launch, room, console, settings, and administration features unlock.
-- **Go offline after launch**: “Go offline automatically after launch” in Settings and Diagnostics is off by default; when enabled, the launcher asks TONGA to put BFV offline after connecting and once the game reaches the main menu. This only changes the online status display; the game is not fully offline and EA/Steam sign-in is still required.
+- **Mandatory go-offline after launch**: There is no auto-offline switch. After connecting and once the game reaches the main menu, the launcher automatically asks TONGA to put BFV offline. If the selected `Tonga.dll` does not support the forced-offline handshake, the launcher refuses to launch or connect. This only changes the online status display; the game is not fully offline and EA/Steam sign-in is still required. Do not use the launcher to join official or official community servers.
 - **MOD management**: The Start page MOD card only summarizes the installed count, built and enabled count, and locally available updates. Importing `.fbmod` files, selecting, ordering, removing, applying updates, and building happen on the dedicated MOD Management page. The page has two columns: added files with the selection and order for the next build on the left, and the actual built and enabled result on the right; both sides show the packaged icon, title, author, category, and version, with a placeholder when no icon is available. Checking a file on the left does not enable it directly; click “Build Selected MODs” and wait for the progress dialog to finish. Only MODs that appear in the built and enabled list on the right participate in launch.
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.

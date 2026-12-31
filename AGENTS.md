@@ -11,7 +11,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
-- 当前随附运行时由第十阶段 `build_auto_offline.py` 生成，大小 9,451,520 字节，SHA-256 为 `E99C77BD88B72E2395795539DA62BC819920AFC2EBFFE16058DDF456C4770CAC`。士兵配装和载具外观在同一目录独立保存；自动离线通过 `keepalive` 的可选标记触发，构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#启动后自动离线)。
+- 当前随附运行时由第十阶段 `build_auto_offline.py` 生成，大小 9,451,520 字节，SHA-256 为 `E99C77BD88B72E2395795539DA62BC819920AFC2EBFFE16058DDF456C4770CAC`。士兵配装和载具外观在同一目录独立保存；启动或连接前会校验所选运行时的强制离线标记，不支持时拒绝继续；连接成功后始终通过 `keepalive` 请求切离线，不提供开关；禁止用于官方及官方社区服务器。构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#启动后自动离线)。
 
 ## 仓库结构
 
@@ -24,7 +24,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动与游戏目录写入的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 构建器、Frosty 自动启动/游戏目录写入防护与缓存请求协议 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（84 项 Core + 20 项应用层回归，共 104 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（84 项 Core + 21 项应用层回归，共 105 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |
@@ -49,6 +49,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 
 - 启动器只是外壳，不能绕过启动流程、功能页门禁或本地 RCON 认证；不要在提交代码中保留绕过门禁的调试入口。
 - 功能页只有在“启动游戏”完成流程且本地控制连接认证成功后才可解锁；断开、返回启动页或退出时重新锁定并清理会话。
+- 启动器仅允许用于 TONGA 服务器和已授权的私有局域网服务器，禁止用于《战地 5》官方服务器和官方社区服务器。每次启动或连接游戏前必须校验所选 `Tonga.dll` 包含 `TongaPilot-AutoOffline-v1`，不支持时拒绝继续并提示选择随附运行时；连接认证成功后始终通过现有 `keepalive` 请求 TONGA 切离线，不提供用户开关或跳过该门禁的调试入口。
 - EAAC 处理只限启动器运行所需的最小临时改名，必须及时恢复；不修改文件内容、不结束保护服务、不实现反作弊绕过。MOD 构建器绝不能自行启动 BFV；所有 MOD 启动都必须继续经过现有 `LauncherRuntimeService.EnsureRuntimeAsync` 启动链。
 - 不自动关闭 BFV；返回启动页与退出启动器一样，必须先经用户明确确认，才可关闭本次启动器跟踪的 BFV；清理后台进程必须由用户明确确认，并严格遵守允许名单，不得结束 Steam 或 EAAC 服务。
 - 不修改或覆盖用户原有的游戏文件、`%APPDATA%\TONGA\Tonga.dll` 及 `%APPDATA%\TONGA` 下的运行时状态。MOD 功能唯一的显式例外是：用户在 MOD 管理页点击「构建所选 MOD」后，独立的管理员权限 `TongaPilot.FrostyBuilder.exe` 可在 `<BFV>\ModData\TongaPilot-<构建标识>` 下生成启动器自有的 MOD 数据；不得复制 `CryptBase.dll`、改写或删除游戏目录中的 `bcrypt.dll`，也不得改动原始游戏文件。构建器由用户在 MOD 管理页的显式构建操作触发并经过 UAC，不能在自动更新或后台静默提权；除该构建器外，主启动器仍不自动提权。启动游戏时只校验并加载右侧已构建启用的活动结果，不得在启动流程中调用构建器或重新构建。只允许随附运行时在本地士兵存档均缺失时从 `Profiles` 只读导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，保留原文件，不迁移其他 TONGA 运行时数据。启动器数据放在 `%LOCALAPPDATA%\TongaPilot`。启动器自动更新只替换安装目录中的发布程序、随附运行时和 Frosty 组件，不修改用户数据、游戏目录、`%APPDATA%\TONGA`、MOD 库或人机插件目录；禁止自动提权或单独下载运行时。

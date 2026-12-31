@@ -885,7 +885,8 @@ internal static partial class Program
             Check(LauncherLocalization.T("在线对战") == "Online Match" &&
                   LauncherLocalization.T("局域网对战") == "LAN Match" &&
                   LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
-                  LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms.",
+                  LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms." &&
+                  LauncherLocalization.F("已启用 {0} 个 MOD", 2) == "Enabled MODs: 2",
                 "dual-theater main-menu copy was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(

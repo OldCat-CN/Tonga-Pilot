@@ -156,9 +156,18 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         get
         {
             var summary = Context.Mods.GetSummary();
-            var active = Context.ModBuilder.GetActiveBuildInfo();
-            return F("本地 {0} 个 · 已启用 {1} 个 · 已安装 {2} 个",
-                summary.Installed, summary.Enabled, active?.Mods.Count ?? 0);
+            return F("已启用 {0} 个 MOD", summary.Enabled);
+        }
+    }
+    public bool HasModNotice
+    {
+        get
+        {
+            var summary = Context.Mods.GetSummary();
+            return (Context.ModBuilder.HasActiveBuild && Context.ModBuilder.GetActiveBuildInfo() is null) ||
+                   (!Context.ModBuilder.HasActiveBuild && summary.Enabled > 0) ||
+                   HasPendingBuildChanges() ||
+                   summary.UpdatesAvailable > 0;
         }
     }
     public string ModUpdateText
@@ -174,40 +183,10 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
                 return T("启用列表有尚未安装的更改");
             return summary.UpdatesAvailable > 0
                 ? F("有 {0} 个已导入的新版本", summary.UpdatesAvailable)
-                : T("没有待应用的本地更新");
+                : string.Empty;
         }
     }
-    public RuntimeStatusSeverity ModUpdateSeverity
-    {
-        get
-        {
-            var summary = Context.Mods.GetSummary();
-            return (Context.ModBuilder.HasActiveBuild && Context.ModBuilder.GetActiveBuildInfo() is null) ||
-                   (!Context.ModBuilder.HasActiveBuild && summary.Enabled > 0) ||
-                   HasPendingBuildChanges() ||
-                   summary.UpdatesAvailable > 0
-                ? RuntimeStatusSeverity.Warning
-                : RuntimeStatusSeverity.Success;
-        }
-    }
-    public string ModHintText
-    {
-        get
-        {
-            if (Context.ModBuilder.HasActiveBuild)
-            {
-                if (Context.ModBuilder.GetActiveBuildInfo() is null)
-                    return T("已安装记录异常，请前往 MOD 管理页重新安装。");
-                return HasPendingBuildChanges()
-                    ? T("启用列表有尚未安装的更改；启动游戏仍会加载已安装版本。")
-                    : T("启动游戏时将直接加载已安装的 MOD。");
-            }
-
-            return Context.Mods.GetSummary().Enabled > 0
-                ? T("已启用的插件尚未安装；启动时可选择不带 MOD 启动，或先在 MOD 管理页安装。")
-                : T("尚未启用插件；可在 MOD 管理页启用并安装。");
-        }
-    }
+    public RuntimeStatusSeverity ModUpdateSeverity => HasModNotice ? RuntimeStatusSeverity.Warning : RuntimeStatusSeverity.Success;
     public string OpenModsLabel => T("MOD 管理");
 
     private bool HasPendingBuildChanges()

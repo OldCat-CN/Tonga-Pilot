@@ -308,9 +308,8 @@
                                                Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
                                     <TextBlock Text="{x:Bind ViewModel.ModUpdateText, Mode=OneWay}"
                                                Style="{StaticResource TongaBody}"
+                                               Visibility="{x:Bind ViewModel.HasModNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
                                                Foreground="{x:Bind ViewModel.ModUpdateSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
-                                    <TextBlock Text="{x:Bind ViewModel.ModHintText, Mode=OneWay}"
-                                               Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
                                 </StackPanel>
                             </controls:HudFrame>
                         </StackPanel>

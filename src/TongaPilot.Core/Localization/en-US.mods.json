@@ -164,6 +164,7 @@
   "左侧仅展示本地插件；在右侧启用、卸载、排序，确认后点击“安装所选 MOD”。": "The left side only lists local plugins; enable, uninstall and reorder them on the right, then click “Install Selected MODs”.",
   "MOD 尚未安装": "MODs Not Installed",
   "本地 {0} 个 · 已启用 {1} 个 · 已安装 {2} 个": "Local: {0} · Enabled: {1} · Installed: {2}",
+  "已启用 {0} 个 MOD": "Enabled MODs: {0}",
   "启动游戏时将直接加载已安装的 MOD。": "Launching the game loads the installed MODs directly.",
   "启用列表有尚未安装的更改": "Changes to the enabled list are not installed yet",
   "启用列表有尚未安装的更改；启动游戏仍会加载已安装版本。": "Changes to the enabled list are not installed yet; launching the game still loads the installed version.",

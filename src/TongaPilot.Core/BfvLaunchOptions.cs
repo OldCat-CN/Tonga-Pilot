@@ -30,6 +30,7 @@ public static class BfvLaunchOptions
     public const string SteamAppId = "1238810";
     public const string SteamUri = "steam://run/" + SteamAppId;
     public const string EaUri = "origin://launchgame/196216";
+    private const string EaAppContentId = "196216";
     public const string DefaultSettingValue = "steam";
     public const string CustomSettingValue = "custom";
     public const int MaxCustomUriLength = 2048;
@@ -62,6 +63,46 @@ public static class BfvLaunchOptions
             BfvLaunchMethod.Custom => NormalizeCustomUri(customUri),
             _ => SteamUri
         };
+
+    public static string GetUriWithLaunchArguments(
+        BfvLaunchMethod method,
+        string? customUri,
+        string launchArguments)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(launchArguments);
+        var encodedArguments = Uri.EscapeDataString(launchArguments);
+        return method switch
+        {
+            BfvLaunchMethod.Steam => SteamUri + "//" + encodedArguments + "/",
+            BfvLaunchMethod.Ea =>
+                "origin2://game/launch/?offerIds=" + EaAppContentId +
+                "&autoDownload=1&cmdParams=" + encodedArguments,
+            BfvLaunchMethod.Custom => AddArgumentsToCustomUri(customUri, encodedArguments),
+            _ => throw new ArgumentOutOfRangeException(nameof(method))
+        };
+    }
+
+    public static bool SupportsLaunchArguments(BfvLaunchMethod method, string? customUri = null)
+    {
+        if (method != BfvLaunchMethod.Custom)
+            return true;
+        if (!Uri.TryCreate(NormalizeCustomUri(customUri), UriKind.Absolute, out var parsed))
+            return false;
+
+        return (parsed.Scheme.Equals("steam", StringComparison.OrdinalIgnoreCase) &&
+                parsed.Host.Equals("run", StringComparison.OrdinalIgnoreCase)) ||
+               (parsed.Scheme.Equals("origin2", StringComparison.OrdinalIgnoreCase) &&
+                parsed.Host.Equals("game", StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static string GetModDataLaunchArguments(string modDataPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modDataPath);
+        var fullPath = Path.GetFullPath(modDataPath);
+        if (fullPath.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || fullPath.Contains('"'))
+            throw new ArgumentException("MOD 数据路径无效。", nameof(modDataPath));
+        return "-dataPath \"" + fullPath + "\"";
+    }
 
     public static string GetDisplayName(BfvLaunchMethod method) =>
         method switch
@@ -102,6 +143,23 @@ public static class BfvLaunchOptions
 
     public static string NormalizeCustomUri(string? uri) =>
         IsValidCustomUri(uri) ? uri!.Trim() : string.Empty;
+
+    private static string AddArgumentsToCustomUri(string? customUri, string encodedArguments)
+    {
+        var value = NormalizeCustomUri(customUri);
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var parsed))
+            throw new InvalidOperationException("自定义启动 URI 无效。");
+
+        if (parsed.Scheme.Equals("steam", StringComparison.OrdinalIgnoreCase) &&
+            parsed.Host.Equals("run", StringComparison.OrdinalIgnoreCase))
+            return value.TrimEnd('/') + "//" + encodedArguments + "/";
+
+        if (parsed.Scheme.Equals("origin2", StringComparison.OrdinalIgnoreCase) &&
+            parsed.Host.Equals("game", StringComparison.OrdinalIgnoreCase))
+            return value + (value.Contains('?') ? "&" : "?") + "cmdParams=" + encodedArguments;
+
+        throw new InvalidOperationException("带 MOD 启动时，自定义 URI 需使用 Steam 或 EA 游戏启动协议。");
+    }
 
     public static BfvLaunchMethod ResolveForInstall(BfvLaunchMethod configured, BfvInstallKind installKind) =>
         configured == BfvLaunchMethod.Steam && !IsSteamLaunchAvailable(installKind)

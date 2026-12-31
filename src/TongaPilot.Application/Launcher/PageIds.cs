@@ -17,6 +17,7 @@ public static class PageIds
     public const string ServerSettings = "server-settings";
     public const string BotBehavior = "bot-behavior";
     public const string Console = "console";
+    public const string Mods = "mods";
     public const string Help = "help";
     public const string Settings = "settings";
 }

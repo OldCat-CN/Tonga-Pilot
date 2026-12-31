@@ -188,7 +188,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         _context.Dispatcher.Post(() => CleanupSuggestedChanged?.Invoke(this, EventArgs.Empty));
     }
 
-    public async Task<bool> EnsureRuntimeAsync()
+    public async Task<bool> EnsureRuntimeAsync(string? launchArguments = null)
     {
         if (_closing)
             return false;
@@ -258,16 +258,20 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
 
                 var now = DateTime.UtcNow;
                 var pendingWithinWindow = _pendingLaunch.TryBeginReuse(now, PendingLaunchReuseWindow, out var pendingAge);
-                if (pendingWithinWindow && _pendingLaunch.Method is { } pendingMethod && pendingMethod != launchMethod)
+                var pendingMatches = pendingWithinWindow &&
+                                     _pendingLaunch.Method == launchMethod &&
+                                     string.Equals(_pendingLaunch.LaunchArguments, launchArguments,
+                                         StringComparison.Ordinal);
+                if (pendingWithinWindow && !pendingMatches)
                 {
-                    _context.Log.Warn($"Refusing to launch through {BfvLaunchOptions.GetDisplayName(launchMethod)} while a pending {BfvLaunchOptions.GetDisplayName(pendingMethod)} request is still inside the reuse window.");
+                    _context.Log.Warn("Refusing to issue a launch request while a different Steam/EA launch is still pending.");
                     await _dialogs.ShowMessageAsync(LauncherLocalization.T("启动游戏"),
-                        LauncherLocalization.F("上一次启动请求使用的是 {0}，请切回该启动方式并继续等待，或等待请求过期后再启动。",
-                            DisplayLaunchMethod(pendingMethod)), UserMessageKind.Warning).ConfigureAwait(true);
+                        LauncherLocalization.T("上一次启动请求的启动方式或 MOD 数据目录不同，请继续等待，或等待请求过期后再启动。"),
+                        UserMessageKind.Warning).ConfigureAwait(true);
                     return false;
                 }
 
-                var reusePending = pendingWithinWindow && _pendingLaunch.Method == launchMethod;
+                var reusePending = pendingMatches;
                 if (reusePending)
                 {
                     _context.Log.Info($"Reusing the pending {BfvLaunchOptions.GetDisplayName(launchMethod)} launch request from {pendingAge.TotalSeconds:0}s ago; not issuing another protocol launch request.");
@@ -297,9 +301,13 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                     if (!reusePending)
                     {
                         var method = launchMethod;
-                        await Task.Run(() => BfvProcessLauncher.Start(method, _context.Settings.CustomLaunchUri)).ConfigureAwait(true);
-                        _pendingLaunch.RecordRequested(DateTime.UtcNow, method);
-                        _context.Log.Info($"Requested BFV launch through {BfvLaunchOptions.GetDisplayName(method)} ({BfvLaunchOptions.GetUri(method, _context.Settings.CustomLaunchUri)}).");
+                        await Task.Run(() => BfvProcessLauncher.Start(
+                            method, _context.Settings.CustomLaunchUri, launchArguments)).ConfigureAwait(true);
+                        _pendingLaunch.RecordRequested(DateTime.UtcNow, method, launchArguments);
+                        _context.Log.Info($"Requested BFV launch through {BfvLaunchOptions.GetDisplayName(method)}" +
+                                          (string.IsNullOrWhiteSpace(launchArguments)
+                                              ? "."
+                                              : " with launch arguments."));
                     }
                     waitForLaunchedGame = true;
                     process = null;

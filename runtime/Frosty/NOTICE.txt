@@ -1,0 +1,18 @@
+Frosty Toolsuite 1.0.6.3
+
+The Frosty runtime files in this directory are third-party components from the
+upstream Frosty Toolsuite package. Their upstream authors, copyright notices
+and license terms apply. Verify the current upstream terms before
+redistributing or using these files outside the supplied package.
+
+Upstream project: https://github.com/CadeEvs/FrostyToolsuite
+
+Tonga-Pilot modifies only FrostyModSupport.dll. Two minimal IL changes are
+applied by the builder's patcher: FrostyModExecutor.LaunchGame returns
+immediately, and the BFV data-version guard for the game-directory
+CryptBase.dll copy / bcrypt.dll delete is jumped over before its first
+condition. This prevents
+Frosty from starting the game itself or changing those game files so every
+MOD launch stays inside Tonga-Pilot's normal Steam/EA, EAAC, injection and RCON
+flow. The remaining runtime files are unchanged. The modification source is
+tools/TongaPilot.FrostyBuilder/FrostyLaunchMethodPatcher.cs in this repository.

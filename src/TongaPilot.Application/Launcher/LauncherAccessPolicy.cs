@@ -47,7 +47,7 @@ public static class LauncherAccessPolicy
     {
         source = string.Empty;
         blockedReason = null;
-        if (pageId is PageIds.Start or PageIds.Settings or PageIds.Help)
+        if (pageId is PageIds.Start or PageIds.Mods or PageIds.Settings or PageIds.Help)
             return true;
         if (!CanUseFeature(featureUnlocked, rconAuthenticated))
         {

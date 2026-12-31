@@ -367,6 +367,7 @@ public sealed partial class MainWindow : Window
         ServerSettingsViewModel serverSettings => new ServerSettingsPage(serverSettings),
         BotBehaviorViewModel botBehavior => new BotBehaviorPage(botBehavior),
         ConsoleViewModel console => new ConsolePage(console),
+        ModsViewModel mods => new ModsPage(mods),
         _ => throw new InvalidOperationException("No view is registered for page '" + page.PageId + "'.")
     };
 
@@ -687,7 +688,7 @@ public sealed partial class MainWindow : Window
             }
             MarkPhase("styles");
 
-            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help };
+            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help, PageIds.Mods };
             var validatedInputCount = 0;
             var requested = _launch.SmokePageIds.Count == 0
                 ? allowed
@@ -695,12 +696,12 @@ public sealed partial class MainWindow : Window
             foreach (var id in requested)
             {
                 if (!allowed.Contains(id))
-                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings or help.");
+                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings, help or mods.");
             }
 
             // Settings and Help are available before RCON unlock. Their Back
             // action must return to the previous shell page in that state too.
-            foreach (var id in new[] { PageIds.Settings, PageIds.Help })
+            foreach (var id in new[] { PageIds.Settings, PageIds.Help, PageIds.Mods })
             {
                 if (!await ViewModel.NavigateAsync(id))
                     throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
@@ -739,6 +740,7 @@ public sealed partial class MainWindow : Window
                 {
                     PageIds.Start => "StartPageRoot",
                     PageIds.Settings => "SettingsPageRoot",
+                    PageIds.Mods => "ModsPageRoot",
                     _ => "HelpPageRoot"
                 };
                 if (view.FindName(rootName) is not Grid shellRoot)
@@ -2229,6 +2231,7 @@ public sealed partial class MainWindow : Window
         PageIds.ServerSettings => "ServerSettingsPageRoot",
         PageIds.BotBehavior => "BotBehaviorPageRoot",
         PageIds.Console => "ConsolePageRoot",
+        PageIds.Mods => "ModsPageRoot",
         _ => string.Empty
     };
 

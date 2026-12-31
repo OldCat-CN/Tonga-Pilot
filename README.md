@@ -45,6 +45,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 ## 核心特性
 
 - **一键启动**：支持通过Steam/EA启动游戏（Epic Games Store 版本会自动识别并通过 EA 启动）；启动成功后解锁房间、控制台、设置与管理功能。
+- **MOD 管理**：启动页的 MOD 卡片只显示安装、启用和本地更新概览；导入 `.fbmod`、启停、排序、移除和应用更新均在独立的「MOD 管理」页完成。启用 MOD 后，启动器在启动前构建或复用 Frosty 数据，再继续原有的 EAAC、Steam/EA 启动、运行时注入和连接流程。
 - **在线服务器浏览**：支持 TONGA 公共服务器目录。
 - **房间与服务器设置**：支持在线和局域网开房，提供 49 项社区游戏设置、可编辑的主地图与后续轮换队列，以及房间默认设置。
 - **局域网联机**：支持在同一私有 IPv4 子网或虚拟局域网子网内自动发现，也支持输入单个房主 IP（可跨子网）或查房码定向查询并加入局域网房间；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。
@@ -110,14 +111,14 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **游戏本体**：已安装《战地 5》（启动器会自动探测，也可在「设置与诊断」中手动指定 `bfv.exe`）
 - **运行时环境**：两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 所需的原生与托管组件，无需另装 Windows App Runtime。
   - **lite 版**（Release ZIP 文件名以 `-win-x64-lite.zip` 结尾）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；根目录的原生引导器会启动 `runtime\app\` 中的 WinUI 主体，不能只复制根 exe。启动时若未找到可用的 .NET，系统对话框会提供官方 .NET 下载页和 full 版发布页；安装后可直接重新检测。
-  - **full 版**（Release ZIP 文件名以 `-win-x64-full.zip` 结尾）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll` 与 `bots`。
+  - **full 版**（Release ZIP 文件名以 `-win-x64-full.zip` 结尾）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll`、`bots` 与 `Frosty`。
 - **权限说明**：启动前需要对 BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 做临时重命名；若目录权限不足，请以管理员身份运行启动器
 
 ### 使用步骤
 
 1. **完全退出游戏进程**：确保当前没有正在运行的 `bfv.exe` 或 EAAC 进程。
 2. **检查路径（首次使用推荐）**：打开 `TongaPilotLauncher.exe`，点击启动页的「设置与诊断」，确认 `bfv.exe` 与 `Tonga.dll` 路径无误；语言可在底部状态栏右侧的下拉框中即时切换，当前值始终显示且可连续选择不同语言。不确定怎么操作时，可点击底部状态栏的「帮助」查看各模块的按钮与功能说明。
-3. **启动游戏**：点击启动页「启动游戏」拉起游戏。启动器会自动完成运行前准备、拉起启动链、加载 `Tonga.dll` 并连接控制端口；启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。运行中的游戏退出或控制连接意外断开时，启动器会显示对应的确认提示、同步更新状态并返回启动页。如果启动长时间无进展或连续失败，状态卡会按需显示「清理后台进程」；确认清理后重新点击「启动游戏」。
+3. **准备并启动游戏**：如需 MOD，先点击启动页 MOD 卡片的「MOD 管理」，导入、勾选并排序 `.fbmod`；启动游戏时，启动器会生成或复用对应的 MOD 数据，再走同一个 EAAC、Steam/EA 启动、`Tonga.dll` 注入和连接流程；未启用 MOD 时不执行构建。启动成功后解锁房间、控制台、设置与管理功能，连接断开后自动重新锁定。运行中的游戏退出或控制连接意外断开时，启动器会显示对应的确认提示、同步更新状态并返回启动页。如果启动长时间无进展或连续失败，状态卡会按需显示「清理后台进程」；确认清理后重新点击「启动游戏」。
 4. **使用功能页**：连接成功后进入主菜单，通过左侧「在线对战 / 局域网对战」双战区和右侧「更多工具」进入各功能页：
    - 左侧双战区按联机方式分组：在线区进入「创建在线对战」「加入在线对战」，局域网区进入「创建局域网对战」「浏览局域网对战」；
    - 在线和局域网房间设置页右侧会直接显示服务器规则，可在创建房间前调整；可在“游戏模式和地图”页编辑地图队列。
@@ -136,6 +137,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] TONGA 公共服务器目录加载、搜索与连接
 - [x] 局域网房间创建与直连联机 
 - [x] 支持虚拟局域网联机
+- [x] 支持 Frosty `.fbmod` 管理、按启用顺序构建 MOD 数据并整合现有启动链
 - [x] 房间设置修改失效修复
 - [x] 武器列表加载失效修复
 - [x] 载具列表加载失效修复
@@ -160,7 +162,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [ ] 禁用指定单个武器/载具
 - [ ] 天气控制
 - [ ] 人机载具让位
-- [ ] Mod 支持
+- [x] Mod 支持
 
 ## 文件布局与数据位置
 
@@ -171,17 +173,19 @@ lite（框架依赖）/
 ├── TongaPilotLauncher.exe   # 原生引导器（检查 .NET 后启动托管主体）
 └── runtime\
     ├── Tonga.dll            # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复）
-    └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷与 XAML 资源
+    └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷、XAML 资源与 Frosty 组件
 
 full（自包含）/
 ├── TongaPilotLauncher.exe   # 自包含单文件主程序
-└── Tonga.dll                # 随附 TONGA 运行时
+├── Tonga.dll                # 随附 TONGA 运行时
+└── Frosty\                   # MOD 构建组件与 Frosty 运行时
 
 ```
 
 - 使用随附的 `Tonga.dll` 时，士兵配装和载具外观分别保存在 `%LOCALAPPDATA%\TongaPilot`。房间中已有的载具外观选择优先。
 - 首次读取士兵配装时，如果本地没有士兵存档，游戏会从 `%APPDATA%\TONGA\Profiles` 自动导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，原文件保留。此后的更改只保存在新目录。旧版仍使用旧目录中的配装。
 - 启动器首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，保留旧文件，并将旧版设置中的地图、模式、代理选项迁移到房间默认值。其他 TONGA 运行时数据不会自动复制。`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
+- MOD 文件保存在 `%LOCALAPPDATA%\TongaPilot\mods`，启用列表和排序在 `%LOCALAPPDATA%\TongaPilot\profiles\mods.json`，构建缓存清单位于 `%LOCALAPPDATA%\TongaPilot\mod-builds`；生成的游戏数据位于 `<BFV>\ModData\TongaPilot-<构建标识>`。MOD 构建不会启动 BFV，最终仍由启动器已有的 EAAC、Steam/EA、运行时注入与连接流程处理。
 - **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
 - **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，再整体切换并替换引导器与 `runtime\`。Bot 插件源码由用户在启动器中下载到 `%LOCALAPPDATA%\TongaPilot\bot-plugin`，不会随启动器发布包或自动更新被覆盖。用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。
 
@@ -204,6 +208,7 @@ TongaPilot.sln
 ├── scripts/                      # 构建、测试、发布等 PowerShell 脚本
 ├── tests/TongaPilot.Tests/       # 离线自动化测试
 ├── tools/TongaLanPatch/          # 局域网运行时补丁源码与构建工具
+├── tools/TongaPilot.FrostyBuilder/ # MOD 构建器与 Frosty 自动启动/游戏目录写入防护
 └── docs/                          # 设计文档与开发记录
 ```
 

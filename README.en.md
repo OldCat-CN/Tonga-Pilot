@@ -45,6 +45,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 ## Key Features
 
 - **One-click launch**: Supports launching the game through Steam/EA (Epic Games Store installations are detected automatically and launched through EA); after a successful launch, room, console, settings, and administration features unlock.
+- **MOD management**: The Start page MOD card only summarizes installed, enabled, and locally available updates. Importing `.fbmod` files, enabling, disabling, ordering, removing, and applying updates happen on the dedicated MOD Management page. When MODs are enabled, the launcher prepares or reuses Frosty data before continuing through the existing EAAC, Steam/EA launch, runtime injection, and connection flow.
 - **Online server browsing**: Supports the TONGA public server directory.
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only.
@@ -110,14 +111,14 @@ The screenshots below show the English interface; click an image to view it at f
 - **Game**: *Battlefield V* installed (the launcher detects it automatically; you can also select `bfv.exe` manually in “Settings and Diagnostics”)
 - **Runtime environment**: Both editions ship the managed and native components required by Windows App SDK 1.8 / WinUI 3, so Windows App Runtime does not need to be installed separately.
   - **lite** (Release ZIP file name ends in `-win-x64-lite.zip`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). The native launcher in the root starts the WinUI payload under `runtime\app\`; copying only the root exe is not sufficient. If .NET is missing at startup, a system dialog offers the official .NET download page and the full release page; after installing it, select Check again.
-  - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
+  - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll`, `bots`, and `Frosty` beside it.
 - **Permissions**: Before launch, the launcher temporarily renames `EAAntiCheat.GameServiceLauncher.exe` in the BFV folder; if the folder is not writable, run the launcher as administrator.
 
 ### Steps
 
 1. **Fully exit the game processes**: Make sure no `bfv.exe` or EAAC process is running.
 2. **Check paths (recommended for first use)**: Open `TongaPilotLauncher.exe`, click “Settings and Diagnostics” on the Start page, and confirm that the `bfv.exe` and `Tonga.dll` paths are correct. Language can be switched immediately from the drop-down at the right of the bottom status bar; the current value stays visible and you can select languages repeatedly. If you are unsure, click “Help” in the bottom status bar to see the buttons and functions of each module.
-3. **Start the game**: Click “Start Game” on the Start page to launch the game. The launcher automatically performs pre-launch preparation, starts the launch chain, loads `Tonga.dll`, and connects to the control port. After a successful launch, room, console, settings, and administration features unlock; they lock again when the connection is lost. When the running game exits or the control connection is lost unexpectedly, the launcher shows a corresponding confirmation notice, updates its status, and returns to the Start page. If launch makes no progress for a long time or fails repeatedly, the status card can show “Clean Up Background Processes” as needed; confirm the cleanup and click “Start Game” again.
+3. **Prepare and start the game**: To use MODs, open “MOD Management” from the Start page MOD card, then import, select, and order `.fbmod` files. When the game starts, the launcher generates or reuses the corresponding MOD data and continues through the same EAAC, Steam/EA launch, `Tonga.dll` injection, and connection flow. No build runs when no MOD is enabled. After a successful launch, room, console, settings, and administration features unlock; they lock again when the connection is lost. When the running game exits or the control connection is lost unexpectedly, the launcher shows a corresponding confirmation notice, updates its status, and returns to the Start page. If launch makes no progress for a long time or fails repeatedly, the status card can show “Clean Up Background Processes” as needed; confirm the cleanup and click “Start Game” again.
 4. **Use the feature pages**: After connecting you enter the Main Menu; use the Online and LAN theaters on the left and the “More tools” card on the right to access each feature page:
    - The dual-theater deck groups actions by connection mode: the Online theater opens “Create Online Match” and “Join Online Match”, while the LAN theater opens “Create LAN Match” and “Browse LAN Matches”;
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. The map queue can be edited on the “Game Mode and Maps” page.
@@ -160,7 +161,7 @@ The screenshots below show the English interface; click an image to view it at f
 - [ ] Restrict specific individual weapons/vehicles
 - [ ] Weather control
 - [ ] Bot vehicle yielding
-- [ ] Mod support
+- [x] MOD support
 
 ## File Layout and Data Locations
 
@@ -171,17 +172,19 @@ lite (framework-dependent)/
 ├── TongaPilotLauncher.exe   # Native bootstrap (checks .NET, then starts the managed payload)
 └── runtime\
     ├── Tonga.dll            # Bundled TONGA runtime (Tonga-Admin-V9 + LAN patch + specialization reset fix)
-    └── app\                 # Managed WinUI 3 payload, Windows App SDK local files and XAML resources
+    └── app\                 # Managed WinUI 3 payload, Windows App SDK local files, XAML resources and Frosty components
 
 full (self-contained)/
 ├── TongaPilotLauncher.exe   # Self-contained single-file launcher
-└── Tonga.dll                # Bundled TONGA runtime
+├── Tonga.dll                # Bundled TONGA runtime
+└── Frosty\                   # MOD build component and Frosty runtime
 
 ```
 
 - The bundled `Tonga.dll` saves soldier loadouts and vehicle appearance choices in separate files under `%LOCALAPPDATA%\TongaPilot`. Existing vehicle appearance selections in a room take priority.
 - When the game first loads soldier gear, it automatically imports valid `LoadoutV6-A.bin` and `LoadoutV6-B.bin` files from `%APPDATA%\TONGA\Profiles` if neither local save exists. The originals stay in place. Future changes are saved only in the new directory. Older versions continue to use the original directory.
 - On first launch, the launcher imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`, keeping the originals. It migrates map, mode and proxy options to room defaults. Other TONGA runtime files are not copied automatically. Import `Tonga.cfg` host defaults and `ServerSettings.txt` explicitly in the UI. Join and RCON passwords are excluded.
+- MOD files live in `%LOCALAPPDATA%\TongaPilot\mods`, the enabled list and order in `%LOCALAPPDATA%\TongaPilot\profiles\mods.json`, build cache manifests in `%LOCALAPPDATA%\TongaPilot\mod-builds`, and generated game data in `<BFV>\ModData\TongaPilot-<build-id>`. MOD building never starts BFV; the final launch still goes through the launcher's existing EAAC, Steam/EA, runtime injection and connection flow.
 - **`Tonga.dll` load priority**: `user-selected path` > the bundled `Tonga.dll` shipped with the launcher > `%APPDATA%\TONGA\Tonga.dll`. The lite copy lives at `runtime\Tonga.dll`; the full copy sits beside the main executable. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the release payload in the installation directory after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
 - **Automatic updates and file cleanup**: After fully verifying a new lite package, the updater prepares a candidate installation directory and switches the bootstrap and `runtime\` trees as a unit. Bot plugin sources are downloaded by the user into `%LOCALAPPDATA%\TongaPilot\bot-plugin` and are never included in launcher releases or overwritten by launcher updates. User settings, logs, update caches and Bot data remain outside the installation directory.
 
@@ -203,6 +206,7 @@ TongaPilot.sln
 ├── scripts/                      # PowerShell scripts for build, test, publish, and more
 ├── tests/TongaPilot.Tests/       # Offline automated tests
 ├── tools/TongaLanPatch/          # LAN runtime patch source and build tools
+├── tools/TongaPilot.FrostyBuilder/ # MOD builder and Frosty auto-launch/game-folder write guards
 └── docs/                          # Design documents and development records
 ```
 

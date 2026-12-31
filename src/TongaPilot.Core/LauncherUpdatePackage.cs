@@ -42,13 +42,27 @@ public static class LauncherUpdatePackage
         "runtime/app/Microsoft.WindowsAppRuntime.dll",
         "runtime/app/WinRT.Runtime.dll",
         "runtime/app/DWriteCore.dll",
-        "runtime/app/Assets/launcher-icon.ico"
+        "runtime/app/Assets/launcher-icon.ico",
+        "runtime/app/Frosty/TongaPilot.FrostyBuilder.exe",
+        "runtime/app/Frosty/TongaPilot.FrostyBuilder.exe.config",
+        "runtime/app/Frosty/FrostyCore.dll",
+        "runtime/app/Frosty/FrostyModSupport.dll",
+        "runtime/app/Frosty/FrostySdk.dll",
+        "runtime/app/Frosty/Profiles/BFVSDK.dll",
+        "runtime/app/Frosty/ThirdParty/CryptBase.dll"
     };
 
     private static readonly string[] SelfContainedRequiredFiles =
     {
         ExecutableName,
-        RuntimeFileName
+        RuntimeFileName,
+        "Frosty/TongaPilot.FrostyBuilder.exe",
+        "Frosty/TongaPilot.FrostyBuilder.exe.config",
+        "Frosty/FrostyCore.dll",
+        "Frosty/FrostyModSupport.dll",
+        "Frosty/FrostySdk.dll",
+        "Frosty/Profiles/BFVSDK.dll",
+        "Frosty/ThirdParty/CryptBase.dll"
     };
 
     public static bool UsesRuntimeDirectoryLayout(string? flavor) =>

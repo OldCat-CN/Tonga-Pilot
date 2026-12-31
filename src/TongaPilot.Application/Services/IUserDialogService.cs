@@ -35,6 +35,7 @@ public interface IUserDialogService
     Task<BotActionSelection?> PromptBotActionAsync(string title, string message, string primaryText,
         IReadOnlyList<string> teamOptions, int initialCount = 1, int initialTeam = 0);
     Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null);
+    Task<IReadOnlyList<string>> PickFilesAsync(string title, string filterName, string extension, string? initialPath = null);
     Task<string?> PickFolderAsync(string title, string? initialPath = null);
     Task<bool> CopyTextAsync(string text);
     Task OpenUrlAsync(string url);

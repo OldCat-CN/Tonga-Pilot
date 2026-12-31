@@ -284,6 +284,20 @@ function New-TongaPilotReleaseZip {
                 throw "Self-contained ZIP unexpectedly contains the framework-dependent runtime tree: $DestinationPath"
             }
         }
+        $frostyPrefix = if ($Flavor -eq 'framework-dependent') { 'runtime/app/Frosty/' } else { 'Frosty/' }
+        foreach ($required in @(
+            'TongaPilot.FrostyBuilder.exe',
+            'TongaPilot.FrostyBuilder.exe.config',
+            'FrostyCore.dll',
+            'FrostyModSupport.dll',
+            'FrostySdk.dll',
+            'Profiles/BFVSDK.dll',
+            'ThirdParty/CryptBase.dll')) {
+            $frostyFile = $frostyPrefix + $required
+            if ($names -notcontains $frostyFile) {
+                throw "Generated ZIP is missing required Frosty component ${frostyFile}: $DestinationPath"
+            }
+        }
         if ($names -contains 'settings.json' -or $names -contains 'launcher.log') {
             throw "Generated ZIP unexpectedly contains launcher user state: $DestinationPath"
         }

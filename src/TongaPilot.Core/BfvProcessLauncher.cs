@@ -31,9 +31,14 @@ public static class BfvProcessLauncher
     /// returned: the protocol handler creates the real game process later,
     /// after its own sign-in and handoff steps.
     /// </summary>
-    public static void Start(BfvLaunchMethod method, string? customUri = null)
+    public static void Start(
+        BfvLaunchMethod method,
+        string? customUri = null,
+        string? launchArguments = null)
     {
-        var uri = BfvLaunchOptions.GetUri(method, customUri);
+        var uri = string.IsNullOrWhiteSpace(launchArguments)
+            ? BfvLaunchOptions.GetUri(method, customUri)
+            : BfvLaunchOptions.GetUriWithLaunchArguments(method, customUri, launchArguments);
         if (string.IsNullOrWhiteSpace(uri))
             throw new InvalidOperationException("The custom launch URI is not configured.");
         var result = ShellExecuteA(IntPtr.Zero, "open", uri, string.Empty, string.Empty, SwShowNormal);
@@ -42,7 +47,7 @@ public static class BfvProcessLauncher
             var code = result.ToInt64() == 0
                 ? Marshal.GetLastWin32Error()
                 : (int)result.ToInt64();
-            throw new Win32Exception(code, $"ShellExecuteA(open, {uri}) failed with code {code}.");
+            throw new Win32Exception(code, $"ShellExecuteA(open) failed with code {code}.");
         }
     }
 

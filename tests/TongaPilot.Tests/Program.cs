@@ -75,6 +75,10 @@ internal static partial class Program
         await RunAsync("custom BFV launch method options", CustomLaunchMethodOptions);
         await RunAsync("BFV installation kind classification", BfvInstallKindClassification);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
+        await RunAsync("MOD launch argument transport", ModLaunchArgumentTransport);
+        await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
+        await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
+        await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);
@@ -2528,6 +2532,356 @@ internal static partial class Program
         Check(!tracker.HasPending && tracker.Method is null,
             "clearing the tracker should remove the pending request and launch method");
         return Task.CompletedTask;
+    }
+
+    private static Task ModLaunchArgumentTransport()
+    {
+        var modDataPath = Path.Combine(Path.GetTempPath(), "Battlefield V", "ModData", "TongaPilot");
+        var arguments = BfvLaunchOptions.GetModDataLaunchArguments(modDataPath);
+        Check(arguments == "-dataPath \"" + Path.GetFullPath(modDataPath) + "\"",
+            "MOD launch arguments must use a quoted absolute data path");
+        var encoded = Uri.EscapeDataString(arguments);
+        Check(BfvLaunchOptions.GetUriWithLaunchArguments(BfvLaunchMethod.Steam, null, arguments) ==
+              BfvLaunchOptions.SteamUri + "//" + encoded + "/",
+            "Steam MOD launch must pass the encoded data path through the official run URI");
+        Check(BfvLaunchOptions.GetUriWithLaunchArguments(BfvLaunchMethod.Ea, null, arguments) ==
+              "origin2://game/launch/?offerIds=196216&autoDownload=1&cmdParams=" + encoded,
+            "EA MOD launch must pass the encoded data path through the EA launch URI");
+        Check(BfvLaunchOptions.SupportsLaunchArguments(BfvLaunchMethod.Steam) &&
+              BfvLaunchOptions.SupportsLaunchArguments(BfvLaunchMethod.Ea),
+            "Steam and EA must support launch arguments");
+        Check(BfvLaunchOptions.SupportsLaunchArguments(
+                  BfvLaunchMethod.Custom, "steam://run/1238810"),
+            "a Steam custom URI may forward MOD arguments");
+        Check(BfvLaunchOptions.SupportsLaunchArguments(
+                  BfvLaunchMethod.Custom, "origin2://game/launch/?offerIds=196216"),
+            "an EA custom URI may forward MOD arguments");
+        Check(!BfvLaunchOptions.SupportsLaunchArguments(
+                  BfvLaunchMethod.Custom, "https://example.test/launcher"),
+            "an unrelated custom URI must not forward MOD arguments");
+
+        var now = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+        var tracker = new PendingLaunchRequest();
+        tracker.RecordRequested(now, BfvLaunchMethod.Steam, "-dataPath \"C:\\Mods\\A\"");
+        Check(tracker.LaunchArguments == "-dataPath \"C:\\Mods\\A\"" &&
+              tracker.TryBeginReuse(now.AddSeconds(5), TimeSpan.FromMinutes(3),
+                  BfvLaunchMethod.Steam, "-dataPath \"C:\\Mods\\A\"", out _),
+            "the pending launch must retain and match its MOD data path");
+        Check(!tracker.TryBeginReuse(now.AddSeconds(5), TimeSpan.FromMinutes(3),
+                  BfvLaunchMethod.Steam, "-dataPath \"C:\\Mods\\B\"", out _),
+            "a different MOD data path must not reuse the pending launch");
+        tracker.Clear();
+        Check(tracker.LaunchArguments is null, "clearing the tracker must clear the launch arguments");
+        return Task.CompletedTask;
+    }
+
+    private static Task ModPackageHeaderMetadata()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModPackageTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            foreach (var formatVersion in new uint[] { 5, 6 })
+            {
+                var path = Path.Combine(root, $"metadata-v{formatVersion}.fbmod");
+                WriteModPackage(path, formatVersion, "Sample MOD", "Author", "Vehicles",
+                    "2026.12", "Description", "https://example.test/mod");
+                var metadata = ModPackageReader.ReadMetadata(path);
+                Check(metadata.FormatVersion == formatVersion &&
+                      metadata.Title == "Sample MOD" &&
+                      metadata.Author == "Author" &&
+                      metadata.Category == "Vehicles" &&
+                      metadata.Version == "2026.12" &&
+                      metadata.Description == "Description" &&
+                      metadata.ModPageLink == "https://example.test/mod",
+                    $"V{formatVersion} MOD metadata did not round-trip");
+            }
+
+            var wrongProfile = Path.Combine(root, "wrong-profile.fbmod");
+            WriteRawModHeader(wrongProfile, 5, "bfv-other", "x", "a", "c", "1", "d", "l");
+            var rejected = false;
+            try { _ = ModPackageReader.ReadMetadata(wrongProfile); }
+            catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "a MOD for another game profile must be rejected");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task ModLibraryImportAndUpdate()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModLibraryTests-" + Guid.NewGuid().ToString("N"));
+        var paths = new AppPaths(
+            Path.Combine(root, "roaming"),
+            Path.Combine(root, "local"),
+            Path.Combine(root, "launcher"),
+            Path.Combine(root, "data"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var sources = Path.Combine(root, "downloads");
+            Directory.CreateDirectory(sources);
+            var alpha = Path.Combine(sources, "alpha.fbmod");
+            var beta = Path.Combine(sources, "beta.fbmod");
+            var gamma = Path.Combine(sources, "gamma.fbmod");
+            WriteModPackage(alpha, 5, "Alpha", "Author", "Vehicles", "3", "alpha", string.Empty, "alpha-payload");
+            WriteModPackage(beta, 5, "Beta", "Author", "HUD", "3", "beta", string.Empty, "beta-payload");
+            WriteModPackage(gamma, 5, "Gamma", "Author", "Gameplay", "3", "gamma", string.Empty, "gamma-payload");
+
+            var manager = new ModManagerService(paths);
+            var firstImport = manager.Import(new[] { alpha, beta, gamma });
+            Check(firstImport.Added == 3, "three distinct MOD packages must import");
+            var summary = manager.GetSummary();
+            Check(summary == new ModLibrarySummary(3, 3, 0),
+                "new MOD packages must start enabled with no local update available");
+            Check(manager.Import(new[] { alpha }).Skipped == 1,
+                "importing the same file hash again must be skipped");
+
+            var alphaUpdated = Path.Combine(sources, "alpha-v4.fbmod");
+            WriteModPackage(alphaUpdated, 5, "Alpha", "Author", "Vehicles", "4", "alpha v4", string.Empty, "alpha-v4-payload");
+            var updateImport = manager.Import(new[] { alphaUpdated });
+            Check(updateImport.Added == 1, "a newer MOD version must be imported");
+            summary = manager.GetSummary();
+            Check(summary.Installed == 4 && summary.Enabled == 3 && summary.UpdatesAvailable == 1,
+                "a newer same-title MOD must become an available update without silently enabling itself");
+
+            var oldAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "3");
+            var newAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "4");
+            Check(manager.FindUpdate(oldAlpha)?.Id == newAlpha.Id,
+                "the newer installed version must be reported as the update");
+            manager.ApplyUpdate(oldAlpha.Id, newAlpha.Id);
+            var applied = manager.Mods.Single(mod => mod.Title == "Alpha");
+            Check(applied.Id == oldAlpha.Id && applied.Version == "4" && applied.Enabled,
+                "applying an update must preserve the entry id, position and enabled state");
+            Check(manager.GetSummary() == new ModLibrarySummary(3, 3, 0),
+                "after applying the update the older version and update slot must disappear");
+            Check(!Directory.Exists(Path.Combine(paths.ModsDirectory, newAlpha.Id)),
+                "the replaced newer-version directory must be removed");
+
+            manager.SetEnabled(manager.Mods.Single(mod => mod.Title == "Beta").Id, false);
+            Check(manager.GetSummary().Enabled == 2, "disabling a MOD must update the enabled count");
+            var beforeMove = manager.Mods.Select(mod => mod.Id).ToArray();
+            var gammaId = manager.Mods.Single(mod => mod.Title == "Gamma").Id;
+            manager.Move(gammaId, -1);
+            var afterMove = manager.Mods.Select(mod => mod.Id).ToArray();
+            Check(afterMove.SequenceEqual(new[] { beforeMove[0], gammaId, beforeMove[1] }),
+                "moving a MOD up must change the shared load order");
+
+            var reloaded = new ModManagerService(paths);
+            Check(reloaded.Mods.Count == 3 &&
+                  reloaded.Mods.Single(mod => mod.Title == "Alpha").Version == "4" &&
+                  !reloaded.Mods.Single(mod => mod.Title == "Beta").Enabled,
+                "MOD order, versions and enabled state must persist across service instances");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static async Task ModBuildCacheAndLaunchPath()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModBuildTests-" + Guid.NewGuid().ToString("N"));
+        var gameRoot = Path.Combine(root, "Battlefield V");
+        var paths = new AppPaths(
+            Path.Combine(root, "roaming"),
+            Path.Combine(root, "local"),
+            Path.Combine(root, "launcher"),
+            Path.Combine(root, "data"));
+        string? launchPath = null;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gameRoot, "Data"));
+            File.WriteAllText(Path.Combine(gameRoot, "bfv.exe"), "placeholder-game");
+            File.WriteAllText(Path.Combine(gameRoot, "Data", "layout.toc"), "placeholder-layout");
+
+            Directory.CreateDirectory(paths.ModRuntimeDirectory);
+            foreach (var relative in new[]
+                     {
+                         "TongaPilot.FrostyBuilder.exe",
+                         "FrostyCore.dll",
+                         "FrostyModSupport.dll",
+                         "FrostySdk.dll",
+                         Path.Combine("Profiles", "BFVSDK.dll")
+                     })
+            {
+                var path = Path.Combine(paths.ModRuntimeDirectory, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, relative);
+            }
+
+            var modsDirectory = Path.Combine(root, "mods");
+            Directory.CreateDirectory(modsDirectory);
+            var modPaths = Enumerable.Range(1, 2)
+                .Select(index => Path.Combine(modsDirectory, $"0{index}.fbmod"))
+                .ToArray();
+            File.WriteAllText(modPaths[0], "mod-one");
+            File.WriteAllText(modPaths[1], "mod-two");
+            var mods = modPaths.Select(path => new InstalledMod
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = Path.GetFileName(path),
+                FilePath = path,
+                Sha256 = ModProfileStore.ComputeSha256(path),
+                Size = new FileInfo(path).Length,
+                Enabled = true
+            }).ToArray();
+
+            var builder = new ModBuildService(paths, new LauncherLog(paths.LauncherLogPath));
+            var plan = builder.CreateBuildPlan(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None);
+            Check(plan.ModDataName.StartsWith("TongaPilot-", StringComparison.Ordinal) &&
+                  plan.BuildId.Length == 12 &&
+                  !plan.ModDataName.Any(char.IsWhiteSpace),
+                "the generated MOD data name must be content-addressed and space-free");
+            Check(builder.CreateBuildPlan(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None).Fingerprint ==
+                  plan.Fingerprint,
+                "the same MODs, helper files and game files must produce the same build fingerprint");
+
+            var dataDirectory = Path.Combine(plan.ModDataPath, "Data");
+            Directory.CreateDirectory(dataDirectory);
+            File.WriteAllText(Path.Combine(dataDirectory, "layout.toc"), "layout");
+            File.WriteAllText(Path.Combine(dataDirectory, "initfs_win32"), "initfs");
+            File.WriteAllText(Path.Combine(dataDirectory, "chunkmanifest"), "manifest");
+            File.WriteAllText(Path.Combine(dataDirectory, "mods.json"),
+                JsonSerializer.Serialize(plan.ModFileNames.Select(name => new { file_name = name })));
+            builder.WriteManifest(plan, plan.ModDataPath);
+            Check(builder.TryGetReusablePack(plan, out var cachedPath) &&
+                  string.Equals(cachedPath, plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "a complete pack with a matching manifest must be reusable");
+            Check(string.Equals(await builder.BuildAsync(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "BuildAsync must reuse a matching pack without launching the builder");
+
+            File.WriteAllText(modPaths[1], "mod-two-changed");
+            var changedMods = mods.Select(CloneInstalledMod).ToArray();
+            changedMods[1].Sha256 = ModProfileStore.ComputeSha256(modPaths[1]);
+            changedMods[1].Size = new FileInfo(modPaths[1]).Length;
+            var changedPlan = builder.CreateBuildPlan(
+                Path.Combine(gameRoot, "bfv.exe"), changedMods, CancellationToken.None);
+            Check(changedPlan.BuildId != plan.BuildId,
+                "changing MOD contents under the same file name must invalidate the build identity");
+            Check(!builder.TryGetReusablePack(changedPlan, out _),
+                "a pack for different MOD contents must not be reused");
+
+            var duplicateDirectory = Path.Combine(root, "duplicate-mod");
+            Directory.CreateDirectory(duplicateDirectory);
+            var duplicatePath = Path.Combine(duplicateDirectory, "01.fbmod");
+            File.WriteAllText(duplicatePath, "duplicate-name");
+            var duplicateMods = new[]
+            {
+                mods[0],
+                new InstalledMod
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = "01.fbmod",
+                    FilePath = duplicatePath,
+                    Sha256 = ModProfileStore.ComputeSha256(duplicatePath),
+                    Size = new FileInfo(duplicatePath).Length,
+                    Enabled = true
+                }
+            };
+            var duplicateRejected = false;
+            try
+            {
+                _ = builder.CreateBuildPlan(
+                    Path.Combine(gameRoot, "bfv.exe"), duplicateMods, CancellationToken.None);
+            }
+            catch (InvalidDataException)
+            {
+                duplicateRejected = true;
+            }
+            Check(duplicateRejected, "two enabled MODs with the same file name must be rejected");
+
+            launchPath = await builder.PrepareLaunchPathAsync(plan.ModDataPath, CancellationToken.None);
+            Check(!launchPath.Any(char.IsWhiteSpace),
+                "the Steam/EA launch path must not contain whitespace");
+            var target = new DirectoryInfo(launchPath).ResolveLinkTarget(returnFinalTarget: true);
+            Check(target is not null && string.Equals(
+                    Path.GetFullPath(target.FullName), Path.GetFullPath(plan.ModDataPath),
+                    StringComparison.OrdinalIgnoreCase),
+                "the no-space launch path must resolve to the generated MOD data folder");
+        }
+        finally
+        {
+            if (launchPath is not null && Directory.Exists(launchPath))
+            {
+                try { Directory.Delete(launchPath); } catch { }
+            }
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static InstalledMod CloneInstalledMod(InstalledMod mod) => new()
+    {
+        Id = mod.Id,
+        Name = mod.Name,
+        Title = mod.Title,
+        Author = mod.Author,
+        Category = mod.Category,
+        Version = mod.Version,
+        ModPageLink = mod.ModPageLink,
+        FilePath = mod.FilePath,
+        Sha256 = mod.Sha256,
+        Size = mod.Size,
+        Enabled = mod.Enabled
+    };
+
+    private static void WriteModPackage(
+        string path,
+        uint formatVersion,
+        string title,
+        string author,
+        string category,
+        string version,
+        string description,
+        string link,
+        string payload = "payload")
+    {
+        WriteRawModHeader(path, formatVersion, "bfv", title, author, category, version, description, link, payload);
+    }
+
+    private static void WriteRawModHeader(
+        string path,
+        uint formatVersion,
+        string profile,
+        string title,
+        string author,
+        string category,
+        string version,
+        string description,
+        string link,
+        string payload = "payload")
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var writer = new BinaryWriter(stream, new UTF8Encoding(false), leaveOpen: false);
+        writer.Write(0x01005954534F5246UL);
+        writer.Write(formatVersion);
+        writer.Write(0L);
+        writer.Write(0);
+        if (formatVersion >= 6)
+            WriteNullTerminated(writer, profile);
+        else
+        {
+            var bytes = Encoding.UTF8.GetBytes(profile);
+            writer.Write7BitEncodedInt(bytes.Length);
+            writer.Write(bytes);
+        }
+        writer.Write(0u);
+        foreach (var value in new[] { title, author, category, version, description, link })
+            WriteNullTerminated(writer, value);
+        writer.Write(Encoding.UTF8.GetBytes(payload));
+    }
+
+    private static void WriteNullTerminated(BinaryWriter writer, string value)
+    {
+        writer.Write(Encoding.UTF8.GetBytes(value));
+        writer.Write((byte)0);
     }
 
     private static Task EaacRenameFlow()

@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk.WindowsDesktop">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <OutputPath>bin\$(Configuration)\</OutputPath>
+    <AssemblyName>TongaPilot.FrostyBuilder</AssemblyName>
+    <RootNamespace>TongaPilot.FrostyBuilder</RootNamespace>
+    <AutomaticallyUseReferenceAssemblyPackages>false</AutomaticallyUseReferenceAssemblyPackages>
+    <FrameworkPathOverride Condition="'$(FrameworkPathOverride)' == '' and Exists('$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\mscorlib.dll')">$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319</FrameworkPathOverride>
+    <FrostyWpfReferenceDirectory Condition="'$(FrostyWpfReferenceDirectory)' == '' and Exists('$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll')">$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\WPF</FrostyWpfReferenceDirectory>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="WindowsBase" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\WindowsBase.dll</HintPath>
+    </Reference>
+    <Reference Include="PresentationCore" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\PresentationCore.dll</HintPath>
+    </Reference>
+    <Reference Include="PresentationFramework" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\PresentationFramework.dll</HintPath>
+    </Reference>
+    <Reference Include="UIAutomationClient" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\UIAutomationClient.dll</HintPath>
+    </Reference>
+    <Reference Include="UIAutomationClientSideProviders" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\UIAutomationClientsideProviders.dll</HintPath>
+    </Reference>
+    <Reference Include="UIAutomationProvider" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\UIAutomationProvider.dll</HintPath>
+    </Reference>
+    <Reference Include="UIAutomationTypes" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\UIAutomationTypes.dll</HintPath>
+    </Reference>
+    <Reference Include="System.Windows.Controls.Ribbon" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
+      <HintPath>$(FrostyWpfReferenceDirectory)\System.Windows.Controls.Ribbon.dll</HintPath>
+    </Reference>
+    <Reference Include="FrostyCore">
+      <HintPath>..\..\runtime\Frosty\FrostyCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="FrostyModSupport">
+      <HintPath>..\..\runtime\Frosty\FrostyModSupport.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="FrostySdk">
+      <HintPath>..\..\runtime\Frosty\FrostySdk.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>

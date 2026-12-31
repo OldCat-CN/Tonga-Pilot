@@ -13,12 +13,15 @@ public sealed class PendingLaunchRequest
 
     public BfvLaunchMethod? Method { get; private set; }
 
+    public string? LaunchArguments { get; private set; }
+
     public bool HasPending => RequestedAtUtc is not null;
 
-    public void RecordRequested(DateTime utcNow, BfvLaunchMethod method)
+    public void RecordRequested(DateTime utcNow, BfvLaunchMethod method, string? launchArguments = null)
     {
         RequestedAtUtc = utcNow.ToUniversalTime();
         Method = method;
+        LaunchArguments = launchArguments;
     }
 
     /// <summary>
@@ -46,15 +49,27 @@ public sealed class PendingLaunchRequest
     /// </summary>
     public bool TryBeginReuse(DateTime utcNow, TimeSpan reuseWindow, BfvLaunchMethod method, out TimeSpan age)
     {
+        return TryBeginReuse(utcNow, reuseWindow, method, null, out age);
+    }
+
+    public bool TryBeginReuse(
+        DateTime utcNow,
+        TimeSpan reuseWindow,
+        BfvLaunchMethod method,
+        string? launchArguments,
+        out TimeSpan age)
+    {
         if (!TryBeginReuse(utcNow, reuseWindow, out age))
             return false;
 
-        return Method == method;
+        return Method == method &&
+               string.Equals(LaunchArguments, launchArguments, StringComparison.Ordinal);
     }
 
     public void Clear()
     {
         RequestedAtUtc = null;
         Method = null;
+        LaunchArguments = null;
     }
 }

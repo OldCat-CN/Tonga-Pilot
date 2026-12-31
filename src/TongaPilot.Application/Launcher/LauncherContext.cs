@@ -41,6 +41,8 @@ public sealed class LauncherContext : IAsyncDisposable
         }
 
         Log = new LauncherLog(paths.LauncherLogPath);
+        Mods = new ModManagerService(paths);
+        ModBuilder = new ModBuildService(paths, Log);
         var normalizedGamePath = BfvLocator.NormalizeGamePath(settings.BfvPath);
         if (normalizedGamePath is not null)
             settings.BfvPath = normalizedGamePath;
@@ -71,6 +73,8 @@ public sealed class LauncherContext : IAsyncDisposable
     public TongaConfig Config { get; private set; }
     public List<string> ConfigLoadErrors { get; } = new();
     public LauncherLog Log { get; }
+    public ModManagerService Mods { get; }
+    public ModBuildService ModBuilder { get; }
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }
     public PresenceService Presence { get; }

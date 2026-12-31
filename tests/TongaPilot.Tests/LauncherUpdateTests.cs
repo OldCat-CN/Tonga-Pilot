@@ -519,7 +519,14 @@ internal static partial class Program
         "runtime/app/Microsoft.WindowsAppRuntime.dll",
         "runtime/app/WinRT.Runtime.dll",
         "runtime/app/DWriteCore.dll",
-        "runtime/app/Assets/launcher-icon.ico"
+        "runtime/app/Assets/launcher-icon.ico",
+        "runtime/app/Frosty/TongaPilot.FrostyBuilder.exe",
+        "runtime/app/Frosty/TongaPilot.FrostyBuilder.exe.config",
+        "runtime/app/Frosty/FrostyCore.dll",
+        "runtime/app/Frosty/FrostyModSupport.dll",
+        "runtime/app/Frosty/FrostySdk.dll",
+        "runtime/app/Frosty/Profiles/BFVSDK.dll",
+        "runtime/app/Frosty/ThirdParty/CryptBase.dll"
     };
 
     private static Task LauncherUpdatePackageExtraction()
@@ -567,6 +574,17 @@ internal static partial class Program
             {
                 AddZipEntry(archive, "TongaPilotLauncher.exe", testExecutable);
                 AddZipEntry(archive, "Tonga.dll", runtime);
+                foreach (var path in new[]
+                         {
+                             "Frosty/TongaPilot.FrostyBuilder.exe",
+                             "Frosty/TongaPilot.FrostyBuilder.exe.config",
+                             "Frosty/FrostyCore.dll",
+                             "Frosty/FrostyModSupport.dll",
+                             "Frosty/FrostySdk.dll",
+                             "Frosty/Profiles/BFVSDK.dll",
+                             "Frosty/ThirdParty/CryptBase.dll"
+                         })
+                    AddZipEntry(archive, path, Encoding.UTF8.GetBytes("payload:" + path));
             }
             var fullManifest = manifest with
             {
@@ -576,7 +594,7 @@ internal static partial class Program
                 fullArchivePath, Path.Combine(root, "staging-full"), fullManifest, "self-contained");
             Check(extractedFull.Any(file => file.RelativePath == "Tonga.dll") &&
                   extractedFull.All(file => file.RelativePath != "runtime/Tonga.dll") &&
-                  extractedFull.Count == 2,
+                  extractedFull.Count == 9,
                 "self-contained package extraction should keep the flat Tonga.dll layout");
 
             var wrongVersion = manifest with
@@ -695,6 +713,20 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(fullInstall, "obsolete-full-file.txt"), "old full payload");
             File.WriteAllText(Path.Combine(fullStaging, "TongaPilotLauncher.exe"), "new full executable");
             File.WriteAllText(Path.Combine(fullStaging, "Tonga.dll"), "new full runtime");
+            foreach (var path in new[]
+                     {
+                         "Frosty/TongaPilot.FrostyBuilder.exe",
+                         "Frosty/TongaPilot.FrostyBuilder.exe.config",
+                         "Frosty/FrostyCore.dll",
+                         "Frosty/FrostyModSupport.dll",
+                         "Frosty/FrostySdk.dll",
+                         "Frosty/Profiles/BFVSDK.dll",
+                         "Frosty/ThirdParty/CryptBase.dll"
+                     })
+            {
+                WriteTextFile(Path.Combine(fullStaging, path.Replace('/', Path.DirectorySeparatorChar)),
+                    "new:" + path);
+            }
             var fullPlan = BuildLauncherUpdatePlan(fullInstall, fullStaging, "self-contained");
             var fullOutcome = LauncherUpdateApplier.Apply(fullPlan);
             Check(fullOutcome.Success &&

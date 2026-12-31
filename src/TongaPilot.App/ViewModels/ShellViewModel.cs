@@ -52,6 +52,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         ServerSettings = new ServerSettingsViewModel(context);
         BotBehavior = new BotBehaviorViewModel(context);
         Console = new ConsoleViewModel(context);
+        Mods = new ModsViewModel(context);
         Register(Start);
         Register(Settings);
         Register(Help);
@@ -68,6 +69,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Register(ServerSettings);
         Register(BotBehavior);
         Register(Console);
+        Register(Mods);
         WireNavigation(Start);
         WireNavigation(MainMenu);
         WireNavigation(OnlineHost);
@@ -127,6 +129,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public ServerSettingsViewModel ServerSettings { get; }
     public BotBehaviorViewModel BotBehavior { get; }
     public ConsoleViewModel Console { get; }
+    public ModsViewModel Mods { get; }
 
     public event EventHandler? PageChanged;
     public event EventHandler? NavigationStateChanged;

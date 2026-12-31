@@ -19,3 +19,12 @@
 - 普通启动/运行不修改、不替换此文件。构建、测试入口、发布和 CI 会对照 `scripts/common.ps1` 中固定记录的大小与 SHA-256 校验它；普通改动不得手工替换该文件。确需更新仓库中的 `Tonga.dll` 时，必须使用可复现的补丁构建，在同一个明确说明来源和验证结果的改动中替换本目录文件，并同步更新 `scripts/common.ps1`、本文件、`AGENTS.md` 及相关设计文档中的哈希记录。用户机器上的启动器自动更新只替换安装目录中随附的副本，前提是 BFV 未运行且完整发布包、清单哈希和暂存文件均通过校验；该流程不得替换用户显式选择、`%APPDATA%\TONGA` 或 BFV 游戏目录中的运行时文件，也不改变本目录文件的构建与校验规则。
 - `Tonga.cfg`、`ServerSettings.txt`、`lan-mode.bin`、`logs`、`api-identity.pem` 等运行时状态仍由 TONGA 运行时或启动器在 `%APPDATA%\TONGA` 读写，不放在本目录。`Profiles` 中的旧版士兵配装保留原样。`lan-mode.bin` 由启动器按 LAN 操作写入，15 分钟后过期，启动器不会自动改写其他运行时文件。
 - `Tonga.dll` 是 TONGA 的第三方运行时文件，本项目的 LAN/专长/GameSettings 补丁以仓库源码形式提供，但不改变原运行时及其上游组件的许可和条款。再分发或修改前请确认已获得项目方的许可；本项目的启动器源码许可不自动覆盖它。
+
+## Frosty MOD 运行时
+
+`runtime\Frosty` 来自 Frosty Toolsuite `1.0.6.3`，用于把启动器导入的 `.fbmod` 构建为 BFV 可读取的 `ModData`。其中 `FrostyModSupport.dll`（108,032 字节，SHA-256 `3BDD763CBC01426A15237D729B14AF4C6FBD4043122AF54E857E25EB6EA19B7E`）由 [FrostyLaunchMethodPatcher.cs](../tools/TongaPilot.FrostyBuilder/FrostyLaunchMethodPatcher.cs) 做了两处最小 IL 修改：
+
+- `FrostyModExecutor.LaunchGame` 直接返回，禁止 Frosty 自行启动 BFV；
+- BFV 数据版本分支直接跳到复制逻辑之后，禁止 Frosty 向游戏目录复制 `CryptBase.dll` 或删除 `bcrypt.dll`。
+
+独立构建器 [TongaPilot.FrostyBuilder](../tools/TongaPilot.FrostyBuilder) 在每次构建前验证这两处修改；对应方法格式不符时拒绝构建。发布脚本会对复制到产物中的 `FrostyModSupport.dll` 再次运行 `--patch-support`，禁止安装未处理的副本。其余 Frosty 组件保持上游版本。第三方来源说明、修改范围和许可提示见 [NOTICE.txt](Frosty/NOTICE.txt)，完整功能流程见 [MOD 功能](../docs/MOD功能.md)。

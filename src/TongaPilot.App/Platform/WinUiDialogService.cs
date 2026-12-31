@@ -127,6 +127,33 @@ internal sealed class WinUiDialogService : IUserDialogService
             }
         });
 
+    public Task<IReadOnlyList<string>> PickFilesAsync(
+        string title,
+        string filterName,
+        string extension,
+        string? initialPath = null) =>
+        OnUiAsync<IReadOnlyList<string>>(async () =>
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.ComputerFolder,
+                    ViewMode = PickerViewMode.List
+                };
+                picker.FileTypeFilter.Add(extension.StartsWith('.') ? extension : "." + extension);
+                picker.FileTypeFilter.Add("*");
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
+                var files = await picker.PickMultipleFilesAsync();
+                return files?.Select(file => file.Path).ToArray() ?? Array.Empty<string>();
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        });
+
     public Task<string?> PickFolderAsync(string title, string? initialPath = null) =>
         OnUiAsync<string?>(async () =>
         {

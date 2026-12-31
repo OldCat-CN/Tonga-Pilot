@@ -288,6 +288,33 @@
                                                  Visibility="{x:Bind ViewModel.Bot.IsProgressActive, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                 </StackPanel>
                             </controls:HudFrame>
+
+                            <controls:HudFrame Fill="{StaticResource TongaPanelSurfaceBrush}"
+                                    Stroke="{StaticResource TongaCardBorderBrush}" Padding="12,10" Margin="0,12,0,0"
+                                    Cut="12" ShowDecorations="True">
+                                <StackPanel Spacing="8">
+                                    <Grid ColumnSpacing="8">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="MOD LOADOUT" Style="{StaticResource TongaTechLabel}"
+                                                   VerticalAlignment="Center" />
+                                        <Button Grid.Column="1" Content="{x:Bind ViewModel.OpenModsLabel, Mode=OneWay}"
+                                                Command="{x:Bind ViewModel.OpenModsCommand}"
+                                                AutomationProperties.Name="{x:Bind ViewModel.OpenModsLabel, Mode=OneWay}" />
+                                    </Grid>
+                                    <TextBlock Text="{x:Bind ViewModel.ModCountText, Mode=OneWay}"
+                                               Style="{StaticResource TongaBody}" FontWeight="SemiBold" />
+                                    <TextBlock Text="{x:Bind ViewModel.ModUpdateText, Mode=OneWay}"
+                                               Style="{StaticResource TongaBody}"
+                                               Foreground="{x:Bind ViewModel.ModUpdateSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                    <TextBlock Text="{x:Bind ViewModel.ModHintText, Mode=OneWay}"
+                                               Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+                                    <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
+                                                 Visibility="{x:Bind ViewModel.IsModBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                </StackPanel>
+                            </controls:HudFrame>
                         </StackPanel>
                     </ScrollViewer>
                     <TextBlock Grid.Row="1" Text="RCON // TCP   LAN // UDP 42618   RUNTIME // TONGA.DLL" Style="{StaticResource TongaCaption}"

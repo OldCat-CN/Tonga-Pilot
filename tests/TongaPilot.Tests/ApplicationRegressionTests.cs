@@ -55,6 +55,12 @@ internal static partial class Program
             Task.FromResult<BotActionSelection?>(new BotActionSelection(1, ChoiceResult));
         public Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null) =>
             Task.FromResult<string?>(null);
+        public Task<IReadOnlyList<string>> PickFilesAsync(
+            string title,
+            string filterName,
+            string extension,
+            string? initialPath = null) =>
+            Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         public Task<string?> PickFolderAsync(string title, string? initialPath = null) => Task.FromResult<string?>(null);
         public Task<bool> CopyTextAsync(string text) => Task.FromResult(true);
         public Task OpenUrlAsync(string url)
@@ -158,6 +164,7 @@ internal static partial class Program
         Check(PageAllowed(context, PageIds.Start, false, false), "start page is always available");
         Check(PageAllowed(context, PageIds.Settings, false, false), "settings page is always available");
         Check(PageAllowed(context, PageIds.Help, false, false), "help page is always available");
+        Check(PageAllowed(context, PageIds.Mods, false, false), "MOD management must be available before runtime unlock");
         Check(!PageAllowed(context, PageIds.ServerSettings, true, true), "server settings requires a host session");
         Check(!PageAllowed(context, PageIds.RoomConsole, true, true), "room console requires an online host session");
         Check(!PageAllowed(context, PageIds.LanRoom, true, true), "LAN room control requires a LAN host session");

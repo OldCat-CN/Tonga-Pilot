@@ -65,6 +65,13 @@ public sealed class AppPaths
         LauncherUpdateStagingDirectory = Path.Combine(LauncherUpdatesDirectory, "staging");
         LauncherUpdateResultPath = Path.Combine(LauncherUpdatesDirectory, "update-result.json");
         LauncherUpdateCachePath = Path.Combine(LauncherUpdatesDirectory, "manifest-cache.json");
+        ModsDirectory = Path.Combine(LauncherDataDirectory, "mods");
+        ModProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "mods.json");
+        ModBuildsDirectory = Path.Combine(LauncherDataDirectory, "mod-builds");
+        ModRuntimeDirectory = useRuntimeDirectoryLayout
+            ? Path.Combine(BaseDirectory, "runtime", "app", "Frosty")
+            : Path.Combine(BaseDirectory, "Frosty");
+        ModBuilderPath = Path.Combine(ModRuntimeDirectory, "TongaPilot.FrostyBuilder.exe");
     }
 
     public string RoamingDirectory { get; }
@@ -86,6 +93,11 @@ public sealed class AppPaths
     public string LauncherUpdateStagingDirectory { get; }
     public string LauncherUpdateResultPath { get; }
     public string LauncherUpdateCachePath { get; }
+    public string ModsDirectory { get; }
+    public string ModProfilePath { get; }
+    public string ModBuildsDirectory { get; }
+    public string ModRuntimeDirectory { get; }
+    public string ModBuilderPath { get; }
     public string LegacyPortableLauncherDataDirectory { get; }
     public string LegacyLauncherDataDirectory { get; }
 

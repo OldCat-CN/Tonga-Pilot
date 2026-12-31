@@ -115,9 +115,7 @@ public sealed class ModCatalogItemViewModel : ObservableObject
         Mod.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
     public string AuthorWithDateText =>
         LauncherLocalization.F("作者 {0}　·　{1}", AuthorText, UpdatedText);
-    public string LicenseText => Mod.LicenseName;
     public string SourceUrl => Mod.SourceUrl;
-    public string LicenseUrl => Mod.LicenseUrl;
     public string MetaText => string.Join(" · ", new[] { AuthorText, CategoryLabel, TargetLabel, SizeText }
         .Where(value => !string.IsNullOrWhiteSpace(value)));
     public string BadgeText => string.Join(" · ", new[] { ChannelLabel, MaturityLabel });
@@ -143,7 +141,6 @@ public sealed class ModCatalogItemViewModel : ObservableObject
         LauncherLocalization.T("仅安装时检查；下载不会自动带入依赖。");
     public string DownloadLabel => LauncherLocalization.T("下载");
     public string SourceLabel => LauncherLocalization.T("来源");
-    public string LicenseLabel => LauncherLocalization.T("许可");
     public string DownloadInfoLabel => LauncherLocalization.T("下载信息");
     public string VersionFieldLabel => LauncherLocalization.T("版本");
     public string FileFieldLabel => LauncherLocalization.T("安装包");
@@ -393,6 +390,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         CancelAllCommand = new RelayCommand(() => Context.CatalogDownloads.CancelAll(), () => HasActiveQueue);
         ClearQueueCommand = new RelayCommand(ClearQueue, () => HasQueueItems && !_queueBusy);
         OpenModsCommand = new AsyncRelayCommand(OpenModsAsync, () => true, HandleCommandError);
+        OpenQueueCommand = new RelayCommand(OpenQueuePopup);
         LoadMoreCommand = new AsyncRelayCommand(LoadMoreAsync, () => HasMoreItems && !IsLoadingMore, HandleCommandError);
         Context.CatalogDownloads.Changed += OnQueueChanged;
         Context.Mods.Changed += OnLibraryChanged;
@@ -424,6 +422,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public RelayCommand CancelAllCommand { get; }
     public RelayCommand ClearQueueCommand { get; }
     public AsyncRelayCommand OpenModsCommand { get; }
+    public RelayCommand OpenQueueCommand { get; }
     public AsyncRelayCommand LoadMoreCommand { get; }
     public Func<string, Task>? NavigateRequested { get; set; }
     public bool AutoRefreshOnActivate { get; set; } = true;
@@ -589,9 +588,13 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     }
     public string ClearQueueLabel => T("清空");
     public string CancelAllLabel => T("全部取消");
+    public string QueueButtonLabel => T("下载队列");
+    public string QueueButtonTooltip => T("查看下载队列和进度。");
     public string QueuePopupTitle => T("下载队列");
     public string QueueCloseLabel => T("关闭");
-    public string QueuePopupHint => T("下载在后台继续；关闭弹窗后可通过“下载中”重新打开。");
+    public string QueuePopupHint => T("下载在后台继续；关闭弹窗后可通过页头的“下载队列”重新打开。");
+    public string QueueEmptyText => T("当前没有下载任务。");
+    public string QueueEmptyHint => T("在列表中勾选模组并点击“下载”，进度会显示在这里。");
     public string LoadMoreLabel => T("加载更多");
     public string LoadingMoreText => T("正在加载更多模组…");
     public string StatusMessage => _statusMessage;
@@ -679,8 +682,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
 
     public void OpenQueuePopup()
     {
-        if (HasQueueItems)
-            IsQueueOpen = true;
+        IsQueueOpen = true;
     }
 
     public void CloseQueuePopup() => IsQueueOpen = false;
@@ -696,7 +698,6 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         try
         {
             await Context.CatalogDownloads.EnqueueAsync(requests).ConfigureAwait(true);
-            SetStatus(F("已加入下载队列：{0} 项。", requests.Length), RuntimeStatusSeverity.Info);
             IsQueueOpen = true;
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
@@ -1154,11 +1155,6 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     {
         if (SelectedItem is { } item)
             await OpenUrlAsync(item.SourceUrl).ConfigureAwait(true);
-    }
-    public async Task OpenLicenseAsync()
-    {
-        if (SelectedItem is { } item)
-            await OpenUrlAsync(item.LicenseUrl).ConfigureAwait(true);
     }
     private async Task OpenUrlAsync(string url)
     {

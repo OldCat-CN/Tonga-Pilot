@@ -51,9 +51,6 @@ public sealed partial class ModCatalogPage : UserControl
     private async void OpenSource_Click(object sender, RoutedEventArgs e) =>
         await ViewModel.OpenSourceAsync();
 
-    private async void OpenLicense_Click(object sender, RoutedEventArgs e) =>
-        await ViewModel.OpenLicenseAsync();
-
     private void CloseQueuePopup_Click(object sender, RoutedEventArgs e) =>
         ViewModel.CloseQueuePopup();
 

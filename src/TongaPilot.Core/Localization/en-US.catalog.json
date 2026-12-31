@@ -58,7 +58,6 @@
   "无法获取模组目录，请检查网络或目录来源后重试。": "Could not load the MOD catalog. Check your network or catalog source and retry.",
   "无法刷新目录，仍显示上次同步的快照。": "Could not refresh the catalog. Showing the last synced snapshot.",
   "目录操作失败，请稍后重试。": "The catalog operation failed. Try again later.",
-  "已加入下载队列：{0} 项。": "Added {0} item(s) to the download queue.",
   "作者 {0}　·　{1}": "By {0}　·　{1}",
   "仅安装时检查；下载不会自动带入依赖。": "Checked only when installing. Downloading does not add dependencies.",
   "安装前需要": "Required before installation",
@@ -68,7 +67,6 @@
   "安装包": "Package",
   "大小": "Size",
   "来源": "Source",
-  "许可": "License",
   "客户端": "Client",
   "服务端": "Server",
   "手动": "Manual",
@@ -89,7 +87,9 @@
   "已有下载任务正在执行，请等待完成。": "A download is already in progress. Wait for it to finish.",
   "下载队列": "Download Queue",
   "查看下载队列和进度。": "View the download queue and progress.",
-  "下载在后台继续；关闭弹窗后可通过“下载中”重新打开。": "Downloads continue in the background. After closing this popup, reopen the queue from Downloading.",
+  "下载在后台继续；关闭弹窗后可通过页头的“下载队列”重新打开。": "Downloads continue in the background. After closing this popup, reopen the queue from Download Queue in the page header.",
+  "当前没有下载任务。": "There are no download tasks.",
+  "在列表中勾选模组并点击“下载”，进度会显示在这里。": "Check a MOD in the list and click Download; progress will appear here.",
   "请先完全退出 BFV 并等待 MOD 安装结束。": "Fully exit BFV and wait for MOD installation to finish first.",
   "未完成的数据已清理。": "Incomplete data was cleaned up."
 }

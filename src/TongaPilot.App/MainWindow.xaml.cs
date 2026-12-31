@@ -793,7 +793,11 @@ public sealed partial class MainWindow : Window
                 }
                 if (id == PageIds.ModCatalog)
                 {
-                    if (shellRoot.FindName("RefreshCatalogButton") is not Button refreshCatalog ||
+                    if (shellRoot.FindName("OpenQueueButton") is not Button openQueue ||
+                        !ReferenceEquals(openQueue.Command, ViewModel.Catalog.OpenQueueCommand) ||
+                        !Equals(openQueue.Content, ViewModel.Catalog.QueueButtonLabel) ||
+                        shellRoot.FindName("QueuePopupOverlay") is not Grid queueOverlay ||
+                        shellRoot.FindName("RefreshCatalogButton") is not Button refreshCatalog ||
                         !ReferenceEquals(refreshCatalog.Command, ViewModel.Catalog.RefreshCommand) ||
                         !Equals(refreshCatalog.Content, ViewModel.Catalog.RefreshLabel) ||
                         shellRoot.FindName("DownloadSelectedButton") is not Button downloadSelected ||
@@ -804,7 +808,19 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Catalog.Items))
                     {
                         throw new InvalidOperationException(
-                            "The MOD Catalog page must expose refresh, batch download and dynamic category/list bindings.");
+                            "The MOD Catalog page must expose queue, refresh, batch download and dynamic category/list bindings.");
+                    }
+                    ViewModel.Catalog.OpenQueueCommand.Execute(null);
+                    if (queueOverlay.Visibility != Visibility.Visible)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog queue popup must open from the header command even when the queue is empty.");
+                    }
+                    ViewModel.Catalog.CloseQueuePopup();
+                    if (queueOverlay.Visibility == Visibility.Visible)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog queue popup must close when requested.");
                     }
                 }
                 if (id == PageIds.Settings)

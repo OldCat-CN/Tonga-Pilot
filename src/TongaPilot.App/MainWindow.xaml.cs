@@ -824,6 +824,14 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "The MOD Catalog page must expose queue, refresh, batch download, pagination and dynamic category/list bindings, and keep its footer status row collapsed while idle.");
                     }
+                    if (ModCatalogViewModel.FormatBytes(256) != "256 B" ||
+                        ModCatalogViewModel.FormatBytes(512 * 1024) != "512 KB" ||
+                        ModCatalogViewModel.FormatBytes(1536 * 1024) != "1.5 MB" ||
+                        ModCatalogViewModel.FormatBytes(2 * 1024 * 1024) != "2.0 MB")
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog must render sizes below 1 MB in KB and keep larger sizes in MB.");
+                    }
                     ViewModel.Catalog.OpenQueueCommand.Execute(null);
                     if (queueOverlay.Visibility != Visibility.Visible)
                     {

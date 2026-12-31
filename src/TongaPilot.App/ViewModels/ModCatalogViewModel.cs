@@ -147,7 +147,6 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     public string Version => Mod.Version;
     public string VersionText => "v" + Mod.Version;
     public string AuthorText => string.Join(", ", Mod.Authors);
-    public string AuthorTagText => LauncherLocalization.F("作者 {0}", AuthorText);
     public string CategoryLabel => _owner.ResolveCategoryLabel(Mod.Category);
     public string CategoryCode => ModCatalogViewModel.ResolveCategoryCode(Mod.Category);
     public string CategoryCaption => ModCatalogViewModel.ResolveCategoryCaption(Mod.Category);
@@ -165,8 +164,6 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     public string AuthorWithDateText =>
         LauncherLocalization.F("作者 {0}　·　{1}", AuthorText, UpdatedText);
     public string SourceUrl => Mod.SourceUrl;
-    public string MetaText => string.Join(" · ", new[] { AuthorText, CategoryLabel, TargetLabel, SizeText }
-        .Where(value => !string.IsNullOrWhiteSpace(value)));
     public string BadgeText => string.Join(" · ", new[] { ChannelLabel, MaturityLabel });
     public string RequiresText
     {
@@ -1402,7 +1399,10 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     {
         if (bytes < 1024)
             return bytes.ToString(CultureInfo.InvariantCulture) + " B";
-        var mib = bytes / (1024d * 1024d);
+        var kib = bytes / 1024d;
+        if (kib < 1024d)
+            return kib.ToString("0.#", CultureInfo.InvariantCulture) + " KB";
+        var mib = kib / 1024d;
         if (mib < 1024)
             return mib.ToString("0.0", CultureInfo.InvariantCulture) + " MB";
         return (mib / 1024d).ToString("0.00", CultureInfo.InvariantCulture) + " GB";

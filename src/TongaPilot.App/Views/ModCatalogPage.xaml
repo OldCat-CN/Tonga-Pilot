@@ -297,12 +297,12 @@
                                                         <Border Style="{StaticResource CatalogTagBorder}"
                                                                 Background="#1A00CEE8" BorderBrush="#6A69DFEF"
                                                                 MaxWidth="260"
-                                                                ToolTipService.ToolTip="{x:Bind AuthorTagText, Mode=OneWay}">
+                                                                ToolTipService.ToolTip="{x:Bind AuthorText, Mode=OneWay}">
                                                             <StackPanel Orientation="Horizontal" Spacing="4">
                                                                 <FontIcon Glyph="&#xE77B;" FontSize="10"
                                                                           Foreground="{StaticResource TongaAccentBrush}"
                                                                           VerticalAlignment="Center" />
-                                                                <TextBlock Text="{x:Bind AuthorTagText, Mode=OneWay}"
+                                                                <TextBlock Text="{x:Bind AuthorText, Mode=OneWay}"
                                                                            Style="{StaticResource CatalogTagText}"
                                                                            Foreground="{StaticResource TongaTextPrimaryBrush}"
                                                                            MaxWidth="218" TextTrimming="CharacterEllipsis" />

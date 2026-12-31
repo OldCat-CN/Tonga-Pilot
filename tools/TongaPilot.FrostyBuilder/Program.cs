@@ -503,21 +503,27 @@ internal static class Program
                           ?? throw new InvalidOperationException("无法初始化 Frosty 的 BFV 配置。");
         ((IDictionary)gamesField.GetValue(config)!).Add("bfv", gameOptions);
 
-        var typeLibrary = typeof(ProfilesLibrary).Assembly.GetType("FrostySdk.TypeLibrary")
-                          ?? throw new InvalidOperationException("Frosty 类型库不可用。");
-        typeLibrary.GetMethod("Initialize", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
-            .Invoke(null, new object[] { false });
-
         var pluginManager = new PluginManager(logger, PluginManagerType.ModManager);
         typeof(App).GetField("PluginManager", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, pluginManager);
         typeof(App).GetField("Logger", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, logger);
-        pluginManager.Initialize();
 
         ProfilesLibrary.Initialize(pluginManager.Profiles);
         if (!ProfilesLibrary.Initialize("bfv"))
             throw new InvalidOperationException("没有找到 Frosty 的 BFV 支持配置。");
+
+        // EBX custom action handlers (for example the localization database
+        // handler used by fs_cn_loc) are registered against the compiled SDK
+        // types while plugins initialize. Load the BFV type library and SDK
+        // assembly first; otherwise handler-backed MOD resources fail while
+        // the mod executor reads EBX assets.
+        var typeLibrary = typeof(ProfilesLibrary).Assembly.GetType("FrostySdk.TypeLibrary")
+                          ?? throw new InvalidOperationException("Frosty 类型库不可用。");
+        typeLibrary.GetMethod("Initialize", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, new object[] { true });
+
+        pluginManager.Initialize();
     }
 
     private static BuildRequest ReadRequest(string path)
@@ -676,6 +682,26 @@ internal static class Program
     private static Assembly? ResolveAssembly(object? sender, ResolveEventArgs args)
     {
         var assemblyName = new AssemblyName(args.Name).Name;
+        if (string.Equals(assemblyName, "EbxClasses", StringComparison.OrdinalIgnoreCase))
+        {
+            // Frosty loads the compiled EBX SDK classes by assembly name. The
+            // profile ships that assembly as Profiles\<SDK>.dll.
+            try
+            {
+                var sdk = ProfilesLibrary.SDKFilename;
+                if (!string.IsNullOrWhiteSpace(sdk))
+                {
+                    var sdkPath = Path.Combine(_runtimeDirectory, "Profiles", sdk + ".dll");
+                    if (File.Exists(sdkPath))
+                        return Assembly.LoadFrom(sdkPath);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+                // ProfilesLibrary is not initialized yet; try the usual locations.
+            }
+        }
+
         var name = assemblyName + ".dll";
         foreach (var path in new[]
                  {

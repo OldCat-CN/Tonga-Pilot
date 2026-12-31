@@ -358,6 +358,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             SaveChangesAsync,
             () => !IsBusy && !Context.ModBuilder.IsBuilding && _pendingChangeCount > 0,
             HandleCommandError);
+        OpenCatalogCommand = new AsyncRelayCommand(OpenCatalogAsync, () => true, HandleCommandError);
         Context.Mods.Changed += OnModsChanged;
         Context.ModBuilder.Changed += OnModsChanged;
         if (!string.IsNullOrWhiteSpace(Context.Mods.LoadError))
@@ -375,6 +376,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand InstallCommand { get; }
     public AsyncRelayCommand SaveChangesCommand { get; }
+    public AsyncRelayCommand OpenCatalogCommand { get; }
+    public Func<string, Task>? NavigateRequested { get; set; }
 
     public bool IsBusy
     {
@@ -428,6 +431,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string ApplyUpdateLabel => T("应用更新");
     public string InstallLabel => T("安装");
     public string SaveChangesLabel => T("保存修改");
+    public string OpenCatalogLabel => T("浏览模组库");
     public string DragHandleLabel => T("拖动调整顺序");
     public string OrderHint => T("左侧勾选要安装的本地插件，点击“安装”；安装成功后在右侧管理顺序和启用状态，修改后点击“保存修改”生效。");
     public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
@@ -465,6 +469,12 @@ public sealed class ModsViewModel : LocalizedViewModelBase
 
     public override void OnDeactivated()
     {
+    }
+
+    private async Task OpenCatalogAsync()
+    {
+        if (NavigateRequested is not null)
+            await NavigateRequested(PageIds.ModCatalog).ConfigureAwait(true);
     }
 
     private async Task ImportAsync()

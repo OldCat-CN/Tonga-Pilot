@@ -53,6 +53,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         BotBehavior = new BotBehaviorViewModel(context);
         Console = new ConsoleViewModel(context);
         Mods = new ModsViewModel(context);
+        Catalog = new ModCatalogViewModel(context)
+        {
+            AutoRefreshOnActivate = !_launch.IsSmokeTest
+        };
         Register(Start);
         Register(Settings);
         Register(Help);
@@ -70,6 +74,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Register(BotBehavior);
         Register(Console);
         Register(Mods);
+        Register(Catalog);
         WireNavigation(Start);
         WireNavigation(MainMenu);
         WireNavigation(OnlineHost);
@@ -78,6 +83,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         WireNavigation(LanHost);
         WireNavigation(LanRoom);
         WireNavigation(LanBrowse);
+        WireNavigation(Mods);
+        WireNavigation(Catalog);
         Settings.IsBotOperationRunning = () => Start.Bot.IsOperationRunning;
         MainMenu.SetBotBehaviorAvailability(() => Start.Bot.BehaviorSlidersInstalled);
         Start.Bot.PropertyChanged += OnBotPluginChanged;
@@ -130,6 +137,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public BotBehaviorViewModel BotBehavior { get; }
     public ConsoleViewModel Console { get; }
     public ModsViewModel Mods { get; }
+    public ModCatalogViewModel Catalog { get; }
 
     public event EventHandler? PageChanged;
     public event EventHandler? NavigationStateChanged;
@@ -243,6 +251,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             case LanRoomViewModel lanRoom: lanRoom.NavigateRequested = navigate; break;
             case LanBrowseViewModel lanBrowse: lanBrowse.NavigateRequested = navigate; break;
             case LanRoomDetailViewModel lanDetail: lanDetail.NavigateRequested = navigate; break;
+            case ModsViewModel mods: mods.NavigateRequested = navigate; break;
+            case ModCatalogViewModel catalog: catalog.NavigateRequested = navigate; break;
         }
     }
 

@@ -368,6 +368,7 @@ public sealed partial class MainWindow : Window
         BotBehaviorViewModel botBehavior => new BotBehaviorPage(botBehavior),
         ConsoleViewModel console => new ConsolePage(console),
         ModsViewModel mods => new ModsPage(mods),
+        ModCatalogViewModel catalog => new ModCatalogPage(catalog),
         _ => throw new InvalidOperationException("No view is registered for page '" + page.PageId + "'.")
     };
 
@@ -688,7 +689,7 @@ public sealed partial class MainWindow : Window
             }
             MarkPhase("styles");
 
-            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help, PageIds.Mods };
+            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help, PageIds.Mods, PageIds.ModCatalog };
             var validatedInputCount = 0;
             var requested = _launch.SmokePageIds.Count == 0
                 ? allowed
@@ -696,12 +697,12 @@ public sealed partial class MainWindow : Window
             foreach (var id in requested)
             {
                 if (!allowed.Contains(id))
-                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings, help or mods.");
+                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings, help, mods or mod-catalog.");
             }
 
             // Settings and Help are available before RCON unlock. Their Back
             // action must return to the previous shell page in that state too.
-            foreach (var id in new[] { PageIds.Settings, PageIds.Help, PageIds.Mods })
+            foreach (var id in new[] { PageIds.Settings, PageIds.Help, PageIds.Mods, PageIds.ModCatalog })
             {
                 if (!await ViewModel.NavigateAsync(id))
                     throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
@@ -741,6 +742,7 @@ public sealed partial class MainWindow : Window
                     PageIds.Start => "StartPageRoot",
                     PageIds.Settings => "SettingsPageRoot",
                     PageIds.Mods => "ModsPageRoot",
+                    PageIds.ModCatalog => "ModCatalogPageRoot",
                     _ => "HelpPageRoot"
                 };
                 if (view.FindName(rootName) is not Grid shellRoot)
@@ -769,6 +771,9 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton"), installMods) ||
                         FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
+                        shellRoot.FindName("OpenCatalogButton") is not Button openCatalog ||
+                        !ReferenceEquals(openCatalog.Command, ViewModel.Mods.OpenCatalogCommand) ||
+                        !Equals(openCatalog.Content, ViewModel.Mods.OpenCatalogLabel) ||
                         shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
                         !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop)
                     {
@@ -784,6 +789,22 @@ public sealed partial class MainWindow : Window
                     {
                         throw new InvalidOperationException(
                             "The MOD Management page icon cache must decode an embedded PNG icon.");
+                    }
+                }
+                if (id == PageIds.ModCatalog)
+                {
+                    if (shellRoot.FindName("RefreshCatalogButton") is not Button refreshCatalog ||
+                        !ReferenceEquals(refreshCatalog.Command, ViewModel.Catalog.RefreshCommand) ||
+                        !Equals(refreshCatalog.Content, ViewModel.Catalog.RefreshLabel) ||
+                        shellRoot.FindName("DownloadSelectedButton") is not Button downloadSelected ||
+                        !ReferenceEquals(downloadSelected.Command, ViewModel.Catalog.BatchActionCommand) ||
+                        shellRoot.FindName("CategoryItems") is not ItemsControl categoryItems ||
+                        !ReferenceEquals(categoryItems.ItemsSource, ViewModel.Catalog.Categories) ||
+                        shellRoot.FindName("CatalogItems") is not ItemsControl catalogItems ||
+                        !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Catalog.Items))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog page must expose refresh, batch download and dynamic category/list bindings.");
                     }
                 }
                 if (id == PageIds.Settings)
@@ -2324,6 +2345,7 @@ public sealed partial class MainWindow : Window
         PageIds.BotBehavior => "BotBehaviorPageRoot",
         PageIds.Console => "ConsolePageRoot",
         PageIds.Mods => "ModsPageRoot",
+        PageIds.ModCatalog => "ModCatalogPageRoot",
         _ => string.Empty
     };
 

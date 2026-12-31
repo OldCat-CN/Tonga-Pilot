@@ -5,8 +5,10 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -79,6 +81,8 @@ internal static partial class Program
         await RunAsync("MOD launch argument transport", ModLaunchArgumentTransport);
         await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
         await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
+        await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
+        await RunAsync("MOD catalog queue imports verified packages", ModCatalogDownloadQueue);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
         await RunAsync("MOD manifest unordered comparison and order capability", ModManifestComparisonPolicy);
         await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);
@@ -2940,6 +2944,267 @@ internal static partial class Program
         }
 
         return Task.CompletedTask;
+    }
+
+    private static async Task ModCatalogCore()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogCoreTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
+            var indexJson = await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json"));
+            var snapshot = ModCatalogReader.Parse(indexJson);
+            Check(snapshot.Revision == "6f69e5fab92deb3a72f8d3d04f8b741ff77b993a4c5091b99992846d84b978ce",
+                "the real catalog fixture did not reproduce the expected canonical revision");
+            Check(snapshot.Categories.Count == 8 && snapshot.Mods.Count == 3 && snapshot.CollectionCount == 0,
+                "the real catalog fixture did not expose the expected categories, MODs and collections");
+            var appearance = snapshot.Mods.Single(mod => mod.Id == "uv-appearance-hud");
+            Check(appearance.Artifacts.Single().IsClientFbmod &&
+                  appearance.Artifacts.Single().Requires.Count == 1,
+                "the current catalog fixture must expose the required artifact relationship");
+
+            var tampered = indexJson.Replace(snapshot.Revision, new string('0', 64));
+            var tamperedRejected = false;
+            try { _ = ModCatalogReader.Parse(tampered); }
+            catch (InvalidDataException) { tamperedRejected = true; }
+            Check(tamperedRejected, "a catalog whose revision does not match its content must be rejected");
+
+            var compatibilityJson = await File.ReadAllTextAsync(
+                Path.Combine(dataDirectory, "mod-catalog-compat.json"));
+            var compatibility = ModCatalogReader.Parse(compatibilityJson);
+            Check(compatibility.Categories.Count == 1 &&
+                  compatibility.Mods.Count == 2 &&
+                  compatibility.Mods[0].Category == "future-category" &&
+                  compatibility.Mods[1].Category == "unannounced-category" &&
+                  compatibility.Mods[0].Channel == "preview" &&
+                  compatibility.Mods[1].Maturity == "future" &&
+                  !compatibility.Mods[1].Artifacts.Single().IsClientFbmod,
+                "new categories, labels and artifact kinds must remain readable without becoming auto-downloadable");
+            Check(LauncherLocalization.T("模组库") is not null &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("下载所选 ({0})") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("目录已是最新。"),
+                "new MOD catalog text must have an English translation");
+
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Check(ModCatalogCategoryCache.Defaults.Count == 8 &&
+                  ModCatalogCategoryCache.TrySave(paths.ModCatalogCategoriesPath, snapshot.Categories),
+                "the launcher category field must have built-in defaults and be persistable");
+            var cachedCategories = ModCatalogCategoryCache.TryLoad(paths.ModCatalogCategoriesPath);
+            Check(cachedCategories is not null &&
+                  cachedCategories.Count == snapshot.Categories.Count &&
+                  cachedCategories[0].Id == snapshot.Categories[0].Id &&
+                  cachedCategories[0].Name.English == snapshot.Categories[0].Name.English,
+                "the launcher category field must round-trip localized category names without the catalog snapshot");
+            var cacheEntry = new ModCatalogCacheEntry(
+                snapshot, "https://source.test/catalog/index.json", "\"etag-1\"", DateTimeOffset.UtcNow);
+            Check(ModCatalogCache.TrySave(paths.ModCatalogCachePath, cacheEntry),
+                "a validated catalog entry must be cacheable");
+            var loaded = ModCatalogCache.TryLoad(paths.ModCatalogCachePath);
+            Check(loaded is not null &&
+                  loaded.Snapshot.Revision == snapshot.Revision &&
+                  loaded.SourceUrl == cacheEntry.SourceUrl &&
+                  loaded.ETag == "\"etag-1\"",
+                "the catalog cache must round-trip the full snapshot, source and ETag");
+
+            var fallbackHandler = new StubHandler(request =>
+            {
+                if (request.RequestUri!.Host == "primary.test")
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent(indexJson, Encoding.UTF8, "application/json")
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"mirror-1\"");
+                return response;
+            });
+            using (var http = new HttpClient(fallbackHandler))
+            {
+                var client = new ModCatalogClient(
+                    http,
+                    "https://primary.test/catalog/index.json",
+                    "https://mirror.test/catalog/index.json");
+                var result = await client.FetchAsync(null);
+                Check(!result.IsNotModified &&
+                      result.Snapshot.Revision == snapshot.Revision &&
+                      result.SourceUrl.Contains("mirror.test", StringComparison.Ordinal) &&
+                      result.ETag == "\"mirror-1\"",
+                    "a primary network failure must fall back to the complete mirror snapshot");
+
+                var conditionalSeen = false;
+                var conditionalHandler = new StubHandler(request =>
+                {
+                    var ifNoneMatch = request.Headers.IfNoneMatch.ToString();
+                    conditionalSeen = ifNoneMatch.Contains("etag-1", StringComparison.Ordinal);
+                    if (conditionalSeen)
+                        return new HttpResponseMessage(HttpStatusCode.NotModified) { RequestMessage = request };
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        RequestMessage = request,
+                        Content = new StringContent(indexJson, Encoding.UTF8, "application/json")
+                    };
+                });
+                using var conditionalHttp = new HttpClient(conditionalHandler);
+                var conditionalClient = new ModCatalogClient(
+                    conditionalHttp, "https://source.test/catalog/index.json", mirrorUrl: string.Empty);
+                var notModified = await conditionalClient.FetchAsync(new ModCatalogCacheEntry(
+                    snapshot, "https://source.test/catalog/index.json", "\"etag-1\"", DateTimeOffset.UtcNow));
+                Check(conditionalSeen && notModified.IsNotModified &&
+                      notModified.Snapshot.Revision == snapshot.Revision,
+                    "a matching catalog cache must send If-None-Match and accept HTTP 304");
+            }
+
+            var bytes = Encoding.UTF8.GetBytes("catalog-download-payload");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            var downloadHandler = new StubHandler(request =>
+            {
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentLength = bytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var downloadHttp = new HttpClient(downloadHandler);
+            var destination = Path.Combine(root, "download", "package.fbmod");
+            var verified = await ModPackageDownloader.DownloadAndVerifyAsync(
+                downloadHttp, new Uri("https://download.test/package.fbmod"),
+                bytes.Length, hash, destination);
+            Check(File.Exists(destination) &&
+                  verified.Size == bytes.Length &&
+                  verified.Sha256 == hash &&
+                  File.ReadAllBytes(destination).SequenceEqual(bytes),
+                "the package downloader must publish only an exact-size, matching-SHA package");
+
+            var badDestination = Path.Combine(root, "download", "bad.fbmod");
+            var badHashRejected = false;
+            try
+            {
+                _ = await ModPackageDownloader.DownloadAndVerifyAsync(
+                    downloadHttp, new Uri("https://download.test/bad.fbmod"),
+                    bytes.Length, new string('0', 64), badDestination);
+            }
+            catch (InvalidDataException)
+            {
+                badHashRejected = true;
+            }
+            Check(badHashRejected && !File.Exists(badDestination) &&
+                  !File.Exists(badDestination + ".part"),
+                "a mismatched package digest must fail and leave no final or partial file");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task ModCatalogDownloadQueue()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogQueueTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            var sourceDirectory = Path.Combine(root, "source");
+            Directory.CreateDirectory(sourceDirectory);
+            var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var name in new[] { "one.fbmod", "two.fbmod", "three.fbmod", "four.fbmod" })
+            {
+                var path = Path.Combine(sourceDirectory, name);
+                WriteModPackage(path, 5, "Catalog " + Path.GetFileNameWithoutExtension(name),
+                    "Tester", "Vehicles", "1", "descriptor", string.Empty, "payload-" + name);
+                sourceFiles[name] = await File.ReadAllBytesAsync(path);
+            }
+
+            var handler = new StubHandler(request =>
+            {
+                var name = request.RequestUri!.AbsolutePath.TrimStart('/');
+                if (!sourceFiles.TryGetValue(name, out var bytes))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentLength = bytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var http = new HttpClient(handler);
+            var log = new LauncherLog(paths.LauncherLogPath);
+            var mods = new ModManagerService(paths);
+            var builder = new ModBuildService(paths, log);
+            using var lifetime = new CancellationTokenSource();
+            ModCatalogDownloadRequest RequestFor(string name, string? sha = null)
+            {
+                var bytes = sourceFiles[name];
+                var hash = sha ?? Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                return new ModCatalogDownloadRequest(
+                    "initial-" + name, "catalog-" + Path.GetFileNameWithoutExtension(name), "main",
+                    "Catalog " + Path.GetFileNameWithoutExtension(name), name,
+                    new Uri("https://download.test/" + name), bytes.Length, hash, "revision-1");
+            }
+
+            await using (var service = new ModCatalogDownloadService(
+                             paths, mods, builder, http, log, lifetime.Token, isGameRunning: () => false))
+            {
+                var one = RequestFor("one.fbmod");
+                var two = RequestFor("two.fbmod");
+                await service.EnqueueAsync(new[] { one, two, one });
+                await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                var afterFirst = service.Items;
+                Check(afterFirst.Count == 2 &&
+                      afterFirst.All(item => item.State == ModCatalogDownloadState.Completed) &&
+                      afterFirst.Select(item => item.FileName).SequenceEqual(new[] { "one.fbmod", "two.fbmod" }),
+                    "a batch must de-duplicate keys and complete downloads in enqueue order (" +
+                    string.Join(" | ", afterFirst.Select(item =>
+                        $"{item.FileName}:{item.State}:{item.Error}")) + ")");
+                Check(mods.Mods.Count == 2 &&
+                      mods.Mods.All(mod => !mod.Installed && !mod.Enabled) &&
+                      Directory.GetFiles(paths.ModsDirectory, "*.fbmod").Length == 2,
+                    "verified catalog packages must enter the local plugin library without being installed or enabled");
+
+                await service.EnqueueAsync(new[] { RequestFor("one.fbmod"), RequestFor("two.fbmod") });
+                await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Check(service.Items.Count == 2 &&
+                      service.Items.All(item => item.State == ModCatalogDownloadState.AlreadyPresent) &&
+                      mods.Mods.Count == 2,
+                    "re-downloading the same catalog packages must reuse existing local files");
+
+                var wrongHash = new string('0', 64);
+                await service.EnqueueAsync(new[]
+                {
+                    RequestFor("three.fbmod", wrongHash),
+                    RequestFor("four.fbmod")
+                });
+                await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Check(service.Items.Any(item => item.FileName == "three.fbmod" &&
+                                                item.State == ModCatalogDownloadState.Failed) &&
+                      service.Items.Any(item => item.FileName == "four.fbmod" &&
+                                                item.State == ModCatalogDownloadState.Completed) &&
+                      mods.Mods.Count == 3,
+                    "one invalid queue item must fail without stopping later valid items");
+            }
+
+            await using var blocked = new ModCatalogDownloadService(
+                paths, mods, builder, http, log, lifetime.Token, isGameRunning: () => true);
+            var blockedRejected = false;
+            try { await blocked.EnqueueAsync(new[] { RequestFor("one.fbmod") }); }
+            catch (InvalidOperationException) { blockedRejected = true; }
+            Check(blockedRejected, "the catalog queue must honor the existing BFV-running write gate");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 
     private static async Task ModBuildCacheAndLaunchPath()

@@ -13,4 +13,13 @@
     <ProjectReference Include="..\..\src\TongaPilot.Application\TongaPilot.Application.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="TestData\mod-catalog-index.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="TestData\mod-catalog-compat.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
 </Project>

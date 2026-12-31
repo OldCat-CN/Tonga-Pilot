@@ -76,6 +76,9 @@ public sealed class LauncherContext : IAsyncDisposable
             new PresenceClient(_http, version.Number),
             dispatcher,
             LifetimeSource.Token);
+        CatalogClient = new ModCatalogClient(_http);
+        CatalogDownloads = new ModCatalogDownloadService(
+            paths, Mods, ModBuilder, _http, Log, LifetimeSource.Token);
         Runtime = new LauncherRuntimeService(this, dialogs, startRuntimeMonitoring);
     }
 
@@ -95,6 +98,8 @@ public sealed class LauncherContext : IAsyncDisposable
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }
     public PresenceService Presence { get; }
+    public ModCatalogClient CatalogClient { get; }
+    public ModCatalogDownloadService CatalogDownloads { get; }
     public CancellationTokenSource LifetimeSource { get; } = new();
     public CancellationToken Lifetime => LifetimeSource.Token;
     public DirectoryStatus DirectoryStatus { get; } = new();
@@ -308,6 +313,7 @@ public sealed class LauncherContext : IAsyncDisposable
             return;
         _disposed = true;
         try { LifetimeSource.Cancel(); } catch { }
+        try { await CatalogDownloads.DisposeAsync(); } catch { }
         try { await Presence.DisposeAsync(); } catch { }
         await Runtime.DisposeAsync();
         _http.Dispose();

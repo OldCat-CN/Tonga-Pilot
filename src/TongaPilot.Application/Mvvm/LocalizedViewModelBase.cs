@@ -45,6 +45,7 @@ public abstract class LocalizedViewModelBase : ObservableObject, IPageViewModel
         PageIds.Rotation => "// MAP ROTATION",
         PageIds.Help => "// PLAYER GUIDE",
         PageIds.Mods => "// MOD MANAGER",
+        PageIds.ModCatalog => "// MOD CATALOG",
         _ => string.Empty
     };
     public bool IsFeaturePage { get; }

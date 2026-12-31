@@ -11,11 +11,22 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <StackPanel Orientation="Horizontal" Spacing="12">
-            <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
-            <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
-                       VerticalAlignment="Bottom" Margin="0,0,0,5" />
-        </StackPanel>
+        <Grid ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+                <TextBlock Text="{x:Bind ViewModel.Title, Mode=OneWay}" Style="{StaticResource TongaPageTitle}" />
+                <TextBlock Text="{x:Bind ViewModel.TechMarker, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                           VerticalAlignment="Bottom" Margin="0,0,0,5" />
+            </StackPanel>
+            <Button x:Name="OpenCatalogButton" Grid.Column="1" VerticalAlignment="Center"
+                    Content="{x:Bind ViewModel.OpenCatalogLabel, Mode=OneWay}"
+                    Command="{x:Bind ViewModel.OpenCatalogCommand}"
+                    Style="{StaticResource AccentButtonStyle}"
+                    AutomationProperties.Name="{x:Bind ViewModel.OpenCatalogLabel, Mode=OneWay}" />
+        </Grid>
 
         <Grid Grid.Row="1" ColumnSpacing="14" MinHeight="36">
             <Grid.ColumnDefinitions>

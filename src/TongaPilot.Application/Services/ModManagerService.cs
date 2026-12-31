@@ -13,6 +13,14 @@ public sealed record ModRefreshResult(
 
 public sealed record ModLibrarySummary(int Installed, int Enabled, int UpdatesAvailable);
 
+public enum ModCatalogImportOutcome
+{
+    Imported,
+    AlreadyPresent
+}
+
+public sealed record ModCatalogImportResult(ModCatalogImportOutcome Outcome, InstalledMod Mod);
+
 /// <summary>
 /// Owns the launcher-managed MOD library. Imported .fbmod files are stored
 /// directly in the MOD directory so users can also copy files there and use
@@ -163,6 +171,114 @@ public sealed class ModManagerService
         if (changed)
             RaiseChanged();
         return new ModImportResult(added, skipped);
+    }
+
+    /// <summary>
+    /// Imports a catalog package that has already been downloaded and verified
+    /// into a staging file. The importer verifies the same identity again, never
+    /// overwrites an existing file, and stores only the package metadata in the
+    /// normal local plugin profile.
+    /// </summary>
+    public ModCatalogImportResult ImportVerified(
+        string verifiedPath, string expectedSha256, long expectedSize)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(verifiedPath);
+        if (!ModManifestEntry.TryNormalizeSha256(expectedSha256, out var expectedHash))
+            throw new ArgumentException("A valid SHA-256 value is required.", nameof(expectedSha256));
+        if (expectedSize <= 0)
+            throw new ArgumentOutOfRangeException(nameof(expectedSize));
+
+        ModCatalogImportResult result;
+        var imported = false;
+        lock (_gate)
+        {
+            var existing = _profile.Mods.FirstOrDefault(mod =>
+                string.Equals(mod.Sha256, expectedHash, StringComparison.OrdinalIgnoreCase));
+            if (existing is not null)
+                return new ModCatalogImportResult(ModCatalogImportOutcome.AlreadyPresent, Clone(existing));
+
+            var source = ValidateSource(verifiedPath);
+            var info = new FileInfo(source);
+            if (info.Length != expectedSize)
+                throw new InvalidDataException("The verified MOD file size changed before import.");
+            var hash = ModProfileStore.ComputeSha256(source);
+            if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("The verified MOD file changed before import.");
+            var metadata = ModPackageReader.ReadMetadata(source);
+
+            Directory.CreateDirectory(_paths.ModsDirectory);
+            var reserved = _profile.Mods
+                .Select(mod => mod.Name)
+                .Concat(Directory.EnumerateFiles(_paths.ModsDirectory, "*.fbmod", SearchOption.TopDirectoryOnly)
+                    .Select(Path.GetFileName))
+                .Where(name => !string.IsNullOrWhiteSpace(name))
+                .Select(name => name!)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var fileName = NextUniqueFileName(Path.GetFileName(source), reserved, _paths.ModsDirectory);
+            var destination = Path.Combine(_paths.ModsDirectory, fileName);
+            string? copiedDestination = null;
+            try
+            {
+                File.Copy(source, destination, overwrite: false);
+                copiedDestination = destination;
+                var item = new InstalledMod
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = fileName,
+                    Title = TitleOf(metadata, fileName),
+                    Author = metadata.Author,
+                    Category = metadata.Category,
+                    Version = metadata.Version,
+                    ModPageLink = metadata.ModPageLink,
+                    IconHash = TryStoreIcon(metadata.IconData),
+                    FilePath = destination,
+                    Sha256 = hash,
+                    Size = info.Length,
+                    Installed = false,
+                    Enabled = false
+                };
+                _profile.Mods.Add(item);
+                try
+                {
+                    SaveProfile();
+                }
+                catch
+                {
+                    _profile.Mods.Remove(item);
+                    throw;
+                }
+
+                result = new ModCatalogImportResult(ModCatalogImportOutcome.Imported, Clone(item));
+                imported = true;
+            }
+            catch
+            {
+                if (copiedDestination is not null && File.Exists(copiedDestination))
+                {
+                    try { File.Delete(copiedDestination); } catch { }
+                }
+
+                throw;
+            }
+        }
+
+        if (imported)
+            RaiseChanged();
+        return result;
+    }
+
+    public InstalledMod? FindBySha256(string sha256)
+    {
+        if (!ModManifestEntry.TryNormalizeSha256(sha256, out var normalized))
+            return null;
+        lock (_gate)
+        {
+            return _profile.Mods
+                .FirstOrDefault(mod => string.Equals(mod.Sha256, normalized, StringComparison.OrdinalIgnoreCase))
+                is { } match
+                ? Clone(match)
+                : null;
+        }
     }
 
     /// <summary>

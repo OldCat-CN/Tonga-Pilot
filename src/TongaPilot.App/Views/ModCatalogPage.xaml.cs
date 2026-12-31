@@ -11,6 +11,7 @@ public sealed partial class ModCatalogPage : UserControl
     {
         ViewModel = viewModel;
         InitializeComponent();
+        ViewModel.PageChanged += OnCatalogPageChanged;
     }
 
     public ModCatalogViewModel ViewModel { get; }
@@ -36,16 +37,10 @@ public sealed partial class ModCatalogPage : UserControl
             ViewModel.SelectItem(item);
     }
 
-    private void CatalogListScroll_ViewChanged(object? sender, ScrollViewerViewChangedEventArgs e)
+    private void OnCatalogPageChanged(object? sender, EventArgs e)
     {
-        if (sender is ScrollViewer scroll &&
-            scroll.ScrollableHeight > 0 &&
-            scroll.ScrollableHeight - scroll.VerticalOffset <= 80 &&
-            ViewModel.HasMoreItems &&
-            !ViewModel.IsLoadingMore)
-        {
-            ViewModel.LoadMoreCommand.Execute(null);
-        }
+        if (CatalogListScroll is not null)
+            CatalogListScroll.ChangeView(null, 0, null, true);
     }
 
     private async void OpenSource_Click(object sender, RoutedEventArgs e) =>

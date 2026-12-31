@@ -808,10 +808,21 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Catalog.Items) ||
                         shellRoot.FindName("CatalogStatusArea") is not Grid catalogStatusArea ||
                         catalogStatusArea.Visibility != Visibility.Collapsed ||
-                        ViewModel.Catalog.HasStatusArea)
+                        ViewModel.Catalog.HasStatusArea ||
+                        shellRoot.FindName("FirstPageButton") is not Button firstPage ||
+                        !ReferenceEquals(firstPage.Command, ViewModel.Catalog.FirstPageCommand) ||
+                        shellRoot.FindName("PreviousPageButton") is not Button previousPage ||
+                        !ReferenceEquals(previousPage.Command, ViewModel.Catalog.PreviousPageCommand) ||
+                        shellRoot.FindName("NextPageButton") is not Button nextPage ||
+                        !ReferenceEquals(nextPage.Command, ViewModel.Catalog.NextPageCommand) ||
+                        shellRoot.FindName("LastPageButton") is not Button lastPage ||
+                        !ReferenceEquals(lastPage.Command, ViewModel.Catalog.LastPageCommand) ||
+                        shellRoot.FindName("CatalogPageText") is not TextBlock catalogPageText ||
+                        !Equals(catalogPageText.Text, ViewModel.Catalog.PageText) ||
+                        ViewModel.Catalog.PageIndex != 0 || ViewModel.Catalog.PageCount != 1)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Catalog page must expose queue, refresh, batch download and dynamic category/list bindings, and collapse its status row when idle.");
+                            "The MOD Catalog page must expose queue, refresh, batch download, pagination and dynamic category/list bindings, and keep its footer status row collapsed while idle.");
                     }
                     ViewModel.Catalog.OpenQueueCommand.Execute(null);
                     if (queueOverlay.Visibility != Visibility.Visible)

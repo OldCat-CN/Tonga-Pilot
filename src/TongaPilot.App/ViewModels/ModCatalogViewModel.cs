@@ -405,12 +405,13 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     private string _query = string.Empty;
     private bool _showBeta = true;
     private bool _isRefreshing;
-    private bool _isLoadingMore;
     private bool _isQueueOpen;
-    private int _visibleCount;
+    private int _pageIndex;
+    private int _pageCount = 1;
     private bool _queueBusy;
     private bool _libraryBusy;
     private bool _autoRefreshAttempted;
+    private string _sourceSignature = string.Empty;
     private bool _disposed;
     private string _statusMessage = string.Empty;
     private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
@@ -428,22 +429,18 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         ClearQueueCommand = new RelayCommand(ClearQueue, () => HasQueueItems && !_queueBusy);
         OpenModsCommand = new AsyncRelayCommand(OpenModsAsync, () => true, HandleCommandError);
         OpenQueueCommand = new RelayCommand(OpenQueuePopup);
-        LoadMoreCommand = new AsyncRelayCommand(LoadMoreAsync, () => HasMoreItems && !IsLoadingMore, HandleCommandError);
+        FirstPageCommand = new RelayCommand(() => GoToPage(0), () => _pageIndex > 0);
+        PreviousPageCommand = new RelayCommand(() => GoToPage(_pageIndex - 1), () => _pageIndex > 0);
+        NextPageCommand = new RelayCommand(() => GoToPage(_pageIndex + 1), () => _pageIndex + 1 < _pageCount);
+        LastPageCommand = new RelayCommand(() => GoToPage(_pageCount - 1), () => _pageIndex + 1 < _pageCount);
         Context.CatalogDownloads.Changed += OnQueueChanged;
         Context.Mods.Changed += OnLibraryChanged;
         Context.ModBuilder.Changed += OnLibraryChanged;
 
         RefreshLibrarySnapshot();
-        _cacheEntry = ModCatalogCache.TryLoad(Context.Paths.ModCatalogCachePath);
-        _snapshot = _cacheEntry?.Snapshot;
         _categoryField = ModCatalogCategoryCache.TryLoad(Context.Paths.ModCatalogCategoriesPath) ??
                          ModCatalogCategoryCache.Defaults;
-        if (_snapshot is not null)
-        {
-            _categoryField = _snapshot.Categories;
-            ModCatalogCategoryCache.TrySave(Context.Paths.ModCatalogCategoriesPath, _categoryField);
-        }
-        RebuildFromSnapshot(preserveSelectionKey: null);
+        ApplySourceFromSettings();
         RefreshQueueState();
         if (!string.IsNullOrWhiteSpace(Context.Mods.LoadError))
             SetStatus(T("MOD 列表无法读取，下载的文件仍会保存到插件目录。"), RuntimeStatusSeverity.Warning);
@@ -460,7 +457,11 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public RelayCommand ClearQueueCommand { get; }
     public AsyncRelayCommand OpenModsCommand { get; }
     public RelayCommand OpenQueueCommand { get; }
-    public AsyncRelayCommand LoadMoreCommand { get; }
+    public RelayCommand FirstPageCommand { get; }
+    public RelayCommand PreviousPageCommand { get; }
+    public RelayCommand NextPageCommand { get; }
+    public RelayCommand LastPageCommand { get; }
+    public event EventHandler? PageChanged;
     public Func<string, Task>? NavigateRequested { get; set; }
     public bool AutoRefreshOnActivate { get; set; } = true;
 
@@ -537,17 +538,6 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
             RefreshCommand.RaiseCanExecuteChanged();
         }
     }
-    public bool IsLoadingMore
-    {
-        get => _isLoadingMore;
-        private set
-        {
-            if (!SetProperty(ref _isLoadingMore, value))
-                return;
-            LoadMoreCommand.RaiseCanExecuteChanged();
-            OnPropertyChanged(nameof(HasMoreItems));
-        }
-    }
     public bool IsQueueOpen
     {
         get => _isQueueOpen;
@@ -555,7 +545,9 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     }
     public bool HasSnapshot => _snapshot is not null;
     public bool HasItems => Items.Count > 0;
-    public bool HasMoreItems => _visibleCount < _filteredItems.Count;
+    public int PageIndex => _pageIndex;
+    public int PageCount => _pageCount;
+    public int TotalCount => _filteredItems.Count;
     public bool HasSelection => SelectedItem is not null;
     public bool HasQueueItems => QueueItems.Count > 0;
     public bool HasActiveQueue => QueueItems.Any(item => item.CanCancel);
@@ -579,7 +571,11 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public string SubtitleText =>
         T("浏览 Tonga-Pilot-Mod 目录，选择模组并下载；下载后由「MOD 管理」完成安装。");
     public string EmptyDetailText => T("选择一个模组查看详情。");
-    public string FilterSummaryText => F("显示 {0} / {1} 个模组 · 仅展示当前版本", Items.Count, _filteredItems.Count);
+    public string PageText => F("第 {0} / {1} 页 · 共 {2} 个模组", _pageIndex + 1, Math.Max(1, _pageCount), _filteredItems.Count);
+    public string FirstPageLabel => T("首页");
+    public string PreviousPageLabel => T("上一页");
+    public string NextPageLabel => T("下一页");
+    public string LastPageLabel => T("末页");
     public string SourceText => _cacheEntry is null ? T("尚未同步") : ResolveSourceName(_cacheEntry.SourceUrl);
     public string RevisionText => _snapshot is null ? "—" : _snapshot.Revision[..Math.Min(8, _snapshot.Revision.Length)] + "…";
     public string CategoryCountText => F("{0} 个主分类", _categoryField.Count);
@@ -633,8 +629,6 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public string QueuePopupHint => T("下载在后台继续；关闭弹窗后可通过页头的“下载队列”重新打开。");
     public string QueueEmptyText => T("当前没有下载任务。");
     public string QueueEmptyHint => T("在列表中勾选模组并点击“下载”，进度会显示在这里。");
-    public string LoadMoreLabel => T("加载更多");
-    public string LoadingMoreText => T("正在加载更多模组…");
     public string StatusMessage => _statusMessage;
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(_statusMessage);
@@ -644,7 +638,8 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     {
         RefreshLibrarySnapshot();
         RefreshQueueState();
-        if (AutoRefreshOnActivate && !_autoRefreshAttempted)
+        var sourceChanged = ApplySourceFromSettings();
+        if (AutoRefreshOnActivate && (sourceChanged || !_autoRefreshAttempted))
         {
             _autoRefreshAttempted = true;
             _ = RefreshAsync(manual: false);
@@ -767,41 +762,27 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         RefreshQueueState();
     }
 
-    private async Task LoadMoreAsync()
+    private void GoToPage(int pageIndex)
     {
-        if (IsLoadingMore || !HasMoreItems)
+        var next = Math.Clamp(pageIndex, 0, Math.Max(0, _pageCount - 1));
+        if (next == _pageIndex)
             return;
-        IsLoadingMore = true;
-        try
-        {
-            await Task.Yield();
-            _visibleCount = Math.Min(_filteredItems.Count, _visibleCount + PageSize);
-            ObservableCollectionReconciler.Reconcile(
-                Items, _filteredItems.Take(_visibleCount).ToList());
-            LoadVisibleIcons();
-            if (_selectedItem is null || !Items.Contains(_selectedItem))
-                SelectedItem = Items.FirstOrDefault();
-            OnPropertyChanged(nameof(HasItems));
-            OnPropertyChanged(nameof(HasMoreItems));
-            OnPropertyChanged(nameof(FilterSummaryText));
-            UpdateSelectionSummary();
-        }
-        finally
-        {
-            IsLoadingMore = false;
-        }
+        _pageIndex = next;
+        LoadCurrentPage();
     }
 
     private async Task RefreshAsync(bool manual)
     {
         if (IsRefreshing)
             return;
+        ApplySourceFromSettings();
         IsRefreshing = true;
         if (manual)
             SetStatus(T("正在刷新目录…"), RuntimeStatusSeverity.Info);
         try
         {
-            var result = await Context.CatalogClient.FetchAsync(_cacheEntry, Context.Lifetime).ConfigureAwait(true);
+            var client = Context.CreateCatalogClient();
+            var result = await client.FetchAsync(_cacheEntry, Context.Lifetime).ConfigureAwait(true);
             var changed = _snapshot is null ||
                           !string.Equals(_snapshot.Revision, result.Snapshot.Revision, StringComparison.Ordinal);
             var categoriesChanged = !CategoriesEqual(_categoryField, result.Snapshot.Categories);
@@ -848,6 +829,31 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         }
     }
 
+    private bool ApplySourceFromSettings()
+    {
+        var client = Context.CreateCatalogClient();
+        var signature = string.Join('\n', client.Sources);
+        if (string.Equals(_sourceSignature, signature, StringComparison.Ordinal))
+            return false;
+        _sourceSignature = signature;
+        var loaded = ModCatalogCache.TryLoad(Context.Paths.ModCatalogCachePath);
+        _cacheEntry = loaded is not null &&
+                      client.Sources.Contains(loaded.SourceUrl, StringComparer.OrdinalIgnoreCase)
+            ? loaded
+            : null;
+        _snapshot = _cacheEntry?.Snapshot;
+        if (_snapshot is not null)
+        {
+            _categoryField = _snapshot.Categories;
+            ModCatalogCategoryCache.TrySave(Context.Paths.ModCatalogCategoriesPath, _categoryField);
+        }
+        RebuildFromSnapshot(preserveSelectionKey: _selectedItem?.Key);
+        OnPropertyChanged(nameof(SourceText));
+        OnPropertyChanged(nameof(RevisionText));
+        OnPropertyChanged(nameof(CategoryCountText));
+        return true;
+    }
+
     private void RebuildFromSnapshot(string? preserveSelectionKey)
     {
         var selectedKey = preserveSelectionKey ?? _selectedItem?.Key;
@@ -871,7 +877,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
             item.SetCheckedSilently(_checkedKeys.Contains(item.Key));
 
         RebuildCategories();
-        ApplyFilters();
+        ApplyFilters(resetPage: false);
         if (!string.IsNullOrEmpty(selectedKey))
             SelectedItem = _allItems.FirstOrDefault(item => string.Equals(item.Key, selectedKey, StringComparison.Ordinal));
         if (SelectedItem is null || !Items.Contains(SelectedItem))
@@ -926,7 +932,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(SelectedCategory));
     }
 
-    private void ApplyFilters()
+    private void ApplyFilters(bool resetPage = true)
     {
         var filtered = _allItems.AsEnumerable();
         if (_selectedCategory is { Key: not AllCategoryKey } category)
@@ -968,18 +974,34 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
                 .ThenBy(item => item.Title, StringComparer.OrdinalIgnoreCase)
         };
         _filteredItems = ordered.ToList();
-        _visibleCount = Math.Min(PageSize, _filteredItems.Count);
-        ObservableCollectionReconciler.Reconcile(Items, _filteredItems.Take(_visibleCount).ToList());
+        _pageCount = Math.Max(1, (_filteredItems.Count + PageSize - 1) / PageSize);
+        _pageIndex = resetPage ? 0 : Math.Clamp(_pageIndex, 0, _pageCount - 1);
+        LoadCurrentPage();
+        OnPropertyChanged(nameof(EmptyText));
+        OnPropertyChanged(nameof(SelectAllState));
+        UpdateSelectionSummary();
+    }
+
+    private void LoadCurrentPage()
+    {
+        var pageItems = _filteredItems
+            .Skip(_pageIndex * PageSize)
+            .Take(PageSize)
+            .ToList();
+        ObservableCollectionReconciler.Reconcile(Items, pageItems);
         LoadVisibleIcons();
         if (_selectedItem is null || !Items.Contains(_selectedItem))
             SelectedItem = Items.FirstOrDefault();
+        OnPropertyChanged(nameof(PageIndex));
+        OnPropertyChanged(nameof(PageCount));
+        OnPropertyChanged(nameof(TotalCount));
+        OnPropertyChanged(nameof(PageText));
         OnPropertyChanged(nameof(HasItems));
-        OnPropertyChanged(nameof(HasMoreItems));
-        OnPropertyChanged(nameof(EmptyText));
-        OnPropertyChanged(nameof(FilterSummaryText));
-        UpdateSelectionSummary();
-        OnPropertyChanged(nameof(SelectAllState));
-        LoadMoreCommand.RaiseCanExecuteChanged();
+        FirstPageCommand.RaiseCanExecuteChanged();
+        PreviousPageCommand.RaiseCanExecuteChanged();
+        NextPageCommand.RaiseCanExecuteChanged();
+        LastPageCommand.RaiseCanExecuteChanged();
+        PageChanged?.Invoke(this, EventArgs.Empty);
     }
 
     internal void OnItemCheckedChanged(ModCatalogItemViewModel item, bool value)

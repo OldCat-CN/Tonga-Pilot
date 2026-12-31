@@ -81,6 +81,7 @@ internal static partial class Program
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
         await RunAsync("MOD launch argument transport", ModLaunchArgumentTransport);
         await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
+        await RunAsync("MOD local catalog search", LocalModCatalogSearch);
         await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
         await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
         await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);
@@ -936,6 +937,13 @@ internal static partial class Program
                   LauncherLocalization.EnglishTranslations.ContainsKey(
                       "MOD 启用列表有尚未安装的更改。前往 MOD 管理页保存后将按新列表启动；舍弃更改将恢复为当前已安装的 MOD 配置并直接启动。"),
                 "dual-theater main-menu copy was not translated");
+            Check(LauncherLocalization.T("搜索本地插件、作者、分类或文件名") ==
+                      "Search local plugins, authors, categories, or file names" &&
+                  LauncherLocalization.F("显示 {0} / {1} 个", 1, 3) == "Showing 1 of 3" &&
+                  LauncherLocalization.T("不改变勾选") == "Selection is kept" &&
+                  LauncherLocalization.T("没有找到匹配的本地插件。请调整关键词或清除搜索。") ==
+                      "No local plugins match. Adjust the search or clear it.",
+                "local catalog search text was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(
                       "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。") ==
@@ -2718,6 +2726,52 @@ internal static partial class Program
             try { Directory.Delete(root, recursive: true); } catch { }
         }
 
+        return Task.CompletedTask;
+    }
+
+    private static Task LocalModCatalogSearch()
+    {
+        var vehicles = new InstalledMod
+        {
+            Id = "vehicle-id",
+            Name = "vehicle-pack.fbmod",
+            Title = "Vehicle Pack",
+            Author = "Alpha Studio",
+            Category = "Vehicles"
+        };
+        var hud = new InstalledMod
+        {
+            Id = "hud-id",
+            Name = "hud-refresh.fbmod",
+            Title = "HUD Refresh",
+            Author = "Beta Author",
+            Category = "Interface"
+        };
+        var support = new InstalledMod
+        {
+            Id = "support-id",
+            Name = "support-tools.fbmod",
+            Title = "Support Tools",
+            Author = "Alpha Studio",
+            Category = "Gameplay"
+        };
+        var mods = new[] { vehicles, hud, support };
+
+        Check(LocalModSearch.Matches(vehicles, "  alpha studio  "),
+            "local MOD search must trim and match author case-insensitively");
+        Check(LocalModSearch.Matches(vehicles, "VEHICLES") &&
+              LocalModSearch.Matches(vehicles, "vehicle-pack.fbmod"),
+            "local MOD search must match category and file name");
+        Check(!LocalModSearch.Matches(hud, "vehicle"),
+            "local MOD search must not match unrelated entries");
+        Check(LocalModSearch.Filter(mods, "   ").Count() == mods.Length &&
+              LocalModSearch.Filter(mods, null).Count() == mods.Length,
+            "blank local MOD search must keep every entry");
+        Check(LocalModSearch.Filter(mods, "alpha").Select(mod => mod.Id)
+                  .SequenceEqual(new[] { "vehicle-id", "support-id" }),
+            "local MOD search must preserve the catalog order of matching entries");
+        Check(LocalModSearch.Filter(mods, "missing").Count() == 0,
+            "local MOD search must return no matches for an unknown term");
         return Task.CompletedTask;
     }
 

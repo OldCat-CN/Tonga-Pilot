@@ -775,10 +775,20 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(openCatalog.Command, ViewModel.Mods.OpenCatalogCommand) ||
                         !Equals(openCatalog.Content, ViewModel.Mods.OpenCatalogLabel) ||
                         shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
-                        !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop)
+                        !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop ||
+                        shellRoot.FindName("CatalogSearchRow") is not Grid catalogSearchRow ||
+                        !ReferenceEquals(FindVisualDescendantByName<Grid>(catalogCard, "CatalogSearchRow"), catalogSearchRow) ||
+                        FindVisualDescendantByName<Grid>(managementCard, "CatalogSearchRow") is not null ||
+                        shellRoot.FindName("CatalogSearchBox") is not TextBox catalogSearch ||
+                        !Equals(catalogSearch.PlaceholderText, ViewModel.Mods.CatalogSearchPlaceholder) ||
+                        !Equals(AutomationProperties.GetName(catalogSearch), ViewModel.Mods.CatalogSearchPlaceholder) ||
+                        shellRoot.FindName("CatalogItemsList") is not ItemsControl catalogItems ||
+                        !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Mods.VisibleCatalogItems) ||
+                        shellRoot.FindName("CatalogNoSearchMatchesText") is not TextBlock catalogNoSearchMatches ||
+                        !Equals(catalogNoSearchMatches.Text, ViewModel.Mods.NoCatalogSearchMatchesText))
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep install beside import in the local catalog on the left, and Save Changes with draggable ordering in plugin management on the right.");
+                            "The MOD Management page must keep install beside import and search inside the local catalog on the left, and Save Changes with draggable ordering in plugin management on the right.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,
@@ -789,6 +799,22 @@ public sealed partial class MainWindow : Window
                     {
                         throw new InvalidOperationException(
                             "The MOD Management page icon cache must decode an embedded PNG icon.");
+                    }
+                    var searchBox = shellRoot.FindName("CatalogSearchBox") as TextBox ??
+                        throw new InvalidOperationException("The local catalog search box is missing.");
+                    searchBox.Text = "Vehicles";
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.CatalogQuery == "Vehicles" && ViewModel.Mods.HasCatalogQuery))
+                    {
+                        throw new InvalidOperationException(
+                            "The local catalog search query must update as the user types.");
+                    }
+                    searchBox.Text = string.Empty;
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.CatalogQuery.Length == 0 && !ViewModel.Mods.HasCatalogQuery))
+                    {
+                        throw new InvalidOperationException(
+                            "Clearing the local catalog search must restore the unfiltered view.");
                     }
                 }
                 if (id == PageIds.ModCatalog)

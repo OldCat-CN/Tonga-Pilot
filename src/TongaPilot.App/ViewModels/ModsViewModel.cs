@@ -379,6 +379,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private bool _canManage;
     private bool _canInstall;
     private int _pendingChangeCount;
+    private string _catalogQuery = string.Empty;
     private readonly HashSet<string> _selectedLocalIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pendingCleanupIds = new(StringComparer.Ordinal);
     private readonly ModCatalogDetailService _modCatalogDetails;
@@ -410,6 +411,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     }
 
     public ObservableCollection<CatalogModItemViewModel> CatalogItems { get; } = new();
+    public ObservableCollection<CatalogModItemViewModel> VisibleCatalogItems { get; } = new();
     public ObservableCollection<ManagedModItemViewModel> ManagedItems { get; } = new();
     public AsyncRelayCommand ImportCommand { get; }
     public AsyncRelayCommand OpenModsFolderCommand { get; }
@@ -431,6 +433,9 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     }
 
     public bool HasItems => CatalogItems.Count > 0;
+    public bool HasVisibleCatalogItems => VisibleCatalogItems.Count > 0;
+    public bool HasCatalogQuery => !string.IsNullOrWhiteSpace(_catalogQuery);
+    public bool ShowCatalogNoMatches => HasItems && !HasVisibleCatalogItems;
     public bool HasManagedItems => ManagedItems.Count > 0;
     public bool HasActiveBuild => Context.ModBuilder.HasActiveBuild;
     public bool HasPendingBuildChanges => _hasPendingBuildChanges;
@@ -438,6 +443,10 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public bool CanManage => _canManage;
 
     public string EmptyText => T("本地插件目录为空。请点击“导入”或将 .fbmod 拖入插件目录后点击“刷新”。");
+    public string NoCatalogSearchMatchesText => T("没有找到匹配的本地插件。请调整关键词或清除搜索。");
+    public string CatalogSearchPlaceholder => T("搜索本地插件、作者、分类或文件名");
+    public string CatalogSearchSummary => F("显示 {0} / {1} 个", VisibleCatalogItems.Count, CatalogItems.Count);
+    public string CatalogSearchPreservesSelectionHint => T("不改变勾选");
     public string EmptyManagementText => T("还没有已安装的插件。请在左侧勾选插件后点击“安装”。");
     public string CatalogSummaryText => F("本地 {0} 个", Context.Mods.GetSummary().Installed);
     public string ManagedSummaryText
@@ -475,6 +484,16 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string DragHandleLabel => T("拖动调整顺序");
     public string OrderHint => T("左侧勾选要安装的本地插件，点击“安装”；安装成功后在右侧管理顺序和启用状态，修改后点击“保存修改”生效。");
     public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
+    public string CatalogQuery
+    {
+        get => _catalogQuery;
+        set
+        {
+            if (!SetProperty(ref _catalogQuery, value ?? string.Empty))
+                return;
+            ApplyCatalogFilter();
+        }
+    }
     public string InstallStateText
     {
         get
@@ -1017,6 +1036,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             desiredCatalog.Add(item);
         }
         ObservableCollectionReconciler.Reconcile(CatalogItems, desiredCatalog);
+        ApplyCatalogFilter();
 
         var existingManaged = ManagedItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var installed = mods.Where(mod => mod.Installed).ToArray();
@@ -1055,6 +1075,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         _canInstall = selectedLocal.Length > 0 && _pendingChangeCount == 0;
         _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
         OnPropertyChanged(nameof(HasItems));
+        OnPropertyChanged(nameof(HasVisibleCatalogItems));
         OnPropertyChanged(nameof(HasManagedItems));
         OnPropertyChanged(nameof(HasActiveBuild));
         OnPropertyChanged(nameof(HasPendingBuildChanges));
@@ -1070,6 +1091,31 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         RefreshCommand.RaiseCanExecuteChanged();
         ImportCommand.RaiseCanExecuteChanged();
         OpenModsFolderCommand.RaiseCanExecuteChanged();
+    }
+
+    private void ApplyCatalogFilter()
+    {
+        var query = _catalogQuery.Trim();
+        if (query.Length == 0)
+        {
+            ObservableCollectionReconciler.Reconcile(VisibleCatalogItems, CatalogItems.ToList());
+        }
+        else
+        {
+            var matchingIds = Context.Mods.Mods
+                .Where(mod => LocalModSearch.Matches(mod, query))
+                .Select(mod => mod.Id)
+                .ToHashSet(StringComparer.Ordinal);
+            var visible = CatalogItems
+                .Where(item => matchingIds.Contains(item.Id))
+                .ToList();
+            ObservableCollectionReconciler.Reconcile(VisibleCatalogItems, visible);
+        }
+
+        OnPropertyChanged(nameof(HasVisibleCatalogItems));
+        OnPropertyChanged(nameof(ShowCatalogNoMatches));
+        OnPropertyChanged(nameof(HasCatalogQuery));
+        OnPropertyChanged(nameof(CatalogSearchSummary));
     }
 
     private void OnSelectionChanged(string id, bool selected)

@@ -16,6 +16,20 @@
             <Setter Property="VerticalAlignment" Value="Center" />
             <Setter Property="TextWrapping" Value="NoWrap" />
         </Style>
+        <Style x:Key="CatalogTagBorder" TargetType="Border">
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="6,2" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="#16020B13" />
+            <Setter Property="BorderBrush" Value="#4A69B5C8" />
+        </Style>
+        <Style x:Key="CatalogTagText" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource TongaBodyFontFamily}" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Foreground" Value="{StaticResource TongaTextSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="TextWrapping" Value="NoWrap" />
+        </Style>
         <Style x:Key="CatalogCategoryButton" TargetType="Button" BasedOn="{StaticResource TongaPlainButton}">
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
@@ -232,7 +246,7 @@
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="90" />
+                                                    <ColumnDefinition Width="108" />
                                                 </Grid.ColumnDefinitions>
                                                 <CheckBox Grid.Column="0"
                                                           IsChecked="{x:Bind IsChecked, Mode=TwoWay}"
@@ -278,39 +292,67 @@
                                                     <TextBlock Text="{x:Bind Summary, Mode=OneWay}"
                                                                Style="{StaticResource TongaSecondary}" FontSize="12"
                                                                TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                                    <TextBlock Text="{x:Bind MetaText, Mode=OneWay}"
-                                                               Style="{StaticResource TongaCaption}" FontSize="10.5"
-                                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
-                                                    <StackPanel Orientation="Horizontal" Spacing="5">
-                                                        <Border Style="{StaticResource CatalogBadgeBorder}"
-                                                                BorderBrush="#5A00CEE8" Background="#1800CEE8">
+                                                    <controls:WrapPanel HorizontalSpacing="5" VerticalSpacing="4"
+                                                                        Margin="0,1,0,0">
+                                                        <Border Style="{StaticResource CatalogTagBorder}"
+                                                                Background="#1A00CEE8" BorderBrush="#6A69DFEF"
+                                                                MaxWidth="260"
+                                                                ToolTipService.ToolTip="{x:Bind AuthorTagText, Mode=OneWay}">
+                                                            <StackPanel Orientation="Horizontal" Spacing="4">
+                                                                <FontIcon Glyph="&#xE77B;" FontSize="10"
+                                                                          Foreground="{StaticResource TongaAccentBrush}"
+                                                                          VerticalAlignment="Center" />
+                                                                <TextBlock Text="{x:Bind AuthorTagText, Mode=OneWay}"
+                                                                           Style="{StaticResource CatalogTagText}"
+                                                                           Foreground="{StaticResource TongaTextPrimaryBrush}"
+                                                                           MaxWidth="218" TextTrimming="CharacterEllipsis" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <Border Style="{StaticResource CatalogTagBorder}">
+                                                            <TextBlock Text="{x:Bind CategoryLabel, Mode=OneWay}"
+                                                                       Style="{StaticResource CatalogTagText}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource CatalogTagBorder}">
+                                                            <TextBlock Text="{x:Bind SizeText, Mode=OneWay}"
+                                                                       Style="{StaticResource CatalogTagText}" />
+                                                        </Border>
+                                                        <Border Style="{StaticResource CatalogTagBorder}"
+                                                                Background="#20FF6377" BorderBrush="#78FF6377"
+                                                                MaxWidth="170"
+                                                                Visibility="{x:Bind ShowTargetLabel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                                ToolTipService.ToolTip="{x:Bind TargetLabel, Mode=OneWay}">
                                                             <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}"
-                                                                       Style="{StaticResource CatalogBadgeText}" Foreground="{StaticResource TongaAccentBrush}" />
+                                                                       Style="{StaticResource CatalogTagText}"
+                                                                       Foreground="{StaticResource TongaErrorBrush}"
+                                                                       MaxWidth="138" TextTrimming="CharacterEllipsis" />
                                                         </Border>
-                                                        <Border Style="{StaticResource CatalogBadgeBorder}"
-                                                                BorderBrush="#55FFCB7D" Background="#16FFCB7D">
+                                                        <Border Style="{StaticResource CatalogTagBorder}"
+                                                                Background="#16FFCB7D" BorderBrush="#55FFCB7D">
                                                             <TextBlock Text="{x:Bind ChannelLabel, Mode=OneWay}"
-                                                                       Style="{StaticResource CatalogBadgeText}" Foreground="{StaticResource TongaWarningBrush}" />
+                                                                       Style="{StaticResource CatalogTagText}"
+                                                                       Foreground="{StaticResource TongaWarningBrush}" />
                                                         </Border>
-                                                        <Border Style="{StaticResource CatalogBadgeBorder}"
-                                                                BorderBrush="#555CF2C3" Background="#145CF2C3">
+                                                        <Border Style="{StaticResource CatalogTagBorder}"
+                                                                Background="#145CF2C3" BorderBrush="#555CF2C3">
                                                             <TextBlock Text="{x:Bind MaturityLabel, Mode=OneWay}"
-                                                                       Style="{StaticResource CatalogBadgeText}" Foreground="{StaticResource TongaSuccessBrush}" />
+                                                                       Style="{StaticResource CatalogTagText}"
+                                                                       Foreground="{StaticResource TongaSuccessBrush}" />
                                                         </Border>
-                                                    </StackPanel>
+                                                    </controls:WrapPanel>
                                                 </StackPanel>
-                                                <StackPanel Grid.Column="3" Spacing="4" VerticalAlignment="Center">
-                                                    <TextBlock Text="{x:Bind StateText, Mode=OneWay}"
-                                                               Style="{StaticResource TongaCaption}" FontSize="10.5"
-                                                               HorizontalAlignment="Right" TextAlignment="Right"
-                                                               TextWrapping="NoWrap" />
+                                                <StackPanel Grid.Column="3" Spacing="3" VerticalAlignment="Center">
                                                     <Button Content="{x:Bind DownloadButtonText, Mode=OneWay}"
                                                             Command="{x:Bind DownloadCommand}"
                                                             IsEnabled="{x:Bind CanDownload, Mode=OneWay}"
                                                             ToolTipService.ToolTip="{x:Bind DownloadTooltip, Mode=OneWay}"
                                                             Padding="8,3" MinHeight="30" Height="30"
                                                             HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
-                                                            AutomationProperties.Name="{x:Bind DownloadLabel, Mode=OneWay}" />
+                                                            AutomationProperties.Name="{x:Bind DownloadButtonText, Mode=OneWay}" />
+                                                    <TextBlock Text="{x:Bind ActionStatusText, Mode=OneWay}"
+                                                               Style="{StaticResource TongaCaption}" FontSize="10.5"
+                                                               HorizontalAlignment="Center" TextAlignment="Center"
+                                                               TextWrapping="NoWrap"
+                                                               Visibility="{x:Bind HasActionStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                                 </StackPanel>
                                             </Grid>
                                         </controls:HudFrame>
@@ -403,13 +445,15 @@
                                                 <TextBlock Text="{x:Bind ModId, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                            FontSize="10" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                                                 <TextBlock Grid.Column="1" Text="{x:Bind TargetLabel, Mode=OneWay}"
-                                                           Style="{StaticResource TongaCaption}" FontSize="10" />
+                                                           Style="{StaticResource TongaCaption}" FontSize="10"
+                                                           Visibility="{x:Bind ShowTargetLabel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                             </Grid>
                                             <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
                                                        FontSize="21" TextWrapping="Wrap" />
                                             <controls:WrapPanel HorizontalSpacing="6" VerticalSpacing="4">
                                                 <Border Style="{StaticResource CatalogBadgeBorder}"
-                                                        BorderBrush="#5A00CEE8" Background="#1800CEE8">
+                                                        BorderBrush="#5A00CEE8" Background="#1800CEE8"
+                                                        Visibility="{x:Bind ShowTargetLabel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                                                     <TextBlock Text="{x:Bind TargetLabel, Mode=OneWay}"
                                                                Style="{StaticResource CatalogBadgeText}" Foreground="{StaticResource TongaAccentBrush}" />
                                                 </Border>

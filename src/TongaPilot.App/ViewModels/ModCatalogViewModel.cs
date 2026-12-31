@@ -137,10 +137,12 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     public string Version => Mod.Version;
     public string VersionText => "v" + Mod.Version;
     public string AuthorText => string.Join(", ", Mod.Authors);
+    public string AuthorTagText => LauncherLocalization.F("作者 {0}", AuthorText);
     public string CategoryLabel => _owner.ResolveCategoryLabel(Mod.Category);
     public string CategoryCode => ModCatalogViewModel.ResolveCategoryCode(Mod.Category);
     public string CategoryCaption => ModCatalogViewModel.ResolveCategoryCaption(Mod.Category);
     public string TargetLabel => ModCatalogViewModel.ResolveTargetLabel(Artifact.Target);
+    public bool ShowTargetLabel => !string.Equals(Artifact.Target, "client", StringComparison.Ordinal);
     public string ChannelLabel => ModCatalogViewModel.ResolveChannelLabel(Mod.Channel);
     public string MaturityLabel => ModCatalogViewModel.ResolveMaturityLabel(Mod.Maturity);
     public string SizeText => ModCatalogViewModel.FormatBytes(Artifact.Size);
@@ -220,52 +222,40 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     {
         get
         {
-            if (QueueItem?.State is ModCatalogDownloadState.Queued)
+            var queued = QueueItem;
+            if (queued?.State is ModCatalogDownloadState.Queued)
                 return LauncherLocalization.T("等待中");
-            if (QueueItem?.State is ModCatalogDownloadState.Downloading)
-                return LauncherLocalization.T("下载中");
-            if (QueueItem?.State is ModCatalogDownloadState.Importing)
+            if (queued?.State is ModCatalogDownloadState.Downloading)
+                return LauncherLocalization.F("下载中 {0}%", ModCatalogViewModel.Percent(queued));
+            if (queued?.State is ModCatalogDownloadState.Importing)
                 return LauncherLocalization.T("写入中");
-            if (IsDownloaded)
-                return LauncherLocalization.T("已下载");
-            return DownloadLabel;
-        }
-    }
-    public string StateText
-    {
-        get
-        {
-            if (QueueItem is { } queued)
-            {
-                switch (queued.State)
-                {
-                    case ModCatalogDownloadState.Queued:
-                        return LauncherLocalization.T("等待中");
-                    case ModCatalogDownloadState.Downloading:
-                        return LauncherLocalization.F("下载中 {0}%", ModCatalogViewModel.Percent(queued));
-                    case ModCatalogDownloadState.Importing:
-                        return LauncherLocalization.T("正在加入本地库…");
-                    case ModCatalogDownloadState.Failed:
-                        return LauncherLocalization.T("下载失败");
-                    case ModCatalogDownloadState.Canceled:
-                        return LauncherLocalization.T("已取消");
-                    case ModCatalogDownloadState.Completed:
-                    case ModCatalogDownloadState.AlreadyPresent:
-                        break;
-                }
-            }
-
             if (IsInstalled)
                 return LauncherLocalization.T("已安装");
             if (IsDownloaded)
                 return LauncherLocalization.T("已下载");
             if (!_canBatchSelect)
-                return LauncherLocalization.T("暂不支持自动下载");
+                return LauncherLocalization.T("暂不支持");
             if (_owner.LibraryBusy)
                 return LauncherLocalization.T("暂不可下载");
-            return LauncherLocalization.T("未下载");
+            if (queued?.State is ModCatalogDownloadState.Failed or ModCatalogDownloadState.Canceled)
+                return LauncherLocalization.T("重新下载");
+            return DownloadLabel;
         }
     }
+    public string ActionStatusText
+    {
+        get
+        {
+            if (IsInstalled || IsDownloaded)
+                return string.Empty;
+            if (QueueItem?.State is ModCatalogDownloadState.Failed)
+                return LauncherLocalization.T("下载失败");
+            if (QueueItem?.State is ModCatalogDownloadState.Canceled)
+                return LauncherLocalization.T("已取消");
+            return string.Empty;
+        }
+    }
+    public bool HasActionStatus => !string.IsNullOrEmpty(ActionStatusText);
     public string DownloadTooltip
     {
         get
@@ -300,7 +290,8 @@ public sealed class ModCatalogItemViewModel : ObservableObject
         OnPropertyChanged(nameof(CanDownload));
         OnPropertyChanged(nameof(QueueItem));
         OnPropertyChanged(nameof(DownloadButtonText));
-        OnPropertyChanged(nameof(StateText));
+        OnPropertyChanged(nameof(ActionStatusText));
+        OnPropertyChanged(nameof(HasActionStatus));
         OnPropertyChanged(nameof(DownloadTooltip));
         DownloadCommand.RaiseCanExecuteChanged();
     }

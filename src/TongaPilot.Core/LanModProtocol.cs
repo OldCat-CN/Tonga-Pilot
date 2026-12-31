@@ -47,7 +47,7 @@ public static class LanModWire
     public const int MaxEncodedManifestLength = 46 * 1024;
     public const int MaxCompressedManifestBytes = 32 * 1024;
     public const int MaxManifestJsonBytes = 192 * 1024;
-    public const ModOrderPolicy DefaultPolicy = ModOrderPolicy.IgnoreOrder;
+    public const ModOrderPolicy DefaultPolicy = ModOrderPolicy.RequireSameOrder;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {

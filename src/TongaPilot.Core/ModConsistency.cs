@@ -191,7 +191,7 @@ public static class ModManifestComparer
     public static ModManifestComparison Compare(
         ModManifest host,
         ModManifest local,
-        ModOrderPolicy policy = ModOrderPolicy.IgnoreOrder)
+        ModOrderPolicy policy = ModOrderPolicy.RequireSameOrder)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentNullException.ThrowIfNull(local);
@@ -202,26 +202,14 @@ public static class ModManifestComparer
         var localEntries = local.Entries;
         var hostHashes = hostEntries.Select(entry => entry.Sha256).ToArray();
         var localHashes = localEntries.Select(entry => entry.Sha256).ToArray();
-        var sameOrder = hostHashes.SequenceEqual(localHashes, StringComparer.Ordinal);
         var sameContent = hostHashes.OrderBy(value => value, StringComparer.Ordinal)
             .SequenceEqual(localHashes.OrderBy(value => value, StringComparer.Ordinal), StringComparer.Ordinal);
-
-        if (policy == ModOrderPolicy.RequireSameOrder && sameContent && !sameOrder)
-        {
-            var orderRows = new ModMatchRow[hostEntries.Count];
-            for (var index = 0; index < orderRows.Length; index++)
-            {
-                orderRows[index] = string.Equals(hostHashes[index], localHashes[index], StringComparison.Ordinal)
-                    ? new ModMatchRow(ModMatchKind.Matched, hostEntries[index], localEntries[index])
-                    : new ModMatchRow(ModMatchKind.OrderMismatch, hostEntries[index], localEntries[index]);
-            }
-
-            return new ModManifestComparison(false, policy, true, orderRows);
-        }
 
         var localByHash = BuildIndex(localEntries);
         var localUsed = new bool[localEntries.Count];
         var hostUsed = new bool[hostEntries.Count];
+        var matchedLocalByHost = new int[hostEntries.Count];
+        Array.Fill(matchedLocalByHost, -1);
         var rows = new List<(int HostIndex, ModMatchRow Row)>();
         var hostRows = new ModMatchRow?[hostEntries.Count];
 
@@ -238,6 +226,7 @@ public static class ModManifestComparer
 
                 localUsed[localIndex] = true;
                 hostUsed[hostIndex] = true;
+                matchedLocalByHost[hostIndex] = localIndex;
                 hostRows[hostIndex] = new ModMatchRow(
                     ModMatchKind.Matched, hostEntries[hostIndex], localEntries[localIndex]);
                 break;
@@ -271,6 +260,18 @@ public static class ModManifestComparer
                 localEntry);
         }
 
+        var movedHostEntries = FindOutOfOrderHostEntries(matchedLocalByHost);
+        var hasOrderDifference = movedHostEntries.Any(moved => moved);
+        if (policy == ModOrderPolicy.RequireSameOrder)
+        {
+            for (var hostIndex = 0; hostIndex < movedHostEntries.Length; hostIndex++)
+            {
+                if (!movedHostEntries[hostIndex] || hostRows[hostIndex] is null)
+                    continue;
+                hostRows[hostIndex] = hostRows[hostIndex]! with { Kind = ModMatchKind.OrderMismatch };
+            }
+        }
+
         for (var hostIndex = 0; hostIndex < hostEntries.Count; hostIndex++)
         {
             var row = hostRows[hostIndex] ??
@@ -289,10 +290,64 @@ public static class ModManifestComparer
             .ThenBy(item => item.Row.Local?.Sha256, StringComparer.Ordinal)
             .Select(item => item.Row)
             .ToArray();
-        var isMatch = policy == ModOrderPolicy.IgnoreOrder
-            ? sameContent
-            : sameContent && sameOrder;
-        return new ModManifestComparison(isMatch, policy, !sameOrder, orderedRows);
+        var isMatch = sameContent &&
+                      (policy == ModOrderPolicy.IgnoreOrder || !hasOrderDifference);
+        return new ModManifestComparison(isMatch, policy, hasOrderDifference, orderedRows);
+    }
+
+    private static bool[] FindOutOfOrderHostEntries(int[] matchedLocalByHost)
+    {
+        var hostIndices = new List<int>();
+        var localSequence = new List<int>();
+        for (var hostIndex = 0; hostIndex < matchedLocalByHost.Length; hostIndex++)
+        {
+            if (matchedLocalByHost[hostIndex] < 0)
+                continue;
+            hostIndices.Add(hostIndex);
+            localSequence.Add(matchedLocalByHost[hostIndex]);
+        }
+
+        var moved = new bool[matchedLocalByHost.Length];
+        if (localSequence.Count < 2)
+            return moved;
+
+        // A longest increasing subsequence is the largest subset already in
+        // host order. Only the remaining matched entries are out of order, so
+        // a simple swap reports one moved entry rather than every shifted slot.
+        var tails = new int[localSequence.Count];
+        var previous = new int[localSequence.Count];
+        Array.Fill(previous, -1);
+        var length = 0;
+        for (var index = 0; index < localSequence.Count; index++)
+        {
+            var low = 0;
+            var high = length;
+            while (low < high)
+            {
+                var middle = (low + high) / 2;
+                if (localSequence[tails[middle]] < localSequence[index])
+                    low = middle + 1;
+                else
+                    high = middle;
+            }
+
+            if (low > 0)
+                previous[index] = tails[low - 1];
+            tails[low] = index;
+            if (low == length)
+                length++;
+        }
+
+        var inOrder = new bool[localSequence.Count];
+        for (var index = tails[length - 1]; index >= 0; index = previous[index])
+            inOrder[index] = true;
+        for (var index = 0; index < localSequence.Count; index++)
+        {
+            if (!inOrder[index])
+                moved[hostIndices[index]] = true;
+        }
+
+        return moved;
     }
 
     private static Dictionary<string, Queue<int>> BuildIndex(IReadOnlyList<ModManifestEntry> entries)

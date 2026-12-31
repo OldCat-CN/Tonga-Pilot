@@ -35,11 +35,28 @@ internal static partial class Program
             "an unordered match produced a non-matched row");
 
         var ordered = ModManifestComparer.Compare(host, unordered, ModOrderPolicy.RequireSameOrder);
-        Check(!ordered.IsMatch, "the reserved ordered policy did not reject a changed load order");
+        Check(!ordered.IsMatch, "the required load-order policy did not reject a changed order");
         Check(ordered.CountOf(ModMatchKind.OrderMismatch) > 0,
-            "the reserved ordered policy did not expose order-mismatch rows");
+            "the required load-order policy did not expose order-mismatch rows");
         Check(ModManifestComparer.Compare(host, host, ModOrderPolicy.RequireSameOrder).IsMatch,
             "an identical ordered manifest was not accepted");
+        Check(!ModManifestComparer.Compare(host, unordered).IsMatch,
+            "the default comparison policy did not require the same load order");
+        Check(LanModWire.DefaultPolicy == ModOrderPolicy.RequireSameOrder,
+            "the LAN MOD default policy did not require the same load order");
+        var mixed = ModManifest.Create(new[]
+        {
+            host.Entries[1],
+            host.Entries[0],
+            ModManifestEntry.Create("Delta", "Author", "1.0", hashD)
+        });
+        var mixedOrder = ModManifestComparer.Compare(host, mixed);
+        Check(!mixedOrder.IsMatch, "a manifest with both content and order differences was accepted");
+        Check(mixedOrder.CountOf(ModMatchKind.OrderMismatch) == 1,
+            "a mixed manifest did not identify the moved MOD");
+        Check(mixedOrder.CountOf(ModMatchKind.Missing) == 1 &&
+              mixedOrder.CountOf(ModMatchKind.Extra) == 1,
+            "a mixed manifest lost its missing/extra diagnostics when order was required");
 
         var versionMismatch = ModManifest.Create(new[]
         {
@@ -85,7 +102,7 @@ internal static partial class Program
               join is not null && LanModWire.TryParseRequest(join, out var request) && request is not null &&
               request.Kind == LanModRequestKind.Join && request.Policy == ModOrderPolicy.RequireSameOrder &&
               request.Manifest is not null,
-            "the LAN MOD join message did not round-trip with its reserved order policy");
+            "the LAN MOD join message did not round-trip with its required order policy");
         Check(!LanModWire.TryParseRequest("LMP1|J|1|0123456789ABCDEF|0123456789AB|unordered|not-base64", out _),
             "a malformed LAN MOD join message was accepted");
         return Task.CompletedTask;
@@ -121,7 +138,8 @@ internal static partial class Program
             ModManifestEntry.Create("Beta", "Author", "2.0", new string('2', 64))
         };
         var hostManifest = ModManifest.Create(hostEntries);
-        var memberManifest = ModManifest.Create(new[] { hostEntries[1], hostEntries[0] });
+        var memberManifest = ModManifest.Create(hostEntries);
+        var reorderedMember = ModManifest.Create(new[] { hostEntries[1], hostEntries[0] });
         var memberMissing = ModManifest.Create(new[] { hostEntries[0] });
         using var host = new LanDirectoryHost(
             hostAdapter, "MOD loopback room", LanWire.GamePort, port,
@@ -136,11 +154,16 @@ internal static partial class Program
                 $"the loopback MOD manifest request failed: {fetched.Status}");
             if (fetched.Manifest is not null)
             {
+                Check(fetched.Policy == ModOrderPolicy.RequireSameOrder,
+                    "the loopback host did not advertise the required load-order policy");
                 var comparison = ModManifestComparer.Compare(fetched.Manifest, memberManifest);
                 Check(comparison.IsMatch, "the host manifest changed content or order during the loopback check");
                 var accepted = client.RequestJoin(memberManifest, fetched.Policy);
                 Check(accepted.Status == LanModJoinStatus.Accepted,
-                    "the host did not accept a different load order while order checking is disabled");
+                    "the host did not accept a member with identical content and load order");
+                var reordered = client.RequestJoin(reorderedMember, fetched.Policy);
+                Check(reordered.Status == LanModJoinStatus.Rejected,
+                    "the host accepted a member with a different load order");
                 var rejected = client.RequestJoin(memberMissing, fetched.Policy);
                 Check(rejected.Status == LanModJoinStatus.Rejected,
                     "the host accepted a member missing a required MOD");

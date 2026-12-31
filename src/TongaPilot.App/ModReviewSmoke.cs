@@ -49,10 +49,10 @@ public sealed partial class MainWindow
         };
         var localEntries = new[]
         {
+            ModManifestEntry.Create("班加西夜战", "社区作者", "1.2.0", HashFor("review-host-bengazi")),
             ModManifestEntry.Create("高清贴图", "社区作者", "1.4.0", HashFor("review-local-texture")),
-            ModManifestEntry.Create("真实天气", "社区作者", "2.0.0", HashFor("review-host-weather")),
             ModManifestEntry.Create("旧版音效包", "社区作者", "1.0.2", HashFor("review-local-sound")),
-            ModManifestEntry.Create("班加西夜战", "社区作者", "1.2.0", HashFor("review-host-bengazi"))
+            ModManifestEntry.Create("真实天气", "社区作者", "2.0.0", HashFor("review-host-weather"))
         };
         var hostManifest = ModManifest.Create(hostEntries);
         var localManifest = ModManifest.Create(localEntries);

@@ -89,7 +89,7 @@ internal static partial class Program
         await RunAsync("MOD catalog queue appends while downloading", ModCatalogDownloadQueueAppend);
         await RunAsync("MOD catalog detail snapshots preserve exact-version provenance", ApplicationModCatalogDetailLifecycle);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
-        await RunAsync("MOD manifest unordered comparison and order capability", ModManifestComparisonPolicy);
+        await RunAsync("MOD manifest comparison and required load order", ModManifestComparisonPolicy);
         await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);
         await RunAsync("MOD launch session snapshot", ModLaunchSessionSnapshot);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);

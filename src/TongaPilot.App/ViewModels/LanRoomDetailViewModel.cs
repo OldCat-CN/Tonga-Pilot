@@ -32,7 +32,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     private CancellationTokenSource? _modCheckCts;
     private LanModCheckStatus? _modCheckStatus;
     private ModManifestComparison? _modComparison;
-    private ModOrderPolicy _modPolicy = ModOrderPolicy.IgnoreOrder;
+    private ModOrderPolicy _modPolicy = ModOrderPolicy.RequireSameOrder;
     private IReadOnlyList<LanModDiffRowViewModel> _modRows = Array.Empty<LanModDiffRowViewModel>();
     private bool _modCheckRunning;
     private bool _isModDiffOpen;
@@ -125,10 +125,10 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
             if (_room is null)
                 return string.Empty;
             if (_modCheckRunning)
-                return T("比较本次启动实际加载的内容，不检查加载顺序。");
+                return T("比较本次启动实际加载的内容和加载顺序。");
             return _modCheckStatus switch
             {
-                LanModCheckStatus.Compatible => F("已加载 {0} 个 MOD · 内容一致", LocalModCount()),
+                LanModCheckStatus.Compatible => F("已加载 {0} 个 MOD · 内容与顺序一致", LocalModCount()),
                 LanModCheckStatus.Incompatible => ModMismatchSummary(),
                 LanModCheckStatus.LocalUnknown => T("请通过本启动器重新启动游戏并加载 MOD 后再试。"),
                 LanModCheckStatus.HostUnavailable => T("房主当前无法提供本次启动的 MOD 清单。"),
@@ -171,13 +171,13 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
                 return string.Empty;
             var hostCount = _modComparison.Rows.Count(row => row.Host is not null);
             var localCount = _modComparison.Rows.Count(row => row.Local is not null);
-            return F("房主本次启动使用 {0} 个 MOD，本机使用 {1} 个。比较实际加载的内容，不检查加载顺序。",
+            return F("房主本次启动使用 {0} 个 MOD，本机使用 {1} 个。比较实际加载的内容和加载顺序。",
                 hostCount, localCount);
         }
     }
     public string ModDiffSummaryText => ModMismatchSummary();
-    public string ModDiffEmptyText => T("房主和本机本次启动均未加载 MOD，内容一致。");
-    public string ModDiffNoteText => T("版本号只用于解释差异；版本号相同但内容哈希不同也不能加入。短哈希只用于界面显示，比较时使用完整 SHA-256。");
+    public string ModDiffEmptyText => T("房主和本机本次启动均未加载 MOD，内容与顺序一致。");
+    public string ModDiffNoteText => T("内容和加载顺序都必须与房主一致。版本号只用于解释差异；版本号相同但内容哈希不同也不能加入。短哈希只用于界面显示，比较时使用完整 SHA-256。");
     public string ModDiffActionNote => T("调整 MOD 需要重新安装并重新启动 Battlefield V。");
     public string ModDiffResultHeader => T("结果");
     public string ModDiffHostHeader => T("房主");
@@ -675,7 +675,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
         CancelModCheck();
         _modCheckStatus = null;
         _modComparison = null;
-        _modPolicy = ModOrderPolicy.IgnoreOrder;
+        _modPolicy = ModOrderPolicy.RequireSameOrder;
         _modRows = Array.Empty<LanModDiffRowViewModel>();
         _isModDiffOpen = false;
         RaiseModCheckProperties();
@@ -694,7 +694,7 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
     {
         if (_modComparison is null)
             return;
-        var lines = new List<string> { T("房主本次启动加载的 MOD（当前不检查加载顺序）") };
+        var lines = new List<string> { T("房主本次启动加载的 MOD（按加载顺序）") };
         var number = 0;
         foreach (var row in _modComparison.Rows.Where(row => row.Host is not null).Select(row => row.Host!))
         {

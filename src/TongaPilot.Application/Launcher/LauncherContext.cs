@@ -78,6 +78,8 @@ public sealed class LauncherContext : IAsyncDisposable
             LifetimeSource.Token);
         CatalogDownloads = new ModCatalogDownloadService(
             paths, Mods, ModBuilder, _http, Log, LifetimeSource.Token);
+        CatalogAttachmentDownloads = new ModCatalogAttachmentDownloadService(
+            paths, dialogs, _http, Log, LifetimeSource.Token, () => Settings.BfvPath);
         Runtime = new LauncherRuntimeService(this, dialogs, startRuntimeMonitoring);
     }
 
@@ -118,6 +120,7 @@ public sealed class LauncherContext : IAsyncDisposable
         return new ModCatalogBranchClient(_http).ListBranchesAsync(repository, mirror, cancellationToken);
     }
     public ModCatalogDownloadService CatalogDownloads { get; }
+    public ModCatalogAttachmentDownloadService CatalogAttachmentDownloads { get; }
     public CancellationTokenSource LifetimeSource { get; } = new();
     public CancellationToken Lifetime => LifetimeSource.Token;
     public DirectoryStatus DirectoryStatus { get; } = new();
@@ -331,6 +334,7 @@ public sealed class LauncherContext : IAsyncDisposable
             return;
         _disposed = true;
         try { LifetimeSource.Cancel(); } catch { }
+        try { await CatalogAttachmentDownloads.DisposeAsync(); } catch { }
         try { await CatalogDownloads.DisposeAsync(); } catch { }
         try { await Presence.DisposeAsync(); } catch { }
         await Runtime.DisposeAsync();

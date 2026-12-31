@@ -174,6 +174,46 @@ internal sealed class WinUiDialogService : IUserDialogService
             }
         });
 
+    public Task<string?> PickSaveFileAsync(string title, string suggestedFileName) =>
+        OnUiAsync<string?>(async () =>
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                var extension = Path.GetExtension(suggestedFileName);
+                if (string.IsNullOrWhiteSpace(extension))
+                {
+                    var folderPicker = new FolderPicker
+                    {
+                        SuggestedStartLocation = PickerLocationId.Downloads,
+                        ViewMode = PickerViewMode.List
+                    };
+                    folderPicker.FileTypeFilter.Add("*");
+                    InitializeWithWindow.Initialize(
+                        folderPicker, WindowNative.GetWindowHandle(_window));
+                    var folder = await folderPicker.PickSingleFolderAsync();
+                    return folder is null ? null : Path.Combine(folder.Path, suggestedFileName);
+                }
+
+                var picker = new FileSavePicker
+                {
+                    SuggestedStartLocation = PickerLocationId.Downloads,
+                    SuggestedFileName = Path.GetFileNameWithoutExtension(suggestedFileName),
+                    DefaultFileExtension = extension
+                };
+                picker.FileTypeChoices.Add(
+                    extension.TrimStart('.').ToUpperInvariant(),
+                    new List<string> { extension });
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
+                var file = await picker.PickSaveFileAsync();
+                return file?.Path;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        });
+
     public Task<bool> CopyTextAsync(string text) =>
         OnUiAsync(() =>
         {

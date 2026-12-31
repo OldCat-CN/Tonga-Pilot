@@ -50,6 +50,7 @@ public interface IUserDialogService
     Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null);
     Task<IReadOnlyList<string>> PickFilesAsync(string title, string filterName, string extension, string? initialPath = null);
     Task<string?> PickFolderAsync(string title, string? initialPath = null);
+    Task<string?> PickSaveFileAsync(string title, string suggestedFileName);
     Task<bool> CopyTextAsync(string text);
     Task OpenUrlAsync(string url);
     Task OpenPathAsync(string path);

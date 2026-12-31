@@ -530,6 +530,96 @@
                                                                FontSize="10.5" TextWrapping="Wrap" />
                                                 </StackPanel>
                                             </Border>
+
+                                            <StackPanel Spacing="6" Margin="0,2,0,0"
+                                                        Visibility="{x:Bind HasAttachments, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                                <Grid ColumnSpacing="8">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{x:Bind AttachmentSectionLabel, Mode=OneWay}"
+                                                               Style="{StaticResource TongaBody}" FontSize="12" FontWeight="SemiBold" />
+                                                    <TextBlock Grid.Column="1" Text="{x:Bind AttachmentCountText, Mode=OneWay}"
+                                                               Style="{StaticResource TongaCaption}" FontSize="10" />
+                                                </Grid>
+                                                <TextBlock Text="{x:Bind AttachmentSectionNote, Mode=OneWay}"
+                                                           Style="{StaticResource TongaCaption}" FontSize="10.5" TextWrapping="Wrap" />
+                                                <ItemsControl ItemsSource="{x:Bind Attachments, Mode=OneWay}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="viewModels:ModCatalogAttachmentViewModel">
+                                                            <Border Background="#70020B13" BorderBrush="#4269B5C8" BorderThickness="1"
+                                                                    Padding="10,8" Margin="0,0,0,6">
+                                                                <StackPanel Spacing="5">
+                                                                    <Grid ColumnSpacing="6">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                            <ColumnDefinition Width="*" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <Border Style="{StaticResource CatalogBadgeBorder}"
+                                                                                BorderBrush="#5A00CEE8" Background="#1800CEE8"
+                                                                                VerticalAlignment="Top">
+                                                                            <TextBlock Text="{x:Bind RoleLabel, Mode=OneWay}"
+                                                                                       Style="{StaticResource CatalogBadgeText}"
+                                                                                       Foreground="{StaticResource TongaAccentBrush}" />
+                                                                        </Border>
+                                                                        <TextBlock Grid.Column="1" Text="{x:Bind Title, Mode=OneWay}"
+                                                                                   Style="{StaticResource TongaBody}" FontSize="13"
+                                                                                   FontWeight="SemiBold" TextWrapping="Wrap" />
+                                                                    </Grid>
+                                                                    <TextBlock Text="{x:Bind FileMetaText, Mode=OneWay}"
+                                                                               Style="{StaticResource TongaCaption}" FontSize="10.5"
+                                                                               TextWrapping="Wrap" />
+                                                                    <TextBlock Text="{x:Bind Description, Mode=OneWay}"
+                                                                               Style="{StaticResource TongaSecondary}" FontSize="11.5"
+                                                                               TextWrapping="Wrap"
+                                                                               Visibility="{x:Bind HasDescription, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                                    <TextBlock Text="{x:Bind OptionalMetaText, Mode=OneWay}"
+                                                                               Style="{StaticResource TongaCaption}" FontSize="9.5"
+                                                                               TextWrapping="Wrap"
+                                                                               Visibility="{x:Bind HasOptionalMeta, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                                    <ProgressBar Minimum="0" Maximum="100" Height="4"
+                                                                                 Foreground="{StaticResource TongaAccentBrush}"
+                                                                                 Value="{x:Bind Progress, Mode=OneWay}"
+                                                                                 Visibility="{x:Bind ShowProgress, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                                    <Grid ColumnSpacing="8">
+                                                                        <Grid.ColumnDefinitions>
+                                                                            <ColumnDefinition Width="*" />
+                                                                            <ColumnDefinition Width="Auto" />
+                                                                        </Grid.ColumnDefinitions>
+                                                                        <TextBlock Text="{x:Bind StatusText, Mode=OneWay}"
+                                                                                   Foreground="{x:Bind StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                                                                   Style="{StaticResource TongaCaption}" FontSize="10.5"
+                                                                                   TextWrapping="Wrap" VerticalAlignment="Center"
+                                                                                   Visibility="{x:Bind HasStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                                        <controls:WrapPanel Grid.Column="1" HorizontalAlignment="Right"
+                                                                                            HorizontalSpacing="6" VerticalSpacing="4">
+                                                                            <Button Content="{x:Bind CancelLabel, Mode=OneWay}"
+                                                                                    Command="{x:Bind CancelCommand}"
+                                                                                    Style="{StaticResource TongaPlainButton}"
+                                                                                    Padding="8,2" MinHeight="26" Height="26" FontSize="11"
+                                                                                    Visibility="{x:Bind CanCancel, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                                                    AutomationProperties.Name="{x:Bind CancelLabel, Mode=OneWay}" />
+                                                                            <Button Content="{x:Bind OpenFolderLabel, Mode=OneWay}"
+                                                                                    Command="{x:Bind OpenFolderCommand}"
+                                                                                    Style="{StaticResource TongaPlainButton}"
+                                                                                    Padding="8,2" MinHeight="26" Height="26" FontSize="11"
+                                                                                    Visibility="{x:Bind CanOpenFolder, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                                                    AutomationProperties.Name="{x:Bind OpenFolderLabel, Mode=OneWay}" />
+                                                                            <Button Content="{x:Bind DownloadButtonText, Mode=OneWay}"
+                                                                                    Command="{x:Bind DownloadCommand}"
+                                                                                    Style="{StaticResource TongaPlainButton}"
+                                                                                    Foreground="{StaticResource TongaAccentBrush}"
+                                                                                    Padding="9,2" MinHeight="26" Height="26" FontSize="11"
+                                                                                    AutomationProperties.Name="{x:Bind DownloadButtonText, Mode=OneWay}" />
+                                                                        </controls:WrapPanel>
+                                                                    </Grid>
+                                                                </StackPanel>
+                                                            </Border>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
                                         </StackPanel>
                                     </ScrollViewer>
 

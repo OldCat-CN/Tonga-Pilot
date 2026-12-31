@@ -22,6 +22,7 @@ internal static partial class Program
         public int ChoiceResult { get; set; } = 0;
         public int DetailsChoiceResult { get; set; } = 0;
         public string? PromptResult { get; set; } = string.Empty;
+        public string? SaveFileResult { get; set; }
         public List<ConfirmRequest> ConfirmCalls { get; } = new();
         public List<DetailsRequest> DetailsCalls { get; } = new();
         public Queue<int> DetailsChoices { get; } = new();
@@ -29,6 +30,7 @@ internal static partial class Program
         public List<string> Messages { get; } = new();
         public List<string> OpenedUrls { get; } = new();
         public List<string> OpenedPaths { get; } = new();
+        public List<string> SaveFileSuggestions { get; } = new();
         public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
         {
             Messages.Add(title + ": " + message);
@@ -63,6 +65,11 @@ internal static partial class Program
             string? initialPath = null) =>
             Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         public Task<string?> PickFolderAsync(string title, string? initialPath = null) => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFileAsync(string title, string suggestedFileName)
+        {
+            SaveFileSuggestions.Add(suggestedFileName);
+            return Task.FromResult(SaveFileResult);
+        }
         public Task<bool> CopyTextAsync(string text) => Task.FromResult(true);
         public Task OpenUrlAsync(string url)
         {

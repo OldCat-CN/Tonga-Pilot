@@ -44,6 +44,18 @@ public sealed record ModCatalogIcon(
     string Sha256,
     long Size);
 
+public sealed record ModCatalogAttachment(
+    string Id,
+    string Role,
+    LocalizedCatalogText Title,
+    string FileName,
+    Uri Url,
+    long Size,
+    string Sha256,
+    LocalizedCatalogText? Description,
+    string? Language,
+    string? ContentType);
+
 public sealed record ModCatalogArtifact(
     string Id,
     string Kind,
@@ -84,6 +96,7 @@ public sealed record ModCatalogMod(
     string? Channel,
     string? Maturity,
     ModCatalogIcon? Icon,
+    IReadOnlyList<ModCatalogAttachment> Attachments,
     IReadOnlyList<ModCatalogArtifact> Artifacts);
 
 /// <summary>
@@ -134,6 +147,12 @@ public static class ModCatalogReader
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex SemVerPattern = new(
         "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex LanguagePattern = new(
+        "^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex ContentTypePattern = new(
+        "^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+(?:\\s*;\\s*[a-z0-9_.+-]+=[a-z0-9_.+-]+)*$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static ModCatalogSnapshot Parse(string json)
@@ -252,11 +271,12 @@ public static class ModCatalogReader
             var artifacts = ParseArtifacts(RequireArray(item, "artifacts"));
             if (artifacts.Count == 0)
                 throw new InvalidDataException("A MOD catalog entry has no artifacts.");
+            var attachments = ParseAttachments(item, artifacts);
 
             result.Add(new ModCatalogMod(
                 id, version, name, summary, description, category, tags, authors,
                 licenseName, licenseUrl, sourceUrl, homepage,
-                updatedAt, publishedAt, channel, maturity, icon, artifacts));
+                updatedAt, publishedAt, channel, maturity, icon, attachments, artifacts));
         }
 
         return result;
@@ -279,6 +299,58 @@ public static class ModCatalogReader
         if (size <= 0 || size > MaximumIconBytes)
             throw new InvalidDataException("The MOD catalog icon size is invalid.");
         return new ModCatalogIcon(path, sha256, size);
+    }
+
+    private static IReadOnlyList<ModCatalogAttachment> ParseAttachments(
+        JsonElement item,
+        IReadOnlyList<ModCatalogArtifact> artifacts)
+    {
+        if (!item.TryGetProperty("attachments", out var array) || array.ValueKind == JsonValueKind.Null)
+            return Array.Empty<ModCatalogAttachment>();
+        if (array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0)
+            throw new InvalidDataException("A MOD catalog attachment list is invalid.");
+
+        var artifactFileNames = artifacts
+            .Select(artifact => artifact.FileName)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var fileNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<ModCatalogAttachment>();
+        foreach (var attachment in array.EnumerateArray())
+        {
+            RequireObjectValue(attachment, "attachment");
+            var id = RequireString(attachment, "id");
+            if (id.Length > 32 || !SlugPattern.IsMatch(id) || !ids.Add(id))
+                throw new InvalidDataException("A MOD catalog attachment id is invalid or duplicated.");
+            var role = RequireString(attachment, "role");
+            if (role is not ("guide" or "source" or "prompt" or "attribution" or "checksum" or "other"))
+                throw new InvalidDataException("A MOD catalog attachment role is invalid.");
+            var title = ReadLocalizedText(attachment, "title", required: true, maxLength: 100)!;
+            var fileName = RequireString(attachment, "fileName");
+            if (fileName.Length > 255 || !IsSafeFileName(fileName) || !fileNames.Add(fileName))
+                throw new InvalidDataException("A MOD catalog attachment has an invalid or duplicate file name.");
+            if (artifactFileNames.Contains(fileName))
+                throw new InvalidDataException("A MOD catalog attachment reuses an artifact file name.");
+            var url = RequireHttpsUrl(attachment, "url");
+            var size = RequireInt64(attachment, "size");
+            if (size <= 0)
+                throw new InvalidDataException("A MOD catalog attachment has an invalid size.");
+            var sha256 = RequireString(attachment, "sha256");
+            if (!Sha256Pattern.IsMatch(sha256))
+                throw new InvalidDataException("A MOD catalog attachment has an invalid SHA-256 digest.");
+            var description = ReadLocalizedText(attachment, "description", required: false, maxLength: 4000);
+            var language = ReadOptionalString(attachment, "language", 35);
+            if (language is not null && !LanguagePattern.IsMatch(language))
+                throw new InvalidDataException("A MOD catalog attachment has an invalid language tag.");
+            var contentType = ReadOptionalString(attachment, "contentType", 128);
+            if (contentType is not null && !ContentTypePattern.IsMatch(contentType))
+                throw new InvalidDataException("A MOD catalog attachment has an invalid content type.");
+            result.Add(new ModCatalogAttachment(
+                id, role, title, fileName, url, size, sha256,
+                description, language, contentType));
+        }
+
+        return result;
     }
 
     private static IReadOnlyList<ModCatalogArtifact> ParseArtifacts(JsonElement array)

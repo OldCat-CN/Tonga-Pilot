@@ -87,6 +87,9 @@ public sealed class ModCatalogItemViewModel : ObservableObject
         Mod = mod;
         Artifact = artifact;
         _canBatchSelect = canBatchSelect;
+        Attachments = mod.Attachments
+            .Select(attachment => new ModCatalogAttachmentViewModel(owner, mod, attachment))
+            .ToArray();
         DownloadCommand = new AsyncRelayCommand(
             () => owner.DownloadSingleAsync(this),
             () => CanDownload,
@@ -95,6 +98,13 @@ public sealed class ModCatalogItemViewModel : ObservableObject
 
     public ModCatalogMod Mod { get; }
     public ModCatalogArtifact Artifact { get; }
+    public IReadOnlyList<ModCatalogAttachmentViewModel> Attachments { get; }
+    public bool HasAttachments => Attachments.Count > 0;
+    public string AttachmentSectionLabel => LauncherLocalization.T("附件 / 文档");
+    public string AttachmentCountText =>
+        LauncherLocalization.F("附件 {0} 项", Attachments.Count);
+    public string AttachmentSectionNote => LauncherLocalization.T(
+        "作者提供的参考资料，不是安装包；仅保存到所选位置，不参与安装或启用。");
     public ImageSource? Icon
     {
         get => _icon;
@@ -296,9 +306,176 @@ public sealed class ModCatalogItemViewModel : ObservableObject
         DownloadCommand.RaiseCanExecuteChanged();
     }
 
+    public void RefreshAttachmentStates()
+    {
+        foreach (var attachment in Attachments)
+            attachment.RefreshState();
+    }
+
     public ModCatalogDownloadRequest CreateDownloadRequest(string snapshotRevision) => new(
         Key, Mod.Id, Artifact.Id, Title, Artifact.FileName, Artifact.Url, Artifact.Size,
         Artifact.Sha256, snapshotRevision);
+}
+
+/// <summary>
+/// One non-installable reference attachment shown inside the selected MOD's
+/// detail card. Its state is independent from package downloads and installation.
+/// </summary>
+public sealed class ModCatalogAttachmentViewModel : ObservableObject
+{
+    private readonly ModCatalogViewModel _owner;
+
+    public ModCatalogAttachmentViewModel(
+        ModCatalogViewModel owner,
+        ModCatalogMod mod,
+        ModCatalogAttachment attachment)
+    {
+        _owner = owner;
+        ModId = mod.Id;
+        Attachment = attachment;
+        DownloadCommand = new AsyncRelayCommand(
+            () => owner.DownloadAttachmentAsync(this),
+            () => CanDownload,
+            owner.HandleAttachmentError);
+        CancelCommand = new RelayCommand(
+            () => owner.CancelAttachment(Key),
+            () => CanCancel);
+        OpenFolderCommand = new AsyncRelayCommand(
+            () => owner.OpenAttachmentFolderAsync(this),
+            () => CanOpenFolder,
+            owner.HandleAttachmentError);
+    }
+
+    private ModCatalogAttachmentDownloadItem? Record =>
+        _owner.GetAttachmentDownload(Key);
+
+    public string ModId { get; }
+    public ModCatalogAttachment Attachment { get; }
+    public string Key => ModId + ":" + Attachment.Id + ":" + Attachment.Sha256;
+    public string Title => Attachment.Title.Resolve(LauncherLocalization.CurrentLanguage);
+    public string RoleLabel => ModCatalogViewModel.ResolveAttachmentRoleLabel(Attachment.Role);
+    public string FileName => Attachment.FileName;
+    public string SizeText => ModCatalogViewModel.FormatBytes(Attachment.Size);
+    public string FileMetaText => FileName + " · " + SizeText;
+    public string Description =>
+        Attachment.Description?.Resolve(LauncherLocalization.CurrentLanguage) ?? string.Empty;
+    public bool HasDescription => !string.IsNullOrWhiteSpace(Description);
+    public string OptionalMetaText
+    {
+        get
+        {
+            var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(Attachment.Language))
+                parts.Add(Attachment.Language);
+            if (!string.IsNullOrWhiteSpace(Attachment.ContentType))
+                parts.Add(Attachment.ContentType);
+            return string.Join(" · ", parts);
+        }
+    }
+    public bool HasOptionalMeta => !string.IsNullOrWhiteSpace(OptionalMetaText);
+    private ModCatalogAttachmentDownloadState? State => Record?.State;
+    public bool IsActive =>
+        State is ModCatalogAttachmentDownloadState.Selecting or
+            ModCatalogAttachmentDownloadState.Downloading or
+            ModCatalogAttachmentDownloadState.Verifying;
+    public bool ShowProgress =>
+        State is ModCatalogAttachmentDownloadState.Downloading or
+            ModCatalogAttachmentDownloadState.Verifying;
+    public bool CanDownload => !IsActive;
+    public bool CanCancel =>
+        State is ModCatalogAttachmentDownloadState.Downloading or
+            ModCatalogAttachmentDownloadState.Verifying;
+    public bool CanOpenFolder =>
+        State == ModCatalogAttachmentDownloadState.Completed &&
+        !string.IsNullOrWhiteSpace(Record?.SavedPath);
+    public double Progress
+    {
+        get
+        {
+            var record = Record;
+            return record is null || record.Size <= 0
+                ? 0
+                : Math.Clamp((double)record.ReceivedBytes / record.Size * 100, 0, 100);
+        }
+    }
+    public string DownloadButtonText => State switch
+    {
+        ModCatalogAttachmentDownloadState.Selecting => LauncherLocalization.T("选择保存位置…"),
+        ModCatalogAttachmentDownloadState.Downloading =>
+            LauncherLocalization.F("下载中 {0}%", Progress),
+        ModCatalogAttachmentDownloadState.Verifying => LauncherLocalization.T("正在校验…"),
+        ModCatalogAttachmentDownloadState.Completed => LauncherLocalization.T("再次保存"),
+        ModCatalogAttachmentDownloadState.Failed => LauncherLocalization.T("重试下载"),
+        ModCatalogAttachmentDownloadState.Canceled => LauncherLocalization.T("重新下载"),
+        _ => LauncherLocalization.T("下载附件")
+    };
+    public string StatusText
+    {
+        get
+        {
+            var record = Record;
+            if (record is null)
+                return string.Empty;
+            return record.State switch
+            {
+                ModCatalogAttachmentDownloadState.Selecting => string.Empty,
+                ModCatalogAttachmentDownloadState.Downloading =>
+                    ModCatalogViewModel.FormatBytes(record.ReceivedBytes) + " / " +
+                    ModCatalogViewModel.FormatBytes(record.Size),
+                ModCatalogAttachmentDownloadState.Verifying =>
+                    LauncherLocalization.T("正在核对大小与 SHA-256…"),
+                ModCatalogAttachmentDownloadState.Completed =>
+                    LauncherLocalization.T("已保存"),
+                ModCatalogAttachmentDownloadState.Failed =>
+                    string.IsNullOrWhiteSpace(record.Error)
+                        ? LauncherLocalization.T("下载失败")
+                        : record.Error,
+                ModCatalogAttachmentDownloadState.Canceled =>
+                    LauncherLocalization.T("已取消"),
+                _ => string.Empty
+            };
+        }
+    }
+    public bool HasStatus => !string.IsNullOrWhiteSpace(StatusText);
+    public RuntimeStatusSeverity StatusSeverity
+    {
+        get
+        {
+            var record = Record;
+            return record?.State switch
+            {
+                ModCatalogAttachmentDownloadState.Completed => RuntimeStatusSeverity.Success,
+                ModCatalogAttachmentDownloadState.Failed => RuntimeStatusSeverity.Error,
+                ModCatalogAttachmentDownloadState.Canceled => RuntimeStatusSeverity.Warning,
+                null or ModCatalogAttachmentDownloadState.Selecting => RuntimeStatusSeverity.Neutral,
+                _ => RuntimeStatusSeverity.Info
+            };
+        }
+    }
+    public string SavedPath => Record?.SavedPath ?? string.Empty;
+    public string CancelLabel => LauncherLocalization.T("取消");
+    public string OpenFolderLabel => LauncherLocalization.T("打开所在文件夹");
+    public AsyncRelayCommand DownloadCommand { get; }
+    public RelayCommand CancelCommand { get; }
+    public AsyncRelayCommand OpenFolderCommand { get; }
+
+    public void RefreshState()
+    {
+        OnPropertyChanged(nameof(IsActive));
+        OnPropertyChanged(nameof(ShowProgress));
+        OnPropertyChanged(nameof(CanDownload));
+        OnPropertyChanged(nameof(CanCancel));
+        OnPropertyChanged(nameof(CanOpenFolder));
+        OnPropertyChanged(nameof(Progress));
+        OnPropertyChanged(nameof(DownloadButtonText));
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(HasStatus));
+        OnPropertyChanged(nameof(StatusSeverity));
+        OnPropertyChanged(nameof(SavedPath));
+        DownloadCommand.RaiseCanExecuteChanged();
+        CancelCommand.RaiseCanExecuteChanged();
+        OpenFolderCommand.RaiseCanExecuteChanged();
+    }
 }
 
 /// <summary>One visible row in the non-modal download queue panel.</summary>
@@ -425,6 +602,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         NextPageCommand = new RelayCommand(() => GoToPage(_pageIndex + 1), () => _pageIndex + 1 < _pageCount);
         LastPageCommand = new RelayCommand(() => GoToPage(_pageCount - 1), () => _pageIndex + 1 < _pageCount);
         Context.CatalogDownloads.Changed += OnQueueChanged;
+        Context.CatalogAttachmentDownloads.Changed += OnAttachmentChanged;
         Context.Mods.Changed += OnLibraryChanged;
         Context.ModBuilder.Changed += OnLibraryChanged;
 
@@ -732,6 +910,26 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     }
 
     internal void CancelDownload(string key) => Context.CatalogDownloads.CancelItem(key);
+
+    internal ModCatalogAttachmentDownloadItem? GetAttachmentDownload(string key) =>
+        Context.CatalogAttachmentDownloads.Get(key);
+
+    internal Task DownloadAttachmentAsync(ModCatalogAttachmentViewModel attachment) =>
+        Context.CatalogAttachmentDownloads.DownloadAsync(new ModCatalogAttachmentDownloadRequest(
+            attachment.Key,
+            attachment.ModId,
+            attachment.Attachment.Id,
+            attachment.Attachment.FileName,
+            attachment.Attachment.Url,
+            attachment.Attachment.Size,
+            attachment.Attachment.Sha256,
+            _snapshot?.Revision ?? string.Empty));
+
+    internal void CancelAttachment(string key) =>
+        Context.CatalogAttachmentDownloads.Cancel(key);
+
+    internal Task OpenAttachmentFolderAsync(ModCatalogAttachmentViewModel attachment) =>
+        Context.CatalogAttachmentDownloads.OpenContainingFolderAsync(attachment.Key);
 
     internal Task<ImageSource?> LoadIconAsync(ModCatalogIcon icon) =>
         ModCatalogIconImageCache.GetAsync(
@@ -1110,6 +1308,17 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     private void OnQueueChanged(object? sender, EventArgs e) =>
         Context.Dispatcher.Post(RefreshQueueState);
 
+    private void OnAttachmentChanged(object? sender, EventArgs e) =>
+        Context.Dispatcher.Post(RefreshAttachmentStates);
+
+    private void RefreshAttachmentStates()
+    {
+        if (_disposed)
+            return;
+        foreach (var item in _allItems)
+            item.RefreshAttachmentStates();
+    }
+
     private void OnLibraryChanged(object? sender, EventArgs e) =>
         Context.Dispatcher.Post(() =>
         {
@@ -1180,6 +1389,15 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         null or "" => LauncherLocalization.T("未声明"),
         _ => maturity
     };
+    public static string ResolveAttachmentRoleLabel(string role) => role switch
+    {
+        "guide" => LauncherLocalization.T("使用说明"),
+        "source" => LauncherLocalization.T("源码"),
+        "prompt" => LauncherLocalization.T("提示词"),
+        "attribution" => LauncherLocalization.T("署名信息"),
+        "checksum" => LauncherLocalization.T("校验清单"),
+        _ => LauncherLocalization.T("其他资料")
+    };
     public static string FormatBytes(long bytes)
     {
         if (bytes < 1024)
@@ -1214,6 +1432,11 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     {
         Context.Log.Error("MOD catalog command failed: " + ex.GetType().Name);
         SetStatus(T("目录操作失败，请稍后重试。"), RuntimeStatusSeverity.Error);
+    }
+    internal void HandleAttachmentError(Exception ex)
+    {
+        Context.Log.Error("MOD catalog attachment command failed: " + ex.GetType().Name);
+        SetStatus(T("附件操作失败，请重试。"), RuntimeStatusSeverity.Warning);
     }
     public async Task OpenModsAsync()
     {
@@ -1291,6 +1514,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
             return;
         _disposed = true;
         Context.CatalogDownloads.Changed -= OnQueueChanged;
+        Context.CatalogAttachmentDownloads.Changed -= OnAttachmentChanged;
         Context.Mods.Changed -= OnLibraryChanged;
         Context.ModBuilder.Changed -= OnLibraryChanged;
         base.Dispose();

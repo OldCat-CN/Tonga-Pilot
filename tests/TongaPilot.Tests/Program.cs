@@ -10,6 +10,7 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Mvvm;
@@ -2970,6 +2971,55 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static string RecalculateCatalogRevision(JsonObject catalog)
+    {
+        catalog.Remove("revision");
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+               {
+                   Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                   Indented = false
+               }))
+        {
+            WriteCatalogCanonical(writer, catalog);
+        }
+
+        catalog["revision"] = Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
+        return catalog.ToJsonString(new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            WriteIndented = true
+        });
+    }
+
+    private static void WriteCatalogCanonical(Utf8JsonWriter writer, JsonNode? node)
+    {
+        switch (node)
+        {
+            case null:
+                writer.WriteNullValue();
+                break;
+            case JsonObject obj:
+                writer.WriteStartObject();
+                foreach (var property in obj.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(property.Key);
+                    WriteCatalogCanonical(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonArray array:
+                writer.WriteStartArray();
+                foreach (var item in array)
+                    WriteCatalogCanonical(writer, item);
+                writer.WriteEndArray();
+                break;
+            default:
+                node.WriteTo(writer);
+                break;
+        }
+    }
+
     private static async Task ModCatalogCore()
     {
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogCoreTests-" + Guid.NewGuid().ToString("N"));
@@ -2978,14 +3028,50 @@ internal static partial class Program
             var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
             var indexJson = await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json"));
             var snapshot = ModCatalogReader.Parse(indexJson);
-            Check(snapshot.Revision == "33219446a25972e7322729210df180d0f9ee24ecb15f7b3df439871a7f99e95c",
+            Check(snapshot.Revision == "72094b630047d140b4b94754a5e9b610f4262216d0b38f5c1a2eec6d3fd67a33",
                 "the real catalog fixture did not reproduce the expected canonical revision");
             Check(snapshot.Categories.Count == 8 && snapshot.Mods.Count == 3 && snapshot.CollectionCount == 0,
                 "the real catalog fixture did not expose the expected categories, MODs and collections");
             var appearance = snapshot.Mods.Single(mod => mod.Id == "uv-appearance-hud");
+            var appearanceAttachment = appearance.Attachments.Single();
             Check(appearance.Artifacts.Single().IsClientFbmod &&
                   appearance.Artifacts.Single().Requires.Count == 1,
                 "the current catalog fixture must expose the required artifact relationship");
+            Check(appearanceAttachment.Id == "usage-guide" &&
+                  appearanceAttachment.Role == "guide" &&
+                  appearanceAttachment.Title.Chinese == "UV V3 使用说明" &&
+                  appearanceAttachment.Title.English == "UV V3 Usage Guide" &&
+                  appearanceAttachment.FileName == "UV3_usage_zh-CN.txt" &&
+                  appearanceAttachment.Url.AbsoluteUri.StartsWith(
+                      "https://cnb.cool/", StringComparison.Ordinal) &&
+                  appearanceAttachment.Size == 321 &&
+                  appearanceAttachment.Sha256 == new string('b', 64) &&
+                  appearanceAttachment.Description?.English ==
+                      "Original author documentation for reading only." &&
+                  appearanceAttachment.Language == "zh-CN" &&
+                  appearanceAttachment.ContentType == "text/plain; charset=utf-8" &&
+                  snapshot.Mods.Where(mod => mod.Id != "uv-appearance-hud")
+                      .All(mod => mod.Attachments.Count == 0),
+                "the catalog reader must expose optional non-installable attachments and leave other MODs unchanged");
+
+            var badAttachmentNode = JsonNode.Parse(indexJson)!.AsObject();
+            badAttachmentNode["mods"]![2]!["attachments"]![0]!["fileName"] =
+                appearance.Artifacts.Single().FileName;
+            var badAttachmentJson = RecalculateCatalogRevision(badAttachmentNode);
+            var attachmentFileNameRejected = false;
+            try { _ = ModCatalogReader.Parse(badAttachmentJson); }
+            catch (InvalidDataException) { attachmentFileNameRejected = true; }
+            Check(attachmentFileNameRejected,
+                "an attachment must not reuse an installable artifact file name");
+
+            var unsafeAttachmentNode = JsonNode.Parse(indexJson)!.AsObject();
+            unsafeAttachmentNode["mods"]![2]!["attachments"]![0]!["fileName"] = "../usage.txt";
+            var unsafeAttachmentJson = RecalculateCatalogRevision(unsafeAttachmentNode);
+            var unsafeAttachmentRejected = false;
+            try { _ = ModCatalogReader.Parse(unsafeAttachmentJson); }
+            catch (InvalidDataException) { unsafeAttachmentRejected = true; }
+            Check(unsafeAttachmentRejected,
+                "an attachment file name must not escape its selected download directory");
             Check(appearance.Icon is not null &&
                   appearance.Icon.Path == "icons/uv-appearance-hud.png" &&
                   appearance.Icon.Size == 5362 &&
@@ -3024,6 +3110,10 @@ internal static partial class Program
                   LauncherLocalization.EnglishTranslations.ContainsKey("模组库 GitHub 仓库") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("模组库 CNB 镜像仓库") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("模组库分支") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("附件 / 文档") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("下载附件") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "作者提供的参考资料，不是安装包；仅保存到所选位置，不参与安装或启用。") &&
                   LauncherLocalization.EnglishTranslations.ContainsKey(
                       "请输入有效的 CNB 模组库镜像仓库地址，或将镜像留空"),
                 "new MOD catalog text must have an English translation");
@@ -3221,6 +3311,32 @@ internal static partial class Program
                   !File.Exists(badDestination + ".part"),
                 "a mismatched package digest must fail and leave no final or partial file");
 
+            var attachmentDestination = Path.Combine(root, "download", "guide.txt");
+            var verifiedAttachment = await ModAttachmentDownloader.DownloadAndVerifyAsync(
+                downloadHttp, new Uri("https://download.test/guide.txt"),
+                bytes.Length, hash, attachmentDestination);
+            Check(File.Exists(attachmentDestination) &&
+                  verifiedAttachment.Size == bytes.Length &&
+                  verifiedAttachment.Sha256 == hash &&
+                  File.ReadAllBytes(attachmentDestination).SequenceEqual(bytes),
+                "the attachment downloader must publish an exact-size, matching-SHA reference file");
+
+            var badAttachmentDestination = Path.Combine(root, "download", "bad-guide.txt");
+            var badAttachmentHashRejected = false;
+            try
+            {
+                _ = await ModAttachmentDownloader.DownloadAndVerifyAsync(
+                    downloadHttp, new Uri("https://download.test/bad-guide.txt"),
+                    bytes.Length, new string('0', 64), badAttachmentDestination);
+            }
+            catch (InvalidDataException)
+            {
+                badAttachmentHashRejected = true;
+            }
+            Check(badAttachmentHashRejected && !File.Exists(badAttachmentDestination) &&
+                  !Directory.GetFiles(Path.GetDirectoryName(badAttachmentDestination)!, "bad-guide.txt*.part").Any(),
+                "a mismatched attachment digest must fail and clean up its partial file");
+
             var iconBytes = Convert.FromBase64String(
                 "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
             var iconHash = Convert.ToHexString(SHA256.HashData(iconBytes)).ToLowerInvariant();
@@ -3299,6 +3415,9 @@ internal static partial class Program
                     "Tester", "Vehicles", "1", "descriptor", string.Empty, "payload-" + name);
                 sourceFiles[name] = await File.ReadAllBytesAsync(path);
             }
+            var attachmentBytes = Encoding.UTF8.GetBytes("attachment usage guide");
+            var attachmentHash = Convert.ToHexString(SHA256.HashData(attachmentBytes)).ToLowerInvariant();
+            sourceFiles["guide.txt"] = attachmentBytes;
 
             var handler = new StubHandler(request =>
             {
@@ -3375,6 +3494,58 @@ internal static partial class Program
             try { await blocked.EnqueueAsync(new[] { RequestFor("one.fbmod") }); }
             catch (InvalidOperationException) { blockedRejected = true; }
             Check(blockedRejected, "the catalog queue must honor the existing BFV-running write gate");
+
+            var dialogs = new FakeDialogs();
+            var attachmentFolder = Path.Combine(root, "saved-attachments");
+            Directory.CreateDirectory(attachmentFolder);
+            var attachmentDestination = Path.Combine(attachmentFolder, "guide.txt");
+            dialogs.SaveFileResult = attachmentDestination;
+            await using (var attachmentService = new ModCatalogAttachmentDownloadService(
+                             paths, dialogs, http, log, lifetime.Token, gameDirectory: () => null))
+            {
+                var request = new ModCatalogAttachmentDownloadRequest(
+                    "catalog-mod:usage-guide:" + attachmentHash,
+                    "catalog-mod", "usage-guide", "guide.txt",
+                    new Uri("https://download.test/guide.txt"),
+                    attachmentBytes.Length, attachmentHash, "revision-1");
+                await attachmentService.DownloadAsync(request).WaitAsync(TimeSpan.FromSeconds(15));
+                var saved = attachmentService.Get(request.Key);
+                Check(saved is { State: ModCatalogAttachmentDownloadState.Completed } &&
+                      File.Exists(attachmentDestination) &&
+                      File.ReadAllBytes(attachmentDestination).SequenceEqual(attachmentBytes) &&
+                      dialogs.SaveFileSuggestions.SequenceEqual(new[] { "guide.txt" }) &&
+                      mods.Mods.Count == 3 &&
+                      !File.Exists(Path.Combine(paths.ModsDirectory, "guide.txt")),
+                    "a verified attachment must be saved only to the user-selected location without entering the MOD library");
+
+                await attachmentService.OpenContainingFolderAsync(request.Key);
+                Check(dialogs.OpenedPaths.Count == 1 &&
+                      string.Equals(dialogs.OpenedPaths[0], attachmentFolder, StringComparison.OrdinalIgnoreCase),
+                    "a saved attachment must reveal its containing folder without opening the file itself");
+
+                dialogs.SaveFileResult = null;
+                await attachmentService.DownloadAsync(request).WaitAsync(TimeSpan.FromSeconds(15));
+                Check(attachmentService.Get(request.Key) is
+                      {
+                          State: ModCatalogAttachmentDownloadState.Completed,
+                          SavedPath: var savedPath
+                      } && string.Equals(savedPath, attachmentDestination, StringComparison.OrdinalIgnoreCase),
+                    "closing the save picker after a previous save must preserve the completed attachment state");
+
+                dialogs.SaveFileResult = Path.Combine(paths.ModsDirectory, "guide.txt");
+                var protectedRequest = request with { Key = request.Key + ":protected" };
+                await attachmentService.DownloadAsync(protectedRequest).WaitAsync(TimeSpan.FromSeconds(15));
+                Check(attachmentService.Get(protectedRequest.Key) is
+                      { State: ModCatalogAttachmentDownloadState.Failed } &&
+                      !File.Exists(Path.Combine(paths.ModsDirectory, "guide.txt")),
+                    "an attachment download must refuse the launcher-owned MOD library directory");
+
+                dialogs.SaveFileResult = null;
+                var canceledRequest = request with { Key = request.Key + ":picker-canceled" };
+                await attachmentService.DownloadAsync(canceledRequest).WaitAsync(TimeSpan.FromSeconds(15));
+                Check(attachmentService.Get(canceledRequest.Key) is null,
+                    "closing the attachment save picker must leave no download state or file");
+            }
         }
         finally
         {

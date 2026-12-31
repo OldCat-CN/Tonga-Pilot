@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": "33219446a25972e7322729210df180d0f9ee24ecb15f7b3df439871a7f99e95c",
+  "revision": "72094b630047d140b4b94754a5e9b610f4262216d0b38f5c1a2eec6d3fd67a33",
   "categories": [
     {
       "id": "weapons",
@@ -335,6 +335,26 @@
           "en": "The package declares BFV data version 3564730; the local integration pack uses Frosty 1.0.6.3. Other version combinations are untested."
         }
       },
+      "attachments": [
+        {
+          "id": "usage-guide",
+          "role": "guide",
+          "title": {
+            "zh-CN": "UV V3 使用说明",
+            "en": "UV V3 Usage Guide"
+          },
+          "fileName": "UV3_usage_zh-CN.txt",
+          "url": "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/releases/download/uv-v3/UV3_usage_zh-CN.txt",
+          "size": 321,
+          "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "description": {
+            "zh-CN": "作者原始使用说明，仅供阅读。",
+            "en": "Original author documentation for reading only."
+          },
+          "language": "zh-CN",
+          "contentType": "text/plain; charset=utf-8"
+        }
+      ],
       "artifacts": [
         {
           "id": "appearance-hud",

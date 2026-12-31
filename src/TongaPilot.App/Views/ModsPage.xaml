@@ -31,6 +31,8 @@
                 <Grid RowSpacing="10">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -40,11 +42,25 @@
                         <TextBlock Text="{x:Bind ViewModel.CatalogSummaryText, Mode=OneWay}"
                                    Style="{StaticResource TongaCaption}"
                                    Foreground="{StaticResource TongaTextMutedBrush}" />
-                        <TextBlock Text="{x:Bind ViewModel.CatalogHint, Mode=OneWay}"
-                                   Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <controls:WrapPanel Grid.Row="1" HorizontalSpacing="8" VerticalSpacing="8">
+                        <Button x:Name="ImportModsButton" Content="{x:Bind ViewModel.ImportLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.ImportCommand}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                AutomationProperties.Name="{x:Bind ViewModel.ImportLabel, Mode=OneWay}" />
+                        <Button x:Name="OpenModsFolderButton" Content="{x:Bind ViewModel.OpenFolderLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.OpenModsFolderCommand}"
+                                AutomationProperties.Name="{x:Bind ViewModel.OpenFolderLabel, Mode=OneWay}" />
+                        <Button x:Name="RefreshModsButton" Content="{x:Bind ViewModel.RefreshLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.RefreshCommand}"
+                                AutomationProperties.Name="{x:Bind ViewModel.RefreshLabel, Mode=OneWay}" />
+                    </controls:WrapPanel>
+
+                    <TextBlock Grid.Row="2" Text="{x:Bind ViewModel.CatalogHint, Mode=OneWay}"
+                               Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+
+                    <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                         <Grid>
                             <TextBlock Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                        Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap"
@@ -64,9 +80,17 @@
                                             <Grid ColumnSpacing="8">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
                                                 </Grid.ColumnDefinitions>
-                                                <Border Width="44" Height="44"
+                                                <CheckBox Grid.Column="0" Content="{x:Bind SelectionLabel, Mode=OneWay}"
+                                                          IsChecked="{x:Bind IsSelected, Mode=TwoWay}"
+                                                          IsEnabled="{x:Bind Selectable, Mode=OneWay}"
+                                                          Visibility="{x:Bind ShowSelection, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                          VerticalAlignment="Center"
+                                                          AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
+                                                <Border Grid.Column="1" Width="44" Height="44"
                                                         Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
                                                         CornerRadius="2" VerticalAlignment="Center">
                                                     <Grid>
@@ -78,22 +102,34 @@
                                                                Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                                                     </Grid>
                                                 </Border>
-                                                <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
-                                                    <StackPanel Orientation="Horizontal" Spacing="8">
-                                                        <TextBlock Text="{x:Bind Title}" Style="{StaticResource TongaSectionTitle}"
+                                                <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
+                                                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
+                                                        <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
                                                                    TextWrapping="Wrap" />
                                                         <Border BorderBrush="{StaticResource TongaWarningBrush}" BorderThickness="1"
                                                                 Background="#24FFCB7D" Padding="6,1" VerticalAlignment="Center"
                                                                 Visibility="{x:Bind HasUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                                            <TextBlock Text="{x:Bind UpdateText}" Style="{StaticResource TongaCaption}"
+                                                            <TextBlock Text="{x:Bind UpdateText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                                        Foreground="{StaticResource TongaWarningBrush}" />
                                                         </Border>
-                                                    </StackPanel>
-                                                    <TextBlock Text="{x:Bind MetadataText}" Style="{StaticResource TongaCaption}"
+                                                        <Border BorderBrush="{StaticResource TongaSuccessBrush}" BorderThickness="1"
+                                                                Background="#1E2CFF9C" Padding="6,1" VerticalAlignment="Center"
+                                                                Visibility="{x:Bind IsInstalled, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                                                            <TextBlock Text="{x:Bind InstalledBadgeText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                                                       Foreground="{StaticResource TongaSuccessBrush}" />
+                                                        </Border>
+                                                    </controls:WrapPanel>
+                                                    <TextBlock Text="{x:Bind MetadataText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                                Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap" />
-                                                    <TextBlock Text="{x:Bind VersionText}" Style="{StaticResource TongaCaption}"
+                                                    <TextBlock Text="{x:Bind VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                                Foreground="{StaticResource TongaAccentBrush}" />
                                                 </StackPanel>
+                                                <Button Grid.Column="3" Content="{x:Bind DeleteLabel, Mode=OneWay}" Padding="10,3"
+                                                        VerticalAlignment="Center"
+                                                        Style="{StaticResource TongaDangerButton}"
+                                                        Command="{x:Bind DeleteCommand}"
+                                                        ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -108,7 +144,6 @@
                                Fill="#B2020910" Padding="18,16,18,16">
                 <Grid RowSpacing="10">
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
@@ -135,24 +170,23 @@
                                        MaxLines="2" TextTrimming="CharacterEllipsis"
                                        Visibility="{x:Bind ViewModel.HasInstalledNames, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         </StackPanel>
-                        <Button Grid.Column="1" Content="{x:Bind ViewModel.ClearInstalledLabel, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.ClearInstalledCommand}"
-                                VerticalAlignment="Top"
-                                Visibility="{x:Bind ViewModel.HasActiveBuild, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                AutomationProperties.Name="{x:Bind ViewModel.ClearInstalledLabel, Mode=OneWay}" />
+                        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Top">
+                            <Button x:Name="InstallModsButton"
+                                    Content="{x:Bind ViewModel.InstallLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.InstallCommand}"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    HorizontalAlignment="Right"
+                                    AutomationProperties.Name="{x:Bind ViewModel.InstallLabel, Mode=OneWay}" />
+                            <Button x:Name="ClearInstalledButton"
+                                    Content="{x:Bind ViewModel.ClearInstalledLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ClearInstalledCommand}"
+                                    HorizontalAlignment="Right"
+                                    Visibility="{x:Bind ViewModel.HasActiveBuild, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                    AutomationProperties.Name="{x:Bind ViewModel.ClearInstalledLabel, Mode=OneWay}" />
+                        </StackPanel>
                     </Grid>
 
-                    <controls:WrapPanel Grid.Row="1" HorizontalSpacing="8" VerticalSpacing="8">
-                        <Button Content="{x:Bind ViewModel.ImportLabel, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.ImportCommand}"
-                                Style="{StaticResource AccentButtonStyle}"
-                                AutomationProperties.Name="{x:Bind ViewModel.ImportLabel, Mode=OneWay}" />
-                        <Button Content="{x:Bind ViewModel.OpenFolderLabel, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.OpenModsFolderCommand}"
-                                AutomationProperties.Name="{x:Bind ViewModel.OpenFolderLabel, Mode=OneWay}" />
-                    </controls:WrapPanel>
-
-                    <StackPanel Grid.Row="2" Spacing="4">
+                    <StackPanel Grid.Row="1" Spacing="4">
                         <TextBlock Text="{x:Bind ViewModel.ManagementHint, Mode=OneWay}"
                                    Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
                         <TextBlock Text="{x:Bind ViewModel.UpdateNoticeText, Mode=OneWay}"
@@ -161,7 +195,7 @@
                                    Style="{StaticResource TongaBody}" TextWrapping="Wrap" />
                     </StackPanel>
 
-                    <Grid Grid.Row="3">
+                    <Grid Grid.Row="2">
                         <TextBlock Text="{x:Bind ViewModel.EmptyManagementText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                    Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap"
                                    Margin="4,18,4,18"
@@ -190,7 +224,8 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="viewModels:ManagedModItemViewModel">
                                     <Border Background="#6A020B13" BorderBrush="#3B00CEE8" BorderThickness="1"
-                                            Padding="8,8,10,8">
+                                            Padding="8,8,10,8"
+                                            Opacity="{x:Bind CardOpacity, Mode=OneWay}">
                                         <Grid ColumnSpacing="8">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -202,12 +237,12 @@
                                             <TextBlock Grid.Column="0" Text="⋮⋮" FontFamily="Consolas" FontSize="16"
                                                        Foreground="{StaticResource TongaTextMutedBrush}"
                                                        VerticalAlignment="Center"
-                                                       ToolTipService.ToolTip="{x:Bind DragHandleLabel}"
-                                                       AutomationProperties.Name="{x:Bind DragHandleLabel}" />
-                                            <CheckBox Grid.Column="1" Content="{x:Bind SelectionLabel}"
+                                                       ToolTipService.ToolTip="{x:Bind DragHandleLabel, Mode=OneWay}"
+                                                       AutomationProperties.Name="{x:Bind DragHandleLabel, Mode=OneWay}" />
+                                            <CheckBox Grid.Column="1" Content="{x:Bind SelectionLabel, Mode=OneWay}"
                                                       IsChecked="{x:Bind IsEnabled, Mode=TwoWay}"
                                                       VerticalAlignment="Center"
-                                                      AutomationProperties.Name="{x:Bind Title}" />
+                                                      AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
                                             <Border Grid.Column="2" Width="44" Height="44"
                                                     Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
                                                     CornerRadius="2" VerticalAlignment="Center">
@@ -222,20 +257,20 @@
                                             </Border>
                                             <StackPanel Grid.Column="3" Spacing="3" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                                    <TextBlock Text="{x:Bind Title}" Style="{StaticResource TongaSectionTitle}"
+                                                    <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
                                                                TextWrapping="Wrap" />
                                                     <Border BorderBrush="{StaticResource TongaWarningBrush}" BorderThickness="1"
                                                             Background="#24FFCB7D" Padding="6,1" VerticalAlignment="Center"
                                                             Visibility="{x:Bind HasUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                                                        <TextBlock Text="{x:Bind UpdateText}" Style="{StaticResource TongaCaption}"
+                                                        <TextBlock Text="{x:Bind UpdateText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                                    Foreground="{StaticResource TongaWarningBrush}" />
                                                     </Border>
                                                 </StackPanel>
-                                                <TextBlock Text="{x:Bind MetadataText}" Style="{StaticResource TongaCaption}"
+                                                <TextBlock Text="{x:Bind MetadataText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                            Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap" />
-                                                <TextBlock Text="{x:Bind VersionText}" Style="{StaticResource TongaCaption}"
+                                                <TextBlock Text="{x:Bind VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                            Foreground="{StaticResource TongaAccentBrush}" />
-                                                <TextBlock Text="{x:Bind StateText}" Style="{StaticResource TongaCaption}"
+                                                <TextBlock Text="{x:Bind StateText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                            Foreground="{x:Bind StateSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                                            TextWrapping="Wrap" />
                                             </StackPanel>
@@ -244,21 +279,21 @@
                                                                  VerticalSpacing="6">
                                                 <Button Content="↑" Padding="8,3"
                                                         Command="{x:Bind MoveUpCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind MoveUpLabel}"
-                                                        AutomationProperties.Name="{x:Bind MoveUpLabel}" />
+                                                        ToolTipService.ToolTip="{x:Bind MoveUpLabel, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind MoveUpLabel, Mode=OneWay}" />
                                                 <Button Content="↓" Padding="8,3"
                                                         Command="{x:Bind MoveDownCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind MoveDownLabel}"
-                                                        AutomationProperties.Name="{x:Bind MoveDownLabel}" />
-                                                <Button Content="{x:Bind ApplyUpdateLabel}" Padding="10,3"
+                                                        ToolTipService.ToolTip="{x:Bind MoveDownLabel, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind MoveDownLabel, Mode=OneWay}" />
+                                                <Button Content="{x:Bind ApplyUpdateLabel, Mode=OneWay}" Padding="10,3"
                                                         Command="{x:Bind ApplyUpdateCommand}"
                                                         Visibility="{x:Bind HasUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                                        AutomationProperties.Name="{x:Bind ApplyUpdateLabel}" />
-                                                <Button Content="{x:Bind UninstallLabel}" Padding="10,3"
+                                                        AutomationProperties.Name="{x:Bind ApplyUpdateLabel, Mode=OneWay}" />
+                                                <Button Content="{x:Bind UninstallLabel, Mode=OneWay}" Padding="10,3"
                                                         Style="{StaticResource TongaDangerButton}"
                                                         Command="{x:Bind UninstallCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind UninstallLabel}"
-                                                        AutomationProperties.Name="{x:Bind UninstallLabel}" />
+                                                        ToolTipService.ToolTip="{x:Bind UninstallLabel, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind UninstallLabel, Mode=OneWay}" />
                                             </controls:WrapPanel>
                                         </Grid>
                                     </Border>
@@ -267,15 +302,9 @@
                         </ListView>
                     </Grid>
 
-                    <StackPanel Grid.Row="4" Spacing="8">
+                    <StackPanel Grid.Row="3" Spacing="8">
                         <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
                                      Visibility="{x:Bind ViewModel.IsBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                        <Button x:Name="InstallModsButton"
-                                Content="{x:Bind ViewModel.InstallLabel, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.InstallCommand}"
-                                Style="{StaticResource AccentButtonStyle}"
-                                HorizontalAlignment="Stretch"
-                                AutomationProperties.Name="{x:Bind ViewModel.InstallLabel, Mode=OneWay}" />
                         <TextBlock Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
                                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                    Style="{StaticResource TongaBody}" TextWrapping="Wrap"

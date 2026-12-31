@@ -2706,8 +2706,14 @@ internal static partial class Program
                   File.ReadAllBytes(cachedAlphaIcon).SequenceEqual(alphaIcon),
                 "import must store the bounded MOD icon in the content-addressed icon cache");
             var summary = manager.GetSummary();
-            Check(summary == new ModLibrarySummary(3, 3, 0),
-                "new MOD packages must start enabled with no local update available");
+            Check(summary == new ModLibrarySummary(3, 0, 0),
+                "new MOD packages must start as uninstalled local files with no local update available");
+            Check(manager.Mods.All(mod => !mod.Installed && !mod.Enabled &&
+                                          string.Equals(Path.GetDirectoryName(mod.FilePath), paths.ModsDirectory,
+                                              StringComparison.OrdinalIgnoreCase)),
+                "import must store .fbmod files directly in the MOD directory");
+            Check(Directory.GetDirectories(paths.ModsDirectory).Length == 0,
+                "import must not create hash-named subdirectories");
             Check(manager.Import(new[] { alpha }).Skipped == 1,
                 "importing the same file hash again must be skipped");
 
@@ -2717,7 +2723,7 @@ internal static partial class Program
             var updateImport = manager.Import(new[] { alphaUpdated });
             Check(updateImport.Added == 1, "a newer MOD version must be imported");
             summary = manager.GetSummary();
-            Check(summary.Installed == 4 && summary.Enabled == 3 && summary.UpdatesAvailable == 1,
+            Check(summary.Installed == 4 && summary.Enabled == 0 && summary.UpdatesAvailable == 1,
                 "a newer same-title MOD must become an available update without silently enabling itself");
 
             var oldAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "3");
@@ -2726,32 +2732,39 @@ internal static partial class Program
                 "the newer installed version must be reported as the update");
             manager.ApplyUpdate(oldAlpha.Id, newAlpha.Id);
             var applied = manager.Mods.Single(mod => mod.Title == "Alpha");
-            Check(applied.Id == oldAlpha.Id && applied.Version == "4" && applied.Enabled,
-                "applying an update must preserve the entry id, position and enabled state");
+            Check(applied.Id == oldAlpha.Id && applied.Version == "4" && !applied.Installed && !applied.Enabled,
+                "applying an update must preserve the entry id and position without installing it");
             var updatedIconPath = ModIconCache.ResolvePath(paths.ModIconsDirectory, applied.IconHash);
             Check(ModIconCache.IsValidHash(applied.IconHash) &&
                   applied.IconHash != oldAlpha.IconHash &&
                   updatedIconPath is not null &&
                   File.ReadAllBytes(updatedIconPath).SequenceEqual(alphaUpdatedIcon),
                 "applying an update must replace the displayed MOD icon and keep its metadata");
-            Check(manager.GetSummary() == new ModLibrarySummary(3, 3, 0),
+            Check(manager.GetSummary() == new ModLibrarySummary(3, 0, 0),
                 "after applying the update the older version and update slot must disappear");
-            Check(!Directory.Exists(Path.Combine(paths.ModsDirectory, newAlpha.Id)),
-                "the replaced newer-version directory must be removed");
+            Check(!File.Exists(oldAlpha.FilePath) &&
+                  string.Equals(applied.FilePath, newAlpha.FilePath, StringComparison.OrdinalIgnoreCase) &&
+                  Directory.GetFiles(paths.ModsDirectory, "*.fbmod").Length == 3,
+                "the replaced old file must be removed while the flat library contains three files");
 
-            manager.SetEnabled(manager.Mods.Single(mod => mod.Title == "Beta").Id, false);
-            Check(manager.GetSummary().Enabled == 2, "disabling a MOD must update the enabled count");
-            var beforeMove = manager.Mods.Select(mod => mod.Id).ToArray();
-            var gammaId = manager.Mods.Single(mod => mod.Title == "Gamma").Id;
-            manager.Move(gammaId, -1);
-            var afterMove = manager.Mods.Select(mod => mod.Id).ToArray();
-            Check(afterMove.SequenceEqual(new[] { beforeMove[0], gammaId, beforeMove[1] }),
-                "moving a MOD up must change the shared load order");
-            var betaId = manager.Mods.Single(mod => mod.Title == "Beta").Id;
             var alphaId = manager.Mods.Single(mod => mod.Title == "Alpha").Id;
+            var betaId = manager.Mods.Single(mod => mod.Title == "Beta").Id;
+            var gammaId = manager.Mods.Single(mod => mod.Title == "Gamma").Id;
+            manager.MarkInstalled(new[] { alphaId, betaId, gammaId });
+            Check(manager.GetSummary() == new ModLibrarySummary(3, 3, 0) &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId, gammaId }),
+                "installing selected local files must add them to plugin management in selection order");
+            manager.SetEnabled(betaId, false);
+            Check(manager.GetSummary().Enabled == 2, "disabling a MOD must update the enabled count");
+            manager.Move(gammaId, -1);
+            Check(manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, gammaId, betaId }),
+                "moving an installed plugin up must change only the management order");
             manager.Reorder(new[] { betaId, gammaId, alphaId });
-            Check(manager.Mods.Select(mod => mod.Id).SequenceEqual(new[] { betaId, gammaId, alphaId }),
-                "drag reordering must replace the complete persisted load order");
+            Check(manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, gammaId, alphaId }),
+                "drag reordering must replace the complete installed-plugin order");
             var invalidOrderRejected = false;
             try
             {
@@ -2762,8 +2775,48 @@ internal static partial class Program
                 invalidOrderRejected = true;
             }
             Check(invalidOrderRejected &&
-                  manager.Mods.Select(mod => mod.Id).SequenceEqual(new[] { betaId, gammaId, alphaId }),
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, gammaId, alphaId }),
                 "an invalid drag order must be rejected without changing the existing order");
+
+            manager.Uninstall(gammaId);
+            var uninstalledGamma = manager.Mods.Single(mod => mod.Title == "Gamma");
+            Check(!uninstalledGamma.Installed && !uninstalledGamma.Enabled &&
+                  File.Exists(uninstalledGamma.FilePath) &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "uninstalling must remove the plugin from management, preserve its original file and keep the remaining order");
+            manager.MarkInstalled(new[] { gammaId });
+
+            var betaPath = manager.Mods.Single(mod => mod.Title == "Beta").FilePath;
+            using (var locked = new FileStream(betaPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var lockedRefresh = manager.RefreshFromDirectory();
+                Check(lockedRefresh.RemovedInstalledIds.Count == 0 &&
+                      manager.Mods.Single(mod => mod.Title == "Beta").Installed,
+                    "a transient sharing/lock error during refresh must not uninstall an installed plugin");
+            }
+            var delta = Path.Combine(sources, "delta.fbmod");
+            WriteModPackage(delta, 5, "Delta", "Author", "Misc", "2", "delta", string.Empty, "delta-payload");
+            File.Copy(delta, Path.Combine(paths.ModsDirectory, "delta-dropped.fbmod"));
+            WriteModPackage(betaPath, 5, "Beta", "Author", "HUD", "4", "beta v4", string.Empty, "beta-v4-payload");
+            var gammaPath = manager.Mods.Single(mod => mod.Title == "Gamma").FilePath;
+            File.Delete(gammaPath);
+            var refreshed = manager.RefreshFromDirectory();
+            Check(refreshed.Added == 1 && refreshed.Updated == 1 && refreshed.Removed == 1 &&
+                  refreshed.RemovedInstalledIds.SequenceEqual(new[] { gammaId }),
+                "refreshing the MOD folder must import dropped files, update changed files and report removed installed entries");
+            var refreshedBeta = manager.Mods.Single(mod => mod.Title == "Beta");
+            var refreshedDelta = manager.Mods.Single(mod => mod.Title == "Delta");
+            Check(refreshedBeta is { Version: "4", Installed: true, Enabled: false } &&
+                  !refreshedDelta.Installed && !refreshedDelta.Enabled,
+                "refresh must preserve installed state for a changed file and add dropped files as uninstalled local files");
+            Check(manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "removing a missing installed file must drop only that plugin from management");
+            var secondRefresh = manager.RefreshFromDirectory();
+            Check(secondRefresh is { Added: 0, Updated: 0, Removed: 0, Skipped: 0 },
+                "refreshing an unchanged MOD folder must be a no-op");
 
             var profileDocument = JsonNode.Parse(File.ReadAllText(paths.ModProfilePath))!;
             foreach (var entry in profileDocument["Mods"]!.AsArray())
@@ -2773,13 +2826,65 @@ internal static partial class Program
             var reloaded = new ModManagerService(paths);
             Check(reloaded.Mods.Count == 3 &&
                   reloaded.Mods.Single(mod => mod.Title == "Alpha").Version == "4" &&
+                  reloaded.Mods.Single(mod => mod.Title == "Alpha").Installed &&
+                  reloaded.Mods.Single(mod => mod.Title == "Alpha").Enabled &&
                   !reloaded.Mods.Single(mod => mod.Title == "Beta").Enabled &&
-                  reloaded.Mods.Select(mod => mod.Id).SequenceEqual(new[] { betaId, gammaId, alphaId }),
-                "MOD order, versions and enabled state must persist across service instances");
+                  !reloaded.Mods.Single(mod => mod.Title == "Delta").Installed &&
+                  reloaded.Mods.Select(mod => mod.Id).SequenceEqual(
+                      new[] { betaId, alphaId, refreshedDelta.Id }),
+                "MOD order, versions, installed and enabled state must persist across service instances");
             var backfilledAlpha = reloaded.Mods.Single(mod => mod.Title == "Alpha");
             Check(ModIconCache.IsValidHash(backfilledAlpha.IconHash) &&
                   ModIconCache.ResolvePath(paths.ModIconsDirectory, backfilledAlpha.IconHash) is not null,
                 "an older MOD profile without icon metadata must backfill its icon from the package");
+
+            var legacyPaths = new AppPaths(
+                Path.Combine(root, "legacy-roaming"),
+                Path.Combine(root, "legacy-local"),
+                Path.Combine(root, "legacy-launcher"),
+                Path.Combine(root, "legacy-data"));
+            var legacyDirectory = Path.Combine(legacyPaths.ModsDirectory, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(legacyDirectory);
+            var legacyPath = Path.Combine(legacyDirectory, "legacy.fbmod");
+            WriteModPackage(legacyPath, 5, "Legacy", "Author", "Misc", "1", "legacy", string.Empty,
+                "legacy-payload");
+            var legacyId = Guid.NewGuid().ToString("N");
+            ModProfileStore.Save(legacyPaths.ModProfilePath, legacyPaths.ModsDirectory,
+                new ModProfile
+                {
+                    Version = 1,
+                    Mods =
+                    {
+                        new InstalledMod
+                        {
+                            Id = legacyId,
+                            Name = "legacy.fbmod",
+                            Title = "Legacy",
+                            Author = "Author",
+                            Category = "Misc",
+                            Version = "1",
+                            FilePath = legacyPath,
+                            Sha256 = ModProfileStore.ComputeSha256(legacyPath),
+                            Size = new FileInfo(legacyPath).Length,
+                            Installed = false,
+                            Enabled = true
+                        }
+                    }
+                });
+            var migrated = new ModManagerService(legacyPaths);
+            var migratedMod = migrated.Mods.Single();
+            Check(migratedMod.Id == legacyId &&
+                  !migratedMod.Installed &&
+                  migratedMod.Enabled &&
+                  string.Equals(Path.GetDirectoryName(migratedMod.FilePath), legacyPaths.ModsDirectory,
+                      StringComparison.OrdinalIgnoreCase) &&
+                  File.Exists(migratedMod.FilePath) &&
+                  !Directory.Exists(legacyDirectory),
+                "an old hash-folder MOD must migrate to the flat MOD directory without losing its enabled flag");
+            migrated.SyncFromActiveBuild(new[] { legacyId });
+            var syncedLegacy = migrated.Mods.Single();
+            Check(syncedLegacy.Installed && syncedLegacy.Enabled,
+                "syncing an old profile from the active installation must mark active plugins as installed while keeping them enabled");
         }
         finally
         {
@@ -2988,6 +3093,18 @@ internal static partial class Program
                     Path.GetFullPath(target.FullName), Path.GetFullPath(plan.ModDataPath),
                     StringComparison.OrdinalIgnoreCase),
                 "the no-space launch path must resolve to the generated MOD data folder");
+            Directory.Delete(launchPath);
+            launchPath = null;
+            File.WriteAllText(paths.ModActiveBuildPath, JsonSerializer.Serialize(
+                new { Version = 1, BuildId = plan.BuildId },
+                new JsonSerializerOptions { WriteIndented = true }));
+            builder.RemoveInstalledDataForMod(mods[0].Id);
+            Check(!builder.HasActiveBuild &&
+                  !File.Exists(manifestPath) &&
+                  !Directory.Exists(plan.ModDataPath),
+                "uninstalling a plugin must remove its active state, cache manifest and installed ModData output");
+            Check(File.Exists(modPaths[0]),
+                "uninstalling a plugin must never delete the original local .fbmod file");
         }
         finally
         {
@@ -3012,6 +3129,7 @@ internal static partial class Program
         FilePath = mod.FilePath,
         Sha256 = mod.Sha256,
         Size = mod.Size,
+        Installed = mod.Installed,
         Enabled = mod.Enabled
     };
 

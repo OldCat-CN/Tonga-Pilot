@@ -582,6 +582,157 @@ public sealed class ModBuildService
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// Removes every installed MOD-data output and cache manifest that contains
+    /// the given plugin. Original .fbmod files are owned by ModManagerService
+    /// and are never touched here.
+    /// </summary>
+    public void RemoveInstalledDataForMod(string modId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(modId);
+        if (IsBuilding)
+            throw new InvalidOperationException(
+                LauncherLocalization.T("正在安装 MOD 数据，请等待完成后再操作。"));
+
+        var manifests = new List<(string Path, BuildManifest Manifest)>();
+        var removedBuildIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (Directory.Exists(_paths.ModBuildsDirectory))
+        {
+            foreach (var path in Directory.EnumerateFiles(
+                         _paths.ModBuildsDirectory, "*.json", SearchOption.TopDirectoryOnly))
+            {
+                var name = Path.GetFileNameWithoutExtension(path);
+                if (!IsValidBuildId(name))
+                    continue;
+                var manifest = ReadManifest(path);
+                if (manifest is null ||
+                    manifest.Version != ManifestVersion ||
+                    !string.Equals(manifest.BuildId, name, StringComparison.OrdinalIgnoreCase) ||
+                    manifest.BuiltMods is null ||
+                    !manifest.BuiltMods.Any(built =>
+                        string.Equals(built.Id, modId, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+                manifests.Add((path, manifest));
+                removedBuildIds.Add(manifest.BuildId);
+            }
+        }
+
+        if (removedBuildIds.Count == 0)
+            return;
+
+        var validated = new List<(string Path, BuildManifest Manifest, string DataPath)>();
+        foreach (var item in manifests)
+        {
+            var dataPath = GetValidatedModDataPath(item.Manifest);
+            if (dataPath is null)
+                throw new IOException(LauncherLocalization.T("已安装的 MOD 数据路径无效，无法安全清理。"));
+            validated.Add((item.Path, item.Manifest, dataPath));
+        }
+
+        var failed = false;
+        var removedDataPaths = new List<string>();
+        foreach (var item in validated)
+        {
+            try
+            {
+                if (Directory.Exists(item.DataPath))
+                    Directory.Delete(item.DataPath, recursive: true);
+                removedDataPaths.Add(item.DataPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed = true;
+                _log.Warn("Could not remove installed MOD data output: " + ex.GetType().Name);
+            }
+        }
+
+        if (failed)
+        {
+            // Keep manifests for a retry, but never leave an active record that
+            // could load output which may already be partially deleted.
+            ClearActiveBuildIfAffected(removedBuildIds);
+            Changed?.Invoke(this, EventArgs.Empty);
+            throw new IOException(LauncherLocalization.T("部分已安装文件无法删除，请关闭占用程序后重试。"));
+        }
+
+        ClearActiveBuildIfAffected(removedBuildIds);
+        var manifestCleanupFailed = false;
+        foreach (var item in validated)
+        {
+            try
+            {
+                if (File.Exists(item.Path))
+                    File.Delete(item.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                manifestCleanupFailed = true;
+                _log.Warn("Could not remove MOD cache manifest: " + ex.GetType().Name);
+            }
+        }
+        RemoveLaunchLinksFor(removedDataPaths);
+        Changed?.Invoke(this, EventArgs.Empty);
+        if (manifestCleanupFailed)
+            throw new IOException(LauncherLocalization.T("已删除安装数据，但部分安装记录无法清理，请重试。"));
+    }
+
+    private void ClearActiveBuildIfAffected(IReadOnlySet<string> removedBuildIds)
+    {
+        if (!File.Exists(_paths.ModActiveBuildPath))
+            return;
+        var state = ReadActiveBuildState();
+        if (state is not null &&
+            IsValidBuildId(state.BuildId) &&
+            removedBuildIds.Contains(state.BuildId))
+            File.Delete(_paths.ModActiveBuildPath);
+    }
+
+    private static string? GetValidatedModDataPath(BuildManifest manifest)
+    {
+        if (!IsValidBuildId(manifest.BuildId) ||
+            string.IsNullOrWhiteSpace(manifest.GameDirectory) ||
+            string.IsNullOrWhiteSpace(manifest.ModDataPath) ||
+            !string.Equals(manifest.ModDataName, BuildPrefix + manifest.BuildId, StringComparison.OrdinalIgnoreCase))
+            return null;
+        var gameDirectory = Path.GetFullPath(manifest.GameDirectory);
+        var modDataRoot = Path.Combine(gameDirectory, "ModData");
+        var modDataPath = Path.GetFullPath(manifest.ModDataPath);
+        var expected = Path.GetFullPath(Path.Combine(modDataRoot, manifest.ModDataName));
+        if (!string.Equals(modDataPath, expected, StringComparison.OrdinalIgnoreCase) ||
+            !string.Equals(
+                Path.GetDirectoryName(modDataPath)?.TrimEnd(Path.DirectorySeparatorChar),
+                modDataRoot.TrimEnd(Path.DirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase))
+            return null;
+        return modDataPath;
+    }
+
+    private void RemoveLaunchLinksFor(IReadOnlyList<string> removedDataPaths)
+    {
+        if (removedDataPaths.Count == 0 || !Directory.Exists(_paths.ModBuildsDirectory))
+            return;
+        var targets = removedDataPaths
+            .Select(Path.GetFullPath)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var directory in Directory.EnumerateDirectories(
+                     _paths.ModBuildsDirectory, "launch-data-*", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) == 0)
+                    continue;
+                var target = new DirectoryInfo(directory).ResolveLinkTarget(returnFinalTarget: true);
+                if (target is null || !targets.Contains(Path.GetFullPath(target.FullName)))
+                    continue;
+                Directory.Delete(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _log.Warn("Could not remove MOD launch link: " + ex.GetType().Name);
+            }
+        }
+    }
+
     public async Task<string?> GetActiveModDataPathAsync(string gamePath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();

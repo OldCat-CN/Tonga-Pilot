@@ -756,11 +756,18 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("InstallModsButton") is not Button installMods ||
                         !ReferenceEquals(installMods.Command, ViewModel.Mods.InstallCommand) ||
                         !Equals(installMods.Content, ViewModel.Mods.InstallLabel) ||
+                        shellRoot.FindName("ImportModsButton") is not Button importMods ||
+                        !ReferenceEquals(importMods.Command, ViewModel.Mods.ImportCommand) ||
+                        !Equals(importMods.Content, ViewModel.Mods.ImportLabel) ||
+                        shellRoot.FindName("OpenModsFolderButton") is not Button openModsFolder ||
+                        !ReferenceEquals(openModsFolder.Command, ViewModel.Mods.OpenModsFolderCommand) ||
+                        shellRoot.FindName("RefreshModsButton") is not Button refreshMods ||
+                        !ReferenceEquals(refreshMods.Command, ViewModel.Mods.RefreshCommand) ||
                         shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
                         !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep the read-only local catalog on the left, management and draggable ordering on the right, and the install action bound to the install command.");
+                            "The MOD Management page must keep the local catalog with import/open/refresh on the left, installed management with draggable ordering on the right, and the top-right install action bound to the install command.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,

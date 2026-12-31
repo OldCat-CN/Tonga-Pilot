@@ -23,7 +23,8 @@ public sealed class InstalledMod
     public string FilePath { get; set; } = string.Empty;
     public string Sha256 { get; set; } = string.Empty;
     public long Size { get; set; }
-    public bool Enabled { get; set; } = true;
+    public bool Installed { get; set; }
+    public bool Enabled { get; set; }
 }
 
 public sealed class ModProfile
@@ -53,7 +54,10 @@ public static class ModProfileStore
         var profile = JsonSerializer.Deserialize<ModProfile>(
                           File.ReadAllText(profilePath), JsonOptions)
                       ?? throw new InvalidDataException("MOD 列表为空或格式无效。");
-        Validate(profile, modsDirectory, verifyFiles: true);
+        // File contents are verified when a build uses a MOD, not on every
+        // startup or profile save, so externally added/changed files can be
+        // reconciled through the explicit refresh action.
+        Validate(profile, modsDirectory, verifyFiles: false);
         return profile;
     }
 
@@ -62,7 +66,7 @@ public static class ModProfileStore
         ArgumentException.ThrowIfNullOrWhiteSpace(profilePath);
         ArgumentException.ThrowIfNullOrWhiteSpace(modsDirectory);
         ArgumentNullException.ThrowIfNull(profile);
-        Validate(profile, modsDirectory, verifyFiles: true);
+        Validate(profile, modsDirectory, verifyFiles: false);
 
         var fullPath = Path.GetFullPath(profilePath);
         var directory = Path.GetDirectoryName(fullPath)
@@ -181,7 +185,16 @@ public static class ModProfileStore
             if (!Path.GetFileName(fullPath).Equals(entry.Name, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("MOD 名称和文件路径不一致。");
             if (!verifyFiles)
+            {
+                RejectReparseChain(fullPath);
+                if (File.Exists(fullPath))
+                {
+                    var fileAttributes = File.GetAttributes(fullPath);
+                    if ((fileAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) != 0)
+                        throw new InvalidDataException("MOD 路径不是普通文件。");
+                }
                 continue;
+            }
 
             RejectReparseChain(fullPath);
             var attributes = File.GetAttributes(fullPath);

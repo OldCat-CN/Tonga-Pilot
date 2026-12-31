@@ -116,7 +116,6 @@ internal sealed class WinUiDialogService : IUserDialogService
                     ViewMode = PickerViewMode.List
                 };
                 picker.FileTypeFilter.Add(extension.StartsWith('.') ? extension : "." + extension);
-                picker.FileTypeFilter.Add("*");
                 InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
                 var file = await picker.PickSingleFileAsync();
                 return file?.Path;
@@ -143,7 +142,6 @@ internal sealed class WinUiDialogService : IUserDialogService
                     ViewMode = PickerViewMode.List
                 };
                 picker.FileTypeFilter.Add(extension.StartsWith('.') ? extension : "." + extension);
-                picker.FileTypeFilter.Add("*");
                 InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
                 var files = await picker.PickMultipleFilesAsync();
                 return files?.Select(file => file.Path).ToArray() ?? Array.Empty<string>();

@@ -8,32 +8,64 @@ using TongaPilot.Platform;
 
 namespace TongaPilot.ViewModels;
 
+/// <summary>
+/// A read-only local .fbmod entry. Only local files that have not been added
+/// to plugin management can be selected for the next installation.
+/// </summary>
 public sealed class CatalogModItemViewModel : ObservableObject
 {
+    private readonly Func<string, Task<ImageSource?>> _loadIcon;
+    private readonly Action<string, bool> _selectionChanged;
     private ImageSource? _icon;
+    private string _iconHash = string.Empty;
+    private int _iconRequest;
+    private string _title = string.Empty;
+    private string _versionText = string.Empty;
+    private string _metadataText = string.Empty;
+    private string _updateText = string.Empty;
+    private bool _hasUpdate;
+    private bool _isInstalled;
+    private bool _showSelection;
+    private bool _selectable;
+    private bool _isSelected;
+    private bool _suppressSelectionCallback;
 
     public CatalogModItemViewModel(
-        InstalledMod mod,
-        InstalledMod? update,
-        Func<Task<ImageSource?>> loadIcon)
+        string id,
+        Func<string, Task<ImageSource?>> loadIcon,
+        Action<string, bool> selectionChanged,
+        Func<string, Task> delete,
+        Func<bool> canEdit,
+        Action<Exception> handleError)
     {
-        Id = mod.Id;
-        Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
-        VersionText = FormatVersion(mod.Version);
-        MetadataText = BuildMetadata(mod);
-        HasUpdate = update is not null;
-        UpdateText = update is null
-            ? string.Empty
-            : LauncherLocalization.F("发现新版本 {0}", update.Version);
-        _ = LoadIconAsync(loadIcon);
+        Id = id;
+        _loadIcon = loadIcon;
+        _selectionChanged = selectionChanged;
+        DeleteCommand = new AsyncRelayCommand(() => delete(Id), canEdit, handleError);
     }
 
     public string Id { get; }
-    public string Title { get; }
-    public string VersionText { get; }
-    public string MetadataText { get; }
-    public bool HasUpdate { get; }
-    public string UpdateText { get; }
+    public string Title { get => _title; private set => SetProperty(ref _title, value); }
+    public string VersionText { get => _versionText; private set => SetProperty(ref _versionText, value); }
+    public string MetadataText { get => _metadataText; private set => SetProperty(ref _metadataText, value); }
+    public string UpdateText { get => _updateText; private set => SetProperty(ref _updateText, value); }
+    public bool HasUpdate { get => _hasUpdate; private set => SetProperty(ref _hasUpdate, value); }
+    public bool IsInstalled { get => _isInstalled; private set => SetProperty(ref _isInstalled, value); }
+    public bool ShowSelection { get => _showSelection; private set => SetProperty(ref _showSelection, value); }
+    public bool Selectable { get => _selectable; private set => SetProperty(ref _selectable, value); }
+    public bool IsSelected
+    {
+        get => _isSelected;
+        set
+        {
+            if (_isSelected == value)
+                return;
+            _isSelected = value;
+            OnPropertyChanged();
+            if (!_suppressSelectionCallback)
+                _selectionChanged(Id, value);
+        }
+    }
     public ImageSource? Icon
     {
         get => _icon;
@@ -44,6 +76,43 @@ public sealed class CatalogModItemViewModel : ObservableObject
         }
     }
     public bool HasIcon => Icon is not null;
+    public string SelectionLabel => LauncherLocalization.T("选择");
+    public string InstalledBadgeText => LauncherLocalization.T("已在插件管理");
+    public string DeleteLabel => LauncherLocalization.T("删除");
+    public AsyncRelayCommand DeleteCommand { get; }
+
+    public void Update(InstalledMod mod, InstalledMod? update, bool canManage, bool selected)
+    {
+        var title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
+        Title = title;
+        VersionText = CatalogModItemViewModel.FormatVersion(mod.Version);
+        MetadataText = CatalogModItemViewModel.BuildMetadata(mod);
+        HasUpdate = update is not null;
+        UpdateText = update is null
+            ? string.Empty
+            : LauncherLocalization.F("发现新版本 {0}", update.Version);
+        IsInstalled = mod.Installed;
+        ShowSelection = !mod.Installed;
+        Selectable = !mod.Installed && canManage;
+        _suppressSelectionCallback = true;
+        try
+        {
+            if (_isSelected != selected)
+            {
+                _isSelected = selected;
+                OnPropertyChanged(nameof(IsSelected));
+            }
+        }
+        finally
+        {
+            _suppressSelectionCallback = false;
+        }
+        UpdateIcon(mod.IconHash);
+        OnPropertyChanged(nameof(SelectionLabel));
+        OnPropertyChanged(nameof(InstalledBadgeText));
+        OnPropertyChanged(nameof(DeleteLabel));
+        DeleteCommand.RaiseCanExecuteChanged();
+    }
 
     internal static string FormatVersion(string? version) =>
         string.IsNullOrWhiteSpace(version)
@@ -61,105 +130,87 @@ public sealed class CatalogModItemViewModel : ObservableObject
         return string.Join(" · ", parts);
     }
 
-    private async Task LoadIconAsync(Func<Task<ImageSource?>> loadIcon)
+    private void UpdateIcon(string iconHash)
     {
+        if (string.Equals(_iconHash, iconHash, StringComparison.Ordinal))
+            return;
+        _iconHash = iconHash;
+        var request = ++_iconRequest;
+        if (string.IsNullOrWhiteSpace(iconHash))
+        {
+            Icon = null;
+            return;
+        }
+        _ = LoadIconAsync(iconHash, request);
+    }
+
+    private async Task LoadIconAsync(string iconHash, int request)
+    {
+        ImageSource? icon = null;
         try
         {
-            Icon = await loadIcon().ConfigureAwait(true);
+            icon = await _loadIcon(iconHash).ConfigureAwait(true);
         }
         catch
         {
-            Icon = null;
+            icon = null;
         }
+        if (request == _iconRequest)
+            Icon = icon;
     }
 }
 
+/// <summary>
+/// A plugin in plugin management. Membership means it has been installed at
+/// least once; the enable checkbox and order describe the next installation.
+/// </summary>
 public sealed class ManagedModItemViewModel : ObservableObject
 {
-    private readonly InstalledMod _mod;
-    private readonly InstalledMod? _update;
-    private bool _enabled;
+    private readonly Func<string, Task<ImageSource?>> _loadIcon;
+    private readonly Func<string, bool, bool> _toggle;
     private ImageSource? _icon;
+    private string _iconHash = string.Empty;
+    private int _iconRequest;
+    private string _title = string.Empty;
+    private string _versionText = string.Empty;
+    private string _metadataText = string.Empty;
+    private string _updateText = string.Empty;
+    private string _stateText = string.Empty;
+    private RuntimeStatusSeverity _stateSeverity;
+    private bool _hasUpdate;
+    private bool _enabled;
+    private bool _canMoveUp;
+    private bool _canMoveDown;
 
     public ManagedModItemViewModel(
-        InstalledMod mod,
-        int index,
-        int count,
-        InstalledMod? update,
-        ModActiveBuildInfo? activeBuild,
+        string id,
+        Func<string, Task<ImageSource?>> loadIcon,
         Func<bool> canEdit,
         Func<string, bool, bool> toggle,
         Action<string, int> move,
-        Func<InstalledMod, Task> uninstall,
-        Func<InstalledMod, InstalledMod, Task> applyUpdate,
-        Func<Task<ImageSource?>> loadIcon)
+        Func<string, Task> uninstall,
+        Func<string, Task> applyUpdate,
+        Action<Exception> handleError)
     {
-        _mod = mod;
-        _update = update;
-        Id = mod.Id;
-        Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
-        VersionText = CatalogModItemViewModel.FormatVersion(mod.Version);
-        MetadataText = CatalogModItemViewModel.BuildMetadata(mod);
-        _enabled = mod.Enabled;
-        HasUpdate = update is not null;
-        UpdateText = update is null
-            ? string.Empty
-            : LauncherLocalization.F("发现新版本 {0}", update.Version);
-        CanMoveUp = index > 0;
-        CanMoveDown = index < count - 1;
-
-        var installed = activeBuild?.Mods.FirstOrDefault(built =>
-            string.Equals(built.Id, mod.Id, StringComparison.Ordinal));
-        var sameVersion = installed is not null &&
-                          string.Equals(installed.Sha256, mod.Sha256, StringComparison.OrdinalIgnoreCase);
-        if (mod.Enabled)
-        {
-            if (sameVersion)
-            {
-                StateText = LauncherLocalization.T("已启用 · 已安装");
-                StateSeverity = RuntimeStatusSeverity.Success;
-            }
-            else if (installed is not null)
-            {
-                StateText = LauncherLocalization.T("已启用 · 待重新安装");
-                StateSeverity = RuntimeStatusSeverity.Warning;
-            }
-            else
-            {
-                StateText = LauncherLocalization.T("已启用 · 待安装");
-                StateSeverity = RuntimeStatusSeverity.Warning;
-            }
-        }
-        else if (sameVersion)
-        {
-            StateText = LauncherLocalization.T("未启用 · 已安装版本仍生效");
-            StateSeverity = RuntimeStatusSeverity.Warning;
-        }
-        else if (installed is not null)
-        {
-            StateText = LauncherLocalization.T("未启用 · 旧安装版本仍生效");
-            StateSeverity = RuntimeStatusSeverity.Warning;
-        }
-        else
-        {
-            StateText = LauncherLocalization.T("未启用");
-            StateSeverity = RuntimeStatusSeverity.Neutral;
-        }
-
-        Toggle = toggle;
+        Id = id;
+        _loadIcon = loadIcon;
+        _toggle = toggle;
         MoveUpCommand = new RelayCommand(() => move(Id, -1), () => canEdit() && CanMoveUp);
         MoveDownCommand = new RelayCommand(() => move(Id, 1), () => canEdit() && CanMoveDown);
-        UninstallCommand = new AsyncRelayCommand(() => uninstall(_mod), () => canEdit());
-        ApplyUpdateCommand = new AsyncRelayCommand(
-            () => _update is null ? Task.CompletedTask : applyUpdate(_mod, _update),
-            () => canEdit() && _update is not null);
-        _ = LoadIconAsync(loadIcon);
+        UninstallCommand = new AsyncRelayCommand(() => uninstall(Id), canEdit, handleError);
+        ApplyUpdateCommand = new AsyncRelayCommand(() => applyUpdate(Id), () => canEdit() && HasUpdate, handleError);
     }
 
     public string Id { get; }
-    public string Title { get; }
-    public string VersionText { get; }
-    public string MetadataText { get; }
+    public string Title { get => _title; private set => SetProperty(ref _title, value); }
+    public string VersionText { get => _versionText; private set => SetProperty(ref _versionText, value); }
+    public string MetadataText { get => _metadataText; private set => SetProperty(ref _metadataText, value); }
+    public string UpdateText { get => _updateText; private set => SetProperty(ref _updateText, value); }
+    public string StateText { get => _stateText; private set => SetProperty(ref _stateText, value); }
+    public RuntimeStatusSeverity StateSeverity { get => _stateSeverity; private set => SetProperty(ref _stateSeverity, value); }
+    public bool HasUpdate { get => _hasUpdate; private set => SetProperty(ref _hasUpdate, value); }
+    public bool CanMoveUp { get => _canMoveUp; private set => SetProperty(ref _canMoveUp, value); }
+    public bool CanMoveDown { get => _canMoveDown; private set => SetProperty(ref _canMoveDown, value); }
     public bool IsEnabled
     {
         get => _enabled;
@@ -167,21 +218,17 @@ public sealed class ManagedModItemViewModel : ObservableObject
         {
             if (_enabled == value)
                 return;
-            if (!Toggle(Id, value))
+            if (!_toggle(Id, value))
             {
                 OnPropertyChanged();
                 return;
             }
             _enabled = value;
             OnPropertyChanged();
+            OnPropertyChanged(nameof(CardOpacity));
         }
     }
-    public bool HasUpdate { get; }
-    public string UpdateText { get; }
-    public string StateText { get; }
-    public RuntimeStatusSeverity StateSeverity { get; }
-    public bool CanMoveUp { get; }
-    public bool CanMoveDown { get; }
+    public double CardOpacity => _enabled ? 1.0 : 0.55;
     public ImageSource? Icon
     {
         get => _icon;
@@ -198,24 +245,99 @@ public sealed class ManagedModItemViewModel : ObservableObject
     public string MoveDownLabel => LauncherLocalization.T("下移");
     public string UninstallLabel => LauncherLocalization.T("卸载");
     public string ApplyUpdateLabel => LauncherLocalization.T("应用更新");
-
     public RelayCommand MoveUpCommand { get; }
     public RelayCommand MoveDownCommand { get; }
     public AsyncRelayCommand UninstallCommand { get; }
     public AsyncRelayCommand ApplyUpdateCommand { get; }
 
-    private Func<string, bool, bool> Toggle { get; }
-
-    private async Task LoadIconAsync(Func<Task<ImageSource?>> loadIcon)
+    public void Update(
+        InstalledMod mod,
+        int index,
+        int count,
+        InstalledMod? update,
+        ModActiveBuildInfo? activeBuild)
     {
+        _enabled = mod.Enabled;
+        Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
+        VersionText = CatalogModItemViewModel.FormatVersion(mod.Version);
+        MetadataText = CatalogModItemViewModel.BuildMetadata(mod);
+        HasUpdate = update is not null;
+        UpdateText = update is null
+            ? string.Empty
+            : LauncherLocalization.F("发现新版本 {0}", update.Version);
+        CanMoveUp = index > 0;
+        CanMoveDown = index < count - 1;
+
+        var active = activeBuild?.Mods.FirstOrDefault(built =>
+            string.Equals(built.Id, mod.Id, StringComparison.Ordinal));
+        var sameVersion = active is not null &&
+                          string.Equals(active.Sha256, mod.Sha256, StringComparison.OrdinalIgnoreCase);
+        if (mod.Enabled)
+        {
+            if (sameVersion)
+            {
+                StateText = LauncherLocalization.T("已启用 · 已安装");
+                StateSeverity = RuntimeStatusSeverity.Success;
+            }
+            else
+            {
+                StateText = LauncherLocalization.T("已启用 · 待重新安装");
+                StateSeverity = RuntimeStatusSeverity.Warning;
+            }
+        }
+        else if (active is not null)
+        {
+            StateText = LauncherLocalization.T("未启用 · 重新安装后移除");
+            StateSeverity = RuntimeStatusSeverity.Warning;
+        }
+        else
+        {
+            StateText = LauncherLocalization.T("未启用");
+            StateSeverity = RuntimeStatusSeverity.Neutral;
+        }
+
+        UpdateIcon(mod.IconHash);
+        OnPropertyChanged(nameof(IsEnabled));
+        OnPropertyChanged(nameof(CardOpacity));
+        OnPropertyChanged(nameof(SelectionLabel));
+        OnPropertyChanged(nameof(DragHandleLabel));
+        OnPropertyChanged(nameof(MoveUpLabel));
+        OnPropertyChanged(nameof(MoveDownLabel));
+        OnPropertyChanged(nameof(UninstallLabel));
+        OnPropertyChanged(nameof(ApplyUpdateLabel));
+        MoveUpCommand.RaiseCanExecuteChanged();
+        MoveDownCommand.RaiseCanExecuteChanged();
+        UninstallCommand.RaiseCanExecuteChanged();
+        ApplyUpdateCommand.RaiseCanExecuteChanged();
+    }
+
+    private void UpdateIcon(string iconHash)
+    {
+        if (string.Equals(_iconHash, iconHash, StringComparison.Ordinal))
+            return;
+        _iconHash = iconHash;
+        var request = ++_iconRequest;
+        if (string.IsNullOrWhiteSpace(iconHash))
+        {
+            Icon = null;
+            return;
+        }
+        _ = LoadIconAsync(iconHash, request);
+    }
+
+    private async Task LoadIconAsync(string iconHash, int request)
+    {
+        ImageSource? icon = null;
         try
         {
-            Icon = await loadIcon().ConfigureAwait(true);
+            icon = await _loadIcon(iconHash).ConfigureAwait(true);
         }
         catch
         {
-            Icon = null;
+            icon = null;
         }
+        if (request == _iconRequest)
+            Icon = icon;
     }
 }
 
@@ -227,15 +349,19 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private ModActiveBuildInfo? _activeBuildInfo;
     private bool _hasPendingBuildChanges;
     private bool _canManage;
+    private bool _canInstall;
+    private readonly HashSet<string> _selectedLocalIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _pendingCleanupIds = new(StringComparer.Ordinal);
 
     public ModsViewModel(LauncherContext context)
         : base(context, PageIds.Mods, "MOD 管理", isFeaturePage: false)
     {
         ImportCommand = new AsyncRelayCommand(ImportAsync, () => !IsBusy, HandleCommandError);
         OpenModsFolderCommand = new AsyncRelayCommand(OpenModsFolderAsync, () => !IsBusy, HandleCommandError);
+        RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsBusy && !Context.ModBuilder.IsBuilding, HandleCommandError);
         InstallCommand = new AsyncRelayCommand(
             InstallAsync,
-            () => !IsBusy && !Context.ModBuilder.IsBuilding && Context.Mods.GetSummary().Enabled > 0,
+            () => !IsBusy && !Context.ModBuilder.IsBuilding && _canInstall,
             HandleCommandError);
         ClearInstalledCommand = new AsyncRelayCommand(
             ClearInstalledAsync,
@@ -255,6 +381,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public ObservableCollection<ManagedModItemViewModel> ManagedItems { get; } = new();
     public AsyncRelayCommand ImportCommand { get; }
     public AsyncRelayCommand OpenModsFolderCommand { get; }
+    public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand InstallCommand { get; }
     public AsyncRelayCommand ClearInstalledCommand { get; }
 
@@ -266,7 +393,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             if (!SetProperty(ref _busy, value))
                 return;
             RefreshItems();
-            RaiseAllPropertiesChanged();
         }
     }
 
@@ -278,8 +404,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public bool IsBuilding => Context.ModBuilder.IsBuilding;
     public bool CanManage => _canManage;
 
-    public string EmptyText => T("本地插件目录为空。请在右侧点击“导入 .fbmod”。");
-    public string EmptyManagementText => T("还没有可管理的插件。请在右侧点击“导入 .fbmod”。");
+    public string EmptyText => T("本地插件目录为空。请点击“导入”或将 .fbmod 拖入插件目录后点击“刷新”。");
+    public string EmptyManagementText => T("还没有已安装的插件。请在左侧勾选插件后点击“安装所选 MOD”。");
     public string CatalogSummaryText => F("本地 {0} 个", Context.Mods.GetSummary().Installed);
     public string ManagedSummaryText
     {
@@ -296,14 +422,15 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             var updates = Context.Mods.GetSummary().UpdatesAvailable;
             return updates > 0
-                ? F("有 {0} 个更新版本已导入。请在对应旧版本上点击“应用更新”，随后重新安装。", updates)
+                ? F("有 {0} 个新版本已导入。已安装的旧版本可在右侧应用更新；否则直接选择新版本安装。", updates)
                 : T("未发现本地已导入的新版本。");
         }
     }
     public string CatalogSectionLabel => T("本地插件目录");
     public string ManagementSectionLabel => T("插件管理");
-    public string ImportLabel => T("导入 .fbmod");
+    public string ImportLabel => T("导入");
     public string OpenFolderLabel => T("打开插件目录");
+    public string RefreshLabel => T("刷新");
     public string MoveUpLabel => T("上移");
     public string MoveDownLabel => T("下移");
     public string UninstallLabel => T("卸载");
@@ -311,21 +438,29 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string InstallLabel => T("安装所选 MOD");
     public string ClearInstalledLabel => T("停用已安装 MOD");
     public string DragHandleLabel => T("拖动调整顺序");
-    public string OrderHint => T("左侧仅展示本地插件；在右侧启用、卸载、排序，确认后点击“安装所选 MOD”。");
-    public string CatalogHint => T("本地文件只读展示；管理操作请在右侧进行。");
-    public string ManagementHint => T("勾选启用；拖动行或使用箭头调整安装顺序。");
+    public string OrderHint => T("左侧勾选要安装的本地插件，确认后点击右上角“安装所选 MOD”；安装成功后在右侧管理顺序和启用状态。");
+    public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
+    public string ManagementHint => T("已安装插件可拖动或使用箭头调整安装顺序；取消启用后小卡片会变灰。");
     public string InstallStateText
     {
         get
         {
             if (HasActiveBuild && _activeBuildInfo is null)
-                return T("已安装记录异常，请重新安装或停用该记录。");
+                return T("已安装记录异常，请重新安装或卸载插件。");
+            if (_selectedLocalIds.Count > 0)
+                return F("已选择 {0} 个本地插件；点击“安装所选 MOD”开始安装。", _selectedLocalIds.Count);
+            if (_activeBuildInfo is not null &&
+                !Context.Mods.Mods.Any(mod => mod.Installed && mod.Enabled))
+                return T("未启用任何插件；点击“停用已安装 MOD”可停止加载当前已安装数据。");
             if (_activeBuildInfo is null)
-                return Context.Mods.GetSummary().Enabled > 0
-                    ? F("已启用 {0} 个插件，尚未安装。", Context.Mods.GetSummary().Enabled)
+            {
+                var enabled = Context.Mods.Mods.Count(mod => mod.Installed && mod.Enabled);
+                return enabled > 0
+                    ? F("有 {0} 个插件已启用，尚未安装。", enabled)
                     : T("尚未启用插件。");
+            }
             return _hasPendingBuildChanges
-                ? T("启用列表有尚未安装的更改；启动游戏仍会加载当前已安装版本。")
+                ? T("插件列表有尚未安装的更改；启动游戏仍会加载当前已安装版本。")
                 : T("启用列表与已安装版本一致。");
         }
     }
@@ -363,12 +498,20 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             T("选择 Frosty MOD"), "Frosty MOD", ".fbmod").ConfigureAwait(true);
         if (paths.Count == 0)
             return;
+        var fbmodPaths = paths
+            .Where(path => string.Equals(Path.GetExtension(path), ".fbmod", StringComparison.OrdinalIgnoreCase))
+            .ToArray();
+        if (fbmodPaths.Length == 0)
+        {
+            SetStatus(T("所选文件不是 .fbmod，已跳过。"), RuntimeStatusSeverity.Warning);
+            return;
+        }
 
         IsBusy = true;
         SetStatus(T("正在导入 MOD…"), RuntimeStatusSeverity.Info);
         try
         {
-            var result = await Task.Run(() => Context.Mods.Import(paths)).ConfigureAwait(true);
+            var result = await Task.Run(() => Context.Mods.Import(fbmodPaths)).ConfigureAwait(true);
             if (result.Added == 0)
                 SetStatus(T("没有导入新的 MOD；重复或无效文件已跳过。"), RuntimeStatusSeverity.Warning);
             else if (result.Skipped > 0)
@@ -376,6 +519,61 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                     RuntimeStatusSeverity.Warning);
             else
                 SetStatus(F("已导入 {0} 个 MOD。", result.Added), RuntimeStatusSeverity.Success);
+            RefreshItems();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        if (!EnsureCanModify())
+            return;
+        IsBusy = true;
+        SetStatus(T("正在刷新插件目录…"), RuntimeStatusSeverity.Info);
+        try
+        {
+            var cleanupFailed = false;
+            foreach (var id in _pendingCleanupIds.ToArray())
+            {
+                try
+                {
+                    Context.ModBuilder.RemoveInstalledDataForMod(id);
+                    _pendingCleanupIds.Remove(id);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    cleanupFailed = true;
+                    Context.Log.Error("Could not remove installed MOD data during refresh retry: " +
+                                      ex.GetType().Name);
+                }
+            }
+
+            var result = await Task.Run(() => Context.Mods.RefreshFromDirectory()).ConfigureAwait(true);
+            foreach (var id in result.RemovedInstalledIds)
+            {
+                try
+                {
+                    Context.ModBuilder.RemoveInstalledDataForMod(id);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    cleanupFailed = true;
+                    _pendingCleanupIds.Add(id);
+                    Context.Log.Error("Could not remove installed MOD data during refresh: " + ex.GetType().Name);
+                }
+            }
+
+            if (cleanupFailed)
+                SetStatus(T("插件目录已刷新，但部分已安装数据未能清理，请重试。"), RuntimeStatusSeverity.Warning);
+            else if (result.Added + result.Updated + result.Removed == 0)
+                SetStatus(T("插件目录已刷新，没有变化。"), RuntimeStatusSeverity.Info);
+            else
+                SetStatus(F("已刷新插件目录：新增 {0} 个，更新 {1} 个，移除 {2} 个。",
+                        result.Added, result.Updated, result.Removed),
+                    RuntimeStatusSeverity.Success);
             RefreshItems();
         }
         finally
@@ -397,21 +595,25 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             return;
         }
 
-        IReadOnlyList<InstalledMod> selected;
-        try
+        var mods = Context.Mods.Mods;
+        var selectedLocal = GetSelectedLocalMods(mods);
+        var enabledInstalled = mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
+        var toInstall = enabledInstalled.Concat(selectedLocal).ToArray();
+        if (toInstall.Length == 0)
         {
-            selected = Context.Mods.GetEnabledMods();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
-        {
-            SetStatus(ex.Message, RuntimeStatusSeverity.Error);
+            SetStatus(T("请至少启用或选中一个插件后再安装。"), RuntimeStatusSeverity.Warning);
             return;
         }
-        if (selected.Count == 0)
+        var duplicateVersion = toInstall
+            .GroupBy(mod => StandardIdentity(mod), StringComparer.Ordinal)
+            .FirstOrDefault(group => group.Count() > 1);
+        if (duplicateVersion is not null)
         {
-            SetStatus(T("请至少启用一个插件后再安装。"), RuntimeStatusSeverity.Warning);
+            SetStatus(T("同一插件只能安装一个版本，请先在旧版本上应用更新或卸载旧版本。"),
+                RuntimeStatusSeverity.Warning);
             return;
         }
+
         var gamePath = BfvLocator.FindInstalled(Context.Settings.BfvPath);
         if (gamePath is null)
         {
@@ -438,10 +640,14 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 {
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(
                         Context.Lifetime, cancelToken);
-                    return await Context.ModBuilder.BuildAsync(gamePath, selected, linked.Token, progress)
+                    return await Context.ModBuilder.BuildAsync(gamePath, toInstall, linked.Token, progress)
                         .ConfigureAwait(false);
                 }).ConfigureAwait(true);
-            SetStatus(F("已安装并启用 {0} 个插件。", selected.Count), RuntimeStatusSeverity.Success);
+            if (selectedLocal.Length > 0)
+                Context.Mods.MarkInstalled(selectedLocal.Select(mod => mod.Id).ToArray());
+            foreach (var mod in selectedLocal)
+                _selectedLocalIds.Remove(mod.Id);
+            SetStatus(F("已安装并启用 {0} 个插件。", toInstall.Length), RuntimeStatusSeverity.Success);
             RefreshItems();
         }
         catch (OperationCanceledException)
@@ -470,7 +676,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         if (!Context.ModBuilder.HasActiveBuild)
             return;
         if (!await Context.Dialogs.ConfirmAsync(T("停用已安装 MOD"),
-                T("停用当前已安装的 MOD？启动游戏将不再加载 MOD 数据，已生成的 ModData 缓存会保留。"),
+                T("停用当前已安装的 MOD？启动游戏将不再加载 MOD 数据。"),
                 T("停用"), T("取消")).ConfigureAwait(true))
             return;
 
@@ -510,11 +716,11 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             Context.Mods.SetEnabled(id, enabled);
             SetStatus(enabled
-                ? T("已启用插件；重新安装后才会生效。")
-                : T("已停用插件。"));
+                ? T("已启用插件；安装后生效。")
+                : T("已停用插件；重新安装后生效。"));
             return true;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
         {
             SetStatus(ex.Message, RuntimeStatusSeverity.Error);
             return false;
@@ -533,7 +739,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             Context.Mods.Move(id, offset);
             SetStatus(T("插件顺序已更新；重新安装后才会生效。"));
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
         {
             SetStatus(ex.Message, RuntimeStatusSeverity.Error);
         }
@@ -560,38 +766,34 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task UninstallAsync(InstalledMod mod)
+    private async Task UninstallAsync(string id)
     {
         if (!CanEditNow(out var reason))
         {
             ShowBlocked(reason);
             return;
         }
-
-        var installedVersion = _activeBuildInfo?.Mods.Any(item =>
-            string.Equals(item.Id, mod.Id, StringComparison.Ordinal)) == true;
-        var message = installedVersion
-            ? F("卸载本地插件「{0}」？当前已安装结果包含该插件；卸载会同时停用当前已安装结果，随后需要重新安装。", mod.Name)
-            : F("卸载本地插件「{0}」？将删除启动器保存的插件副本。", mod.Name);
-        if (!await Context.Dialogs.ConfirmAsync(T("卸载插件"), message,
+        var mod = Context.Mods.Mods.FirstOrDefault(item => item.Id == id);
+        if (mod is null)
+            return;
+        if (!await Context.Dialogs.ConfirmAsync(T("卸载插件"),
+                F("从插件管理中卸载「{0}」？会删除 MOD 安装写入的文件，但保留插件目录中的原始文件。", mod.Name),
                 T("卸载"), T("取消"), dangerous: true).ConfigureAwait(true))
             return;
 
         IsBusy = true;
         try
         {
-            Context.Mods.Remove(mod.Id);
-            if (installedVersion && Context.ModBuilder.HasActiveBuild)
-                Context.ModBuilder.ClearActiveBuild();
-            SetStatus(installedVersion
-                    ? F("已卸载 {0}，并停用了当前已安装结果。", mod.Name)
-                    : F("已卸载 {0}。", mod.Name),
+            Context.ModBuilder.RemoveInstalledDataForMod(mod.Id);
+            Context.Mods.Uninstall(mod.Id);
+            SetStatus(F("已卸载 {0}，原始文件仍保留在插件目录中。", mod.Name),
                 RuntimeStatusSeverity.Success);
             RefreshItems();
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
         {
             SetStatus(ex.Message, RuntimeStatusSeverity.Error);
+            RefreshItems();
         }
         finally
         {
@@ -599,13 +801,59 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task ApplyUpdateAsync(InstalledMod target, InstalledMod newer)
+    private async Task DeleteAsync(string id)
     {
         if (!CanEditNow(out var reason))
         {
             ShowBlocked(reason);
             return;
         }
+        var mod = Context.Mods.Mods.FirstOrDefault(item => item.Id == id);
+        if (mod is null)
+            return;
+        var isInstalled = mod.Installed || Context.ModBuilder.GetActiveBuildInfo()?.Mods.Any(
+            built => string.Equals(built.Id, mod.Id, StringComparison.Ordinal)) == true;
+        var message = isInstalled
+            ? F("删除本地插件「{0}」？将删除插件目录中的原始文件，并同步卸载已安装的 MOD 数据。", mod.Name)
+            : F("删除本地插件「{0}」？将删除插件目录中的原始文件。", mod.Name);
+        if (!await Context.Dialogs.ConfirmAsync(T("删除插件"), message,
+                T("删除"), T("取消"), dangerous: true).ConfigureAwait(true))
+            return;
+
+        IsBusy = true;
+        try
+        {
+            if (isInstalled)
+                Context.ModBuilder.RemoveInstalledDataForMod(mod.Id);
+            Context.Mods.Remove(mod.Id);
+            _selectedLocalIds.Remove(mod.Id);
+            SetStatus(F("已删除本地插件 {0}。", mod.Name), RuntimeStatusSeverity.Success);
+            RefreshItems();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
+        {
+            SetStatus(ex.Message, RuntimeStatusSeverity.Error);
+            RefreshItems();
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task ApplyUpdateAsync(string id)
+    {
+        if (!CanEditNow(out var reason))
+        {
+            ShowBlocked(reason);
+            return;
+        }
+        var target = Context.Mods.Mods.FirstOrDefault(item => item.Id == id);
+        if (target is null)
+            return;
+        var newer = Context.Mods.FindUpdate(target);
+        if (newer is null)
+            return;
         if (!await Context.Dialogs.ConfirmAsync(T("应用 MOD 更新"),
                 F("用「{0}」的 {1} 版本替换当前 {2} 版本？启用状态和排序位置保持不变，随后需要重新安装。",
                     newer.Title, newer.Version, target.Version),
@@ -673,39 +921,59 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     {
         var mods = Context.Mods.Mods;
         _activeBuildInfo = Context.ModBuilder.GetActiveBuildInfo();
-        var catalog = new List<CatalogModItemViewModel>(mods.Count);
-        var managed = new List<ManagedModItemViewModel>(mods.Count);
-        for (var index = 0; index < mods.Count; index++)
-        {
-            var mod = mods[index];
-            var update = Context.Mods.FindUpdate(mod);
-            catalog.Add(new CatalogModItemViewModel(mod, update,
-                () => ModIconImageCache.GetAsync(Context.Paths.ModIconsDirectory, mod.IconHash)));
-            managed.Add(new ManagedModItemViewModel(
-                mod,
-                index,
-                mods.Count,
-                update,
-                _activeBuildInfo,
-                () => !_busy && !Context.ModBuilder.IsBuilding,
-                Toggle,
-                Move,
-                UninstallAsync,
-                ApplyUpdateAsync,
-                () => ModIconImageCache.GetAsync(Context.Paths.ModIconsDirectory, mod.IconHash)));
-        }
-
-        CatalogItems.Clear();
-        foreach (var item in catalog)
-            CatalogItems.Add(item);
-        ManagedItems.Clear();
-        foreach (var item in managed)
-            ManagedItems.Add(item);
-
-        var selected = mods.Where(mod => mod.Enabled).ToArray();
-        _hasPendingBuildChanges = _activeBuildInfo is not null &&
-                                  !InstalledModsMatch(selected, _activeBuildInfo.Mods);
+        var localIds = mods.Where(mod => !mod.Installed).Select(mod => mod.Id).ToHashSet(StringComparer.Ordinal);
+        _selectedLocalIds.RemoveWhere(id => !localIds.Contains(id));
         _canManage = !_busy && !Context.ModBuilder.IsBuilding && BfvLocator.FindRunning() is null;
+
+        var existingCatalog = CatalogItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var desiredCatalog = new List<CatalogModItemViewModel>(mods.Count);
+        foreach (var mod in mods
+                     .OrderBy(TitleOrName, StringComparer.OrdinalIgnoreCase)
+                     .ThenBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!existingCatalog.TryGetValue(mod.Id, out var item))
+            {
+                item = new CatalogModItemViewModel(
+                    mod.Id,
+                    iconHash => ModIconImageCache.GetAsync(Context.Paths.ModIconsDirectory, iconHash),
+                    OnSelectionChanged,
+                    DeleteAsync,
+                    () => !_busy && !Context.ModBuilder.IsBuilding,
+                    HandleCommandError);
+            }
+            item.Update(mod, Context.Mods.FindUpdate(mod), _canManage, _selectedLocalIds.Contains(mod.Id));
+            desiredCatalog.Add(item);
+        }
+        ObservableCollectionReconciler.Reconcile(CatalogItems, desiredCatalog);
+
+        var existingManaged = ManagedItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var installed = mods.Where(mod => mod.Installed).ToArray();
+        var desiredManaged = new List<ManagedModItemViewModel>(installed.Length);
+        for (var index = 0; index < installed.Length; index++)
+        {
+            var mod = installed[index];
+            if (!existingManaged.TryGetValue(mod.Id, out var item))
+            {
+                item = new ManagedModItemViewModel(
+                    mod.Id,
+                    iconHash => ModIconImageCache.GetAsync(Context.Paths.ModIconsDirectory, iconHash),
+                    () => !_busy && !Context.ModBuilder.IsBuilding,
+                    Toggle,
+                    Move,
+                    UninstallAsync,
+                    ApplyUpdateAsync,
+                    HandleCommandError);
+            }
+            item.Update(mod, index, installed.Length, Context.Mods.FindUpdate(mod), _activeBuildInfo);
+            desiredManaged.Add(item);
+        }
+        ObservableCollectionReconciler.Reconcile(ManagedItems, desiredManaged);
+
+        var selectedLocal = GetSelectedLocalMods(mods);
+        var enabledInstalled = installed.Where(mod => mod.Enabled).ToArray();
+        var desiredInstall = enabledInstalled.Concat(selectedLocal).ToArray();
+        _canInstall = desiredInstall.Length > 0;
+        _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasManagedItems));
         OnPropertyChanged(nameof(HasActiveBuild));
@@ -721,29 +989,72 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(IsBuilding));
         InstallCommand.RaiseCanExecuteChanged();
         ClearInstalledCommand.RaiseCanExecuteChanged();
-        RaiseAllPropertiesChanged();
+        RefreshCommand.RaiseCanExecuteChanged();
+        ImportCommand.RaiseCanExecuteChanged();
+        OpenModsFolderCommand.RaiseCanExecuteChanged();
     }
 
-    private static bool InstalledModsMatch(
-        IReadOnlyList<InstalledMod> selected,
-        IReadOnlyList<BuiltModInfo> built)
+    private void OnSelectionChanged(string id, bool selected)
     {
-        if (selected.Count != built.Count)
-            return false;
-        for (var index = 0; index < selected.Count; index++)
+        var mod = Context.Mods.Mods.FirstOrDefault(item => item.Id == id);
+        if (mod is null || mod.Installed || !_canManage)
         {
-            if (!string.Equals(selected[index].Id, built[index].Id, StringComparison.Ordinal) ||
-                !string.Equals(selected[index].Sha256, built[index].Sha256, StringComparison.OrdinalIgnoreCase))
-                return false;
+            _selectedLocalIds.Remove(id);
+            return;
         }
-        return true;
+        if (selected)
+            _selectedLocalIds.Add(id);
+        else
+            _selectedLocalIds.Remove(id);
+        UpdateSelectionDerivedState();
+    }
+
+    private void UpdateSelectionDerivedState()
+    {
+        var mods = Context.Mods.Mods;
+        var selectedLocal = GetSelectedLocalMods(mods);
+        var enabledInstalled = mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
+        var desiredInstall = enabledInstalled.Concat(selectedLocal).ToArray();
+        _canInstall = desiredInstall.Length > 0;
+        _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
+        OnPropertyChanged(nameof(HasPendingBuildChanges));
+        OnPropertyChanged(nameof(InstallStateText));
+        InstallCommand.RaiseCanExecuteChanged();
+    }
+
+    private InstalledMod[] GetSelectedLocalMods(IReadOnlyList<InstalledMod> mods) =>
+        mods.Where(mod => !mod.Installed && _selectedLocalIds.Contains(mod.Id))
+            .OrderBy(TitleOrName, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+    private static string TitleOrName(InstalledMod mod) =>
+        string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
+
+    private static string StandardIdentity(InstalledMod mod) =>
+        TitleOrName(mod).Trim().ToUpperInvariant() + "|" + (mod.Author ?? string.Empty).Trim().ToUpperInvariant();
+
+    private static bool InstallDiffersFromActive(
+        IReadOnlyList<InstalledMod> desired,
+        ModActiveBuildInfo? active)
+    {
+        if (active is null)
+            return desired.Count > 0;
+        if (desired.Count != active.Mods.Count)
+            return true;
+        for (var index = 0; index < desired.Count; index++)
+        {
+            if (!string.Equals(desired[index].Id, active.Mods[index].Id, StringComparison.Ordinal) ||
+                !string.Equals(desired[index].Sha256, active.Mods[index].Sha256, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
 
     private void OnModsChanged(object? sender, EventArgs e) =>
         Context.Dispatcher.Post(() =>
         {
             RefreshItems();
-            RaiseAllPropertiesChanged();
         });
 
     private void SetStatus(string message, RuntimeStatusSeverity severity = RuntimeStatusSeverity.Neutral)

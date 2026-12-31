@@ -43,6 +43,19 @@ public sealed class LauncherContext : IAsyncDisposable
         Log = new LauncherLog(paths.LauncherLogPath);
         Mods = new ModManagerService(paths);
         ModBuilder = new ModBuildService(paths, Log);
+        if (!ModBuilder.HasActiveBuild)
+        {
+            Mods.SyncFromActiveBuild(Array.Empty<string>());
+        }
+        else
+        {
+            var activeBuild = ModBuilder.GetActiveBuildInfo();
+            if (activeBuild is not null)
+                Mods.SyncFromActiveBuild(activeBuild.Mods.Select(mod => mod.Id).ToArray());
+            // If the active record exists but cannot be read, keep the legacy
+            // profile membership and enabled flags untouched so a temporarily
+            // unavailable game drive does not permanently discard the set.
+        }
         var normalizedGamePath = BfvLocator.NormalizeGamePath(settings.BfvPath);
         if (normalizedGamePath is not null)
             settings.BfvPath = normalizedGamePath;

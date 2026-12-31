@@ -146,5 +146,7 @@
   "循环回队首": "Loop to Queue Start",
   "{0} 张地图": "{0} map(s)",
   "创建并主持局域网房间。": "Create and host a LAN room.",
-  "通过自动发现或手动查询加入局域网房间。": "Join LAN rooms through automatic discovery or manual lookup."
+  "通过自动发现或手动查询加入局域网房间。": "Join LAN rooms through automatic discovery or manual lookup.",
+  "启动游戏后自动离线": "Go offline automatically after launch",
+  "连接成功后等待游戏进入主菜单，再自动请求 TONGA 切到离线状态。需要随附的 Tonga.dll；不会让游戏完全离线，仍需要 EA/Steam 登录。": "After connecting, wait for the game to reach the main menu and then ask TONGA to go offline automatically. Requires the bundled Tonga.dll; this does not make the game fully offline, and EA/Steam sign-in is still required."
 }

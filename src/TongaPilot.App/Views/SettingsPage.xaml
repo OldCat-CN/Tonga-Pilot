@@ -150,6 +150,11 @@
                         <TextBlock Text="{x:Bind ViewModel.BotRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
                         <TextBlock Text="{x:Bind ViewModel.MirrorHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
 
+                        <CheckBox Content="{x:Bind ViewModel.AutoOfflineAfterLaunchLabel, Mode=OneWay}"
+                                  IsChecked="{x:Bind ViewModel.AutoOfflineAfterLaunch, Mode=TwoWay}" />
+                        <TextBlock Text="{x:Bind ViewModel.AutoOfflineAfterLaunchHint, Mode=OneWay}"
+                                   Style="{StaticResource TongaCaption}" TextWrapping="Wrap" />
+
                         <Grid ColumnSpacing="12" RowSpacing="8">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />

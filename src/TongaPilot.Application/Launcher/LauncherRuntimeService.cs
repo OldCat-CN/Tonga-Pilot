@@ -19,6 +19,9 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
     private const int StableBfvObservationMilliseconds = 1000;
     private static readonly TimeSpan PendingLaunchReuseWindow = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan ControlLossGrace = TimeSpan.FromMilliseconds(1500);
+    private static readonly TimeSpan AutoOfflineMinimumDelay = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan AutoOfflineFrontendWait = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan AutoOfflinePollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly HashSet<string> RoutineRconPushCommands = new(StringComparer.OrdinalIgnoreCase)
     {
         "clientstate", "modlist", "playerstats", "switchteam"
@@ -104,6 +107,9 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
     public bool IsStartupCleanupSuggested => _startupCleanupSuggested;
     public bool IsObservedGameRunning => _observedGameRunning;
     public bool RuntimeSupportsLanMode => LanRuntimeMode.RuntimeSupportsLan(
+        _runtimeDllPath ?? _context.Paths.FindConfiguredRuntimeDll(
+            _context.Settings.TongaDllPath, _context.Settings.TongaDllPathExplicit));
+    public bool RuntimeSupportsAutoOffline => AutoOfflineRuntime.RuntimeSupports(
         _runtimeDllPath ?? _context.Paths.FindConfiguredRuntimeDll(
             _context.Settings.TongaDllPath, _context.Settings.TongaDllPathExplicit));
     public RuntimeSettingsSnapshot? RuntimeSettings => Volatile.Read(ref _runtimeSettings);
@@ -943,6 +949,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                 messageHandler: OnRconMessage).ConfigureAwait(true);
             _rcon = rcon;
             BeginRuntimeSession();
+            ScheduleAutoOfflineRequest();
             rcon.Notice += notice =>
             {
                 if (!_closing)
@@ -994,6 +1001,64 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         _context.RoomRoster.Apply(message);
         LogRconReceivedMessage(message);
+    }
+
+    private bool HasActiveRoomSession =>
+        _context.IsHosting || _context.JoinedRoom.Current is not null || _context.LanJoinedRoom.Current is not null;
+
+    /// <summary>
+    /// Request a single native TONGA go-offline call after the game has had
+    /// time to reach its front-end. The marker is sent over the launcher's
+    /// existing authenticated connection; an older or different runtime ignores it.
+    /// </summary>
+    private void ScheduleAutoOfflineRequest()
+    {
+        if (_closing || !_context.Settings.AutoOfflineAfterLaunch)
+            return;
+        if (!RuntimeSupportsAutoOffline)
+        {
+            _context.Log.Warn("Automatic offline was enabled, but the selected Tonga.dll has no auto-offline runtime marker.");
+            return;
+        }
+        _ = RequestAutoOfflineAsync(_runtimeSessionVersion);
+    }
+
+    private async Task RequestAutoOfflineAsync(int sessionVersion)
+    {
+        var token = _context.Lifetime;
+        try
+        {
+            var started = DateTime.UtcNow;
+            var frontendDeadline = started + AutoOfflineFrontendWait;
+            while (DateTime.UtcNow < frontendDeadline &&
+                   sessionVersion == _runtimeSessionVersion &&
+                   IsRconAuthenticated &&
+                   !HasActiveRoomSession)
+            {
+                if (AutoOfflineRuntime.IsFrontendLevel(_context.RoomRoster.CurrentLevel))
+                    break;
+                await Task.Delay(AutoOfflinePollInterval, token).ConfigureAwait(true);
+            }
+            if (sessionVersion != _runtimeSessionVersion || !IsRconAuthenticated || HasActiveRoomSession)
+                return;
+
+            var minimum = started + AutoOfflineMinimumDelay;
+            if (DateTime.UtcNow < minimum)
+                await Task.Delay(minimum - DateTime.UtcNow, token).ConfigureAwait(true);
+            if (sessionVersion != _runtimeSessionVersion || !IsRconAuthenticated || HasActiveRoomSession)
+                return;
+
+            await SendRconAsync(RconCommands.KeepAlive(requestAutoOffline: true), token).ConfigureAwait(true);
+            _context.Log.Info("Requested automatic TONGA offline mode for this runtime session.");
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            if (!_closing)
+                _context.Log.Warn("Automatic offline request failed: " + ex.Message);
+        }
     }
 
     private void LogRconReceivedMessage(RconMessage message)

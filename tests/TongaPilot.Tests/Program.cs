@@ -34,6 +34,7 @@ internal static partial class Program
         await RunAsync("URI form", UriForm);
         await RunAsync("password hash test vector", PasswordHashVector);
         await RunAsync("command payload shapes", CommandPayloads);
+        await RunAsync("auto offline runtime contract and frontend level", AutoOfflineRuntimeContract);
         await RunAsync("frame encoding", FrameEncoding);
         await RunAsync("Tonga.cfg round-trip and unknown retention", ConfigRoundTrip);
         await RunAsync("preround flag mapping", PreRoundMapping);
@@ -325,6 +326,15 @@ internal static partial class Program
 
     private static Task CommandPayloads()
     {
+        var plainKeepAlive = RconCommands.KeepAlive();
+        Check((string?)plainKeepAlive["command"] == "keepalive" &&
+              !plainKeepAlive.ContainsKey("m_TPAutoOffline"),
+            "a normal keepalive must not carry the auto-offline marker");
+        var autoOfflineKeepAlive = RconCommands.KeepAlive(requestAutoOffline: true);
+        Check((string?)autoOfflineKeepAlive["command"] == "keepalive" &&
+              autoOfflineKeepAlive["m_TPAutoOffline"]!.GetValue<string>() == "1",
+            "an auto-offline keepalive must carry the string marker");
+
         var join = RconCommands.Client("203.0.113.10", 25200, spectator: true, "pw");
         Check((string?)join["command"] == "client", "join command is wrong");
         Check((string?)join["m_Ip"] == "203.0.113.10", "join m_Ip is wrong");
@@ -543,6 +553,7 @@ internal static partial class Program
                 ControlPort = 11790,
                 RconAuthTimeoutSeconds = 25,
                 AutoRefresh = true,
+                AutoOfflineAfterLaunch = true,
                 RoomListPageSize = 50,
                 AllowCrossSubnetLanQueries = true,
                 LanDiscoveryModes = new Dictionary<string, string>
@@ -561,6 +572,7 @@ internal static partial class Program
             Check(loaded.BfvPath == settings.BfvPath && loaded.ControlPort == 11790 &&
                   loaded.RconAuthTimeoutSeconds == 25 &&
                   loaded.AutoRefresh &&
+                  loaded.AutoOfflineAfterLaunch &&
                   loaded.RoomListPageSize == 50 &&
                   loaded.AllowCrossSubnetLanQueries &&
                   loaded.LanDiscoveryModes.TryGetValue("adapter-guid", out var adapterMode) &&
@@ -574,6 +586,7 @@ internal static partial class Program
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
+                  !missing.AutoOfflineAfterLaunch &&
                   missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
                   missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize &&
                   missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue,
@@ -626,6 +639,39 @@ internal static partial class Program
             try { Directory.Delete(root, true); } catch { }
         }
 
+        return Task.CompletedTask;
+    }
+
+    private static Task AutoOfflineRuntimeContract()
+    {
+        Check(AutoOfflineRuntime.IsFrontendLevel("Levels/FrontEnd/FrontEnd"),
+            "the front-end level must be recognized");
+        Check(AutoOfflineRuntime.IsFrontendLevel("levels/frontend/frontend"),
+            "front-end detection must be case-insensitive");
+        Check(!AutoOfflineRuntime.IsFrontendLevel("Levels/MP/MP_Arras/MP_Arras"),
+            "a map level must not be treated as the front-end");
+        Check(!AutoOfflineRuntime.IsFrontendLevel(null) && !AutoOfflineRuntime.IsFrontendLevel("   "),
+            "an unavailable level must not be treated as the front-end");
+
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotAutoOfflineTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var marked = Path.Combine(root, "Tonga-marked.dll");
+            File.WriteAllBytes(marked, Encoding.ASCII.GetBytes("prefix " + AutoOfflineRuntime.RuntimeMarker + " suffix"));
+            Check(AutoOfflineRuntime.RuntimeSupports(marked),
+                "the auto-offline runtime marker must be detected");
+            var plain = Path.Combine(root, "Tonga-plain.dll");
+            File.WriteAllBytes(plain, Encoding.ASCII.GetBytes(LanRuntimeMode.RuntimeMarker));
+            Check(!AutoOfflineRuntime.RuntimeSupports(plain),
+                "the LAN-only runtime marker must not be treated as auto-offline support");
+            Check(!AutoOfflineRuntime.RuntimeSupports(Path.Combine(root, "missing.dll")),
+                "a missing runtime must not be treated as supporting auto-offline");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
         return Task.CompletedTask;
     }
 

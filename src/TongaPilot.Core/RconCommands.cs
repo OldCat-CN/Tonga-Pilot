@@ -31,7 +31,13 @@ public static class RconCommands
         };
     }
 
-    public static JsonObject KeepAlive() => new() { ["command"] = "keepalive" };
+    public static JsonObject KeepAlive(bool requestAutoOffline = false)
+    {
+        var command = new JsonObject { ["command"] = "keepalive" };
+        if (requestAutoOffline)
+            command["m_TPAutoOffline"] = "1";
+        return command;
+    }
 
     // The TONGA launcher serializes every scalar in these objects as a JSON
     // string. In particular, port numbers and 0/1 flags are decimal strings;

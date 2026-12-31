@@ -20,6 +20,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _launcherUpdateRepositoryUrl;
     private string _launcherUpdateMirrorUrl;
     private bool _autoCheckLauncherUpdates;
+    private bool _autoOfflineAfterLaunch;
     private string _controlHost;
     private double _controlPort;
     private double _rconAuthTimeoutSeconds;
@@ -59,6 +60,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _launcherUpdateRepositoryUrl = context.Settings.LauncherUpdateRepositoryUrl;
         _launcherUpdateMirrorUrl = context.Settings.LauncherUpdateMirrorUrl;
         _autoCheckLauncherUpdates = context.Settings.AutoCheckLauncherUpdates;
+        _autoOfflineAfterLaunch = context.Settings.AutoOfflineAfterLaunch;
         _controlHost = string.IsNullOrWhiteSpace(context.Settings.ControlHost) ? "127.0.0.1" : context.Settings.ControlHost;
         _controlPort = context.Settings.ControlPort;
         _rconAuthTimeoutSeconds = Math.Clamp(context.Settings.RconAuthTimeoutSeconds,
@@ -213,6 +215,12 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set => SetProperty(ref _autoCheckLauncherUpdates, value);
     }
 
+    public bool AutoOfflineAfterLaunch
+    {
+        get => _autoOfflineAfterLaunch;
+        set => SetProperty(ref _autoOfflineAfterLaunch, value);
+    }
+
     public string ControlHost
     {
         get => _controlHost;
@@ -345,6 +353,8 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string UpdateRepositoryHint => T("优先访问 GitHub 正式 Release；GitHub 不可访问时再尝试 CNB 镜像。更新包含可执行文件，请只使用可信仓库。");
     public string MirrorHint => T("GitHub 不可访问时启用；留空可禁用回退。");
     public string AutoCheckLabel => T("启动时自动检查更新");
+    public string AutoOfflineAfterLaunchLabel => T("启动游戏后自动离线");
+    public string AutoOfflineAfterLaunchHint => T("连接成功后等待游戏进入主菜单，再自动请求 TONGA 切到离线状态。需要随附的 Tonga.dll；不会让游戏完全离线，仍需要 EA/Steam 登录。");
     public string SectionEnvironment => T("环境与连接");
     public string BfvPathLabel => T("bfv.exe 路径");
     public string AutoFindLabel => T("自动查找");
@@ -402,6 +412,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
             LauncherUpdateMirrorUrl = Context.Settings.LauncherUpdateMirrorUrl;
             AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
+            AutoOfflineAfterLaunch = Context.Settings.AutoOfflineAfterLaunch;
             ControlHost = string.IsNullOrWhiteSpace(Context.Settings.ControlHost) ? "127.0.0.1" : Context.Settings.ControlHost;
             ControlPort = Context.Settings.ControlPort;
             RconAuthTimeoutSeconds = Context.Settings.RconAuthTimeoutSeconds;
@@ -756,6 +767,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             settings.LauncherUpdateRepositoryUrl = updateRepository.Url;
             settings.LauncherUpdateMirrorUrl = updateMirror?.Url ?? string.Empty;
             settings.AutoCheckLauncherUpdates = AutoCheckLauncherUpdates;
+            settings.AutoOfflineAfterLaunch = AutoOfflineAfterLaunch;
             settings.ControlHost = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
             settings.ControlPort = (int)Math.Round(ControlPort);
             settings.RconAuthTimeoutSeconds = (int)Math.Round(RconAuthTimeoutSeconds);
@@ -935,6 +947,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             sb.AppendLine("Launcher update CNB mirror: " +
                           (LauncherUpdateRepository.ResolveMirror(Context.Settings.LauncherUpdateMirrorUrl)?.Url ?? "(disabled)"));
             sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
+            sb.AppendLine("Auto offline after launch: " + (Context.Settings.AutoOfflineAfterLaunch ? "yes" : "no"));
             sb.AppendLine("Running BFV: " + (running is null ? "no" :
                 $"PID {running.Pid}, Tonga.dll={running.TongaModuleState}, EAAC={BfvLocator.IsEaacActive()}"));
             sb.AppendLine("EAAC processes: " + string.Join(", ", BfvLocator.GetEaacProcessNames()));

@@ -37,6 +37,7 @@ public sealed class LauncherSettings
     public string LauncherUpdateRepositoryUrl { get; set; } = LauncherUpdateRepository.DefaultUrl;
     public string LauncherUpdateMirrorUrl { get; set; } = LauncherUpdateRepository.DefaultCnbMirrorUrl;
     public bool AutoCheckLauncherUpdates { get; set; } = true;
+    public bool AutoOfflineAfterLaunch { get; set; }
     public string TongaDllPath { get; set; } = string.Empty;
     public bool TongaDllPathExplicit { get; set; }
     public string ControlHost { get; set; } = "127.0.0.1";

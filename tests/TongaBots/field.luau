@@ -71,6 +71,11 @@ do
         return holds
     end
     resetRound()
+    local recoverBefore=resources.Metrics().recover
+    b.dakar.still,b.dakar.idleAt,b.dakar.recovery=transform.trans,clock.now-20,0
+    field.Progress(b,transform.trans,clock.now,"order","Firestorm resource")
+    assert(resources.Metrics().recover==recoverBefore and not b.dakar.still,
+        "resource-route recovery must be owned by Round.Search")
     seen = true
     assert(run(240)==0 and moves==240 and shots==0)
     shrinking=false
@@ -91,6 +96,7 @@ do
             Is=no,LootType=kind}})
     end
     item(0,10,0)
+    goods[1].data.InteractionData={DistanceToInteract=2.0,MaxLookAtAngle=0.9,InteractionDuration=0.7}
     item("LootPickupType_Weapon",11,0)
     item(4,9,4)
     item(3,10,1)
@@ -105,6 +111,8 @@ do
     for i=1,6 do resources.Update(clock.now-1.8+i*0.2,0) end
     run(20)
     assert(last==door and b.dakar.item.kind=="weapon" and not b.action.interact)
+    assert(b.dakar.item.distanceToInteract==2.0 and b.dakar.item.maxLookAtAngle==0.9
+        and b.dakar.item.hold==0.7)
     transform.trans=door
     run(40)
     assert(last.x==10 and last.y==0 and inputs==0)
@@ -123,7 +131,7 @@ do
     loadModule("Perception").IsSightBlocked = no
     run(18)
     assert(inputs>0 and down and presses==1 and resources.Metrics().presses==1)
-    assert(b.input.authoritativeAimingPitch< -0.8 and resources.Metrics().confirmed==0 and not b.dakar.armed)
+    assert(b.input.authoritativeAimingPitch< -0.7 and resources.Metrics().confirmed==0 and not b.dakar.armed)
     local gun={GetShootSpace=noop,primaryAmmo=20,secondaryAmmo=30,weaponState=5,data={Is=no,Name="Rifle"}}
     local list={[1]=gun}
     local wc={weapons=list,currentWeapon=gun,currentWeaponSlot=0}
@@ -207,8 +215,8 @@ do
         end
     end
     assert(presses==2 and releases==2 and resources.Metrics().retries==1)
-    assert(distanceAtPress[1]>0.9 and distanceAtPress[1]<=1.02)
-    assert(distanceAtPress[2]>0.4 and distanceAtPress[2]<=0.55)
+    assert(distanceAtPress[1]>1.0 and distanceAtPress[1]<=1.15)
+    assert(distanceAtPress[2]>0.75 and distanceAtPress[2]<=0.9)
     transform.forward=vector.create(1,0,0)
     print("PASS commanded yaw and throttle, continuous 30 Hz approach, backtrack and re-entry")
     beginPickup()

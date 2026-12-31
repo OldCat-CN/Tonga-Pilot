@@ -116,8 +116,8 @@ public sealed class CatalogModItemViewModel : ObservableObject
             parts.Add(LauncherLocalization.F("分类：{0}", mod.Category));
         if (!string.IsNullOrWhiteSpace(mod.Author))
             parts.Add(LauncherLocalization.F("作者：{0}", mod.Author));
-        parts.Add(LauncherLocalization.F("文件：{0}", mod.Name));
-        return string.Join(" · ", parts);
+        var file = LauncherLocalization.F("文件：{0}", mod.Name);
+        return parts.Count == 0 ? file : string.Join(" · ", parts) + "\n" + file;
     }
 
     private void UpdateIcon(string iconHash)

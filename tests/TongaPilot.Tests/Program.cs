@@ -886,7 +886,7 @@ internal static partial class Program
                   LauncherLocalization.T("局域网对战") == "LAN Match" &&
                   LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
                   LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms." &&
-                  LauncherLocalization.F("已启用 {0} 个 MOD", 2) == "Enabled MODs: 2" &&
+                  LauncherLocalization.F("已启用 Mod：{0}", 2) == "Enabled MODs: 2" &&
                   LauncherLocalization.T("MOD 有尚未保存的更改") == "Unsaved MOD Changes" &&
                   LauncherLocalization.T("前往保存") == "Go to Save Changes" &&
                   LauncherLocalization.T("舍弃更改并启动") == "Discard Changes and Launch" &&

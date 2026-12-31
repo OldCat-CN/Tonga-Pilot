@@ -156,7 +156,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         get
         {
             var summary = Context.Mods.GetSummary();
-            return F("已启用 {0} 个 MOD", summary.Enabled);
+            return F("已启用 Mod：{0}", summary.Enabled);
         }
     }
     public bool HasModNotice

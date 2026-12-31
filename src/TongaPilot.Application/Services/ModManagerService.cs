@@ -25,6 +25,8 @@ public sealed class ModManagerService
     private readonly AppPaths _paths;
     private readonly object _gate = new();
     private ModProfile _profile;
+    private readonly Dictionary<string, bool> _pendingEnabled = new(StringComparer.Ordinal);
+    private List<string>? _pendingOrder;
 
     public ModManagerService(AppPaths paths)
     {
@@ -52,7 +54,17 @@ public sealed class ModManagerService
         get
         {
             lock (_gate)
-                return _profile.Mods.Select(Clone).ToArray();
+            {
+                return GetDraftOrderLocked()
+                    .Select(mod =>
+                    {
+                        var clone = Clone(mod);
+                        if (mod.Installed && _pendingEnabled.TryGetValue(mod.Id, out var enabled))
+                            clone.Enabled = enabled;
+                        return clone;
+                    })
+                    .ToArray();
+            }
         }
     }
 
@@ -63,7 +75,7 @@ public sealed class ModManagerService
             var updates = _profile.Mods.Count(HasNewerInstalledVersion);
             return new ModLibrarySummary(
                 _profile.Mods.Count,
-                _profile.Mods.Count(mod => mod.Installed && mod.Enabled),
+                _profile.Mods.Count(IsDraftEnabledLocked),
                 updates);
         }
     }
@@ -175,6 +187,7 @@ public sealed class ModManagerService
                 if (!File.Exists(mod.FilePath))
                 {
                     _profile.Mods.Remove(mod);
+                    RemovePendingModLocked(mod.Id);
                     removed++;
                     changed = true;
                     if (mod.Installed)
@@ -214,6 +227,7 @@ public sealed class ModManagerService
                         continue;
                     }
                     _profile.Mods.Remove(mod);
+                    RemovePendingModLocked(mod.Id);
                     removed++;
                     skipped++;
                     changed = true;
@@ -229,6 +243,7 @@ public sealed class ModManagerService
                         continue;
                     }
                     _profile.Mods.Remove(mod);
+                    RemovePendingModLocked(mod.Id);
                     removed++;
                     changed = true;
                     if (mod.Installed)
@@ -308,10 +323,15 @@ public sealed class ModManagerService
                 return;
             }
             if (item.Enabled == enabled)
-                return;
-            item.Enabled = enabled;
-            SaveProfile();
-            changed = true;
+            {
+                if (_pendingEnabled.Remove(id))
+                    changed = true;
+            }
+            else if (!_pendingEnabled.TryGetValue(id, out var pending) || pending != enabled)
+            {
+                _pendingEnabled[id] = enabled;
+                changed = true;
+            }
         }
 
         if (changed)
@@ -327,8 +347,8 @@ public sealed class ModManagerService
         var changed = false;
         lock (_gate)
         {
-            var installed = _profile.Mods.Where(mod => mod.Installed).ToList();
-            var index = installed.FindIndex(item => item.Id == id);
+            var installed = GetDraftInstalledOrderLocked();
+            var index = installed.IndexOf(id);
             if (index < 0)
             {
                 var item = Find(id);
@@ -340,10 +360,7 @@ public sealed class ModManagerService
             if (target < 0 || target >= installed.Count)
                 return;
             (installed[index], installed[target]) = (installed[target], installed[index]);
-            _profile.Mods = installed
-                .Concat(_profile.Mods.Where(mod => !mod.Installed))
-                .ToList();
-            SaveProfile();
+            SetPendingOrderLocked(installed);
             changed = true;
         }
 
@@ -366,7 +383,6 @@ public sealed class ModManagerService
                 throw new InvalidDataException(LauncherLocalization.T("插件顺序无效。"));
             var byId = installed.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var reordered = new List<InstalledMod>(orderedIds.Count);
             foreach (var id in orderedIds)
             {
                 if (string.IsNullOrWhiteSpace(id) ||
@@ -375,16 +391,11 @@ public sealed class ModManagerService
                 {
                     throw new InvalidDataException(LauncherLocalization.T("插件顺序无效。"));
                 }
-                reordered.Add(mod);
             }
 
-            var normalized = reordered
-                .Concat(_profile.Mods.Where(mod => !mod.Installed))
-                .ToList();
-            if (_profile.Mods.SequenceEqual(normalized))
+            if (GetDraftInstalledOrderLocked().SequenceEqual(orderedIds))
                 return;
-            _profile.Mods = normalized;
-            SaveProfile();
+            SetPendingOrderLocked(orderedIds);
             changed = true;
         }
 
@@ -409,6 +420,7 @@ public sealed class ModManagerService
                 if (string.IsNullOrWhiteSpace(id) || !requested.Add(id) || !byId.ContainsKey(id))
                     throw new InvalidDataException(LauncherLocalization.T("插件选择无效。"));
             }
+            changed = ApplyPendingToProfileLocked();
 
             var newlyInstalled = new HashSet<string>(
                 orderedIds.Where(id => !byId[id].Installed), StringComparer.Ordinal);
@@ -454,6 +466,25 @@ public sealed class ModManagerService
         return changed;
     }
 
+    /// <summary>
+    /// Commits the session-scoped enabled-state and ordering drafts to the
+    /// profile after a successful save or installation.
+    /// </summary>
+    public bool CommitPendingChanges()
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            changed = ApplyPendingToProfileLocked();
+            if (changed)
+                SaveProfile();
+        }
+
+        if (changed)
+            RaiseChanged();
+        return changed;
+    }
+
     /// <summary>Removes a plugin from plugin management but keeps its local file.</summary>
     public bool Uninstall(string id)
     {
@@ -465,6 +496,7 @@ public sealed class ModManagerService
                 return false;
             item.Installed = false;
             item.Enabled = false;
+            RemovePendingModLocked(id);
             NormalizeInstalledOrderLocked();
             SaveProfile();
             changed = true;
@@ -487,6 +519,7 @@ public sealed class ModManagerService
             if (File.Exists(path))
                 File.Delete(path);
             _profile.Mods.Remove(item);
+            RemovePendingModLocked(id);
             NormalizeInstalledOrderLocked();
             SaveProfile();
         }
@@ -508,6 +541,8 @@ public sealed class ModManagerService
         var changed = false;
         lock (_gate)
         {
+            _pendingEnabled.Clear();
+            _pendingOrder = null;
             foreach (var mod in _profile.Mods)
             {
                 if (active.Contains(mod.Id))
@@ -553,6 +588,9 @@ public sealed class ModManagerService
         var changed = false;
         lock (_gate)
         {
+            var hadPending = _pendingEnabled.Count > 0 || _pendingOrder is not null;
+            _pendingEnabled.Clear();
+            _pendingOrder = null;
             var byId = _profile.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
             var installed = _profile.Mods.Where(mod => mod.Installed).ToList();
             var restored = activeModIds
@@ -581,6 +619,7 @@ public sealed class ModManagerService
                 changed = true;
             if (changed)
                 SaveProfile();
+            changed |= hadPending;
         }
 
         if (changed)
@@ -592,7 +631,7 @@ public sealed class ModManagerService
     {
         lock (_gate)
         {
-            var enabled = _profile.Mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
+            var enabled = GetDraftOrderLocked().Where(IsDraftEnabledLocked).ToArray();
             foreach (var mod in enabled)
                 VerifyManagedFile(mod);
             return enabled.Select(mod => mod.FilePath).ToArray();
@@ -603,8 +642,8 @@ public sealed class ModManagerService
     {
         lock (_gate)
         {
-            var enabled = _profile.Mods
-                .Where(mod => mod.Installed && mod.Enabled)
+            var enabled = GetDraftOrderLocked()
+                .Where(IsDraftEnabledLocked)
                 .Select(Clone)
                 .ToArray();
             foreach (var mod in enabled)
@@ -672,6 +711,7 @@ public sealed class ModManagerService
             target.Enabled = targetEnabled || (newerInstalled && newerEnabled);
 
             _profile.Mods.Remove(newer);
+            RemovePendingModLocked(newer.Id);
             NormalizeInstalledOrderLocked();
             SaveProfile();
             if (!string.Equals(oldPath, newerFile, StringComparison.OrdinalIgnoreCase) && File.Exists(oldPath))
@@ -809,6 +849,86 @@ public sealed class ModManagerService
     private InstalledMod Find(string id) =>
         _profile.Mods.FirstOrDefault(item => item.Id == id)
         ?? throw new KeyNotFoundException("找不到所选 MOD。");
+
+    private IReadOnlyList<InstalledMod> GetDraftOrderLocked()
+    {
+        if (_pendingOrder is null)
+            return _profile.Mods;
+        var byId = _profile.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+        var installed = new List<InstalledMod>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in _pendingOrder)
+        {
+            if (byId.TryGetValue(id, out var mod) && mod.Installed && seen.Add(id))
+                installed.Add(mod);
+        }
+        installed.AddRange(_profile.Mods.Where(mod => mod.Installed && !seen.Contains(mod.Id)));
+        return installed.Concat(_profile.Mods.Where(mod => !mod.Installed)).ToList();
+    }
+
+    private List<string> GetDraftInstalledOrderLocked() =>
+        GetDraftOrderLocked().Where(mod => mod.Installed).Select(mod => mod.Id).ToList();
+
+    private void SetPendingOrderLocked(IReadOnlyList<string> order)
+    {
+        var committed = _profile.Mods
+            .Where(mod => mod.Installed)
+            .Select(mod => mod.Id)
+            .ToList();
+        _pendingOrder = order.SequenceEqual(committed) ? null : order.ToList();
+    }
+
+    private bool IsDraftEnabledLocked(InstalledMod mod) =>
+        mod.Installed &&
+        (_pendingEnabled.TryGetValue(mod.Id, out var enabled) ? enabled : mod.Enabled);
+
+    private void RemovePendingModLocked(string id)
+    {
+        _pendingEnabled.Remove(id);
+        if (_pendingOrder is null)
+            return;
+        _pendingOrder.RemoveAll(candidate => string.Equals(candidate, id, StringComparison.Ordinal));
+        if (_pendingOrder.Count == 0)
+            _pendingOrder = null;
+    }
+
+    private bool ApplyPendingToProfileLocked()
+    {
+        var changed = false;
+        if (_pendingOrder is not null)
+        {
+            var byId = _profile.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+            var installed = new List<InstalledMod>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var id in _pendingOrder)
+            {
+                if (byId.TryGetValue(id, out var mod) && mod.Installed && seen.Add(id))
+                    installed.Add(mod);
+            }
+            installed.AddRange(_profile.Mods.Where(mod => mod.Installed && !seen.Contains(mod.Id)));
+            var normalized = installed.Concat(_profile.Mods.Where(mod => !mod.Installed)).ToList();
+            if (!_profile.Mods.SequenceEqual(normalized))
+            {
+                _profile.Mods = normalized;
+                changed = true;
+            }
+            _pendingOrder = null;
+        }
+
+        foreach (var mod in _profile.Mods)
+        {
+            if (!mod.Installed ||
+                !_pendingEnabled.TryGetValue(mod.Id, out var enabled) ||
+                mod.Enabled == enabled)
+            {
+                continue;
+            }
+            mod.Enabled = enabled;
+            changed = true;
+        }
+        _pendingEnabled.Clear();
+        return changed;
+    }
 
     private bool HasNewerInstalledVersion(InstalledMod mod)
     {

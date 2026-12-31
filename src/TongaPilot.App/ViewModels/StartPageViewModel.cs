@@ -339,7 +339,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
             else if (Context.Mods.GetSummary().Enabled > 0)
             {
                 var proceed = await Context.Dialogs.ConfirmAsync(T("MOD 尚未安装"),
-                    T("已启用的插件尚未安装。继续启动将不加载 MOD；请先前往 MOD 管理页点击“安装所选 MOD”。"),
+                    T("已启用的插件尚未安装。继续启动将不加载 MOD；请先在 MOD 管理页点击“保存修改”应用。"),
                     T("继续启动"), T("取消"), defaultCancel: true).ConfigureAwait(true);
                 if (!proceed)
                     return;

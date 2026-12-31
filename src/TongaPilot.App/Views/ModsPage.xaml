@@ -66,6 +66,11 @@
                                 Command="{x:Bind ViewModel.ImportCommand}"
                                 Style="{StaticResource AccentButtonStyle}"
                                 AutomationProperties.Name="{x:Bind ViewModel.ImportLabel, Mode=OneWay}" />
+                        <Button x:Name="InstallModsButton"
+                                Content="{x:Bind ViewModel.InstallLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.InstallCommand}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                AutomationProperties.Name="{x:Bind ViewModel.InstallLabel, Mode=OneWay}" />
                         <Button x:Name="OpenModsFolderButton" Content="{x:Bind ViewModel.OpenFolderLabel, Mode=OneWay}"
                                 Command="{x:Bind ViewModel.OpenModsFolderCommand}"
                                 AutomationProperties.Name="{x:Bind ViewModel.OpenFolderLabel, Mode=OneWay}" />
@@ -173,12 +178,6 @@
                                        Foreground="{StaticResource TongaTextMutedBrush}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Top">
-                            <Button x:Name="InstallModsButton"
-                                    Content="{x:Bind ViewModel.InstallLabel, Mode=OneWay}"
-                                    Command="{x:Bind ViewModel.InstallCommand}"
-                                    Style="{StaticResource AccentButtonStyle}"
-                                    HorizontalAlignment="Right"
-                                    AutomationProperties.Name="{x:Bind ViewModel.InstallLabel, Mode=OneWay}" />
                             <Button x:Name="SaveChangesButton"
                                     Content="{x:Bind ViewModel.SaveChangesLabel, Mode=OneWay}"
                                     Command="{x:Bind ViewModel.SaveChangesCommand}"

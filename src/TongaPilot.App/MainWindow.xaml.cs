@@ -766,11 +766,14 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("SaveChangesButton") is not Button saveMods ||
                         !ReferenceEquals(saveMods.Command, ViewModel.Mods.SaveChangesCommand) ||
                         !Equals(saveMods.Content, ViewModel.Mods.SaveChangesLabel) ||
+                        !ReferenceEquals(FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton"), installMods) ||
+                        FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
+                        !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
                         shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
                         !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep the local catalog with import/open/refresh on the left, installed management with draggable ordering on the right, and the top-right install action bound to the install command.");
+                            "The MOD Management page must keep install beside import in the local catalog on the left, and Save Changes with draggable ordering in plugin management on the right.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,

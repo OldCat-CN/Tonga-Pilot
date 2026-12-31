@@ -887,6 +887,11 @@ internal static partial class Program
                   LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
                   LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms." &&
                   LauncherLocalization.F("已启用 Mod：{0}", 2) == "Enabled MODs: 2" &&
+                  LauncherLocalization.T("安装") == "Install" &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "左侧勾选要安装的本地插件，点击“安装”；安装成功后在右侧管理顺序和启用状态，修改后点击“保存修改”生效。") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "有 {0} 项切换或排序尚未保存；点击“保存修改”后生效。") &&
                   LauncherLocalization.T("MOD 有尚未保存的更改") == "Unsaved MOD Changes" &&
                   LauncherLocalization.T("前往保存") == "Go to Save Changes" &&
                   LauncherLocalization.T("舍弃更改并启动") == "Discard Changes and Launch" &&
@@ -2859,6 +2864,24 @@ internal static partial class Program
                 "discarding pending MOD changes must restore enabled state and order from the active build");
             Check(!reloaded.RestoreFromActiveBuild(new[] { betaId }),
                 "restoring an already synchronized MOD configuration must be a no-op");
+            reloaded.SetEnabled(alphaId, true);
+            reloaded.Move(betaId, 1);
+            Check(reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId }) &&
+                  reloaded.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled),
+                "enabled-state and ordering drafts must update the current session");
+            var reopenedBeforeCommit = new ModManagerService(paths);
+            Check(reopenedBeforeCommit.Mods.Single(mod => mod.Id == betaId).Enabled &&
+                  !reopenedBeforeCommit.Mods.Single(mod => mod.Id == alphaId).Enabled &&
+                  reopenedBeforeCommit.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "unsaved enabled-state and ordering drafts must not persist across launcher sessions");
+            Check(reloaded.CommitPendingChanges(), "committing pending MOD drafts must persist the current configuration");
+            var reopenedAfterCommit = new ModManagerService(paths);
+            Check(reopenedAfterCommit.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled) &&
+                  reopenedAfterCommit.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId }),
+                "committed enabled state and order must persist across launcher sessions");
 
             var legacyPaths = new AppPaths(
                 Path.Combine(root, "legacy-roaming"),

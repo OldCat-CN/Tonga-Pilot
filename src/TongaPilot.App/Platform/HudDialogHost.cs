@@ -67,6 +67,34 @@ internal sealed class HudDialogHost : Grid
         }, 0, accent, allowClose: true);
     }
 
+    public async Task ShowPluginDetailsAsync(
+        PluginDetailsPresentation details,
+        ImageSource? icon,
+        Action<string> openUrl)
+    {
+        ArgumentNullException.ThrowIfNull(details);
+        ArgumentNullException.ThrowIfNull(openUrl);
+        var card = new PluginDetailsCard();
+        card.Show(details, icon, openUrl);
+        await PresentAsync(
+            LauncherLocalization.T("插件详情"),
+            string.Empty,
+            840,
+            new[]
+            {
+                new ButtonSpec(
+                    LauncherLocalization.T("关闭"),
+                    HudDialogChoice.Close,
+                    Accent: true,
+                    Danger: false)
+            },
+            defaultIndex: 0,
+            accentKey: "TongaAccentBrush",
+            allowClose: true,
+            contentOverride: card,
+            maxMessageHeight: 600);
+    }
+
     public async Task<bool> ConfirmAsync(
         string title,
         string message,

@@ -85,6 +85,7 @@ internal static partial class Program
         await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
         await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);
         await RunAsync("MOD catalog queue imports verified packages", ModCatalogDownloadQueue);
+        await RunAsync("MOD catalog detail snapshots preserve exact-version provenance", ApplicationModCatalogDetailLifecycle);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
         await RunAsync("MOD manifest unordered comparison and order capability", ModManifestComparisonPolicy);
         await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);

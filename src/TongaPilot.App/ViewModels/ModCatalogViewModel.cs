@@ -313,9 +313,10 @@ public sealed class ModCatalogItemViewModel : ObservableObject
             attachment.RefreshState();
     }
 
-    public ModCatalogDownloadRequest CreateDownloadRequest(string snapshotRevision) => new(
+    public ModCatalogDownloadRequest CreateDownloadRequest(ModCatalogSnapshot snapshot) => new(
         Key, Mod.Id, Artifact.Id, Title, Artifact.FileName, Artifact.Url, Artifact.Size,
-        Artifact.Sha256, snapshotRevision);
+        Artifact.Sha256, snapshot.Revision,
+        ModCatalogDetailSnapshot.Create(snapshot, Mod, Artifact));
 }
 
 /// <summary>
@@ -897,7 +898,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         if (snapshot is null || items.Count == 0)
             return;
         var requests = items
-            .Select(item => item.CreateDownloadRequest(snapshot.Revision))
+            .Select(item => item.CreateDownloadRequest(snapshot))
             .ToArray();
         try
         {

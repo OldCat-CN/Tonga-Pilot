@@ -29,7 +29,8 @@ public sealed record ModCatalogDownloadRequest(
     Uri Url,
     long Size,
     string Sha256,
-    string SnapshotRevision);
+    string SnapshotRevision,
+    ModCatalogDetailSnapshot? CatalogDetail = null);
 
 public sealed record ModCatalogDownloadItem(
     string Key,
@@ -310,7 +311,8 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
                         next.Error = string.Empty;
                     }
                     RaiseChanged();
-                    var imported = _mods.ImportVerified(verified.FilePath, next.Sha256, next.Size);
+                    var imported = _mods.ImportVerified(
+                        verified.FilePath, next.Sha256, next.Size, next.CatalogDetail);
                     lock (_gate)
                     {
                         next.State = imported.Outcome == ModCatalogImportOutcome.Imported
@@ -482,6 +484,7 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
             Size = request.Size;
             Sha256 = request.Sha256;
             SnapshotRevision = request.SnapshotRevision;
+            CatalogDetail = request.CatalogDetail;
         }
 
         public string Key { get; }
@@ -493,6 +496,7 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
         public long Size { get; }
         public string Sha256 { get; }
         public string SnapshotRevision { get; }
+        public ModCatalogDetailSnapshot? CatalogDetail { get; }
         public ModCatalogDownloadState State { get; set; } = ModCatalogDownloadState.Queued;
         public long ReceivedBytes { get; set; }
         public string Error { get; set; } = string.Empty;

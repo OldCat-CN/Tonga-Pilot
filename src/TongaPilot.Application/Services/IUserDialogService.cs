@@ -54,6 +54,7 @@ public interface IUserDialogService
     Task<bool> CopyTextAsync(string text);
     Task OpenUrlAsync(string url);
     Task OpenPathAsync(string path);
+    Task ShowPluginDetailsAsync(PluginDetailsPresentation details);
 
     /// <summary>
     /// Runs work behind a non-dismissible progress dialog. The window stays

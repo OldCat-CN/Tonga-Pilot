@@ -3,6 +3,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
 using Windows.ApplicationModel.DataTransfer;
@@ -227,8 +229,21 @@ internal sealed class WinUiDialogService : IUserDialogService
     public Task OpenUrlAsync(string url) =>
         OnUiAsync(() =>
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            OpenUrlCore(url);
             return Task.FromResult(true);
+        });
+
+    public Task ShowPluginDetailsAsync(PluginDetailsPresentation details) =>
+        WithHostAsync(async host =>
+        {
+            ArgumentNullException.ThrowIfNull(details);
+            var icon = await LoadPluginIconAsync(details.IconPath).ConfigureAwait(true);
+            await host.ShowPluginDetailsAsync(details, icon, url =>
+            {
+                try { OpenUrlCore(url); }
+                catch { }
+            }).ConfigureAwait(true);
+            return true;
         });
 
     public Task OpenPathAsync(string path) =>
@@ -237,6 +252,37 @@ internal sealed class WinUiDialogService : IUserDialogService
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
             return Task.FromResult(true);
         });
+
+    private static void OpenUrlCore(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("https" or "http") ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new InvalidOperationException("Unsupported URL.");
+        }
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private static async Task<ImageSource?> LoadPluginIconAsync(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return null;
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(true);
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var randomAccess = stream.AsRandomAccessStream();
+            var bitmap = new BitmapImage { DecodePixelWidth = 96 };
+            await bitmap.SetSourceAsync(randomAccess).AsTask().ConfigureAwait(true);
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) =>
         WithHostAsync(host => host.RunProgressAsync(title, message, work));

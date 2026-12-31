@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Launcher;
@@ -30,6 +31,7 @@ internal static partial class Program
         public List<string> Messages { get; } = new();
         public List<string> OpenedUrls { get; } = new();
         public List<string> OpenedPaths { get; } = new();
+        public List<PluginDetailsPresentation> PluginDetailCalls { get; } = new();
         public List<string> SaveFileSuggestions { get; } = new();
         public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
         {
@@ -79,6 +81,11 @@ internal static partial class Program
         public Task OpenPathAsync(string path)
         {
             OpenedPaths.Add(path);
+            return Task.CompletedTask;
+        }
+        public Task ShowPluginDetailsAsync(PluginDetailsPresentation details)
+        {
+            PluginDetailCalls.Add(details);
             return Task.CompletedTask;
         }
         public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work)
@@ -884,5 +891,138 @@ internal static partial class Program
               !gate.IsCurrent(currentRequest, 1),
             "a late response from a previously selected room must not replace the current room");
         return Task.CompletedTask;
+    }
+
+    private static async Task ApplicationModCatalogDetailLifecycle()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModDetails-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
+            var snapshot = ModCatalogReader.Parse(
+                await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json")));
+            var catalogMod = snapshot.Mods.Single(mod => mod.Id == "uv-vehicles");
+            var catalogArtifact = catalogMod.Artifacts.Single();
+            var detail = ModCatalogDetailSnapshot.Create(snapshot, catalogMod, catalogArtifact);
+            Check(detail.Name.Chinese == "01 UV Vehicles and Equipment V3" &&
+                  detail.Category.Chinese == "载具" &&
+                  detail.Dependencies.Any(item =>
+                      item.Kind == "recommends" && item.Name.Chinese == "02 UV Appearance and Ammo HUD V3") &&
+                  detail.ArtifactId == catalogArtifact.Id &&
+                  detail.Sha256 == catalogArtifact.Sha256 &&
+                  detail.Revision == snapshot.Revision,
+                "the catalog detail snapshot must preserve localized display fields and artifact identity");
+
+            var sourceDirectory = Path.Combine(root, "source");
+            Directory.CreateDirectory(sourceDirectory);
+            var packagePath = Path.Combine(sourceDirectory, "vehicles-v3.fbmod");
+            WriteModPackage(packagePath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "3.0.0",
+                "descriptor-v3", string.Empty, "payload-v3");
+            var packageBytes = await File.ReadAllBytesAsync(packagePath);
+            var packageHash = Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant();
+            var packageSize = packageBytes.LongLength;
+            var exactDetail = detail with
+            {
+                Sha256 = packageHash,
+                Size = packageSize,
+                FileName = Path.GetFileName(packagePath)
+            };
+            Check(ModCatalogDetailStore.TrySave(paths.ModCatalogDetailsDirectory, exactDetail) &&
+                  ModCatalogDetailStore.TryLoad(paths.ModCatalogDetailsDirectory, packageHash) is { } stored &&
+                  stored.ModId == detail.ModId &&
+                  stored.Summary.Chinese == detail.Summary.Chinese &&
+                  stored.Dependencies.Count == detail.Dependencies.Count,
+                "the exact-version detail snapshot must round-trip through its content-addressed store");
+
+            var mods = new ModManagerService(paths);
+            var imported = mods.ImportVerified(packagePath, packageHash, packageSize, exactDetail);
+            Check(imported.Outcome == ModCatalogImportOutcome.Imported &&
+                  imported.Mod.CatalogOrigin is
+                  {
+                        ModId: "uv-vehicles",
+                        ArtifactId: "vehicles",
+                        Version: "3.0.0",
+                        SnapshotRevision: var revision
+                  } &&
+                  revision == snapshot.Revision &&
+                  imported.Mod.CatalogOrigin.ArtifactSha256 == packageHash,
+                "a verified catalog package must keep its catalog origin in the local plugin record");
+
+            var detailService = new ModCatalogDetailService(paths);
+            Check(detailService.Find(imported.Mod)?.Sha256 == packageHash &&
+                  detailService.CreatePresentation(imported.Mod) is
+                  {
+                        Title: "01 UV Vehicles and Equipment V3",
+                        StateText: "尚未安装"
+                  } details &&
+                  details.Badges.Any(item => item.Text == "插件库") &&
+                  details.Dependencies.Any(item => item.Label == "建议搭配") &&
+                  details.TechnicalFacts.Any(item => item.Label == "SHA-256") &&
+                  details.SourceUrl == catalogMod.SourceUrl,
+                "catalog-origin details must render from the matching snapshot without network access");
+
+            Check(ModCatalogDetailStore.TrySave(
+                      paths.ModCatalogDetailsDirectory,
+                      exactDetail with { Version = "9.9.9" }) &&
+                  detailService.Find(imported.Mod) is null,
+                "a detail snapshot that does not match the recorded catalog version must not be shown");
+            ModCatalogDetailStore.TrySave(paths.ModCatalogDetailsDirectory, exactDetail);
+
+            var reloaded = new ModManagerService(paths).Mods.Single(mod => mod.Id == imported.Mod.Id);
+            Check(reloaded.CatalogOrigin is not null &&
+                  new ModCatalogDetailService(paths).Find(reloaded) is not null,
+                "catalog origin and exact-version details must survive a profile reload");
+
+            var newerPath = Path.Combine(sourceDirectory, "vehicles-v31.fbmod");
+            WriteModPackage(newerPath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "3.1.0",
+                "descriptor-v31", string.Empty, "payload-v31");
+            var newerBytes = await File.ReadAllBytesAsync(newerPath);
+            var newerHash = Convert.ToHexString(SHA256.HashData(newerBytes)).ToLowerInvariant();
+            var newerSize = newerBytes.LongLength;
+            var newerDetail = exactDetail with
+            {
+                Version = "3.1.0",
+                Revision = new string('b', 64),
+                Sha256 = newerHash,
+                Size = newerSize,
+                FileName = Path.GetFileName(newerPath)
+            };
+            var newer = mods.ImportVerified(newerPath, newerHash, newerSize, newerDetail).Mod;
+            mods.ApplyUpdate(imported.Mod.Id, newer.Id);
+            var updated = new ModManagerService(paths).Mods.Single(mod => mod.Id == imported.Mod.Id);
+            Check(updated.CatalogOrigin?.Version == "3.1.0" &&
+                  updated.CatalogOrigin.ArtifactSha256 == newerHash &&
+                  new ModCatalogDetailService(paths).Find(updated)?.Version == "3.1.0",
+                "applying a catalog update must carry the newer artifact's origin and detail snapshot");
+
+            var manualPath = Path.Combine(sourceDirectory, "manual.fbmod");
+            WriteModPackage(manualPath, 5, "Manual Local Plugin", "Tester", "Gameplay", "1.0.0",
+                "manual", string.Empty, "manual-payload");
+            var manual = mods.Import(new[] { manualPath });
+            var manualMod = mods.Mods.Single(mod => mod.Title == "Manual Local Plugin");
+            Check(manual.Added == 1 &&
+                  manualMod.CatalogOrigin is null &&
+                  new ModCatalogDetailService(paths).Find(manualMod) is null,
+                "a manually imported FBMod must never receive catalog details");
+
+            WriteModPackage(updated.FilePath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "3.2.0",
+                "manually-replaced", string.Empty, "replacement-payload");
+            mods.RefreshFromDirectory();
+            var replaced = mods.Mods.Single(mod => mod.Id == imported.Mod.Id);
+            Check(replaced.Version == "3.2.0" &&
+                  replaced.CatalogOrigin is null &&
+                  new ModCatalogDetailService(paths).Find(replaced) is null,
+                "replacing a catalog-downloaded file outside the catalog flow must clear its catalog details");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
     }
 }

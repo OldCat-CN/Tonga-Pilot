@@ -24,6 +24,7 @@ public sealed class CatalogModItemViewModel : ObservableObject
     private string _metadataText = string.Empty;
     private string _updateText = string.Empty;
     private bool _hasUpdate;
+    private bool _canShowDetails;
     private bool _selectable;
     private bool _isSelected;
     private bool _suppressSelectionCallback;
@@ -34,12 +35,14 @@ public sealed class CatalogModItemViewModel : ObservableObject
         Action<string, bool> selectionChanged,
         Func<string, Task> delete,
         Func<bool> canEdit,
+        Func<string, Task> showDetails,
         Action<Exception> handleError)
     {
         Id = id;
         _loadIcon = loadIcon;
         _selectionChanged = selectionChanged;
         DeleteCommand = new AsyncRelayCommand(() => delete(Id), canEdit, handleError);
+        ShowDetailsCommand = new AsyncRelayCommand(() => showDetails(Id), () => CanShowDetails, handleError);
     }
 
     public string Id { get; }
@@ -48,6 +51,15 @@ public sealed class CatalogModItemViewModel : ObservableObject
     public string MetadataText { get => _metadataText; private set => SetProperty(ref _metadataText, value); }
     public string UpdateText { get => _updateText; private set => SetProperty(ref _updateText, value); }
     public bool HasUpdate { get => _hasUpdate; private set => SetProperty(ref _hasUpdate, value); }
+    public bool CanShowDetails
+    {
+        get => _canShowDetails;
+        private set
+        {
+            if (SetProperty(ref _canShowDetails, value))
+                ShowDetailsCommand.RaiseCanExecuteChanged();
+        }
+    }
     public bool Selectable { get => _selectable; private set => SetProperty(ref _selectable, value); }
     public bool IsSelected
     {
@@ -73,9 +85,16 @@ public sealed class CatalogModItemViewModel : ObservableObject
     }
     public bool HasIcon => Icon is not null;
     public string DeleteLabel => LauncherLocalization.T("删除");
+    public string ShowDetailsLabel => LauncherLocalization.T("查看插件详情");
     public AsyncRelayCommand DeleteCommand { get; }
+    public AsyncRelayCommand ShowDetailsCommand { get; }
 
-    public void Update(InstalledMod mod, InstalledMod? update, bool canManage, bool selected)
+    public void Update(
+        InstalledMod mod,
+        InstalledMod? update,
+        bool canManage,
+        bool selected,
+        bool canShowDetails)
     {
         var title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
         Title = title;
@@ -100,7 +119,9 @@ public sealed class CatalogModItemViewModel : ObservableObject
             _suppressSelectionCallback = false;
         }
         UpdateIcon(mod.IconHash);
+        CanShowDetails = canShowDetails;
         OnPropertyChanged(nameof(DeleteLabel));
+        OnPropertyChanged(nameof(ShowDetailsLabel));
         DeleteCommand.RaiseCanExecuteChanged();
     }
 
@@ -168,6 +189,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
     private string _stateText = string.Empty;
     private RuntimeStatusSeverity _stateSeverity;
     private bool _hasUpdate;
+    private bool _canShowDetails;
     private bool _enabled;
     private bool _canMoveUp;
     private bool _canMoveDown;
@@ -180,6 +202,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
         Action<string, int> move,
         Func<string, Task> uninstall,
         Func<string, Task> applyUpdate,
+        Func<string, Task> showDetails,
         Action<Exception> handleError)
     {
         Id = id;
@@ -189,6 +212,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
         MoveDownCommand = new RelayCommand(() => move(Id, 1), () => canEdit() && CanMoveDown);
         UninstallCommand = new AsyncRelayCommand(() => uninstall(Id), canEdit, handleError);
         ApplyUpdateCommand = new AsyncRelayCommand(() => applyUpdate(Id), () => canEdit() && HasUpdate, handleError);
+        ShowDetailsCommand = new AsyncRelayCommand(() => showDetails(Id), () => CanShowDetails, handleError);
     }
 
     public string Id { get; }
@@ -199,6 +223,15 @@ public sealed class ManagedModItemViewModel : ObservableObject
     public string StateText { get => _stateText; private set => SetProperty(ref _stateText, value); }
     public RuntimeStatusSeverity StateSeverity { get => _stateSeverity; private set => SetProperty(ref _stateSeverity, value); }
     public bool HasUpdate { get => _hasUpdate; private set => SetProperty(ref _hasUpdate, value); }
+    public bool CanShowDetails
+    {
+        get => _canShowDetails;
+        private set
+        {
+            if (SetProperty(ref _canShowDetails, value))
+                ShowDetailsCommand.RaiseCanExecuteChanged();
+        }
+    }
     public bool CanMoveUp { get => _canMoveUp; private set => SetProperty(ref _canMoveUp, value); }
     public bool CanMoveDown { get => _canMoveDown; private set => SetProperty(ref _canMoveDown, value); }
     public bool IsEnabled
@@ -235,17 +268,20 @@ public sealed class ManagedModItemViewModel : ObservableObject
     public string MoveDownLabel => LauncherLocalization.T("下移");
     public string UninstallLabel => LauncherLocalization.T("卸载");
     public string ApplyUpdateLabel => LauncherLocalization.T("应用更新");
+    public string ShowDetailsLabel => LauncherLocalization.T("查看插件详情");
     public RelayCommand MoveUpCommand { get; }
     public RelayCommand MoveDownCommand { get; }
     public AsyncRelayCommand UninstallCommand { get; }
     public AsyncRelayCommand ApplyUpdateCommand { get; }
+    public AsyncRelayCommand ShowDetailsCommand { get; }
 
     public void Update(
         InstalledMod mod,
         int index,
         int count,
         InstalledMod? update,
-        ModActiveBuildInfo? activeBuild)
+        ModActiveBuildInfo? activeBuild,
+        bool canShowDetails)
     {
         _enabled = mod.Enabled;
         Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
@@ -287,6 +323,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
         }
 
         UpdateIcon(mod.IconHash);
+        CanShowDetails = canShowDetails;
         OnPropertyChanged(nameof(IsEnabled));
         OnPropertyChanged(nameof(CardOpacity));
         OnPropertyChanged(nameof(SelectionLabel));
@@ -295,6 +332,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
         OnPropertyChanged(nameof(MoveDownLabel));
         OnPropertyChanged(nameof(UninstallLabel));
         OnPropertyChanged(nameof(ApplyUpdateLabel));
+        OnPropertyChanged(nameof(ShowDetailsLabel));
         MoveUpCommand.RaiseCanExecuteChanged();
         MoveDownCommand.RaiseCanExecuteChanged();
         UninstallCommand.RaiseCanExecuteChanged();
@@ -343,10 +381,12 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private int _pendingChangeCount;
     private readonly HashSet<string> _selectedLocalIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pendingCleanupIds = new(StringComparer.Ordinal);
+    private readonly ModCatalogDetailService _modCatalogDetails;
 
     public ModsViewModel(LauncherContext context)
         : base(context, PageIds.Mods, "MOD 管理", isFeaturePage: false)
     {
+        _modCatalogDetails = new ModCatalogDetailService(Context.Paths);
         ImportCommand = new AsyncRelayCommand(ImportAsync, () => !IsBusy, HandleCommandError);
         OpenModsFolderCommand = new AsyncRelayCommand(OpenModsFolderAsync, () => !IsBusy, HandleCommandError);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsBusy && !Context.ModBuilder.IsBuilding, HandleCommandError);
@@ -475,6 +515,20 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     {
         if (NavigateRequested is not null)
             await NavigateRequested(PageIds.ModCatalog).ConfigureAwait(true);
+    }
+
+    private async Task ShowDetailsAsync(string id)
+    {
+        var mod = Context.Mods.Mods.FirstOrDefault(item =>
+            string.Equals(item.Id, id, StringComparison.Ordinal));
+        var details = mod is null ? null : _modCatalogDetails.CreatePresentation(mod);
+        if (details is null)
+        {
+            SetStatus(T("当前版本的插件详情暂不可用。"), RuntimeStatusSeverity.Warning);
+            return;
+        }
+
+        await Context.Dialogs.ShowPluginDetailsAsync(details).ConfigureAwait(true);
     }
 
     private async Task ImportAsync()
@@ -928,6 +982,10 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private void RefreshItems()
     {
         var mods = Context.Mods.Mods;
+        var detailIds = mods
+            .Where(mod => _modCatalogDetails.Find(mod) is not null)
+            .Select(mod => mod.Id)
+            .ToHashSet(StringComparer.Ordinal);
         _activeBuildInfo = Context.ModBuilder.GetActiveBuildInfo();
         var localIds = mods.Where(mod => !mod.Installed).Select(mod => mod.Id).ToHashSet(StringComparer.Ordinal);
         _selectedLocalIds.RemoveWhere(id => !localIds.Contains(id));
@@ -947,9 +1005,15 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                     OnSelectionChanged,
                     DeleteAsync,
                     () => !_busy && !Context.ModBuilder.IsBuilding,
+                    ShowDetailsAsync,
                     HandleCommandError);
             }
-            item.Update(mod, Context.Mods.FindUpdate(mod), _canManage, _selectedLocalIds.Contains(mod.Id));
+            item.Update(
+                mod,
+                Context.Mods.FindUpdate(mod),
+                _canManage,
+                _selectedLocalIds.Contains(mod.Id),
+                detailIds.Contains(mod.Id));
             desiredCatalog.Add(item);
         }
         ObservableCollectionReconciler.Reconcile(CatalogItems, desiredCatalog);
@@ -970,9 +1034,16 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                     Move,
                     UninstallAsync,
                     ApplyUpdateAsync,
+                    ShowDetailsAsync,
                     HandleCommandError);
             }
-            item.Update(mod, index, installed.Length, Context.Mods.FindUpdate(mod), _activeBuildInfo);
+            item.Update(
+                mod,
+                index,
+                installed.Length,
+                Context.Mods.FindUpdate(mod),
+                _activeBuildInfo,
+                detailIds.Contains(mod.Id));
             desiredManaged.Add(item);
         }
         ObservableCollectionReconciler.Reconcile(ManagedItems, desiredManaged);

@@ -9,6 +9,28 @@ using System.Text.RegularExpressions;
 
 namespace TongaPilot.Core;
 
+/// <summary>
+/// The verified catalog artifact that introduced this local FBMod. The origin
+/// is display provenance only; the package hash still comes from the file.
+/// </summary>
+public sealed class ModCatalogOrigin
+{
+    public string ModId { get; set; } = string.Empty;
+    public string ArtifactId { get; set; } = string.Empty;
+    public string Version { get; set; } = string.Empty;
+    public string SnapshotRevision { get; set; } = string.Empty;
+    public string ArtifactSha256 { get; set; } = string.Empty;
+
+    public ModCatalogOrigin Clone() => new()
+    {
+        ModId = ModId,
+        ArtifactId = ArtifactId,
+        Version = Version,
+        SnapshotRevision = SnapshotRevision,
+        ArtifactSha256 = ArtifactSha256
+    };
+}
+
 /// <summary>An installed, launcher-managed .fbmod file.</summary>
 public sealed class InstalledMod
 {
@@ -25,6 +47,7 @@ public sealed class InstalledMod
     public long Size { get; set; }
     public bool Installed { get; set; }
     public bool Enabled { get; set; }
+    public ModCatalogOrigin? CatalogOrigin { get; set; }
 }
 
 public sealed class ModProfile
@@ -54,6 +77,7 @@ public static class ModProfileStore
         var profile = JsonSerializer.Deserialize<ModProfile>(
                           File.ReadAllText(profilePath), JsonOptions)
                       ?? throw new InvalidDataException("MOD 列表为空或格式无效。");
+        ClearInvalidCatalogOrigins(profile);
         // File contents are verified when a build uses a MOD, not on every
         // startup or profile save, so externally added/changed files can be
         // reconciled through the explicit refresh action.
@@ -217,6 +241,26 @@ public static class ModProfileStore
         {
             if (directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) != 0)
                 throw new InvalidDataException("MOD 目录包含链接或重定向目录。");
+        }
+    }
+
+    private static void ClearInvalidCatalogOrigins(ModProfile profile)
+    {
+        if (profile.Mods is null)
+            return;
+        foreach (var entry in profile.Mods)
+        {
+            if (entry?.CatalogOrigin is not { } origin)
+                continue;
+            var valid = !string.IsNullOrWhiteSpace(origin.ModId) &&
+                        !string.IsNullOrWhiteSpace(origin.ArtifactId) &&
+                        !string.IsNullOrWhiteSpace(origin.Version) &&
+                        !string.IsNullOrWhiteSpace(origin.SnapshotRevision) &&
+                        origin.ArtifactSha256.Length == 64 &&
+                        origin.ArtifactSha256.All(Uri.IsHexDigit) &&
+                        string.Equals(origin.ArtifactSha256, entry.Sha256, StringComparison.OrdinalIgnoreCase);
+            if (!valid)
+                entry.CatalogOrigin = null;
         }
     }
 }

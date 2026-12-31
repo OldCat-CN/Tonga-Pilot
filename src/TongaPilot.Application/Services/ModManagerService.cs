@@ -176,11 +176,14 @@ public sealed class ModManagerService
     /// <summary>
     /// Imports a catalog package that has already been downloaded and verified
     /// into a staging file. The importer verifies the same identity again, never
-    /// overwrites an existing file, and stores only the package metadata in the
-    /// normal local plugin profile.
+    /// overwrites an existing file, stores the package metadata and optional
+    /// exact-version catalog provenance, and leaves installation disabled.
     /// </summary>
     public ModCatalogImportResult ImportVerified(
-        string verifiedPath, string expectedSha256, long expectedSize)
+        string verifiedPath,
+        string expectedSha256,
+        long expectedSize,
+        ModCatalogDetailSnapshot? catalogDetail = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(verifiedPath);
         if (!ModManifestEntry.TryNormalizeSha256(expectedSha256, out var expectedHash))
@@ -205,6 +208,7 @@ public sealed class ModManagerService
             if (!string.Equals(hash, expectedHash, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The verified MOD file changed before import.");
             var metadata = ModPackageReader.ReadMetadata(source);
+            var catalogOrigin = CreateCatalogOrigin(catalogDetail, hash, info.Length);
 
             Directory.CreateDirectory(_paths.ModsDirectory);
             var reserved = _profile.Mods
@@ -235,7 +239,8 @@ public sealed class ModManagerService
                     Sha256 = hash,
                     Size = info.Length,
                     Installed = false,
-                    Enabled = false
+                    Enabled = false,
+                    CatalogOrigin = catalogOrigin
                 };
                 _profile.Mods.Add(item);
                 try
@@ -825,6 +830,7 @@ public sealed class ModManagerService
             target.Size = newer.Size;
             target.Installed = targetInstalled || newerInstalled;
             target.Enabled = targetEnabled || (newerInstalled && newerEnabled);
+            target.CatalogOrigin = newer.CatalogOrigin?.Clone();
 
             _profile.Mods.Remove(newer);
             RemovePendingModLocked(newer.Id);
@@ -942,6 +948,7 @@ public sealed class ModManagerService
         mod.FilePath = filePath;
         mod.Sha256 = hash;
         mod.Size = size;
+        mod.CatalogOrigin = null;
     }
 
     private string ValidateSource(string path)
@@ -1136,8 +1143,32 @@ public sealed class ModManagerService
         Sha256 = item.Sha256,
         Size = item.Size,
         Installed = item.Installed,
-        Enabled = item.Enabled
+        Enabled = item.Enabled,
+        CatalogOrigin = item.CatalogOrigin?.Clone()
     };
+
+    private ModCatalogOrigin? CreateCatalogOrigin(
+        ModCatalogDetailSnapshot? detail,
+        string verifiedSha256,
+        long verifiedSize)
+    {
+        if (detail is null ||
+            !string.Equals(detail.Sha256, verifiedSha256, StringComparison.OrdinalIgnoreCase) ||
+            detail.Size != verifiedSize ||
+            !ModCatalogDetailStore.TrySave(_paths.ModCatalogDetailsDirectory, detail))
+        {
+            return null;
+        }
+
+        return new ModCatalogOrigin
+        {
+            ModId = detail.ModId,
+            ArtifactId = detail.ArtifactId,
+            Version = detail.Version,
+            SnapshotRevision = detail.Revision,
+            ArtifactSha256 = detail.Sha256
+        };
+    }
 
     private static bool IsChildFile(string path, string directory)
     {

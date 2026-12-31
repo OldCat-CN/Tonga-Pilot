@@ -74,6 +74,7 @@ public sealed class AppPaths
         ModCatalogDirectory = Path.Combine(LauncherDataDirectory, "catalog");
         ModCatalogCachePath = Path.Combine(ModCatalogDirectory, "snapshot.json");
         ModCatalogCategoriesPath = Path.Combine(ModCatalogDirectory, "categories.json");
+        ModCatalogDetailsDirectory = Path.Combine(ModCatalogDirectory, "details");
         ModCatalogIconsDirectory = Path.Combine(ModCatalogDirectory, "icons");
         ModCatalogDownloadsDirectory = Path.Combine(LauncherDataDirectory, "cache", "catalog");
         ModRuntimeDirectory = useRuntimeDirectoryLayout
@@ -110,6 +111,7 @@ public sealed class AppPaths
     public string ModCatalogDirectory { get; }
     public string ModCatalogCachePath { get; }
     public string ModCatalogCategoriesPath { get; }
+    public string ModCatalogDetailsDirectory { get; }
     public string ModCatalogIconsDirectory { get; }
     public string ModCatalogDownloadsDirectory { get; }
     public string ModRuntimeDirectory { get; }

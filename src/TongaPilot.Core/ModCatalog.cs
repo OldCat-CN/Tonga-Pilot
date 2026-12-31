@@ -39,6 +39,11 @@ public sealed record ModCatalogIncompatibility(
     LocalizedCatalogText Reason,
     string Resolution);
 
+public sealed record ModCatalogIcon(
+    string Path,
+    string Sha256,
+    long Size);
+
 public sealed record ModCatalogArtifact(
     string Id,
     string Kind,
@@ -78,6 +83,7 @@ public sealed record ModCatalogMod(
     DateTimeOffset? PublishedAtUtc,
     string? Channel,
     string? Maturity,
+    ModCatalogIcon? Icon,
     IReadOnlyList<ModCatalogArtifact> Artifacts);
 
 /// <summary>
@@ -116,11 +122,16 @@ public static class ModCatalogReader
 {
     public const int SupportedSchemaVersion = 1;
     public const int MaximumIndexBytes = 4 * 1024 * 1024;
+    public const int MaximumIconBytes = 256 * 1024;
+    public const int MaximumIconPathLength = 160;
 
     private static readonly Regex Sha256Pattern = new(
         "^[a-f0-9]{64}$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex SlugPattern = new(
         "^[a-z0-9]+(?:-[a-z0-9]+)*$", RegexOptions.CultureInvariant | RegexOptions.Compiled);
+    private static readonly Regex IconPathPattern = new(
+        "^[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)*$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
     private static readonly Regex SemVerPattern = new(
         "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
@@ -237,6 +248,7 @@ public static class ModCatalogReader
             // ever be downloaded automatically.
             var channel = ReadOptionalString(item, "channel", 64);
             var maturity = ReadOptionalString(item, "maturity", 64);
+            var icon = ParseIcon(item);
             var artifacts = ParseArtifacts(RequireArray(item, "artifacts"));
             if (artifacts.Count == 0)
                 throw new InvalidDataException("A MOD catalog entry has no artifacts.");
@@ -244,10 +256,29 @@ public static class ModCatalogReader
             result.Add(new ModCatalogMod(
                 id, version, name, summary, description, category, tags, authors,
                 licenseName, licenseUrl, sourceUrl, homepage,
-                updatedAt, publishedAt, channel, maturity, artifacts));
+                updatedAt, publishedAt, channel, maturity, icon, artifacts));
         }
 
         return result;
+    }
+
+    private static ModCatalogIcon? ParseIcon(JsonElement item)
+    {
+        if (!item.TryGetProperty("icon", out var icon) || icon.ValueKind == JsonValueKind.Null)
+            return null;
+        RequireObjectValue(icon, "icon");
+        var path = RequireString(icon, "path");
+        if (path.Length > MaximumIconPathLength ||
+            path.Contains("..", StringComparison.Ordinal) ||
+            !IconPathPattern.IsMatch(path))
+            throw new InvalidDataException("The MOD catalog icon path is invalid.");
+        var sha256 = RequireString(icon, "sha256");
+        if (!Sha256Pattern.IsMatch(sha256))
+            throw new InvalidDataException("The MOD catalog icon digest is invalid.");
+        var size = RequireInt64(icon, "size");
+        if (size <= 0 || size > MaximumIconBytes)
+            throw new InvalidDataException("The MOD catalog icon size is invalid.");
+        return new ModCatalogIcon(path, sha256, size);
     }
 
     private static IReadOnlyList<ModCatalogArtifact> ParseArtifacts(JsonElement array)

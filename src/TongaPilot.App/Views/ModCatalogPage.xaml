@@ -261,17 +261,22 @@
                                                 <Border Grid.Column="1" Width="52" Height="52"
                                                         Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
                                                         CornerRadius="2" VerticalAlignment="Center">
-                                                    <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2">
-                                                        <TextBlock Text="{x:Bind CategoryCode, Mode=OneWay}"
-                                                                   FontFamily="{StaticResource TongaDisplayFontFamily}"
-                                                                   FontSize="16" FontWeight="Bold"
-                                                                   Foreground="{StaticResource TongaAccentBrush}"
-                                                                   HorizontalAlignment="Center" />
-                                                        <TextBlock Text="{x:Bind CategoryCaption, Mode=OneWay}"
-                                                                   FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="7.5"
-                                                                   Foreground="{StaticResource TongaTextMutedBrush}"
-                                                                   HorizontalAlignment="Center" />
-                                                    </StackPanel>
+                                                    <Grid>
+                                                        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2"
+                                                                    Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
+                                                            <TextBlock Text="{x:Bind CategoryCode, Mode=OneWay}"
+                                                                       FontFamily="{StaticResource TongaDisplayFontFamily}"
+                                                                       FontSize="16" FontWeight="Bold"
+                                                                       Foreground="{StaticResource TongaAccentBrush}"
+                                                                       HorizontalAlignment="Center" />
+                                                            <TextBlock Text="{x:Bind CategoryCaption, Mode=OneWay}"
+                                                                       FontFamily="{StaticResource TongaMonoFontFamily}" FontSize="7.5"
+                                                                       Foreground="{StaticResource TongaTextMutedBrush}"
+                                                                       HorizontalAlignment="Center" />
+                                                        </StackPanel>
+                                                        <Image Source="{x:Bind Icon, Mode=OneWay}" Stretch="UniformToFill"
+                                                               Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                    </Grid>
                                                 </Border>
                                                 <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
                                                     <Grid ColumnSpacing="6">

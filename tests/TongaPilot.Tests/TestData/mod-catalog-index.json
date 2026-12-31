@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "revision": "6f69e5fab92deb3a72f8d3d04f8b741ff77b993a4c5091b99992846d84b978ce",
+  "revision": "33219446a25972e7322729210df180d0f9ee24ecb15f7b3df439871a7f99e95c",
   "categories": [
     {
       "id": "weapons",
@@ -133,6 +133,11 @@
         "url": "https://cnb.cool/gjrxl-bfv/bfv-mod-assistant/-/releases/tag/uv3-source",
         "revision": "74095e1c48cec78706f1025e7af75f82e263c3ca"
       },
+      "icon": {
+        "path": "icons/uv-vehicles.png",
+        "sha256": "c2edb7556db439d384d8923d19a0a482d7c3dfd4d28e5c36b83d050967fc8efd",
+        "size": 10518
+      },
       "updatedAt": "2026-12-31T20:58:50+08:00",
       "publishedAt": "2026-12-31T20:54:48+08:00",
       "channel": "beta",
@@ -210,6 +215,11 @@
       "source": {
         "url": "https://cnb.cool/gjrxl-bfv/bfv-mod-assistant/-/releases/tag/uv3-source",
         "revision": "74095e1c48cec78706f1025e7af75f82e263c3ca"
+      },
+      "icon": {
+        "path": "icons/uv-support.png",
+        "sha256": "0de12aa4177aca3a7f48c04239992f883dc24aad0a9bfd4473e6fc130c9ac278",
+        "size": 4357
       },
       "updatedAt": "2026-12-31T20:58:50+08:00",
       "publishedAt": "2026-12-31T20:54:48+08:00",
@@ -303,6 +313,11 @@
       "source": {
         "url": "https://cnb.cool/gjrxl-bfv/bfv-mod-assistant/-/releases/tag/uv3-source",
         "revision": "74095e1c48cec78706f1025e7af75f82e263c3ca"
+      },
+      "icon": {
+        "path": "icons/uv-appearance-hud.png",
+        "sha256": "21fb9de9a5479bdfd2c35ab873166e715f1e97c3e0f2847ceace557f80b6c45c",
+        "size": 5362
       },
       "updatedAt": "2026-12-31T20:58:50+08:00",
       "publishedAt": "2026-12-31T20:54:48+08:00",

@@ -2954,7 +2954,7 @@ internal static partial class Program
             var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
             var indexJson = await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json"));
             var snapshot = ModCatalogReader.Parse(indexJson);
-            Check(snapshot.Revision == "6f69e5fab92deb3a72f8d3d04f8b741ff77b993a4c5091b99992846d84b978ce",
+            Check(snapshot.Revision == "33219446a25972e7322729210df180d0f9ee24ecb15f7b3df439871a7f99e95c",
                 "the real catalog fixture did not reproduce the expected canonical revision");
             Check(snapshot.Categories.Count == 8 && snapshot.Mods.Count == 3 && snapshot.CollectionCount == 0,
                 "the real catalog fixture did not expose the expected categories, MODs and collections");
@@ -2962,6 +2962,19 @@ internal static partial class Program
             Check(appearance.Artifacts.Single().IsClientFbmod &&
                   appearance.Artifacts.Single().Requires.Count == 1,
                 "the current catalog fixture must expose the required artifact relationship");
+            Check(appearance.Icon is not null &&
+                  appearance.Icon.Path == "icons/uv-appearance-hud.png" &&
+                  appearance.Icon.Size == 5362 &&
+                  snapshot.Mods.All(mod => mod.Icon is not null &&
+                      mod.Icon.Path.StartsWith("icons/", StringComparison.Ordinal) &&
+                      mod.Icon.Size > 0 && mod.Icon.Size <= ModCatalogReader.MaximumIconBytes),
+                "the real catalog fixture must expose small square icon metadata for every MOD");
+
+            var badIconIndex = indexJson.Replace("icons/uv-vehicles.png", "../assets/uv-vehicles.png");
+            var badIconRejectedOnParse = false;
+            try { _ = ModCatalogReader.Parse(badIconIndex); }
+            catch (InvalidDataException) { badIconRejectedOnParse = true; }
+            Check(badIconRejectedOnParse, "a catalog icon path must not escape the catalog directory");
 
             var tampered = indexJson.Replace(snapshot.Revision, new string('0', 64));
             var tamperedRejected = false;
@@ -2978,7 +2991,8 @@ internal static partial class Program
                   compatibility.Mods[1].Category == "unannounced-category" &&
                   compatibility.Mods[0].Channel == "preview" &&
                   compatibility.Mods[1].Maturity == "future" &&
-                  !compatibility.Mods[1].Artifacts.Single().IsClientFbmod,
+                  !compatibility.Mods[1].Artifacts.Single().IsClientFbmod &&
+                  compatibility.Mods.All(mod => mod.Icon is null),
                 "new categories, labels and artifact kinds must remain readable without becoming auto-downloadable");
             Check(LauncherLocalization.T("模组库") is not null &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("下载所选 ({0})") &&
@@ -3096,6 +3110,57 @@ internal static partial class Program
             Check(badHashRejected && !File.Exists(badDestination) &&
                   !File.Exists(badDestination + ".part"),
                 "a mismatched package digest must fail and leave no final or partial file");
+
+            var iconBytes = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            var iconHash = Convert.ToHexString(SHA256.HashData(iconBytes)).ToLowerInvariant();
+            var iconRequestCount = 0;
+            var iconHandler = new StubHandler(request =>
+            {
+                Interlocked.Increment(ref iconRequestCount);
+                var content = new ByteArrayContent(iconBytes);
+                content.Headers.ContentLength = iconBytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var iconHttp = new HttpClient(iconHandler);
+            var appearanceIcon = appearance.Icon!;
+            var githubIndexUrl =
+                "https://raw.githubusercontent.com/OldCat-CN/Tonga-Pilot-Mod/main/catalog/index.json";
+            var cnbIndexUrl =
+                "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/git/raw/main/catalog/index.json";
+            var githubIconUrl = ModCatalogIconCache.ResolveUrl(githubIndexUrl, appearanceIcon.Path);
+            var cnbIconUrl = ModCatalogIconCache.ResolveUrl(cnbIndexUrl, appearanceIcon.Path);
+            Check(githubIconUrl.AbsoluteUri ==
+                      "https://raw.githubusercontent.com/OldCat-CN/Tonga-Pilot-Mod/main/catalog/icons/uv-appearance-hud.png" &&
+                  cnbIconUrl.AbsoluteUri ==
+                      "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/git/raw/main/catalog/icons/uv-appearance-hud.png",
+                "a catalog thumbnail must resolve beside the catalog index on GitHub and the CNB mirror");
+            var iconDirectory = Path.Combine(root, "catalog-icons");
+            var firstIcon = await ModCatalogIconCache.GetAsync(
+                iconHttp, githubIconUrl, iconHash, iconBytes.Length, iconDirectory);
+            var secondIcon = await ModCatalogIconCache.GetAsync(
+                iconHttp, githubIconUrl, iconHash, iconBytes.Length, iconDirectory);
+            Check(firstIcon.SequenceEqual(iconBytes) && secondIcon.SequenceEqual(iconBytes) &&
+                  iconRequestCount == 1,
+                "a catalog thumbnail must be downloaded once and reused from the content-addressed cache");
+            var badIconHash = new string('0', 64);
+            var badThumbnailRejected = false;
+            try
+            {
+                _ = await ModCatalogIconCache.GetAsync(
+                    iconHttp, githubIconUrl, badIconHash, iconBytes.Length, iconDirectory);
+            }
+            catch (InvalidDataException)
+            {
+                badThumbnailRejected = true;
+            }
+            Check(badThumbnailRejected &&
+                  !File.Exists(Path.Combine(iconDirectory, badIconHash + ".img")),
+                "a thumbnail with a mismatched SHA-256 must be rejected without publishing a cache file");
         }
         finally
         {

@@ -1,11 +1,13 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Net.Http;
+using Microsoft.UI.Xaml.Media;
 using TongaPilot.Application.Launcher;
 using TongaPilot.Application.Mvvm;
 using TongaPilot.Application.Presentation;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
+using TongaPilot.Platform;
 
 namespace TongaPilot.ViewModels;
 
@@ -70,6 +72,8 @@ public sealed class ModCatalogItemViewModel : ObservableObject
 {
     private bool _isChecked;
     private bool _isSelected;
+    private bool _iconRequested;
+    private ImageSource? _icon;
     private readonly bool _canBatchSelect;
     private readonly ModCatalogViewModel _owner;
 
@@ -91,6 +95,39 @@ public sealed class ModCatalogItemViewModel : ObservableObject
 
     public ModCatalogMod Mod { get; }
     public ModCatalogArtifact Artifact { get; }
+    public ImageSource? Icon
+    {
+        get => _icon;
+        private set
+        {
+            if (SetProperty(ref _icon, value))
+                OnPropertyChanged(nameof(HasIcon));
+        }
+    }
+    public bool HasIcon => _icon is not null;
+
+    public void EnsureIconLoaded()
+    {
+        if (_iconRequested || Mod.Icon is null)
+            return;
+        _iconRequested = true;
+        _ = LoadIconAsync();
+    }
+
+    private async Task LoadIconAsync()
+    {
+        try
+        {
+            var icon = await _owner.LoadIconAsync(Mod.Icon!).ConfigureAwait(true);
+            if (icon is not null)
+                Icon = icon;
+        }
+        catch
+        {
+            Icon = null;
+        }
+    }
+
     public string ModId => Mod.Id;
     public string ArtifactId => Artifact.Id;
     public string Key => Mod.Id + ":" + Artifact.Id + ":" + Artifact.Sha256;
@@ -708,6 +745,20 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
 
     internal void CancelDownload(string key) => Context.CatalogDownloads.CancelItem(key);
 
+    internal Task<ImageSource?> LoadIconAsync(ModCatalogIcon icon) =>
+        ModCatalogIconImageCache.GetAsync(
+            Context.Http,
+            _cacheEntry?.SourceUrl,
+            icon,
+            Context.Paths.ModCatalogIconsDirectory,
+            Context.Lifetime);
+
+    private void LoadVisibleIcons()
+    {
+        foreach (var item in Items)
+            item.EnsureIconLoaded();
+    }
+
     private void ClearQueue()
     {
         Context.CatalogDownloads.ClearFinished();
@@ -725,6 +776,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
             _visibleCount = Math.Min(_filteredItems.Count, _visibleCount + PageSize);
             ObservableCollectionReconciler.Reconcile(
                 Items, _filteredItems.Take(_visibleCount).ToList());
+            LoadVisibleIcons();
             if (_selectedItem is null || !Items.Contains(_selectedItem))
                 SelectedItem = Items.FirstOrDefault();
             OnPropertyChanged(nameof(HasItems));
@@ -916,6 +968,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         _filteredItems = ordered.ToList();
         _visibleCount = Math.Min(PageSize, _filteredItems.Count);
         ObservableCollectionReconciler.Reconcile(Items, _filteredItems.Take(_visibleCount).ToList());
+        LoadVisibleIcons();
         if (_selectedItem is null || !Items.Contains(_selectedItem))
             SelectedItem = Items.FirstOrDefault();
         OnPropertyChanged(nameof(HasItems));

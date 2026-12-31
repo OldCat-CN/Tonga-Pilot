@@ -28,7 +28,8 @@
                     AutomationProperties.Name="{x:Bind ViewModel.OpenCatalogLabel, Mode=OneWay}" />
         </Grid>
 
-        <Grid Grid.Row="1" ColumnSpacing="14" MinHeight="36">
+        <Grid x:Name="ModsHeaderRow" Grid.Row="1" ColumnSpacing="14" MinHeight="36"
+              SizeChanged="ModsHeaderRow_SizeChanged">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
@@ -37,7 +38,7 @@
                        VerticalAlignment="Center"
                        Text="{x:Bind ViewModel.OrderHint, Mode=OneWay}" />
             <StackPanel x:Name="ModsStatusArea" Grid.Column="1" Spacing="6"
-                        MinWidth="260" MaxWidth="430"
+                        MinWidth="260" MaxWidth="760"
                         HorizontalAlignment="Right" VerticalAlignment="Center">
                 <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
                              Visibility="{x:Bind ViewModel.IsBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />

@@ -76,7 +76,6 @@ public sealed class LauncherContext : IAsyncDisposable
             new PresenceClient(_http, version.Number),
             dispatcher,
             LifetimeSource.Token);
-        CatalogClient = new ModCatalogClient(_http);
         CatalogDownloads = new ModCatalogDownloadService(
             paths, Mods, ModBuilder, _http, Log, LifetimeSource.Token);
         Runtime = new LauncherRuntimeService(this, dialogs, startRuntimeMonitoring);
@@ -98,7 +97,26 @@ public sealed class LauncherContext : IAsyncDisposable
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }
     public PresenceService Presence { get; }
-    public ModCatalogClient CatalogClient { get; }
+    public ModCatalogClient CreateCatalogClient()
+    {
+        var repository = ModCatalogRepository.Resolve(Settings.ModCatalogRepositoryUrl);
+        var mirror = ModCatalogRepository.ResolveMirror(Settings.ModCatalogMirrorUrl);
+        var branch = ModCatalogBranchPolicy.Resolve(Settings.ModCatalogBranch);
+        return new ModCatalogClient(
+            _http,
+            repository.IndexUrl(branch),
+            mirror?.IndexUrl(branch));
+    }
+
+    public Task<ModCatalogBranchList> FetchModCatalogBranchesAsync(
+        string repositoryUrl,
+        string? mirrorUrl,
+        CancellationToken cancellationToken = default)
+    {
+        var repository = ModCatalogRepository.Resolve(repositoryUrl);
+        var mirror = ModCatalogRepository.ResolveMirror(mirrorUrl ?? string.Empty);
+        return new ModCatalogBranchClient(_http).ListBranchesAsync(repository, mirror, cancellationToken);
+    }
     public ModCatalogDownloadService CatalogDownloads { get; }
     public CancellationTokenSource LifetimeSource { get; } = new();
     public CancellationToken Lifetime => LifetimeSource.Token;

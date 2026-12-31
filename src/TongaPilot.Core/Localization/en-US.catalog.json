@@ -89,5 +89,15 @@
   "当前没有下载任务。": "There are no download tasks.",
   "在列表中勾选模组并点击“下载”，进度会显示在这里。": "Check a MOD in the list and click Download; progress will appear here.",
   "请先完全退出 BFV 并等待 MOD 安装结束。": "Fully exit BFV and wait for MOD installation to finish first.",
-  "未完成的数据已清理。": "Incomplete data was cleaned up."
+  "未完成的数据已清理。": "Incomplete data was cleaned up.",
+  "模组库 GitHub 仓库": "MOD catalog GitHub repository",
+  "模组库 CNB 镜像仓库": "MOD catalog CNB mirror repository",
+  "模组库分支": "MOD catalog branch",
+  "仅支持 GitHub 上的模组库仓库；目录固定读取仓库内的 catalog/index.json。": "Only GitHub MOD catalog repositories are supported. The catalog is always read from catalog/index.json in the repository.",
+  "GitHub 不可访问时启用；仅支持 CNB 模组库仓库，留空可禁用回退。": "Used when GitHub is unreachable. Only CNB MOD catalog repositories are supported; leave blank to disable fallback.",
+  "默认 main；从配置的模组库同步远端分支，GitHub 不可访问时自动使用 CNB 镜像；保存后刷新目录生效。": "Defaults to main. Sync remote branches from the configured MOD catalog; the CNB mirror is used when GitHub is unreachable. Saving applies on the next catalog refresh.",
+  "请输入有效的 GitHub 模组库仓库地址": "Enter a valid GitHub MOD catalog repository address.",
+  "请输入有效的 CNB 模组库镜像仓库地址，或将镜像留空": "Enter a valid CNB MOD catalog mirror repository address, or leave the mirror blank.",
+  "自定义模组库需要填写对应的 CNB 镜像，或将镜像留空": "A custom MOD catalog needs its matching CNB mirror, or leave the mirror blank.",
+  "请输入有效的 Git 分支名（例如 main 或 dev/catalog）": "Enter a valid Git branch name (for example main or dev/catalog)."
 }

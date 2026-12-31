@@ -68,6 +68,69 @@
                     </StackPanel>
                 </controls:HudFrame>
 
+                <controls:HudFrame Style="{StaticResource TongaCard}" Margin="0,0,0,14">
+                    <StackPanel Spacing="10">
+                        <TextBlock Text="{x:Bind ViewModel.SectionModCatalog, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogRepositoryLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="ModCatalogRepositoryBox"
+                                     Text="{x:Bind ViewModel.ModCatalogRepositoryUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button x:Name="ResetModCatalogRepositoryButton" Grid.Column="1"
+                                    Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetModCatalogRepositoryCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogRepositoryError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasModCatalogRepositoryError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogRepositoryHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogMirrorLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="ModCatalogMirrorBox"
+                                     Text="{x:Bind ViewModel.ModCatalogMirrorUrl, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button x:Name="ResetModCatalogMirrorButton" Grid.Column="1"
+                                    Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetModCatalogMirrorCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogMirrorError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasModCatalogMirrorError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogMirrorHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogBranchLabel, Mode=OneWay}" Style="{StaticResource TongaSecondary}" />
+                        <Grid ColumnSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <controls:HudComboBox x:Name="ModCatalogBranchCombo"
+                                                  ItemsSource="{x:Bind ViewModel.ModCatalogBranchOptions, Mode=OneWay}"
+                                                  SelectedItem="{x:Bind ViewModel.ModCatalogBranch, Mode=TwoWay}"
+                                                  HorizontalAlignment="Stretch" />
+                            <Button x:Name="RefreshModCatalogBranchesButton" Grid.Column="1"
+                                    Content="{x:Bind ViewModel.RefreshModCatalogBranchesLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.RefreshModCatalogBranchesCommand}" />
+                            <Button x:Name="ResetModCatalogBranchButton" Grid.Column="2"
+                                    Content="{x:Bind ViewModel.RestoreDefaultLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ResetModCatalogBranchCommand}" />
+                        </Grid>
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogBranchError, Mode=OneWay}" Foreground="{StaticResource TongaErrorBrush}"
+                                   TextWrapping="Wrap" Visibility="{x:Bind ViewModel.HasModCatalogBranchError, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogBranchStatus, Mode=OneWay}" Style="{StaticResource TongaCaption}"
+                                   Foreground="{x:Bind ViewModel.ModCatalogBranchStatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{x:Bind ViewModel.HasModCatalogBranchStatus, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <TextBlock Text="{x:Bind ViewModel.ModCatalogBranchHint, Mode=OneWay}" Style="{StaticResource TongaCaption}" />
+                    </StackPanel>
+                </controls:HudFrame>
+
                 <controls:HudFrame Style="{StaticResource TongaCard}">
                     <StackPanel Spacing="12">
                         <TextBlock Text="{x:Bind ViewModel.SectionEnvironment, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}" />

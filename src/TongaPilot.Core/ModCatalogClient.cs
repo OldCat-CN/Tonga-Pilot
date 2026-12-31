@@ -163,6 +163,8 @@ public sealed class ModCatalogClient
         _sources = sources.ToArray();
     }
 
+    public IReadOnlyList<string> Sources => _sources;
+
     public async Task<ModCatalogFetchResult> FetchAsync(
         ModCatalogCacheEntry? cached,
         CancellationToken cancellationToken = default)

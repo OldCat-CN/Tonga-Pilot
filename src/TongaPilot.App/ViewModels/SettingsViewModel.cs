@@ -19,6 +19,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _botPluginBranch;
     private string _launcherUpdateRepositoryUrl;
     private string _launcherUpdateMirrorUrl;
+    private string _modCatalogRepositoryUrl;
+    private string _modCatalogMirrorUrl;
+    private string _modCatalogBranch;
     private bool _autoCheckLauncherUpdates;
     private string _controlHost;
     private double _controlPort;
@@ -30,6 +33,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _botBranchError = string.Empty;
     private string _launcherUpdateRepositoryError = string.Empty;
     private string _launcherUpdateMirrorError = string.Empty;
+    private string _modCatalogRepositoryError = string.Empty;
+    private string _modCatalogMirrorError = string.Empty;
+    private string _modCatalogBranchError = string.Empty;
     private string _dllHashText = string.Empty;
     private string _dllSourceText = string.Empty;
     private string _statusMessage = string.Empty;
@@ -46,6 +52,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string? _botBranchStatusSource;
     private object?[] _botBranchStatusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _botBranchStatusSeverity = RuntimeStatusSeverity.Neutral;
+    private readonly ObservableCollection<string> _modCatalogBranchOptions = new();
+    private IReadOnlyList<string> _remoteModCatalogBranches = Array.Empty<string>();
+    private int _modCatalogBranchFetchVersion;
+    private CancellationTokenSource? _modCatalogBranchFetchCts;
+    private bool _updatingModCatalogBranches;
+    private bool _fetchingModCatalogBranches;
+    private string? _modCatalogBranchStatusSource;
+    private object?[] _modCatalogBranchStatusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _modCatalogBranchStatusSeverity = RuntimeStatusSeverity.Neutral;
 
     public SettingsViewModel(LauncherContext context)
         : base(context, PageIds.Settings, "设置与诊断", isFeaturePage: false)
@@ -58,6 +73,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _botPluginBranch = context.Settings.BotPluginBranch;
         _launcherUpdateRepositoryUrl = context.Settings.LauncherUpdateRepositoryUrl;
         _launcherUpdateMirrorUrl = context.Settings.LauncherUpdateMirrorUrl;
+        _modCatalogRepositoryUrl = context.Settings.ModCatalogRepositoryUrl;
+        _modCatalogMirrorUrl = context.Settings.ModCatalogMirrorUrl;
+        _modCatalogBranch = context.Settings.ModCatalogBranch;
         _autoCheckLauncherUpdates = context.Settings.AutoCheckLauncherUpdates;
         _controlHost = string.IsNullOrWhiteSpace(context.Settings.ControlHost) ? "127.0.0.1" : context.Settings.ControlHost;
         _controlPort = context.Settings.ControlPort;
@@ -94,6 +112,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         RefreshBotBranchesCommand = new AsyncRelayCommand(RefreshBotBranchesAsync,
             () => !_loading && !_fetchingBotBranches, HandleCommandError);
         UpdateBotBranchOptions(_remoteBotBranches, _botPluginBranch);
+        ResetModCatalogRepositoryCommand = new RelayCommand(
+            () => ModCatalogRepositoryUrl = ModCatalogRepository.DefaultGitHubUrl, () => !_loading);
+        ResetModCatalogMirrorCommand = new RelayCommand(
+            () => ModCatalogMirrorUrl = ModCatalogRepository.DefaultCnbUrl, () => !_loading);
+        ResetModCatalogBranchCommand = new RelayCommand(
+            () => ModCatalogBranch = ModCatalogBranchPolicy.DefaultBranch, () => !_loading);
+        RefreshModCatalogBranchesCommand = new AsyncRelayCommand(RefreshModCatalogBranchesAsync,
+            () => !_loading && !_fetchingModCatalogBranches, HandleCommandError);
+        UpdateModCatalogBranchOptions(_remoteModCatalogBranches, _modCatalogBranch);
 
         Context.Runtime.AccessChanged += OnAccessChanged;
         Context.Runtime.StatusChanged += OnRuntimeStatusChanged;
@@ -121,6 +148,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public AsyncRelayCommand RefreshBotBranchesCommand { get; }
     public RelayCommand ResetLauncherUpdateRepositoryCommand { get; }
     public RelayCommand ResetLauncherUpdateMirrorCommand { get; }
+    public RelayCommand ResetModCatalogRepositoryCommand { get; }
+    public RelayCommand ResetModCatalogMirrorCommand { get; }
+    public RelayCommand ResetModCatalogBranchCommand { get; }
+    public AsyncRelayCommand RefreshModCatalogBranchesCommand { get; }
 
     // Wired by the shell to the bot/update services.
     public Func<bool>? IsBotOperationRunning { get; set; }
@@ -130,6 +161,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public Func<Task>? OnAutoCheckEnabledAsync { get; set; }
     public Func<Task>? OnBotLocalRefreshAsync { get; set; }
     public Func<string, string, CancellationToken, Task<BotPluginBranchList>>? FetchBotBranchesAsync { get; set; }
+    public Func<string, string, CancellationToken, Task<ModCatalogBranchList>>? FetchModCatalogBranchesAsync { get; set; }
 
     public string BfvPath
     {
@@ -226,6 +258,56 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             }
         }
     }
+
+    public string ModCatalogRepositoryUrl
+    {
+        get => _modCatalogRepositoryUrl;
+        set
+        {
+            if (SetProperty(ref _modCatalogRepositoryUrl, value ?? string.Empty))
+            {
+                ModCatalogRepositoryError = string.Empty;
+                InvalidateRemoteModCatalogBranches();
+                NotifyUnsavedSettingsChanged();
+            }
+        }
+    }
+
+    public string ModCatalogMirrorUrl
+    {
+        get => _modCatalogMirrorUrl;
+        set
+        {
+            if (SetProperty(ref _modCatalogMirrorUrl, value ?? string.Empty))
+            {
+                ModCatalogMirrorError = string.Empty;
+                InvalidateRemoteModCatalogBranches();
+                NotifyUnsavedSettingsChanged();
+            }
+        }
+    }
+
+    public string ModCatalogBranch
+    {
+        get => _modCatalogBranch;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (_updatingModCatalogBranches)
+            {
+                if (SetProperty(ref _modCatalogBranch, next))
+                    NotifyUnsavedSettingsChanged();
+                return;
+            }
+            if (SetProperty(ref _modCatalogBranch, next))
+            {
+                ModCatalogBranchError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
+        }
+    }
+
+    public ObservableCollection<string> ModCatalogBranchOptions => _modCatalogBranchOptions;
 
     public bool AutoCheckLauncherUpdates
     {
@@ -342,6 +424,42 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
 
     public bool HasLauncherUpdateMirrorError => !string.IsNullOrEmpty(_launcherUpdateMirrorError);
 
+    public string ModCatalogRepositoryError
+    {
+        get => _modCatalogRepositoryError;
+        private set
+        {
+            if (SetProperty(ref _modCatalogRepositoryError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasModCatalogRepositoryError));
+        }
+    }
+
+    public bool HasModCatalogRepositoryError => !string.IsNullOrEmpty(_modCatalogRepositoryError);
+
+    public string ModCatalogMirrorError
+    {
+        get => _modCatalogMirrorError;
+        private set
+        {
+            if (SetProperty(ref _modCatalogMirrorError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasModCatalogMirrorError));
+        }
+    }
+
+    public bool HasModCatalogMirrorError => !string.IsNullOrEmpty(_modCatalogMirrorError);
+
+    public string ModCatalogBranchError
+    {
+        get => _modCatalogBranchError;
+        private set
+        {
+            if (SetProperty(ref _modCatalogBranchError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasModCatalogBranchError));
+        }
+    }
+
+    public bool HasModCatalogBranchError => !string.IsNullOrEmpty(_modCatalogBranchError);
+
     public string DllHashText
     {
         get => _dllHashText;
@@ -412,6 +530,21 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             : F(_botBranchStatusSource, _botBranchStatusArgs);
     public bool HasBotBranchStatus => !string.IsNullOrEmpty(BotBranchStatus);
     public RuntimeStatusSeverity BotBranchStatusSeverity => _botBranchStatusSeverity;
+    public string SectionModCatalog => T("模组库");
+    public string ModCatalogRepositoryLabel => T("模组库 GitHub 仓库");
+    public string ModCatalogMirrorLabel => T("模组库 CNB 镜像仓库");
+    public string ModCatalogBranchLabel => T("模组库分支");
+    public string ModCatalogRepositoryHint => T("仅支持 GitHub 上的模组库仓库；目录固定读取仓库内的 catalog/index.json。");
+    public string ModCatalogMirrorHint => T("GitHub 不可访问时启用；仅支持 CNB 模组库仓库，留空可禁用回退。");
+    public string ModCatalogBranchHint => T("默认 main；从配置的模组库同步远端分支，GitHub 不可访问时自动使用 CNB 镜像；保存后刷新目录生效。");
+    public string RefreshModCatalogBranchesLabel => T("刷新分支");
+    public string ModCatalogBranchStatus => _modCatalogBranchStatusSource is null
+        ? string.Empty
+        : _modCatalogBranchStatusArgs.Length == 0
+            ? T(_modCatalogBranchStatusSource)
+            : F(_modCatalogBranchStatusSource, _modCatalogBranchStatusArgs);
+    public bool HasModCatalogBranchStatus => !string.IsNullOrEmpty(ModCatalogBranchStatus);
+    public RuntimeStatusSeverity ModCatalogBranchStatusSeverity => _modCatalogBranchStatusSeverity;
     public string ControlHostLabel => T("控制主机");
     public string ControlPortLabel => T("端口（0=自动）");
     public string RconTimeoutLabel => T("RCON 认证超时（秒）");
@@ -449,6 +582,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             UpdateBotBranchOptions(_remoteBotBranches, BotPluginBranch);
             LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
             LauncherUpdateMirrorUrl = Context.Settings.LauncherUpdateMirrorUrl;
+            ModCatalogRepositoryUrl = Context.Settings.ModCatalogRepositoryUrl;
+            ModCatalogMirrorUrl = Context.Settings.ModCatalogMirrorUrl;
+            ModCatalogBranch = Context.Settings.ModCatalogBranch;
+            UpdateModCatalogBranchOptions(_remoteModCatalogBranches, ModCatalogBranch);
             AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
             ControlHost = string.IsNullOrWhiteSpace(Context.Settings.ControlHost) ? "127.0.0.1" : Context.Settings.ControlHost;
             ControlPort = Context.Settings.ControlPort;
@@ -466,6 +603,8 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public override void OnActivated()
     {
         base.OnActivated();
+        if (FetchModCatalogBranchesAsync is not null)
+            _ = RefreshModCatalogBranchesAsync();
         if (!ShowBotBranch || FetchBotBranchesAsync is null)
             return;
         _ = RefreshBotBranchesAsync();
@@ -495,6 +634,32 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         if (!repository.IsOfficial && mirror?.IsOfficialCnbMirror == true)
         {
             BotMirrorError = T("自定义主仓库需要填写对应的 CNB 镜像，或将镜像留空");
+            return false;
+        }
+        return true;
+    }
+
+    private bool TryValidateModCatalogSourceFields(
+        out ModCatalogRepository repository,
+        out ModCatalogRepository? mirror)
+    {
+        repository = ModCatalogRepository.Default;
+        mirror = null;
+        if (!ModCatalogRepository.TryParse(ModCatalogRepositoryUrl, out var parsed) || parsed is null)
+        {
+            ModCatalogRepositoryError = T("请输入有效的 GitHub 模组库仓库地址");
+            return false;
+        }
+        repository = parsed;
+        mirror = ModCatalogRepository.ResolveMirror(ModCatalogMirrorUrl);
+        if (!string.IsNullOrWhiteSpace(ModCatalogMirrorUrl) && mirror is null)
+        {
+            ModCatalogMirrorError = T("请输入有效的 CNB 模组库镜像仓库地址，或将镜像留空");
+            return false;
+        }
+        if (!repository.IsOfficial && mirror?.IsOfficialCnbMirror == true)
+        {
+            ModCatalogMirrorError = T("自定义模组库需要填写对应的 CNB 镜像，或将镜像留空");
             return false;
         }
         return true;
@@ -543,6 +708,29 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             if (!string.Equals(branch, savedBranch, StringComparison.Ordinal))
                 count++;
         }
+
+        var savedCatalogRepository = ModCatalogRepository.Resolve(saved.ModCatalogRepositoryUrl).Url;
+        var catalogRepository = ModCatalogRepository.TryParse(ModCatalogRepositoryUrl, out var parsedCatalogRepository)
+            ? parsedCatalogRepository!.Url
+            : ModCatalogRepositoryUrl.Trim();
+        if (!string.Equals(catalogRepository, savedCatalogRepository, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedCatalogMirror = ModCatalogRepository.ResolveMirror(saved.ModCatalogMirrorUrl)?.Url ?? string.Empty;
+        var catalogMirror = string.IsNullOrWhiteSpace(ModCatalogMirrorUrl)
+            ? string.Empty
+            : ModCatalogRepository.TryParseMirror(ModCatalogMirrorUrl, out var parsedCatalogMirror)
+                ? parsedCatalogMirror!.Url
+                : ModCatalogMirrorUrl.Trim();
+        if (!string.Equals(catalogMirror, savedCatalogMirror, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedCatalogBranch = ModCatalogBranchPolicy.Resolve(saved.ModCatalogBranch);
+        var catalogBranch = ModCatalogBranch.Trim();
+        if (ModCatalogBranchPolicy.TryParse(catalogBranch, out var parsedCatalogBranch))
+            catalogBranch = parsedCatalogBranch!;
+        if (!string.Equals(catalogBranch, savedCatalogBranch, StringComparison.Ordinal))
+            count++;
 
         var savedUpdateRepository = LauncherUpdateRepository.Resolve(saved.LauncherUpdateRepositoryUrl).Url;
         var updateRepository = LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var parsedUpdate)
@@ -684,6 +872,110 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         }
     }
 
+    private void InvalidateRemoteModCatalogBranches()
+    {
+        if (_updatingModCatalogBranches)
+            return;
+        _remoteModCatalogBranches = Array.Empty<string>();
+        UpdateModCatalogBranchOptions(_remoteModCatalogBranches, ModCatalogBranch);
+        SetModCatalogBranchStatus(null, null, RuntimeStatusSeverity.Neutral);
+    }
+
+    private void UpdateModCatalogBranchOptions(IReadOnlyList<string> remoteBranches, string? selected)
+    {
+        var desired = new List<string> { ModCatalogBranchPolicy.DefaultBranch };
+        var current = selected?.Trim();
+        var currentValid = !string.IsNullOrEmpty(current) &&
+                           ModCatalogBranchPolicy.TryParse(current, out var normalizedCurrent)
+            ? normalizedCurrent
+            : null;
+        if (!string.IsNullOrEmpty(currentValid) &&
+            !string.Equals(currentValid, ModCatalogBranchPolicy.DefaultBranch, StringComparison.Ordinal))
+            desired.Add(currentValid);
+        foreach (var branch in remoteBranches)
+        {
+            if (ModCatalogBranchPolicy.TryParse(branch, out var normalized) &&
+                !desired.Contains(normalized!, StringComparer.Ordinal))
+                desired.Add(normalized!);
+        }
+        _updatingModCatalogBranches = true;
+        try
+        {
+            _modCatalogBranchOptions.Clear();
+            foreach (var branch in desired)
+                _modCatalogBranchOptions.Add(branch);
+            ModCatalogBranch = desired.Contains(current ?? string.Empty, StringComparer.Ordinal)
+                ? current!
+                : desired[0];
+        }
+        finally
+        {
+            _updatingModCatalogBranches = false;
+        }
+    }
+
+    private void SetModCatalogBranchStatus(
+        string? source,
+        object?[]? args,
+        RuntimeStatusSeverity severity)
+    {
+        _modCatalogBranchStatusSource = source;
+        _modCatalogBranchStatusArgs = args ?? Array.Empty<object?>();
+        _modCatalogBranchStatusSeverity = severity;
+        OnPropertyChanged(nameof(ModCatalogBranchStatus));
+        OnPropertyChanged(nameof(HasModCatalogBranchStatus));
+        OnPropertyChanged(nameof(ModCatalogBranchStatusSeverity));
+    }
+
+    private async Task RefreshModCatalogBranchesAsync()
+    {
+        var fetch = FetchModCatalogBranchesAsync;
+        if (fetch is null)
+            return;
+        if (!TryValidateModCatalogSourceFields(out var repository, out var mirror))
+            return;
+        var version = Interlocked.Increment(ref _modCatalogBranchFetchVersion);
+        _modCatalogBranchFetchCts?.Cancel();
+        _modCatalogBranchFetchCts?.Dispose();
+        _modCatalogBranchFetchCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        _fetchingModCatalogBranches = true;
+        RefreshModCatalogBranchesCommand.RaiseCanExecuteChanged();
+        SetModCatalogBranchStatus("正在获取远端分支…", null, RuntimeStatusSeverity.Neutral);
+        try
+        {
+            var result = await fetch(repository.Url, mirror?.Url ?? string.Empty,
+                _modCatalogBranchFetchCts.Token).ConfigureAwait(true);
+            if (version != _modCatalogBranchFetchVersion)
+                return;
+            _remoteModCatalogBranches = result.Branches.ToArray();
+            UpdateModCatalogBranchOptions(_remoteModCatalogBranches, ModCatalogBranch);
+            var source = result.UsedMirror ? T("CNB 镜像") : result.Source;
+            SetModCatalogBranchStatus("已同步 {0} 个分支（{1}）",
+                new object?[] { result.Branches.Count, source }, RuntimeStatusSeverity.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            if (version == _modCatalogBranchFetchVersion)
+                SetModCatalogBranchStatus(null, null, RuntimeStatusSeverity.Neutral);
+        }
+        catch (Exception ex)
+        {
+            if (version != _modCatalogBranchFetchVersion)
+                return;
+            Context.Log.Warn("MOD catalog branch refresh failed: " + ex.Message);
+            SetModCatalogBranchStatus("获取远端分支失败，已保留现有列表", null,
+                RuntimeStatusSeverity.Warning);
+        }
+        finally
+        {
+            if (version == _modCatalogBranchFetchVersion)
+            {
+                _fetchingModCatalogBranches = false;
+                RefreshModCatalogBranchesCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
     private void OnAccessChanged(object? sender, RuntimeAccessChangedEventArgs e)
     {
         OnPropertyChanged(nameof(CanDisconnect));
@@ -820,6 +1112,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         BotBranchError = string.Empty;
         LauncherUpdateRepositoryError = string.Empty;
         LauncherUpdateMirrorError = string.Empty;
+        ModCatalogRepositoryError = string.Empty;
+        ModCatalogMirrorError = string.Empty;
+        ModCatalogBranchError = string.Empty;
         if (!TryValidateBotSourceFields(out var botRepository, out var botMirror))
             return;
         var requestedBotBranch = Context.Settings.BotPluginBranch;
@@ -832,6 +1127,14 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             }
             requestedBotBranch = parsedBotBranch!;
         }
+        if (!TryValidateModCatalogSourceFields(out var catalogRepository, out var catalogMirror))
+            return;
+        if (!ModCatalogBranchPolicy.TryParse(ModCatalogBranch, out var parsedCatalogBranch))
+        {
+            ModCatalogBranchError = T("请输入有效的 Git 分支名（例如 main 或 dev/catalog）");
+            return;
+        }
+        var requestedCatalogBranch = parsedCatalogBranch!;
         if (!LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var updateRepository) || updateRepository is null)
         {
             LauncherUpdateRepositoryError = T("请输入有效的 GitHub 仓库地址");
@@ -879,7 +1182,6 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 T("启动器更新操作进行中，请完成后再更换更新仓库。"), UserMessageKind.Information).ConfigureAwait(true);
             return;
         }
-
         var settings = Context.Settings;
         var previousBfvPathSetting = settings.BfvPath;
         var previousTongaDllPathSetting = settings.TongaDllPath;
@@ -889,6 +1191,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         var previousBotBranchSetting = settings.BotPluginBranch;
         var previousUpdateRepositorySetting = settings.LauncherUpdateRepositoryUrl;
         var previousUpdateMirrorSetting = settings.LauncherUpdateMirrorUrl;
+        var previousCatalogRepositorySetting = settings.ModCatalogRepositoryUrl;
+        var previousCatalogMirrorSetting = settings.ModCatalogMirrorUrl;
+        var previousCatalogBranchSetting = settings.ModCatalogBranch;
         var previousAutoCheckSetting = settings.AutoCheckLauncherUpdates;
         var previousControlHostSetting = settings.ControlHost;
         var previousControlPortSetting = settings.ControlPort;
@@ -904,6 +1209,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             settings.BotPluginBranch = requestedBotBranch;
             settings.LauncherUpdateRepositoryUrl = updateRepository.Url;
             settings.LauncherUpdateMirrorUrl = updateMirror?.Url ?? string.Empty;
+            settings.ModCatalogRepositoryUrl = catalogRepository.Url;
+            settings.ModCatalogMirrorUrl = catalogMirror?.Url ?? string.Empty;
+            settings.ModCatalogBranch = requestedCatalogBranch;
             settings.AutoCheckLauncherUpdates = AutoCheckLauncherUpdates;
             settings.ControlHost = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
             settings.ControlPort = (int)Math.Round(ControlPort);
@@ -916,6 +1224,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 BotPluginBranch = requestedBotBranch;
             LauncherUpdateRepositoryUrl = updateRepository.Url;
             LauncherUpdateMirrorUrl = settings.LauncherUpdateMirrorUrl;
+            ModCatalogRepositoryUrl = catalogRepository.Url;
+            ModCatalogMirrorUrl = settings.ModCatalogMirrorUrl;
+            ModCatalogBranch = requestedCatalogBranch;
             ControlHost = settings.ControlHost;
             StatusMessage = T("设置已保存。");
             _statusSeverity = RuntimeStatusSeverity.Success;
@@ -944,6 +1255,8 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             }
             if (BotPluginBranchPolicy.AllowSelection && botSourceChanged && FetchBotBranchesAsync is not null)
                 _ = RefreshBotBranchesAsync();
+            if (FetchModCatalogBranchesAsync is not null)
+                _ = RefreshModCatalogBranchesAsync();
         }
         catch (Exception ex)
         {
@@ -957,6 +1270,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 settings.BotPluginBranch = previousBotBranchSetting;
                 settings.LauncherUpdateRepositoryUrl = previousUpdateRepositorySetting;
                 settings.LauncherUpdateMirrorUrl = previousUpdateMirrorSetting;
+                settings.ModCatalogRepositoryUrl = previousCatalogRepositorySetting;
+                settings.ModCatalogMirrorUrl = previousCatalogMirrorSetting;
+                settings.ModCatalogBranch = previousCatalogBranchSetting;
                 settings.AutoCheckLauncherUpdates = previousAutoCheckSetting;
                 settings.ControlHost = previousControlHostSetting;
                 settings.ControlPort = previousControlPortSetting;
@@ -1101,6 +1417,13 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             sb.AppendLine("Launcher update repository: " + LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl).Url);
             sb.AppendLine("Launcher update CNB mirror: " +
                           (LauncherUpdateRepository.ResolveMirror(Context.Settings.LauncherUpdateMirrorUrl)?.Url ?? "(disabled)"));
+            sb.AppendLine("MOD catalog GitHub repository: " +
+                          ModCatalogRepository.Resolve(Context.Settings.ModCatalogRepositoryUrl).Url);
+            sb.AppendLine("MOD catalog branch: " +
+                          ModCatalogBranchPolicy.Resolve(Context.Settings.ModCatalogBranch));
+            sb.AppendLine("MOD catalog CNB mirror: " +
+                          (ModCatalogRepository.ResolveMirror(Context.Settings.ModCatalogMirrorUrl)?.Url ??
+                           "(disabled)"));
             sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
             sb.AppendLine("Forced offline after launch: enabled (runtime handshake required)");
             sb.AppendLine("Running BFV: " + (running is null ? "no" :
@@ -1208,6 +1531,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _botBranchFetchCts?.Cancel();
         _botBranchFetchCts?.Dispose();
         _botBranchFetchCts = null;
+        _modCatalogBranchFetchCts?.Cancel();
+        _modCatalogBranchFetchCts?.Dispose();
+        _modCatalogBranchFetchCts = null;
         Context.Runtime.AccessChanged -= OnAccessChanged;
         Context.Runtime.StatusChanged -= OnRuntimeStatusChanged;
         base.Dispose();

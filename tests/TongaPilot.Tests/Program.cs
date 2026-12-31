@@ -570,7 +570,10 @@ internal static partial class Program
                 },
                 LaunchMethod = "ea",
                 CustomLaunchUri = "steam://run/1238810",
-                Language = LauncherLocalization.English
+                Language = LauncherLocalization.English,
+                ModCatalogRepositoryUrl = "https://github.com/TestFork/Tonga-Pilot-Mod",
+                ModCatalogMirrorUrl = "https://cnb.cool/TestFork/Tonga-Pilot-Mod",
+                ModCatalogBranch = "refs/heads/dev/catalog"
             };
             settings.Save(path);
             Check(!File.ReadAllText(path).Contains("\"maxPages\"", StringComparison.OrdinalIgnoreCase),
@@ -588,14 +591,35 @@ internal static partial class Program
                   loaded.LaunchMethod == "ea" &&
                   loaded.CustomLaunchUri == "steam://run/1238810" &&
                   loaded.Language == LauncherLocalization.English &&
+                  loaded.ModCatalogRepositoryUrl == "https://github.com/TestFork/Tonga-Pilot-Mod" &&
+                  loaded.ModCatalogMirrorUrl == "https://cnb.cool/TestFork/Tonga-Pilot-Mod" &&
+                  loaded.ModCatalogBranch == "dev/catalog" &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
                   missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
                   missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize &&
-                  missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue,
+                  missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue &&
+                  missing.ModCatalogRepositoryUrl == ModCatalogRepository.DefaultGitHubUrl &&
+                  missing.ModCatalogMirrorUrl == ModCatalogRepository.DefaultCnbUrl &&
+                  missing.ModCatalogBranch == ModCatalogBranchPolicy.DefaultBranch,
                 "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout, 20 rooms per page and Steam launch");
+            File.WriteAllText(path,
+                "{\"modCatalogRepositoryUrl\":\"https://github.com/TestFork/Tonga-Pilot-Mod\"}");
+            Check(LauncherSettings.Load(path).ModCatalogMirrorUrl.Length == 0,
+                "a custom MOD catalog repository must not inherit the official CNB mirror");
+            File.WriteAllText(path,
+                "{\"modCatalogRepositoryUrl\":\"https://github.com/TestFork/Tonga-Pilot-Mod\"," +
+                "\"modCatalogMirrorUrl\":\"" + ModCatalogRepository.DefaultCnbUrl + "\"}");
+            Check(LauncherSettings.Load(path).ModCatalogMirrorUrl.Length == 0,
+                "a custom MOD catalog must not keep the official project's CNB mirror");
+            File.WriteAllText(path, "{\"modCatalogBranch\":\"refs/heads/dev/catalog\"}");
+            Check(LauncherSettings.Load(path).ModCatalogBranch == "dev/catalog",
+                "a valid MOD catalog branch setting must use the canonical branch name");
+            File.WriteAllText(path, "{\"modCatalogBranch\":\"bad branch\"}");
+            Check(LauncherSettings.Load(path).ModCatalogBranch == ModCatalogBranchPolicy.DefaultBranch,
+                "an invalid MOD catalog branch setting must normalize to main");
             Check(typeof(LauncherSettings).GetProperty("AutoOfflineAfterLaunch") is null,
                 "launcher settings must not expose an optional auto-offline switch");
             File.WriteAllText(path, "{\"autoOfflineAfterLaunch\":true,\"controlPort\":11790}");
@@ -2996,7 +3020,12 @@ internal static partial class Program
                 "new categories, labels and artifact kinds must remain readable without becoming auto-downloadable");
             Check(LauncherLocalization.T("模组库") is not null &&
                   LauncherLocalization.EnglishTranslations.ContainsKey("下载所选 ({0})") &&
-                  LauncherLocalization.EnglishTranslations.ContainsKey("目录已是最新。"),
+                  LauncherLocalization.EnglishTranslations.ContainsKey("目录已是最新。") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("模组库 GitHub 仓库") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("模组库 CNB 镜像仓库") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("模组库分支") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "请输入有效的 CNB 模组库镜像仓库地址，或将镜像留空"),
                 "new MOD catalog text must have an English translation");
 
             var paths = new AppPaths(
@@ -3071,6 +3100,87 @@ internal static partial class Program
                       notModified.Snapshot.Revision == snapshot.Revision,
                     "a matching catalog cache must send If-None-Match and accept HTTP 304");
             }
+
+            Check(ModCatalogRepository.TryParse("OldCat-CN/Tonga-Pilot-Mod", out var shorthandCatalog) &&
+                  shorthandCatalog is { Url: ModCatalogRepository.DefaultGitHubUrl } &&
+                  ModCatalogRepository.Default.IndexUrl("main") == ModCatalogSources.DefaultUrl &&
+                  ModCatalogRepository.DefaultCnbMirror.IndexUrl("main") ==
+                  ModCatalogSources.DefaultMirrorUrl,
+                "the default MOD catalog repositories must generate the existing GitHub and CNB index URLs");
+            var customGithubParsed = ModCatalogRepository.TryParse(
+                "https://github.com/TestFork/Tonga-Pilot-Mod.git/", out var customGithub);
+            var customCnbParsed = ModCatalogRepository.TryParseMirror(
+                "https://cnb.cool/team/sub/Tonga-Pilot-Mod/", out var customCnb);
+            Check(customGithubParsed && customCnbParsed &&
+                  customGithub is { IsOfficial: false, IsGitHub: true } &&
+                  customCnb is { IsOfficialCnbMirror: false, IsCnb: true } &&
+                  customGithub.IndexUrl("dev/catalog") ==
+                  "https://raw.githubusercontent.com/TestFork/Tonga-Pilot-Mod/dev/catalog/catalog/index.json" &&
+                  customCnb!.IndexUrl("dev/catalog") ==
+                  "https://cnb.cool/team/sub/Tonga-Pilot-Mod/-/git/raw/dev/catalog/catalog/index.json",
+                "custom MOD catalog repositories must support nested CNB groups and branch paths");
+            var githubCatalog = customGithub!;
+            var cnbCatalog = customCnb!;
+            Check(!ModCatalogRepository.TryParse("http://github.com/TestFork/Tonga-Pilot-Mod", out _) &&
+                  !ModCatalogRepository.TryParse(
+                      "https://raw.githubusercontent.com/OldCat-CN/Tonga-Pilot-Mod/main/catalog/index.json", out _) &&
+                  !ModCatalogRepository.TryParse("https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod", out _) &&
+                  !ModCatalogRepository.TryParseMirror("https://github.com/OldCat-CN/Tonga-Pilot-Mod", out _) &&
+                  !ModCatalogRepository.TryParseMirror("OldCat-CN/Tonga-Pilot-Mod", out _),
+                "MOD catalog repository fields must accept only their respective GitHub and CNB HTTPS addresses");
+            Check(ModCatalogBranchPolicy.TryParse("refs/heads/dev/catalog", out var catalogBranch) &&
+                  catalogBranch == "dev/catalog" &&
+                  ModCatalogBranchPolicy.Resolve("bad branch") == ModCatalogBranchPolicy.DefaultBranch,
+                "MOD catalog branch names must accept nested branches and reject invalid names");
+
+            const string refsMain = "1111111111111111111111111111111111111111";
+            const string refsDev = "2222222222222222222222222222222222222222";
+            const string refsTag = "3333333333333333333333333333333333333333";
+            var branchRefs = BuildGitRefAdvertisement(
+                (refsDev, "refs/heads/dev/catalog"),
+                (refsMain, "refs/heads/main"),
+                (refsTag, "refs/tags/v1.0"));
+            var branchRequests = new List<string>();
+            using var branchHttp = new HttpClient(new StubHandler(request =>
+            {
+                var uri = request.RequestUri!.AbsoluteUri;
+                branchRequests.Add(uri);
+                if (uri == githubCatalog.RefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(branchRefs, Encoding.ASCII,
+                            "application/x-git-upload-pack-advertisement")
+                    };
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+            var catalogBranchClient = new ModCatalogBranchClient(branchHttp);
+            var githubBranches = await catalogBranchClient.ListBranchesAsync(githubCatalog, cnbCatalog);
+            Check(githubBranches.Source == "GitHub" && !githubBranches.UsedMirror &&
+                  githubBranches.Branches.SequenceEqual(new[] { "dev/catalog", "main" }) &&
+                  branchRequests.Count == 1 && branchRequests[0] == githubCatalog.RefsUrl,
+                "MOD catalog branch discovery must list sorted real branches without tags from the GitHub primary");
+
+            branchRequests.Clear();
+            using var fallbackBranchHttp = new HttpClient(new StubHandler(request =>
+            {
+                var uri = request.RequestUri!.AbsoluteUri;
+                branchRequests.Add(uri);
+                if (uri == githubCatalog.RefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                if (uri == cnbCatalog.RefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(branchRefs, Encoding.ASCII,
+                            "application/x-git-upload-pack-advertisement")
+                    };
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+            var fallbackBranches = await new ModCatalogBranchClient(fallbackBranchHttp)
+                .ListBranchesAsync(githubCatalog, cnbCatalog);
+            Check(fallbackBranches.Source == "CNB" && fallbackBranches.UsedMirror &&
+                  fallbackBranches.Branches.SequenceEqual(new[] { "dev/catalog", "main" }) &&
+                  branchRequests.SequenceEqual(new[] { githubCatalog.RefsUrl, cnbCatalog.RefsUrl }),
+                "MOD catalog branch discovery must fall back to the configured CNB mirror when GitHub is unreachable");
 
             var bytes = Encoding.UTF8.GetBytes("catalog-download-payload");
             var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();

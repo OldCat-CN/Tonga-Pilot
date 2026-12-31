@@ -94,6 +94,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             Settings.FetchBotBranchesAsync = (repositoryUrl, mirrorUrl, cancellationToken) =>
                 Start.Bot.FetchBranchesAsync(repositoryUrl, mirrorUrl, cancellationToken);
+            Settings.FetchModCatalogBranchesAsync = (repositoryUrl, mirrorUrl, cancellationToken) =>
+                context.FetchModCatalogBranchesAsync(repositoryUrl, mirrorUrl, cancellationToken);
         }
         Settings.OnLauncherUpdateRepositoryChangedAsync = async () =>
         {

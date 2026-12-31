@@ -884,6 +884,27 @@ public sealed partial class MainWindow : Window
                         headerSave.HorizontalAlignment != HorizontalAlignment.Right)
                         throw new InvalidOperationException(
                             "The Settings header must keep one right-aligned Save Changes action bound to the shared save command.");
+                    if (shellRoot.FindName("ModCatalogRepositoryBox") is not TextBox catalogRepositoryBox ||
+                        !Equals(catalogRepositoryBox.Text, ViewModel.Settings.ModCatalogRepositoryUrl) ||
+                        shellRoot.FindName("ModCatalogMirrorBox") is not TextBox catalogMirrorBox ||
+                        !Equals(catalogMirrorBox.Text, ViewModel.Settings.ModCatalogMirrorUrl) ||
+                        shellRoot.FindName("ResetModCatalogRepositoryButton") is not Button resetCatalogRepository ||
+                        !ReferenceEquals(resetCatalogRepository.Command,
+                            ViewModel.Settings.ResetModCatalogRepositoryCommand) ||
+                        shellRoot.FindName("ResetModCatalogMirrorButton") is not Button resetCatalogMirror ||
+                        !ReferenceEquals(resetCatalogMirror.Command,
+                            ViewModel.Settings.ResetModCatalogMirrorCommand) ||
+                        shellRoot.FindName("ModCatalogBranchCombo") is not TongaPilot.Controls.HudComboBox catalogBranch ||
+                        !ReferenceEquals(catalogBranch.ItemsSource, ViewModel.Settings.ModCatalogBranchOptions) ||
+                        !Equals(catalogBranch.SelectedItem, ViewModel.Settings.ModCatalogBranch) ||
+                        shellRoot.FindName("RefreshModCatalogBranchesButton") is not Button refreshCatalogBranches ||
+                        !ReferenceEquals(refreshCatalogBranches.Command,
+                            ViewModel.Settings.RefreshModCatalogBranchesCommand) ||
+                        shellRoot.FindName("ResetModCatalogBranchButton") is not Button resetCatalogBranch ||
+                        !ReferenceEquals(resetCatalogBranch.Command,
+                            ViewModel.Settings.ResetModCatalogBranchCommand))
+                        throw new InvalidOperationException(
+                            "The Settings page must expose MOD catalog GitHub/CNB repository fields, a synced branch selector and their reset/refresh actions.");
                     if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
                         operationsGrid.ColumnDefinitions.Count != 4 ||
                         operationsGrid.RowDefinitions.Count != 2 ||

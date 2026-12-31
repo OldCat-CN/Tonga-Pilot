@@ -533,6 +533,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         {
             if (!SetProperty(ref _isRefreshing, value))
                 return;
+            OnPropertyChanged(nameof(HasStatusArea));
             RefreshCommand.RaiseCanExecuteChanged();
         }
     }
@@ -637,6 +638,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public string StatusMessage => _statusMessage;
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(_statusMessage);
+    public bool HasStatusArea => IsRefreshing || HasStatusMessage;
 
     public override void OnActivated()
     {
@@ -1193,6 +1195,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(StatusSeverity));
         OnPropertyChanged(nameof(HasStatusMessage));
+        OnPropertyChanged(nameof(HasStatusArea));
     }
     internal void HandleCommandError(Exception ex)
     {

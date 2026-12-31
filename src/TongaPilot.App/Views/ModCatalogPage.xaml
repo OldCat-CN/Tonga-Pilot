@@ -159,7 +159,6 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
@@ -181,55 +180,58 @@
                                               AutomationProperties.Name="{x:Bind ViewModel.SortLabel, Mode=OneWay}" />
                     </Grid>
 
-                    <Grid Grid.Row="1" ColumnSpacing="9">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <CheckBox x:Name="SelectAllCheckBox"
-                                  IsThreeState="False"
-                                  IsChecked="{x:Bind ViewModel.SelectAllState, Mode=OneWay}"
-                                  Click="SelectAllVisible_Click"
-                                  Content="{x:Bind ViewModel.SelectAllLabel, Mode=OneWay}"
-                                  MinWidth="0"
-                                  VerticalAlignment="Center" />
-                        <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectionText, Mode=OneWay}"
-                                   Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
-                        <Button Grid.Column="3" Content="{x:Bind ViewModel.ClearSelectionLabel, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.ClearSelectionCommand}"
-                                Style="{StaticResource TongaPlainButton}"
-                                Foreground="{StaticResource TongaAccentBrush}"
-                                FontSize="12" VerticalAlignment="Center" />
-                        <Button x:Name="DownloadSelectedButton" Grid.Column="4"
-                                Content="{x:Bind ViewModel.BatchButtonText, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.BatchActionCommand}"
-                                ToolTipService.ToolTip="{x:Bind ViewModel.BatchTooltip, Mode=OneWay}"
-                                Style="{StaticResource AccentButtonStyle}"
-                                MinHeight="32" Padding="12,4" VerticalAlignment="Center"
-                                AutomationProperties.Name="{x:Bind ViewModel.BatchButtonText, Mode=OneWay}" />
-                    </Grid>
+                    <StackPanel Grid.Row="1" Spacing="7">
+                        <Grid ColumnSpacing="9">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <CheckBox x:Name="SelectAllCheckBox"
+                                      IsThreeState="False"
+                                      IsChecked="{x:Bind ViewModel.SelectAllState, Mode=OneWay}"
+                                      Click="SelectAllVisible_Click"
+                                      Content="{x:Bind ViewModel.SelectAllLabel, Mode=OneWay}"
+                                      MinWidth="0"
+                                      VerticalAlignment="Center" />
+                            <TextBlock Grid.Column="1" Text="{x:Bind ViewModel.SelectionText, Mode=OneWay}"
+                                       Style="{StaticResource TongaCaption}" VerticalAlignment="Center" />
+                            <Button Grid.Column="3" Content="{x:Bind ViewModel.ClearSelectionLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.ClearSelectionCommand}"
+                                    Style="{StaticResource TongaPlainButton}"
+                                    Foreground="{StaticResource TongaAccentBrush}"
+                                    FontSize="12" VerticalAlignment="Center" />
+                            <Button x:Name="DownloadSelectedButton" Grid.Column="4"
+                                    Content="{x:Bind ViewModel.BatchButtonText, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.BatchActionCommand}"
+                                    ToolTipService.ToolTip="{x:Bind ViewModel.BatchTooltip, Mode=OneWay}"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    MinHeight="32" Padding="12,4" VerticalAlignment="Center"
+                                    AutomationProperties.Name="{x:Bind ViewModel.BatchButtonText, Mode=OneWay}" />
+                        </Grid>
 
-                    <Grid Grid.Row="2" ColumnSpacing="10" MinHeight="24">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <ProgressBar x:Name="CatalogRefreshProgress" IsIndeterminate="True"
-                                     Foreground="{StaticResource TongaAccentBrush}" Width="90"
-                                     VerticalAlignment="Center"
-                                     Visibility="{x:Bind ViewModel.IsRefreshing, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock x:Name="CatalogStatusMessage" Grid.Column="1"
-                                   Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                                   Style="{StaticResource TongaBody}" FontSize="12"
-                                   VerticalAlignment="Center" TextWrapping="Wrap"
-                                   Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                    </Grid>
+                        <Grid x:Name="CatalogStatusArea" ColumnSpacing="10" MinHeight="24"
+                              Visibility="{x:Bind ViewModel.HasStatusArea, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ProgressBar x:Name="CatalogRefreshProgress" IsIndeterminate="True"
+                                         Foreground="{StaticResource TongaAccentBrush}" Width="90"
+                                         VerticalAlignment="Center"
+                                         Visibility="{x:Bind ViewModel.IsRefreshing, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                            <TextBlock x:Name="CatalogStatusMessage" Grid.Column="1"
+                                       Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                                       Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                       Style="{StaticResource TongaBody}" FontSize="12"
+                                       VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        </Grid>
+                    </StackPanel>
 
-                    <Grid Grid.Row="3" MinHeight="0">
+                    <Grid Grid.Row="2" MinHeight="0">
                         <TextBlock Text="{x:Bind ViewModel.EmptyText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                    Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap"
                                    Margin="3,18,3,18"
@@ -260,7 +262,7 @@
                                                           AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
                                                 <Border Grid.Column="1" Width="52" Height="52"
                                                         Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
-                                                        CornerRadius="2" VerticalAlignment="Center">
+                                                        CornerRadius="12" VerticalAlignment="Center">
                                                     <Grid>
                                                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="2"
                                                                     Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
@@ -354,7 +356,7 @@
                         </ScrollViewer>
                     </Grid>
 
-                    <Grid Grid.Row="4" ColumnSpacing="8" Margin="0,2,0,0">
+                    <Grid Grid.Row="3" ColumnSpacing="8" Margin="0,2,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />

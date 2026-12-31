@@ -805,10 +805,13 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("CategoryItems") is not ItemsControl categoryItems ||
                         !ReferenceEquals(categoryItems.ItemsSource, ViewModel.Catalog.Categories) ||
                         shellRoot.FindName("CatalogItems") is not ItemsControl catalogItems ||
-                        !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Catalog.Items))
+                        !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Catalog.Items) ||
+                        shellRoot.FindName("CatalogStatusArea") is not Grid catalogStatusArea ||
+                        catalogStatusArea.Visibility != Visibility.Collapsed ||
+                        ViewModel.Catalog.HasStatusArea)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Catalog page must expose queue, refresh, batch download and dynamic category/list bindings.");
+                            "The MOD Catalog page must expose queue, refresh, batch download and dynamic category/list bindings, and collapse its status row when idle.");
                     }
                     ViewModel.Catalog.OpenQueueCommand.Execute(null);
                     if (queueOverlay.Visibility != Visibility.Visible)

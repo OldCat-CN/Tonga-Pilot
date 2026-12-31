@@ -128,5 +128,10 @@
   "校验清单": "Checksums",
   "其他资料": "Other material",
   "打开所在文件夹": "Open containing folder",
-  "附件操作失败，请重试。": "Attachment operation failed. Try again."
+  "附件操作失败，请重试。": "Attachment operation failed. Try again.",
+  "当前安装包已在下载队列中。": "This package is already in the download queue.",
+  "勾选要下载的模组；可继续追加，队列会按顺序执行。": "Check MODs to download. More items can be added and run in order.",
+  "下载队列：{0} 项未完成，其中 {1} 项处理中，{2} 项等待。点击查看。": "Download Queue: {0} unfinished, {1} in progress, {2} queued. Click to view.",
+  "下载队列，{0} 项未完成，其中 {1} 项处理中，{2} 项等待。": "Download Queue, {0} unfinished, {1} in progress, {2} queued.",
+  "下载队列，当前没有未完成任务。": "Download Queue, no unfinished tasks."
 }

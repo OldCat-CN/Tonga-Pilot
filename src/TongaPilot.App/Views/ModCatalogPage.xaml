@@ -58,12 +58,40 @@
                 <TextBlock Text="{x:Bind ViewModel.SubtitleText, Mode=OneWay}" Style="{StaticResource TongaPageSubtitle}" />
             </StackPanel>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                <Button x:Name="OpenQueueButton"
-                        Content="{x:Bind ViewModel.QueueButtonLabel, Mode=OneWay}"
-                        Command="{x:Bind ViewModel.OpenQueueCommand}"
-                        ToolTipService.ToolTip="{x:Bind ViewModel.QueueButtonTooltip, Mode=OneWay}"
-                        Style="{StaticResource TongaPageActionButton}"
-                        AutomationProperties.Name="{x:Bind ViewModel.QueueButtonLabel, Mode=OneWay}" />
+                <Grid x:Name="QueueButtonHost" VerticalAlignment="Center">
+                    <Border x:Name="QueueHitRing"
+                            Margin="-4" CornerRadius="5"
+                            BorderBrush="#FF69DFEF" BorderThickness="1.5"
+                            Background="Transparent" IsHitTestVisible="False"
+                            Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <ScaleTransform />
+                        </Border.RenderTransform>
+                    </Border>
+                    <Button x:Name="OpenQueueButton"
+                            Content="{x:Bind ViewModel.QueueButtonLabel, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.OpenQueueCommand}"
+                            ToolTipService.ToolTip="{x:Bind ViewModel.QueueButtonTooltip, Mode=OneWay}"
+                            Style="{StaticResource TongaPageActionButton}"
+                            AutomationProperties.Name="{x:Bind ViewModel.QueueButtonAccessibleName, Mode=OneWay}" />
+                    <Border x:Name="QueueBadge"
+                            MinWidth="24" Height="22" Padding="6,0"
+                            HorizontalAlignment="Right" VerticalAlignment="Top"
+                            Margin="0,-6,-6,0"
+                            Background="#FFFFB54A" BorderBrush="#FF050C12" BorderThickness="2"
+                            CornerRadius="11" RenderTransformOrigin="0.5,0.5"
+                            IsHitTestVisible="False"
+                            Visibility="{x:Bind ViewModel.HasQueueBadge, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
+                        <Border.RenderTransform>
+                            <ScaleTransform />
+                        </Border.RenderTransform>
+                        <TextBlock Text="{x:Bind ViewModel.QueueBadgeText, Mode=OneWay}"
+                                   Foreground="#FF1A1005"
+                                   FontFamily="{StaticResource TongaMonoFontFamily}"
+                                   FontSize="11.5" FontWeight="Bold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                </Grid>
                 <Button x:Name="RefreshCatalogButton"
                         Content="{x:Bind ViewModel.RefreshLabel, Mode=OneWay}"
                         Command="{x:Bind ViewModel.RefreshCommand}"
@@ -352,6 +380,8 @@
                                                 <StackPanel Grid.Column="3" Spacing="3" VerticalAlignment="Center">
                                                     <Button Content="{x:Bind DownloadButtonText, Mode=OneWay}"
                                                             Command="{x:Bind DownloadCommand}"
+                                                            Tag="{x:Bind Key, Mode=OneWay}"
+                                                            PointerPressed="DownloadButton_PointerPressed"
                                                             IsEnabled="{x:Bind CanDownload, Mode=OneWay}"
                                                             ToolTipService.ToolTip="{x:Bind DownloadTooltip, Mode=OneWay}"
                                                             Padding="8,3" MinHeight="30" Height="30"
@@ -642,6 +672,8 @@
                                     <StackPanel Grid.Row="1" Spacing="7">
                                         <Button Content="{x:Bind DownloadLabel, Mode=OneWay}"
                                                 Command="{x:Bind DownloadCommand}"
+                                                Tag="{x:Bind Key, Mode=OneWay}"
+                                                PointerPressed="DownloadButton_PointerPressed"
                                                 IsEnabled="{x:Bind CanDownload, Mode=OneWay}"
                                                 ToolTipService.ToolTip="{x:Bind DownloadTooltip, Mode=OneWay}"
                                                 Style="{StaticResource AccentButtonStyle}"
@@ -772,5 +804,7 @@
                 </Grid>
             </controls:HudFrame>
         </Grid>
+        <Canvas x:Name="DownloadFlightLayer" Grid.RowSpan="2" Canvas.ZIndex="40"
+                IsHitTestVisible="False" />
     </Grid>
 </UserControl>

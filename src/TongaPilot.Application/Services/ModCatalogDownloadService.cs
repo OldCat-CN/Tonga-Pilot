@@ -98,6 +98,24 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// Number of items that still need work (queued, downloading or importing).
+    /// Finished history is deliberately excluded.
+    /// </summary>
+    public int ActiveCount
+    {
+        get
+        {
+            lock (_gate)
+                return _items.Count(item => IsActiveState(item.State));
+        }
+    }
+
+    public static bool IsActiveState(ModCatalogDownloadState state) =>
+        state is ModCatalogDownloadState.Queued or
+            ModCatalogDownloadState.Downloading or
+            ModCatalogDownloadState.Importing;
+
     public bool IsLibraryBusy
     {
         get
@@ -122,18 +140,19 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
         }
     }
 
-    public async Task EnqueueAsync(IReadOnlyList<ModCatalogDownloadRequest> requests)
+    /// <summary>
+    /// Appends requests to the single serial queue and returns how many new
+    /// items were added. Existing active keys are ignored; finished records for
+    /// a retried key are replaced. The worker stays alive when new requests are
+    /// appended while a download is already running.
+    /// </summary>
+    public Task<int> EnqueueAsync(IReadOnlyList<ModCatalogDownloadRequest> requests)
     {
         ArgumentNullException.ThrowIfNull(requests);
         if (requests.Count == 0)
-            return;
-        var startWorker = false;
+            return Task.FromResult(0);
         lock (_gate)
-        {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_worker is not null)
-                throw new InvalidOperationException(LauncherLocalization.T("已有下载任务正在执行，请等待完成。"));
-        }
 
         if (IsLibraryBusy)
             throw new InvalidOperationException(LauncherLocalization.T("BFV 正在运行或正在安装 MOD，请退出游戏并等待结束后再下载。"));
@@ -152,27 +171,40 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
         }
 
         if (normalized.Count == 0)
-            return;
+            return Task.FromResult(0);
 
+        var added = 0;
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            if (_worker is not null)
-                throw new InvalidOperationException(LauncherLocalization.T("已有下载任务正在执行，请等待完成。"));
-            _items.RemoveAll(item => item.State is ModCatalogDownloadState.Completed or
-                ModCatalogDownloadState.AlreadyPresent or ModCatalogDownloadState.Failed or
-                ModCatalogDownloadState.Canceled);
             foreach (var request in normalized)
+            {
+                var existing = _items.FirstOrDefault(item =>
+                    string.Equals(item.Key, request.Key, StringComparison.Ordinal));
+                if (existing is not null && IsActiveState(existing.State))
+                    continue;
+                if (existing is not null)
+                {
+                    _items.RemoveAll(item =>
+                        string.Equals(item.Key, request.Key, StringComparison.Ordinal) &&
+                        !IsActiveState(item.State));
+                }
+
                 _items.Add(new MutableDownloadItem(request));
-            _workerCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
-            var token = _workerCts.Token;
-            _worker = Task.Run(() => ProcessAsync(token), CancellationToken.None);
-            startWorker = true;
+                added++;
+            }
+
+            if (added > 0 && _worker is null)
+            {
+                _workerCts = CancellationTokenSource.CreateLinkedTokenSource(_lifetime);
+                var workerCts = _workerCts;
+                _worker = Task.Run(() => ProcessAsync(workerCts), CancellationToken.None);
+            }
         }
 
-        if (startWorker)
+        if (added > 0)
             RaiseChanged();
-        await Task.CompletedTask;
+        return Task.FromResult(added);
     }
 
     public void CancelItem(string key)
@@ -244,27 +276,55 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
         RaiseChanged();
     }
 
-    public Task WaitForIdleAsync()
+    public async Task WaitForIdleAsync()
     {
-        Task? worker;
-        lock (_gate)
-            worker = _worker;
-        return worker ?? Task.CompletedTask;
+        while (true)
+        {
+            Task? worker;
+            lock (_gate)
+                worker = _worker;
+            if (worker is null)
+                return;
+            await worker.ConfigureAwait(false);
+        }
     }
 
-    private async Task ProcessAsync(CancellationToken workerToken)
+    private async Task ProcessAsync(CancellationTokenSource workerCts)
     {
+        var workerToken = workerCts.Token;
+        var unregistered = false;
         try
         {
             while (true)
             {
-                MutableDownloadItem? next;
-                CancellationTokenSource? activeCts;
+                MutableDownloadItem? next = null;
+                CancellationTokenSource? activeCts = null;
                 lock (_gate)
                 {
-                    next = _items.FirstOrDefault(item => item.State == ModCatalogDownloadState.Queued);
+                    if (!workerToken.IsCancellationRequested)
+                        next = _items.FirstOrDefault(item => item.State == ModCatalogDownloadState.Queued);
                     if (next is null)
+                    {
+                        if (workerToken.IsCancellationRequested)
+                        {
+                            foreach (var item in _items.Where(item => item.State == ModCatalogDownloadState.Queued))
+                            {
+                                item.State = ModCatalogDownloadState.Canceled;
+                                item.Error = string.Empty;
+                            }
+                        }
+
+                        if (ReferenceEquals(_workerCts, workerCts))
+                        {
+                            _worker = null;
+                            _workerCts = null;
+                            unregistered = true;
+                        }
+
+                        workerCts.Dispose();
                         break;
+                    }
+
                     next.State = ModCatalogDownloadState.Downloading;
                     next.ReceivedBytes = 0;
                     _activeKey = next.Key;
@@ -347,9 +407,12 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
                 {
                     lock (_gate)
                     {
-                        _activeCts?.Dispose();
-                        _activeCts = null;
-                        _activeKey = null;
+                        if (ReferenceEquals(_activeCts, activeCts))
+                        {
+                            activeCts?.Dispose();
+                            _activeCts = null;
+                            _activeKey = null;
+                        }
                     }
 
                     try
@@ -368,23 +431,27 @@ public sealed class ModCatalogDownloadService : IAsyncDisposable
         }
         finally
         {
-            lock (_gate)
+            if (!unregistered)
             {
-                if (workerToken.IsCancellationRequested)
+                lock (_gate)
                 {
-                    foreach (var item in _items.Where(item => item.State == ModCatalogDownloadState.Queued))
+                    if (workerToken.IsCancellationRequested)
                     {
-                        item.State = ModCatalogDownloadState.Canceled;
-                        item.Error = string.Empty;
+                        foreach (var item in _items.Where(item => item.State == ModCatalogDownloadState.Queued))
+                        {
+                            item.State = ModCatalogDownloadState.Canceled;
+                            item.Error = string.Empty;
+                        }
+                    }
+
+                    if (ReferenceEquals(_workerCts, workerCts))
+                    {
+                        _worker = null;
+                        _workerCts = null;
                     }
                 }
 
-                _worker = null;
-                if (_workerCts is not null)
-                {
-                    try { _workerCts.Dispose(); } catch { }
-                    _workerCts = null;
-                }
+                try { workerCts.Dispose(); } catch { }
             }
 
             RaiseChanged();

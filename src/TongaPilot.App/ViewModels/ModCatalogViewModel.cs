@@ -63,6 +63,26 @@ public sealed record ModCatalogSortOption(string Key, string Title)
     public override string ToString() => Title;
 }
 
+public sealed class ModCatalogDownloadEnqueuedEventArgs : EventArgs
+{
+    public ModCatalogDownloadEnqueuedEventArgs(
+        string? key,
+        string chipLabel,
+        int addedCount,
+        bool isBatch)
+    {
+        Key = key;
+        ChipLabel = chipLabel;
+        AddedCount = addedCount;
+        IsBatch = isBatch;
+    }
+
+    public string? Key { get; }
+    public string ChipLabel { get; }
+    public int AddedCount { get; }
+    public bool IsBatch { get; }
+}
+
 /// <summary>
 /// One catalog MOD row. Sorting/filtering is driven by the owning view model;
 /// checkbox state is a multi-download selection and is independent from which
@@ -199,12 +219,14 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     public string RequiresLabel => LauncherLocalization.T("安装前需要");
     public string DownloadCaption => LauncherLocalization.T(
         "校验大小与 SHA-256 后加入本地插件目录，不修改游戏文件；安装仍在「MOD 管理」中完成。");
-    public bool CanBatchSelect => _canBatchSelect && !IsDownloaded && !_owner.QueueBusy;
+    private bool IsActiveQueueItem =>
+        QueueItem is { } queued && ModCatalogDownloadService.IsActiveState(queued.State);
+    public bool CanBatchSelect => _canBatchSelect && !IsDownloaded && !IsActiveQueueItem;
     public bool HasLocalCopy => _owner.FindLocal(Artifact.Sha256) is not null;
     public bool IsInstalled => _owner.FindLocal(Artifact.Sha256)?.Installed == true;
     public bool IsDownloaded => HasLocalCopy;
     public bool CanDownload =>
-        _canBatchSelect && !IsDownloaded && !_owner.QueueBusy && !_owner.LibraryBusy;
+        _canBatchSelect && !IsDownloaded && !IsActiveQueueItem && !_owner.LibraryBusy;
     public bool IsChecked
     {
         get => _isChecked;
@@ -275,8 +297,8 @@ public sealed class ModCatalogItemViewModel : ObservableObject
                 return LauncherLocalization.T("当前启动器暂不支持自动下载这个安装物。");
             if (IsDownloaded)
                 return LauncherLocalization.T("安装包已在本地插件目录中。");
-            if (_owner.QueueBusy)
-                return LauncherLocalization.T("已有下载任务正在执行。");
+            if (IsActiveQueueItem)
+                return LauncherLocalization.T("当前安装包已在下载队列中。");
             if (_owner.LibraryBusy)
                 return LauncherLocalization.T("请先完全退出 BFV 并等待 MOD 安装结束。");
             return LauncherLocalization.T("下载并校验后加入本地插件目录，不自动安装。");
@@ -297,6 +319,11 @@ public sealed class ModCatalogItemViewModel : ObservableObject
         OnPropertyChanged(nameof(HasLocalCopy));
         OnPropertyChanged(nameof(IsInstalled));
         OnPropertyChanged(nameof(IsDownloaded));
+        RefreshQueueState();
+    }
+
+    internal void RefreshQueueState()
+    {
         OnPropertyChanged(nameof(CanBatchSelect));
         OnPropertyChanged(nameof(CanDownload));
         OnPropertyChanged(nameof(QueueItem));
@@ -543,10 +570,34 @@ public sealed class ModCatalogDownloadViewModel : ObservableObject
 
     public void Update(ModCatalogDownloadItem item, string title)
     {
+        var previous = _item;
+        var titleChanged = !string.Equals(_title, title, StringComparison.Ordinal);
+        var stateChanged = previous.State != item.State;
+        var sizeChanged = previous.Size != item.Size;
+        var progressChanged = previous.ReceivedBytes != item.ReceivedBytes || sizeChanged;
+        var errorChanged = !string.Equals(previous.Error, item.Error, StringComparison.Ordinal);
         _item = item;
         _title = title;
-        OnPropertyChanged(string.Empty);
-        CancelCommand.RaiseCanExecuteChanged();
+        if (titleChanged)
+            OnPropertyChanged(nameof(Title));
+        if (stateChanged)
+        {
+            OnPropertyChanged(nameof(State));
+            OnPropertyChanged(nameof(CanCancel));
+            OnPropertyChanged(nameof(IsActive));
+            OnPropertyChanged(nameof(IsFailed));
+            CancelCommand.RaiseCanExecuteChanged();
+        }
+        if (stateChanged || progressChanged)
+        {
+            OnPropertyChanged(nameof(Progress));
+            OnPropertyChanged(nameof(StateText));
+            OnPropertyChanged(nameof(DetailText));
+        }
+        else if (errorChanged || sizeChanged)
+        {
+            OnPropertyChanged(nameof(DetailText));
+        }
     }
 
     public void RefreshLocalization() => OnPropertyChanged(string.Empty);
@@ -569,6 +620,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     private IReadOnlyList<ModCatalogItemViewModel> _filteredItems = Array.Empty<ModCatalogItemViewModel>();
     private readonly HashSet<string> _checkedKeys = new(StringComparer.Ordinal);
     private readonly Dictionary<string, InstalledMod> _localBySha = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ModCatalogDownloadItem> _queueByKey = new(StringComparer.Ordinal);
     private ModCatalogCategoryOption? _selectedCategory;
     private ModCatalogItemViewModel? _selectedItem;
     private ModCatalogSortOption _selectedSort;
@@ -585,6 +637,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     private bool _disposed;
     private string _statusMessage = string.Empty;
     private RuntimeStatusSeverity _statusSeverity = RuntimeStatusSeverity.Neutral;
+    private int _queueRefreshPending;
 
     public ModCatalogViewModel(LauncherContext context)
         : base(context, PageIds.ModCatalog, "模组库", isFeaturePage: false)
@@ -633,6 +686,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public RelayCommand NextPageCommand { get; }
     public RelayCommand LastPageCommand { get; }
     public event EventHandler? PageChanged;
+    public event EventHandler<ModCatalogDownloadEnqueuedEventArgs>? DownloadEnqueued;
     public Func<string, Task>? NavigateRequested { get; set; }
     public bool AutoRefreshOnActivate { get; set; } = true;
 
@@ -721,7 +775,12 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public int TotalCount => _filteredItems.Count;
     public bool HasSelection => SelectedItem is not null;
     public bool HasQueueItems => QueueItems.Count > 0;
-    public bool HasActiveQueue => QueueItems.Any(item => item.CanCancel);
+    public int ActiveQueueCount => QueueItems.Count(item => item.CanCancel);
+    public bool HasActiveQueue => ActiveQueueCount > 0;
+    public bool HasQueueBadge => ActiveQueueCount > 0;
+    public string QueueBadgeText => ActiveQueueCount > 99
+        ? "99+"
+        : ActiveQueueCount.ToString(CultureInfo.InvariantCulture);
     public bool QueueBusy => _queueBusy;
     public bool LibraryBusy => _libraryBusy;
     public string EmptyText => _snapshot is null
@@ -768,15 +827,13 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         }
     }
     public bool CanDownloadSelected =>
-        SelectionCount > 0 && !_queueBusy && !_libraryBusy;
-    public bool CanBatchAction => _queueBusy || CanDownloadSelected;
-    public string BatchButtonText => _queueBusy
-        ? (QueueItems.Count > 0 ? F("下载中 ({0})", QueueItems.Count) : T("下载中"))
-        : F("下载所选 ({0})", SelectionCount);
+        SelectionCount > 0 && !_libraryBusy;
+    public bool CanBatchAction => CanDownloadSelected;
+    public string BatchButtonText => F("下载所选 ({0})", SelectionCount);
     public string BatchTooltip => _libraryBusy
         ? T("请先完全退出 BFV 并等待 MOD 安装结束。")
-        : _queueBusy
-            ? T("查看下载队列和进度。")
+        : SelectionCount == 0
+            ? T("勾选要下载的模组；可继续追加，队列会按顺序执行。")
             : T("下载选中的安装包并校验后加入本地插件目录，不自动安装。");
     public string QueueSummaryText
     {
@@ -794,7 +851,18 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     public string ClearQueueLabel => T("清空");
     public string CancelAllLabel => T("全部取消");
     public string QueueButtonLabel => T("下载队列");
-    public string QueueButtonTooltip => T("查看下载队列和进度。");
+    public string QueueButtonTooltip => HasQueueBadge
+        ? F("下载队列：{0} 项未完成，其中 {1} 项处理中，{2} 项等待。点击查看。",
+            ActiveQueueCount,
+            ActiveQueueCount - QueueItems.Count(item => item.State == ModCatalogDownloadState.Queued),
+            QueueItems.Count(item => item.State == ModCatalogDownloadState.Queued))
+        : T("查看下载队列和进度。");
+    public string QueueButtonAccessibleName => HasQueueBadge
+        ? F("下载队列，{0} 项未完成，其中 {1} 项处理中，{2} 项等待。",
+            ActiveQueueCount,
+            ActiveQueueCount - QueueItems.Count(item => item.State == ModCatalogDownloadState.Queued),
+            QueueItems.Count(item => item.State == ModCatalogDownloadState.Queued))
+        : T("下载队列，当前没有未完成任务。");
     public string QueuePopupTitle => T("下载队列");
     public string QueueCloseLabel => T("关闭");
     public string QueuePopupHint => T("下载在后台继续；关闭弹窗后可通过页头的“下载队列”重新打开。");
@@ -861,7 +929,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
     {
         if (!item.CanDownload)
             return;
-        await EnqueueAsync(new[] { item });
+        await EnqueueAsync(new[] { item }, isBatch: false);
     }
 
     private async Task DownloadSelectedAsync()
@@ -871,19 +939,10 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         var selected = _allItems.Where(item => item.IsChecked && item.CanBatchSelect).ToArray();
         if (selected.Length == 0)
             return;
-        await EnqueueAsync(selected);
+        await EnqueueAsync(selected, isBatch: true);
     }
 
-    private async Task BatchActionAsync()
-    {
-        if (_queueBusy)
-        {
-            OpenQueuePopup();
-            return;
-        }
-
-        await DownloadSelectedAsync();
-    }
+    private Task BatchActionAsync() => DownloadSelectedAsync();
 
     public void OpenQueuePopup()
     {
@@ -892,7 +951,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
 
     public void CloseQueuePopup() => IsQueueOpen = false;
 
-    private async Task EnqueueAsync(IReadOnlyList<ModCatalogItemViewModel> items)
+    private async Task EnqueueAsync(IReadOnlyList<ModCatalogItemViewModel> items, bool isBatch)
     {
         var snapshot = _snapshot;
         if (snapshot is null || items.Count == 0)
@@ -902,8 +961,16 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
             .ToArray();
         try
         {
-            await Context.CatalogDownloads.EnqueueAsync(requests).ConfigureAwait(true);
-            IsQueueOpen = true;
+            var added = await Context.CatalogDownloads.EnqueueAsync(requests).ConfigureAwait(true);
+            if (added <= 0)
+                return;
+            RefreshQueueState();
+            var singleItem = !isBatch && items.Count == 1 ? items[0] : null;
+            DownloadEnqueued?.Invoke(this, new ModCatalogDownloadEnqueuedEventArgs(
+                singleItem?.Key,
+                singleItem?.CategoryCode ?? "+" + added.ToString(CultureInfo.InvariantCulture),
+                added,
+                isBatch));
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -1247,20 +1314,26 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
 
         var previousBusy = _libraryBusy;
         _libraryBusy = Context.CatalogDownloads.IsLibraryBusy;
+        var selectionChanged = false;
         foreach (var item in _allItems)
         {
             if (item.IsDownloaded)
             {
-                _checkedKeys.Remove(item.Key);
-                item.SetCheckedSilently(false);
+                if (_checkedKeys.Remove(item.Key))
+                    selectionChanged = true;
+                if (item.IsChecked)
+                    item.SetCheckedSilently(false);
             }
 
             item.RefreshState();
         }
-        if (previousBusy != _libraryBusy)
+        if (selectionChanged)
+            OnPropertyChanged(nameof(SelectAllState));
+        if (previousBusy != _libraryBusy || selectionChanged)
         {
             UpdateSelectionSummary();
-            OnPropertyChanged(nameof(LibraryBusy));
+            if (previousBusy != _libraryBusy)
+                OnPropertyChanged(nameof(LibraryBusy));
         }
     }
 
@@ -1270,17 +1343,31 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
             return;
         _queueBusy = Context.CatalogDownloads.IsBusy;
         var records = Context.CatalogDownloads.Items;
-        foreach (var item in _allItems)
-            item.RefreshState();
-        if (!_queueBusy)
+        var previousRecords = new Dictionary<string, ModCatalogDownloadItem>(
+            _queueByKey, StringComparer.Ordinal);
+        _queueByKey.Clear();
+        foreach (var record in records)
+            _queueByKey[record.Key] = record;
+
+        var selectionChanged = false;
+        foreach (var key in _checkedKeys.ToArray())
         {
-            foreach (var item in _allItems)
+            if (_queueByKey.TryGetValue(key, out var queued) &&
+                ModCatalogDownloadService.IsActiveState(queued.State))
             {
-                if (item.IsDownloaded || !item.CanBatchSelect)
-                {
-                    _checkedKeys.Remove(item.Key);
-                    item.SetCheckedSilently(false);
-                }
+                _checkedKeys.Remove(key);
+                selectionChanged = true;
+            }
+        }
+        foreach (var item in _allItems)
+        {
+            if (selectionChanged)
+                item.SetCheckedSilently(_checkedKeys.Contains(item.Key));
+            previousRecords.TryGetValue(item.Key, out var oldRecord);
+            _queueByKey.TryGetValue(item.Key, out var newRecord);
+            if (!Equals(oldRecord, newRecord))
+            {
+                item.RefreshQueueState();
             }
         }
 
@@ -1298,25 +1385,39 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         ObservableCollectionReconciler.Reconcile(QueueItems, desired);
         if (QueueItems.Count == 0 && IsQueueOpen)
             IsQueueOpen = false;
-        RefreshLibrarySnapshot();
         OnPropertyChanged(nameof(HasQueueItems));
+        OnPropertyChanged(nameof(ActiveQueueCount));
         OnPropertyChanged(nameof(HasActiveQueue));
+        OnPropertyChanged(nameof(HasQueueBadge));
+        OnPropertyChanged(nameof(QueueBadgeText));
         OnPropertyChanged(nameof(QueueBusy));
         OnPropertyChanged(nameof(QueueSummaryText));
-        OnPropertyChanged(nameof(BatchButtonText));
-        OnPropertyChanged(nameof(BatchTooltip));
+        OnPropertyChanged(nameof(QueueButtonTooltip));
+        OnPropertyChanged(nameof(QueueButtonAccessibleName));
         CancelAllCommand.RaiseCanExecuteChanged();
         ClearQueueCommand.RaiseCanExecuteChanged();
-        BatchActionCommand.RaiseCanExecuteChanged();
-        UpdateSelectionSummary();
+        if (selectionChanged)
+        {
+            OnPropertyChanged(nameof(SelectAllState));
+            UpdateSelectionSummary();
+        }
     }
 
     private string ResolveQueueTitle(ModCatalogDownloadItem record) =>
         _allItems.FirstOrDefault(item =>
             string.Equals(item.ModId, record.ModId, StringComparison.Ordinal))?.Title ?? record.ModTitle;
 
-    private void OnQueueChanged(object? sender, EventArgs e) =>
-        Context.Dispatcher.Post(RefreshQueueState);
+    private void OnQueueChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || Interlocked.Exchange(ref _queueRefreshPending, 1) != 0)
+            return;
+        Context.Dispatcher.Post(() =>
+        {
+            Interlocked.Exchange(ref _queueRefreshPending, 0);
+            if (!_disposed)
+                RefreshQueueState();
+        });
+    }
 
     private void OnAttachmentChanged(object? sender, EventArgs e) =>
         Context.Dispatcher.Post(RefreshAttachmentStates);
@@ -1337,8 +1438,7 @@ public sealed class ModCatalogViewModel : LocalizedViewModelBase
         });
 
     internal ModCatalogDownloadItem? GetQueueItem(string key) =>
-        Context.CatalogDownloads.Items.FirstOrDefault(item =>
-            string.Equals(item.Key, key, StringComparison.Ordinal));
+        _queueByKey.TryGetValue(key, out var record) ? record : null;
 
     internal InstalledMod? FindLocal(string sha256) =>
         _localBySha.TryGetValue(sha256, out var mod) ? mod : null;

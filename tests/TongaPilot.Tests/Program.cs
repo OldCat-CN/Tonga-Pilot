@@ -85,6 +85,7 @@ internal static partial class Program
         await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
         await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);
         await RunAsync("MOD catalog queue imports verified packages", ModCatalogDownloadQueue);
+        await RunAsync("MOD catalog queue appends while downloading", ModCatalogDownloadQueueAppend);
         await RunAsync("MOD catalog detail snapshots preserve exact-version provenance", ApplicationModCatalogDetailLifecycle);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
         await RunAsync("MOD manifest unordered comparison and order capability", ModManifestComparisonPolicy);
@@ -3710,6 +3711,106 @@ internal static partial class Program
         }
     }
 
+    private static async Task ModCatalogDownloadQueueAppend()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogAppendTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            var sourceDirectory = Path.Combine(root, "source");
+            Directory.CreateDirectory(sourceDirectory);
+            var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var name in new[] { "first.fbmod", "second.fbmod", "third.fbmod" })
+            {
+                var path = Path.Combine(sourceDirectory, name);
+                WriteModPackage(path, 5, "Catalog " + Path.GetFileNameWithoutExtension(name),
+                    "Tester", "Vehicles", "1", "descriptor", string.Empty, "append-" + name);
+                sourceFiles[name] = await File.ReadAllBytesAsync(path);
+            }
+
+            var firstRequestSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var handler = new AsyncStubHandler(async (request, cancellationToken) =>
+            {
+                var name = request.RequestUri!.AbsolutePath.TrimStart('/');
+                if (name == "first.fbmod")
+                {
+                    firstRequestSeen.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(cancellationToken);
+                }
+
+                if (!sourceFiles.TryGetValue(name, out var bytes))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentLength = bytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var http = new HttpClient(handler);
+            var log = new LauncherLog(paths.LauncherLogPath);
+            var mods = new ModManagerService(paths);
+            var builder = new ModBuildService(paths, log);
+            using var lifetime = new CancellationTokenSource();
+            ModCatalogDownloadRequest RequestFor(string name)
+            {
+                var bytes = sourceFiles[name];
+                var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                return new ModCatalogDownloadRequest(
+                    "initial-" + name, "catalog-" + Path.GetFileNameWithoutExtension(name), "main",
+                    "Catalog " + Path.GetFileNameWithoutExtension(name), name,
+                    new Uri("https://download.test/" + name), bytes.Length, hash, "revision-1");
+            }
+
+            await using var service = new ModCatalogDownloadService(
+                paths, mods, builder, http, log, lifetime.Token, isGameRunning: () => false);
+            var firstAdded = await service.EnqueueAsync(new[] { RequestFor("first.fbmod") });
+            await firstRequestSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            var duplicateAdded = await service.EnqueueAsync(new[] { RequestFor("first.fbmod") });
+            var appended = await service.EnqueueAsync(new[]
+            {
+                RequestFor("second.fbmod"),
+                RequestFor("first.fbmod"),
+                RequestFor("third.fbmod"),
+                RequestFor("second.fbmod")
+            });
+            var during = service.Items;
+            Check(firstAdded == 1 &&
+                  duplicateAdded == 0 &&
+                  appended == 2 &&
+                  service.IsBusy &&
+                  service.ActiveCount == 3 &&
+                  during.Count == 3 &&
+                  during.Select(item => item.FileName).SequenceEqual(new[] { "first.fbmod", "second.fbmod", "third.fbmod" }) &&
+                  during[0].State == ModCatalogDownloadState.Downloading &&
+                  during[1].State == ModCatalogDownloadState.Queued &&
+                  during[2].State == ModCatalogDownloadState.Queued,
+                "running catalog downloads must accept newly appended requests, skip active duplicates and keep serial enqueue order");
+
+            releaseFirst.TrySetResult();
+            await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Check(service.ActiveCount == 0 &&
+                  !service.IsBusy &&
+                  service.Items.Count == 3 &&
+                  service.Items.All(item => item.State == ModCatalogDownloadState.Completed) &&
+                  mods.Mods.Count == 3 &&
+                  Directory.GetFiles(paths.ModsDirectory, "*.fbmod").Length == 3,
+                "appended catalog downloads must drain in order and import every verified package");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
     private static async Task ModBuildCacheAndLaunchPath()
     {
         var root = Path.Combine(Path.GetTempPath(), "TongaPilotModBuildTests-" + Guid.NewGuid().ToString("N"));
@@ -4730,6 +4831,21 @@ internal static partial class Program
         {
             return Task.FromResult(_handler(request));
         }
+    }
+
+    private sealed class AsyncStubHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
+
+        public AsyncStubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+        {
+            _handler = handler;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            _handler(request, cancellationToken);
     }
 
     private sealed class HangingHandler : HttpMessageHandler

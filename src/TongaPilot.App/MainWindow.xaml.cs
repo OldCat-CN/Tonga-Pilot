@@ -796,6 +796,16 @@ public sealed partial class MainWindow : Window
                     if (shellRoot.FindName("OpenQueueButton") is not Button openQueue ||
                         !ReferenceEquals(openQueue.Command, ViewModel.Catalog.OpenQueueCommand) ||
                         !Equals(openQueue.Content, ViewModel.Catalog.QueueButtonLabel) ||
+                        !Equals(AutomationProperties.GetName(openQueue),
+                            ViewModel.Catalog.QueueButtonAccessibleName) ||
+                        shellRoot.FindName("QueueButtonHost") is not Grid queueButtonHost ||
+                        shellRoot.FindName("QueueBadge") is not Border queueBadge ||
+                        queueBadge.Visibility != Visibility.Collapsed ||
+                        shellRoot.FindName("QueueHitRing") is not Border queueHitRing ||
+                        queueHitRing.Visibility != Visibility.Collapsed ||
+                        ViewModel.Catalog.HasQueueBadge ||
+                        shellRoot.FindName("DownloadFlightLayer") is not Canvas downloadFlightLayer ||
+                        downloadFlightLayer.IsHitTestVisible ||
                         shellRoot.FindName("QueuePopupOverlay") is not Grid queueOverlay ||
                         shellRoot.FindName("RefreshCatalogButton") is not Button refreshCatalog ||
                         !ReferenceEquals(refreshCatalog.Command, ViewModel.Catalog.RefreshCommand) ||

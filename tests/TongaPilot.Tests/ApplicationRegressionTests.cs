@@ -13,6 +13,33 @@ namespace TongaPilot.Tests;
 
 internal static partial class Program
 {
+    private static Task ApplicationProgressCoalescing()
+    {
+        var dispatcher = new QueuedUiDispatcher();
+        var applied = new List<int>();
+        var progress = new CoalescingUiProgress<int>(dispatcher, applied.Add);
+        for (var value = 1; value <= 50; value++)
+            progress.Report(value);
+        var onePending = dispatcher.Pending.Count == 1 && applied.Count == 0;
+        dispatcher.Drain();
+        var latestOnly = applied.SequenceEqual(new[] { 50 });
+        progress.Report(60);
+        progress.Report(70);
+        var queuedAgain = dispatcher.Pending.Count == 1;
+        dispatcher.Drain();
+        Check(onePending &&
+              latestOnly &&
+              queuedAgain &&
+              applied.SequenceEqual(new[] { 50, 70 }) &&
+              dispatcher.Pending.Count == 0 &&
+              UpdateProgressProperties.IsProgressFeedback("ProgressPercent") &&
+              UpdateProgressProperties.IsProgressFeedback("StatusText") &&
+              !UpdateProgressProperties.IsProgressFeedback("IsBusy") &&
+              !UpdateProgressProperties.IsProgressFeedback(string.Empty),
+            "progress reports must coalesce into one pending UI callback and deliver only the newest value");
+        return Task.CompletedTask;
+    }
+
     private sealed class FakeDialogs : IUserDialogService
     {
         public sealed record ConfirmRequest(string Title, string Message, string ConfirmText, string CancelText, bool Dangerous);

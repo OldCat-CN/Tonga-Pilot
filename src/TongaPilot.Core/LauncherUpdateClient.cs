@@ -268,6 +268,7 @@ public sealed class LauncherUpdateClient
             var received = 0L;
             var started = Stopwatch.StartNew();
             var lastReported = -1L;
+            var nextReportAtMs = 100L;
             progress?.Report(new LauncherUpdateDownloadProgress(0, total));
 
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -292,10 +293,11 @@ public sealed class LauncherUpdateClient
                     hash.AppendData(buffer, 0, read);
                     await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken).ConfigureAwait(false);
                     if (progress is not null &&
-                        (started.ElapsedMilliseconds >= 100 || received == total) &&
-                        received != lastReported)
+                        received != lastReported &&
+                        (received == total || started.ElapsedMilliseconds >= nextReportAtMs))
                     {
                         lastReported = received;
+                        nextReportAtMs = started.ElapsedMilliseconds + 100;
                         progress.Report(new LauncherUpdateDownloadProgress(received, total));
                     }
                 }
@@ -309,7 +311,8 @@ public sealed class LauncherUpdateClient
             if (!string.Equals(actualHash, asset.Sha256, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("The update archive SHA-256 does not match the manifest.");
 
-            progress?.Report(new LauncherUpdateDownloadProgress(received, total));
+            if (progress is not null && received != lastReported)
+                progress.Report(new LauncherUpdateDownloadProgress(received, total));
             File.Move(partPath, destinationPath, overwrite: true);
         }
         catch

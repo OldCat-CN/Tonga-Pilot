@@ -19,7 +19,6 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     private readonly LauncherContext _context;
     private readonly HttpClient _http;
     private readonly bool _ownsHttpClient;
-    private readonly DispatcherQueueRunner _dispatcher;
     private LauncherUpdateRepository _repository;
     private LauncherUpdateRepository? _mirror;
     private LauncherUpdateRepository _activeSource;
@@ -45,12 +44,12 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
     private CancellationTokenSource? _operationCts;
     private Process? _helperProcess;
     private int _checkVersion;
+    private int _downloadProgressVersion;
     private bool _disposed;
 
     public LauncherUpdateService(LauncherContext context, HttpClient? httpClient = null)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
-        _dispatcher = new DispatcherQueueRunner(context.Dispatcher);
         _ownsHttpClient = httpClient is null;
         _http = httpClient ?? new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         if (_ownsHttpClient)
@@ -361,6 +360,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         _operationCts = CancellationTokenSource.CreateLinkedTokenSource(_context.Lifetime);
         _operationCts.CancelAfter(TimeSpan.FromMinutes(30));
         var token = _operationCts.Token;
+        var progressVersion = Interlocked.Increment(ref _downloadProgressVersion);
         _state = UpdateState.Downloading;
         _statusOverrideSource = null;
         _detailSource = null;
@@ -370,8 +370,17 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         {
             var downloads = Path.Combine(_context.Paths.LauncherUpdateDownloadsDirectory, manifest.Version.ToString());
             var archivePath = Path.Combine(downloads, asset.FileName);
-            var progress = new Progress<LauncherUpdateDownloadProgress>(value => OnDownloadProgress(value, asset.Size));
+            var progress = new CoalescingUiProgress<LauncherUpdateDownloadProgress>(
+                _context.Dispatcher,
+                value =>
+                {
+                    if (Volatile.Read(ref _downloadProgressVersion) != progressVersion ||
+                        _state is not (UpdateState.Downloading or UpdateState.Verifying))
+                        return;
+                    OnDownloadProgress(value, asset.Size);
+                });
             await DownloadVerifiedWithFallbackAsync(manifest, asset, archivePath, progress, token).ConfigureAwait(true);
+            Interlocked.Increment(ref _downloadProgressVersion);
             _state = UpdateState.Verifying;
             _detailSource = null;
             _progressPercent = 100;
@@ -462,6 +471,7 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         }
         finally
         {
+            Interlocked.Increment(ref _downloadProgressVersion);
             _running = false;
             if (_state != UpdateState.Applying)
                 NotifyAll();
@@ -477,7 +487,10 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
         _detailSource = "{0:0.0} / {1:0.0} MB";
         _detailArgs = new object?[] { receivedMb, totalMb };
         _progressPercent = total > 0 ? Math.Clamp(value.BytesReceived * 100d / total, 0, 100) : null;
-        NotifyAll();
+        OnPropertyChanged(nameof(ProgressPercent));
+        OnPropertyChanged(nameof(ProgressText));
+        OnPropertyChanged(nameof(DetailText));
+        OnPropertyChanged(nameof(HasDetail));
     }
 
     public async Task OpenReleaseAsync()

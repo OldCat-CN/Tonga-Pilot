@@ -573,6 +573,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private void OnBotPluginChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (UpdateProgressProperties.IsProgressFeedback(e.PropertyName))
+            return;
         MainMenu.RefreshBotBehaviorAvailability();
     }
 

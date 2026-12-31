@@ -1,5 +1,6 @@
 using System.Net;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 using TongaPilot.Core;
 
@@ -352,6 +353,73 @@ internal static partial class Program
                 using var stream = entry.Open();
                 stream.Write(Encoding.UTF8.GetBytes(text));
             }
+        }
+        return output.ToArray();
+    }
+
+    private static async Task BotPluginProgressThrottleTests()
+    {
+        const string commit = "ffffffffffffffffffffffffffffffffffffffff";
+        var primary = BotPluginRepository.Default;
+        var archive = BuildPaddedBotPluginArchive(768 * 1024);
+        var handler = new StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri != primary.ArchiveUrl(commit))
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            var content = new StreamContent(new DelayedChunkStream(archive, 64 * 1024, 140));
+            content.Headers.ContentLength = archive.Length;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+        });
+        using var client = new HttpClient(handler);
+        var updater = new BotPluginUpdater(client, repositoryUrl: primary.Url, mirrorUrl: "");
+        var reports = new List<BotPluginUpdateProgress>();
+        BotPluginUpdateResult? downloaded = null;
+        try
+        {
+            downloaded = await updater.DownloadLatestAsync(
+                new ImmediateProgress<BotPluginUpdateProgress>(reports.Add),
+                previousCheck: new BotPluginUpdateCheck(commit, "GitHub", primary.Url));
+            var downloadReports = reports
+                .Where(progress => progress.Stage == BotPluginUpdateStage.Downloading)
+                .ToList();
+            Check(downloaded.Commit == commit &&
+                  downloadReports.Count is >= 2 and <= 8 &&
+                  downloadReports[0].BytesReceived == 0 &&
+                  downloadReports[^1].BytesReceived == archive.Length,
+                "bot plugin download progress must be time-throttled instead of reporting every read chunk (" +
+                downloadReports.Count + " reports for " + archive.Length / (64 * 1024) + " chunks)");
+        }
+        finally
+        {
+            if (downloaded is not null)
+            {
+                try { Directory.Delete(downloaded.WorkingDirectory, recursive: true); } catch { }
+            }
+        }
+    }
+
+    private static byte[] BuildPaddedBotPluginArchive(int paddingBytes)
+    {
+        using var output = new MemoryStream();
+        using (var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var (name, text) in new[]
+                     {
+                         ("plugin.json", "{\"Name\":\"Tonga-Bots\"}\n"),
+                         ("README.md", "# Bot plugin\n"),
+                         ("Server/init.lua", "-- fixture\n"),
+                         ("Shared/Config.lua", "return {}\n")
+                     })
+            {
+                var entry = zip.CreateEntry("Tonga-Bots-fixture/" + name);
+                using var stream = entry.Open();
+                stream.Write(Encoding.UTF8.GetBytes(text));
+            }
+
+            var padding = zip.CreateEntry(
+                "Tonga-Bots-fixture/Server/padding.bin", CompressionLevel.NoCompression);
+            using var paddingStream = padding.Open();
+            paddingStream.Write(RandomNumberGenerator.GetBytes(paddingBytes));
         }
         return output.ToArray();
     }

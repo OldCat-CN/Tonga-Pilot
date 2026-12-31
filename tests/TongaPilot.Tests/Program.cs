@@ -114,6 +114,7 @@ internal static partial class Program
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
         await RunAsync("bot plugin CNB mirror fallback", BotPluginMirrorFallbackTests);
+        await RunAsync("bot plugin progress throttles chunk bursts", BotPluginProgressThrottleTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
@@ -121,6 +122,7 @@ internal static partial class Program
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
         await RunAsync("release notes markdown subset", ReleaseNotesMarkdownSubset);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
+        await RunAsync("launcher update progress throttles chunk bursts", LauncherUpdateProgressThrottle);
         await RunAsync("launcher update CNB mirror client", LauncherUpdateCnbMirrorClient);
         await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
@@ -132,6 +134,7 @@ internal static partial class Program
         await RunAsync("application player actions allow in-flight validation after their busy gate is set", ApplicationPlayerActionGate);
         await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
         await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
+        await RunAsync("application progress coalescing keeps only the latest UI callback", ApplicationProgressCoalescing);
         await RunAsync("application language theme and profile compatibility", ApplicationPreferenceCompatibility);
         await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
         await RunAsync("application map display names mark US variants", ApplicationMapDisplayNames);
@@ -4855,6 +4858,107 @@ internal static partial class Program
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    private sealed class DelayedChunkStream : Stream
+    {
+        private readonly byte[] _data;
+        private readonly int _chunkSize;
+        private readonly int _delayMs;
+        private int _position;
+        private bool _delayed;
+
+        public DelayedChunkStream(byte[] data, int chunkSize, int delayMs)
+        {
+            _data = data;
+            _chunkSize = chunkSize;
+            _delayMs = delayMs;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _data.Length;
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            DelayOnce();
+            var remaining = _data.Length - _position;
+            var read = Math.Min(Math.Min(_chunkSize, count), remaining);
+            if (read <= 0)
+                return 0;
+            Buffer.BlockCopy(_data, _position, buffer, offset, read);
+            _position += read;
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_delayed && _position > 0 && _delayMs > 0)
+            {
+                _delayed = true;
+                await Task.Delay(_delayMs, cancellationToken).ConfigureAwait(false);
+            }
+
+            var remaining = _data.Length - _position;
+            var read = Math.Min(Math.Min(_chunkSize, buffer.Length), remaining);
+            if (read <= 0)
+                return 0;
+            _data.AsSpan(_position, read).CopyTo(buffer.Span);
+            _position += read;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        private void DelayOnce()
+        {
+            if (!_delayed && _position > 0 && _delayMs > 0)
+            {
+                _delayed = true;
+                Thread.Sleep(_delayMs);
+            }
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class QueuedUiDispatcher : IUiDispatcher
+    {
+        public bool HasThreadAccess => true;
+        public Queue<Action> Pending { get; } = new();
+
+        public void Post(Action action) => Pending.Enqueue(action);
+
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        public void Drain()
+        {
+            while (Pending.Count > 0)
+                Pending.Dequeue()();
         }
     }
 

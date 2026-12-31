@@ -24,7 +24,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动与游戏目录写入的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 安装组件、Frosty 自动启动/游戏目录写入防护、取消/清理与持久资源索引缓存协议 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 113 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 116 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |
@@ -43,6 +43,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 版本号只从程序集元数据读取，不要在界面、User-Agent 或日志中硬编码。
 - 日志和错误中不得出现密码、令牌、完整认证帧、完整 RCON 负载或用户目录内容；`rcon_pass` 等秘密不得写入日志、异常、提交或文档。
 - 不提交 `dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
+- 后台高频进度必须先在下载/更新器按时间节流（相邻上报至少间隔约 100ms，并保留首尾值），再通过共享的 `CoalescingUiProgress<T>` 合并为最多一个待处理 UI 回调；服务只通知进度、状态文本和详情等展示属性，页面与外壳不得因此类进度变化调用 `RaiseAllPropertiesChanged`、重建页面或重算整套命令状态。不要把 `Progress<T>` 与额外的 `Dispatcher.Post` 叠加使用，造成重复派发。
 - 行为、协议、配置、UI 流程或测试范围改变时，同步更新 `docs/` 下对应的设计文档；最新开发版本的变更要点与已完成验证摘要写入 `docs/development/开发版本更新说明.md`，具体写法见“文档与 README”。
 
 ## 行为与安全底线

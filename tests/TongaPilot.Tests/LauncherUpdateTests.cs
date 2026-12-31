@@ -338,6 +338,50 @@ internal static partial class Program
         }
     }
 
+    private static async Task LauncherUpdateProgressThrottle()
+    {
+        const int chunkSize = 64 * 1024;
+        var payload = new byte[1024 * 1024];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)((index * 31 + 17) & 0xFF);
+        var assetHash = Convert.ToHexString(SHA256.HashData(payload));
+        var repository = LauncherUpdateRepository.Default;
+        var manifest = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", new string('C', 64), assetHash, "notes",
+            assetSize: payload.Length));
+        var asset = manifest.FindAsset("framework-dependent")!;
+        var root = Path.Combine(Path.GetTempPath(),
+            "TongaPilotUpdateProgress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var handler = new StubHandler(request =>
+            {
+                if (request.RequestUri!.AbsoluteUri != repository.AssetUrl(manifest.Tag, asset.FileName))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var content = new StreamContent(new DelayedChunkStream(payload, chunkSize, 140));
+                content.Headers.ContentLength = payload.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            });
+            using var client = new HttpClient(handler);
+            var updateClient = new LauncherUpdateClient(client, repository);
+            var reports = new List<LauncherUpdateDownloadProgress>();
+            var destination = Path.Combine(root, asset.FileName);
+            await updateClient.DownloadAndVerifyAsync(
+                manifest, asset, destination, new ImmediateProgress<LauncherUpdateDownloadProgress>(reports.Add));
+            Check(reports.Count is >= 2 and <= 8 &&
+                  reports[0].BytesReceived == 0 &&
+                  reports[^1].BytesReceived == payload.Length &&
+                  File.Exists(destination),
+                "launcher update progress must be time-throttled instead of reporting every read chunk (" +
+                reports.Count + " reports for " + payload.Length / chunkSize + " chunks)");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
     private static async Task LauncherUpdateManifestCache()
     {
         var runtimeHash = new string('A', 64);
@@ -838,7 +882,8 @@ internal static partial class Program
         string assetHash,
         string notes,
         int schemaVersion = 1,
-        string? notesI18nJson = null)
+        string? notesI18nJson = null,
+        long? assetSize = null)
     {
         var escapedNotes = notes
             .Replace("\\", "\\\\", StringComparison.Ordinal)
@@ -855,7 +900,7 @@ internal static partial class Program
                $"\"schemaVersion\":{schemaVersion},\"version\":\"{version}\",\"tag\":\"{tag}\"," +
                $"\"runtimeSha256\":\"{runtimeHash}\",{notesProperty}{notesI18nProperty}" +
                "\"assets\":[{\"flavor\":\"framework-dependent\",\"file\":\"update.zip\"," +
-               $"\"size\":{Encoding.UTF8.GetByteCount("verified update package")},\"sha256\":\"{assetHash}\"}}]}}";
+               $"\"size\":{assetSize ?? Encoding.UTF8.GetByteCount("verified update package")},\"sha256\":\"{assetHash}\"}}]}}";
     }
 
     private static string BuildGitRefAdvertisement(params (string Commit, string Ref)[] refs)

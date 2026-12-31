@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -270,6 +271,9 @@ public sealed class BotPluginUpdater
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var memory = new MemoryStream(total is { } length ? (int)Math.Min(length, int.MaxValue) : 0);
         var buffer = new byte[64 * 1024];
+        var started = Stopwatch.StartNew();
+        var lastReported = 0L;
+        var nextReportAtMs = 100L;
         while (true)
         {
             var read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
@@ -278,8 +282,18 @@ public sealed class BotPluginUpdater
             if (memory.Length + read > 64 * 1024 * 1024)
                 throw new InvalidDataException("The upstream Bot source archive is unexpectedly large.");
             memory.Write(buffer, 0, read);
-            progress?.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
+            if (progress is not null &&
+                memory.Length != lastReported &&
+                (memory.Length == total || started.ElapsedMilliseconds >= nextReportAtMs))
+            {
+                lastReported = memory.Length;
+                nextReportAtMs = started.ElapsedMilliseconds + 100;
+                progress.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
+            }
         }
+
+        if (progress is not null && memory.Length != lastReported)
+            progress.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
         return memory.ToArray();
     }
 

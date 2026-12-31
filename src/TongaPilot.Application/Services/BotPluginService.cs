@@ -13,7 +13,6 @@ namespace TongaPilot.Application.Services;
 public sealed class BotPluginService : ObservableObject, IDisposable
 {
     private readonly LauncherContext _context;
-    private readonly DispatcherQueueRunner _dispatcher;
     private BotPluginTargetInspection? _inspection;
     private BotPluginUpdateCheck? _latestCheck;
     private BotPluginCheckState _checkState;
@@ -37,7 +36,6 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     public BotPluginService(LauncherContext context)
     {
         _context = context ?? throw new ArgumentNullException(nameof(context));
-        _dispatcher = new DispatcherQueueRunner(context.Dispatcher);
     }
 
     public string LocalCaption => T("本地");
@@ -317,7 +315,9 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         try
         {
             _acceptProgress = true;
-            var progress = new Progress<BotPluginUpdateProgress>(value => OnProgress(operation, value));
+            var progress = new CoalescingUiProgress<BotPluginUpdateProgress>(
+                _context.Dispatcher,
+                value => OnProgress(operation, value));
             var updater = CreateUpdater(repository);
             downloaded = await updater.DownloadLatestAsync(progress, cancellation.Token, previousCheck).ConfigureAwait(true);
             _latestCheck = new BotPluginUpdateCheck(downloaded.Commit, downloaded.Source, repository.Url,
@@ -487,34 +487,38 @@ public sealed class BotPluginService : ObservableObject, IDisposable
 
     private void OnProgress(int operation, BotPluginUpdateProgress progress)
     {
-        _dispatcher.Post(() =>
+        if (operation != _operationVersion || !_acceptProgress || _disposed)
+            return;
+        var source = string.IsNullOrWhiteSpace(progress.Source) ? "—" : progress.Source!;
+        switch (progress.Stage)
         {
-            if (operation != _operationVersion || !_acceptProgress || _disposed)
-                return;
-            var source = string.IsNullOrWhiteSpace(progress.Source) ? "—" : progress.Source!;
-            switch (progress.Stage)
-            {
-                case BotPluginUpdateStage.Downloading:
-                    var percent = progress.TotalBytes is > 0
-                        ? Math.Clamp(progress.BytesReceived * 100d / progress.TotalBytes.Value, 0, 100)
-                        : (double?)null;
-                    SetOverride("正在从 {0} 下载…", new object?[] { source }, RuntimeStatusSeverity.Neutral);
-                    _detailSource = "{0:0.0} / {1:0.0} MB";
-                    _detailArgs = new object?[]
-                    {
-                        progress.BytesReceived / 1024d / 1024d,
-                        progress.TotalBytes is long total ? total / 1024d / 1024d : 0d
-                    };
-                    SetProgress(percent, percent is null);
-                    break;
-                case BotPluginUpdateStage.Verifying:
-                    SetProgress(100, false);
-                    _detailSource = null;
-                    SetOverride("正在校验更新包…", Array.Empty<object?>(), RuntimeStatusSeverity.Neutral);
-                    break;
-            }
-            NotifyAll();
-        });
+            case BotPluginUpdateStage.Downloading:
+                var percent = progress.TotalBytes is > 0
+                    ? Math.Clamp(progress.BytesReceived * 100d / progress.TotalBytes.Value, 0, 100)
+                    : (double?)null;
+                SetOverride("正在从 {0} 下载…", new object?[] { source }, RuntimeStatusSeverity.Neutral);
+                _detailSource = "{0:0.0} / {1:0.0} MB";
+                _detailArgs = new object?[]
+                {
+                    progress.BytesReceived / 1024d / 1024d,
+                    progress.TotalBytes is long total ? total / 1024d / 1024d : 0d
+                };
+                SetProgress(percent, percent is null);
+                break;
+            case BotPluginUpdateStage.Verifying:
+                SetProgress(100, false);
+                _detailSource = null;
+                SetOverride("正在校验更新包…", Array.Empty<object?>(), RuntimeStatusSeverity.Neutral);
+                break;
+        }
+        OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusSeverity));
+        OnPropertyChanged(nameof(ProgressPercent));
+        OnPropertyChanged(nameof(ProgressText));
+        OnPropertyChanged(nameof(IsProgressActive));
+        OnPropertyChanged(nameof(IsProgressIndeterminate));
+        OnPropertyChanged(nameof(DetailText));
+        OnPropertyChanged(nameof(HasDetail));
     }
 
     private string? ResolveInstanceDirectory()

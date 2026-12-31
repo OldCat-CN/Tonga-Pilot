@@ -25,8 +25,10 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
                 Context.Runtime.IsWaitingForLaunch || Context.ModBuilder.IsBuilding
         };
         _customLaunchUriDraft = context.Settings.CustomLaunchUri;
-        _serviceChangedHandler = (_, _) =>
+        _serviceChangedHandler = (_, e) =>
         {
+            if (UpdateProgressProperties.IsProgressFeedback(e.PropertyName))
+                return;
             RaiseAllPropertiesChanged();
             RaiseCommandStates();
         };

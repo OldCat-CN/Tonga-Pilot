@@ -763,6 +763,9 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(openModsFolder.Command, ViewModel.Mods.OpenModsFolderCommand) ||
                         shellRoot.FindName("RefreshModsButton") is not Button refreshMods ||
                         !ReferenceEquals(refreshMods.Command, ViewModel.Mods.RefreshCommand) ||
+                        shellRoot.FindName("SaveChangesButton") is not Button saveMods ||
+                        !ReferenceEquals(saveMods.Command, ViewModel.Mods.SaveChangesCommand) ||
+                        !Equals(saveMods.Content, ViewModel.Mods.SaveChangesLabel) ||
                         shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
                         !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop)
                     {

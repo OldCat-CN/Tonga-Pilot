@@ -350,6 +350,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private bool _hasPendingBuildChanges;
     private bool _canManage;
     private bool _canInstall;
+    private int _pendingChangeCount;
     private readonly HashSet<string> _selectedLocalIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _pendingCleanupIds = new(StringComparer.Ordinal);
 
@@ -363,9 +364,9 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             InstallAsync,
             () => !IsBusy && !Context.ModBuilder.IsBuilding && _canInstall,
             HandleCommandError);
-        ClearInstalledCommand = new AsyncRelayCommand(
-            ClearInstalledAsync,
-            () => !IsBusy && !Context.ModBuilder.IsBuilding && Context.ModBuilder.HasActiveBuild,
+        SaveChangesCommand = new AsyncRelayCommand(
+            SaveChangesAsync,
+            () => !IsBusy && !Context.ModBuilder.IsBuilding && _pendingChangeCount > 0,
             HandleCommandError);
         Context.Mods.Changed += OnModsChanged;
         Context.ModBuilder.Changed += OnModsChanged;
@@ -383,7 +384,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public AsyncRelayCommand OpenModsFolderCommand { get; }
     public AsyncRelayCommand RefreshCommand { get; }
     public AsyncRelayCommand InstallCommand { get; }
-    public AsyncRelayCommand ClearInstalledCommand { get; }
+    public AsyncRelayCommand SaveChangesCommand { get; }
 
     public bool IsBusy
     {
@@ -436,7 +437,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string UninstallLabel => T("卸载");
     public string ApplyUpdateLabel => T("应用更新");
     public string InstallLabel => T("安装所选 MOD");
-    public string ClearInstalledLabel => T("停用已安装 MOD");
+    public string SaveChangesLabel => T("保存修改");
     public string DragHandleLabel => T("拖动调整顺序");
     public string OrderHint => T("左侧勾选要安装的本地插件，确认后点击右上角“安装所选 MOD”；安装成功后在右侧管理顺序和启用状态。");
     public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
@@ -451,7 +452,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 return F("已选择 {0} 个本地插件；点击“安装所选 MOD”开始安装。", _selectedLocalIds.Count);
             if (_activeBuildInfo is not null &&
                 !Context.Mods.Mods.Any(mod => mod.Installed && mod.Enabled))
-                return T("未启用任何插件；点击“停用已安装 MOD”可停止加载当前已安装数据。");
+                return T("未启用任何插件；点击“保存修改”可停止加载当前已安装数据。");
             if (_activeBuildInfo is null)
             {
                 var enabled = Context.Mods.Mods.Count(mod => mod.Installed && mod.Enabled);
@@ -459,8 +460,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                     ? F("有 {0} 个插件已启用，尚未安装。", enabled)
                     : T("尚未启用插件。");
             }
-            return _hasPendingBuildChanges
-                ? T("插件列表有尚未安装的更改；启动游戏仍会加载当前已安装版本。")
+            return _pendingChangeCount > 0
+                ? F("有 {0} 项切换或排序尚未保存；启动游戏仍会加载当前已安装版本。", _pendingChangeCount)
                 : T("启用列表与已安装版本一致。");
         }
     }
@@ -666,24 +667,42 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task ClearInstalledAsync()
+    private async Task SaveChangesAsync()
     {
         if (!CanEditNow(out var reason))
         {
             ShowBlocked(reason);
             return;
         }
-        if (!Context.ModBuilder.HasActiveBuild)
+        if (Context.ModBuilder.IsBuilding)
+        {
+            ShowBlocked(T("正在安装 MOD 数据，请等待完成。"));
             return;
-        if (!await Context.Dialogs.ConfirmAsync(T("停用已安装 MOD"),
-                T("停用当前已安装的 MOD？启动游戏将不再加载 MOD 数据。"),
-                T("停用"), T("取消")).ConfigureAwait(true))
+        }
+
+        var mods = Context.Mods.Mods;
+        var selectedLocal = GetSelectedLocalMods(mods);
+        var enabledInstalled = mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
+        var desired = enabledInstalled.Concat(selectedLocal).ToArray();
+        if (desired.Length > 0)
+        {
+            await InstallAsync().ConfigureAwait(true);
+            return;
+        }
+        if (!Context.ModBuilder.HasActiveBuild)
+        {
+            SetStatus(T("没有需要保存的修改。"), RuntimeStatusSeverity.Info);
+            return;
+        }
+        if (!await Context.Dialogs.ConfirmAsync(T("保存修改"),
+                T("当前没有启用任何插件。保存后将停用当前已安装的 MOD，启动游戏不再加载 MOD 数据。"),
+                T("保存修改"), T("取消")).ConfigureAwait(true))
             return;
 
         try
         {
             Context.ModBuilder.ClearActiveBuild();
-            SetStatus(T("已停用当前已安装的 MOD。"), RuntimeStatusSeverity.Success);
+            SetStatus(T("已保存修改，并停用当前已安装的 MOD。"), RuntimeStatusSeverity.Success);
             RefreshItems();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
@@ -716,8 +735,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             Context.Mods.SetEnabled(id, enabled);
             SetStatus(enabled
-                ? T("已启用插件；安装后生效。")
-                : T("已停用插件；重新安装后生效。"));
+                ? T("已启用插件；点击“保存修改”后生效。")
+                : T("已停用插件；点击“保存修改”后生效。"));
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
@@ -737,7 +756,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         try
         {
             Context.Mods.Move(id, offset);
-            SetStatus(T("插件顺序已更新；重新安装后才会生效。"));
+            SetStatus(T("插件顺序已更新；点击“保存修改”后生效。"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
         {
@@ -757,7 +776,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         try
         {
             Context.Mods.Reorder(ManagedItems.Select(item => item.Id).ToArray());
-            SetStatus(T("插件顺序已更新；重新安装后才会生效。"));
+            SetStatus(T("插件顺序已更新；点击“保存修改”后生效。"));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -864,7 +883,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         try
         {
             Context.Mods.ApplyUpdate(target.Id, newer.Id);
-            SetStatus(F("已将「{0}」更新到 {1}；请重新安装。", newer.Title, newer.Version),
+            SetStatus(F("已将「{0}」更新到 {1}；点击“保存修改”后生效。", newer.Title, newer.Version),
                 RuntimeStatusSeverity.Success);
             RefreshItems();
         }
@@ -973,6 +992,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         var enabledInstalled = installed.Where(mod => mod.Enabled).ToArray();
         var desiredInstall = enabledInstalled.Concat(selectedLocal).ToArray();
         _canInstall = desiredInstall.Length > 0;
+        _pendingChangeCount = CountManagedChanges(enabledInstalled, _activeBuildInfo);
         _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasManagedItems));
@@ -988,7 +1008,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(InstalledNamesText));
         OnPropertyChanged(nameof(IsBuilding));
         InstallCommand.RaiseCanExecuteChanged();
-        ClearInstalledCommand.RaiseCanExecuteChanged();
+        SaveChangesCommand.RaiseCanExecuteChanged();
         RefreshCommand.RaiseCanExecuteChanged();
         ImportCommand.RaiseCanExecuteChanged();
         OpenModsFolderCommand.RaiseCanExecuteChanged();
@@ -1016,10 +1036,12 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         var enabledInstalled = mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
         var desiredInstall = enabledInstalled.Concat(selectedLocal).ToArray();
         _canInstall = desiredInstall.Length > 0;
+        _pendingChangeCount = CountManagedChanges(enabledInstalled, _activeBuildInfo);
         _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
         OnPropertyChanged(nameof(HasPendingBuildChanges));
         OnPropertyChanged(nameof(InstallStateText));
         InstallCommand.RaiseCanExecuteChanged();
+        SaveChangesCommand.RaiseCanExecuteChanged();
     }
 
     private InstalledMod[] GetSelectedLocalMods(IReadOnlyList<InstalledMod> mods) =>
@@ -1049,6 +1071,37 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 return true;
         }
         return false;
+    }
+
+    private static int CountManagedChanges(
+        IReadOnlyList<InstalledMod> enabledInstalled,
+        ModActiveBuildInfo? active)
+    {
+        if (active is null)
+            return enabledInstalled.Count;
+        var activeById = active.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+        var desiredById = enabledInstalled.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+        var changed = 0;
+        foreach (var mod in enabledInstalled)
+        {
+            if (!activeById.TryGetValue(mod.Id, out var built) ||
+                !string.Equals(built.Sha256, mod.Sha256, StringComparison.OrdinalIgnoreCase))
+                changed++;
+        }
+        foreach (var built in active.Mods)
+        {
+            if (!desiredById.ContainsKey(built.Id))
+                changed++;
+        }
+        if (changed == 0 && enabledInstalled.Count == active.Mods.Count)
+        {
+            for (var index = 0; index < enabledInstalled.Count; index++)
+            {
+                if (!string.Equals(enabledInstalled[index].Id, active.Mods[index].Id, StringComparison.Ordinal))
+                    changed++;
+            }
+        }
+        return changed;
     }
 
     private void OnModsChanged(object? sender, EventArgs e) =>

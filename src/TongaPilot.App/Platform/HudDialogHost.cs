@@ -854,8 +854,8 @@ internal sealed class HudDialogHost : Grid
             root.Children.Add(_scroll);
 
             var footer = new Grid { ColumnSpacing = 12 };
-            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             _cancel = new Button
             {
                 Content = LauncherLocalization.T("取消安装"),
@@ -865,6 +865,7 @@ internal sealed class HudDialogHost : Grid
                 Style = StyleOf("TongaDangerButton")
             };
             _cancel.Click += (_, _) => RequestCancel();
+            Grid.SetColumn(_cancel, 1);
             footer.Children.Add(_cancel);
             var note = new TextBlock
             {
@@ -875,7 +876,6 @@ internal sealed class HudDialogHost : Grid
                 TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center
             };
-            Grid.SetColumn(note, 1);
             footer.Children.Add(note);
             root.Children.Add(footer);
             Root = root;

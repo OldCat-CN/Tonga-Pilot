@@ -276,5 +276,15 @@
   "未启用任何插件；点击“停用已安装 MOD”可停止加载当前已安装数据。": "No plugins are enabled. Click “Disable Installed MODs” to stop loading the currently installed data.",
   "已安装的 MOD 数据路径无效，无法安全清理。": "The installed MOD data path is invalid and cannot be safely cleaned up.",
   "部分已安装文件无法删除，请关闭占用程序后重试。": "Some installed files could not be deleted. Close programs using them and try again.",
-  "已删除安装数据，但部分安装记录无法清理，请重试。": "Installed data was deleted, but some installation records could not be cleaned up. Try again."
+  "已删除安装数据，但部分安装记录无法清理，请重试。": "Installed data was deleted, but some installation records could not be cleaned up. Try again.",
+  "保存修改": "Save Changes",
+  "有 {0} 项切换或排序尚未保存；启动游戏仍会加载当前已安装版本。": "{0} enabled-state or order changes have not been saved; launching the game still loads the currently installed version.",
+  "未启用任何插件；点击“保存修改”可停止加载当前已安装数据。": "No plugins are enabled. Click “Save Changes” to stop loading the currently installed data.",
+  "已启用插件；点击“保存修改”后生效。": "Plugin enabled; click “Save Changes” to apply.",
+  "已停用插件；点击“保存修改”后生效。": "Plugin disabled; click “Save Changes” to apply.",
+  "插件顺序已更新；点击“保存修改”后生效。": "Plugin order updated; click “Save Changes” to apply.",
+  "已将「{0}」更新到 {1}；点击“保存修改”后生效。": "Updated “{0}” to {1}; click “Save Changes” to apply.",
+  "当前没有启用任何插件。保存后将停用当前已安装的 MOD，启动游戏不再加载 MOD 数据。": "No plugins are currently enabled. Saving will disable the currently installed MODs so the game no longer loads MOD data.",
+  "已保存修改，并停用当前已安装的 MOD。": "Changes saved and the currently installed MODs were disabled.",
+  "没有需要保存的修改。": "There are no changes to save."
 }

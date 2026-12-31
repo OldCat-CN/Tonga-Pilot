@@ -177,12 +177,12 @@
                                     Style="{StaticResource AccentButtonStyle}"
                                     HorizontalAlignment="Right"
                                     AutomationProperties.Name="{x:Bind ViewModel.InstallLabel, Mode=OneWay}" />
-                            <Button x:Name="ClearInstalledButton"
-                                    Content="{x:Bind ViewModel.ClearInstalledLabel, Mode=OneWay}"
-                                    Command="{x:Bind ViewModel.ClearInstalledCommand}"
+                            <Button x:Name="SaveChangesButton"
+                                    Content="{x:Bind ViewModel.SaveChangesLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.SaveChangesCommand}"
                                     HorizontalAlignment="Right"
-                                    Visibility="{x:Bind ViewModel.HasActiveBuild, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                    AutomationProperties.Name="{x:Bind ViewModel.ClearInstalledLabel, Mode=OneWay}" />
+                                    Visibility="{x:Bind ViewModel.HasManagedItems, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                    AutomationProperties.Name="{x:Bind ViewModel.SaveChangesLabel, Mode=OneWay}" />
                         </StackPanel>
                     </Grid>
 

@@ -17,6 +17,12 @@ EXTERNALS = {
     "server_only": 0x2B4540,
     "check_integer": 0x370B20,
     "push_integer": 0x373720,
+    "check_userdata": 0x3708D0,
+    "check_entity": 0x2BEC80,
+    "entity_mutex": 0x237C10,
+    "lock_registry": 0x542816,
+    "unlock_registry": 0x54281C,
+    "resolve_entity": 0x237CF0,
     "created_begin": 0x7EB990,
     "created_end": 0x7EB998,
     "created_manager": 0x7EB9E0,
@@ -49,7 +55,7 @@ def build(base: Path, output: Path, compiler: str):
         obj = Path(tmp) / "firestorm.o"
         compile_payload(Path(__file__).with_name("firestorm_runtime.c"), compiler, obj,
                         extra_flags=("-target", "x86_64-pc-windows-msvc", "-mcmodel=small",
-                                     "-fno-strict-aliasing", "-Wall", "-Werror"))
+                                     "-fno-strict-aliasing", "-fno-math-errno", "-Wall", "-Werror"))
         coff = Coff(obj)
     layout = {}
     cursor = code["vsize"]

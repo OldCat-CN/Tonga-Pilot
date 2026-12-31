@@ -58,7 +58,7 @@ local function makeManager(team1Humans, team2Humans, source, mode)
         Log = { Warn = no, Limited = no, Notice = no, Info = no, ResetLimits = no },
         Stats = { Add = no, Reset = no },
         PlaneRecorder = { Reset = no }, AntiTank = { Reset = no },
-        BotSpawner = { Spawn = function() return false end },
+        BotSpawner = { Spawn = function() return false end, PrepareDakarKit = no },
         Mcoms = { Teams = function() return 1 end },
         Bot = { new = function(player)
             return { player = player, name = player.name, move = {}, Soldier = function() return {} end,
@@ -291,6 +291,11 @@ for _, hz in ipairs({30, 60}) do
         end
         return bot
     end
+    local preparations = 0
+    st.BotSpawner.PrepareDakarKit = function(bots, now)
+        assert(m.InHangar() and now == clock.now and not st.Firestorm.CanDeploy(now))
+        if #bots > 0 then preparations += 1 end
+    end
     st.BotSpawner.Spawn = function(bot)
         table.insert(spawned, clock.now)
         bot.player.soldier = { isAlive = true }
@@ -308,7 +313,7 @@ for _, hz in ipairs({30, 60}) do
         end
     end
     simulate(15)
-    assert(#m.GetBots() == 59 and #spawned == 0 and m.InHangar())
+    assert(#m.GetBots() == 59 and #spawned == 0 and m.InHangar() and preparations > 0)
     human.soldier = {isAlive=true}
     simulate(1.5)
     assert(#spawned == 0)
@@ -337,12 +342,18 @@ for _, hz in ipairs({30, 60}) do
     regular = 0
     simulate(1)
     assert(regular == 59 * 10 and snapshots == 0)
-    for _, bot in ipairs(m.GetBots()) do
-        for i=1,4 do
-            st.FirestormRound.Air(bot, {trans=vector.create(0,0,0)},clock.now+i*0.3,0.1,{Face=no},0)
+    -- A stationary airborne sample alone cannot establish contact. Feed
+    -- all participants the same descending sequence and sampled ground.
+    for i=1,12 do
+        clock.now += 0.3
+        for _, bot in ipairs(m.GetBots()) do
+            bot.dakar.floor = 0
+            local height = math.max(0, 12-i*3)
+            st.FirestormRound.Air(bot, {trans=vector.create(0,height,0)},clock.now,0.3,{Face=no},0)
+            if height > 0 then assert(bot.dakar.state ~= "Alive") end
         end
-        assert(bot.dakar.state == "Alive")
     end
+    for _, bot in ipairs(m.GetBots()) do assert(bot.dakar.state == "Alive") end
     regular = 0
     simulate(1)
     assert(not m.InTransit() and regular == 59 * 30 and snapshots >= 30 and snapshots <= 31, regular .. "/" .. snapshots)

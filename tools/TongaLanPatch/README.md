@@ -252,7 +252,7 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 
 ## 火线风暴热身名单
 
-第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本调整注册调用的相对目标、末段和对应 PE 长度字段，并在校验原指令后将玩家状态重播的队伍编号上限从 16 扩展到 64。Clang 18.1.8 两次构建得到相同的 9,457,152 字节文件，SHA-256 为 `E0F30A1F64E70364A64532170865368D4AB612B6C6DF533029EE891FDD8CA113`。
+第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本调整注册调用的相对目标、末段和对应 PE 长度字段，并在校验原指令后将玩家状态重播的队伍编号上限从 16 扩展到 64。Clang 18.1.8 两次构建得到相同的 9,460,224 字节文件，SHA-256 为 `6B9E114F5227F8197B6C40DAC20F466B2C4D447140487A76CC3997B071B32A1F`。
 
 ```powershell
 python -B tools\TongaLanPatch\build_firestorm_runtime.py --base .\Tonga-v9.dll --output .\Tonga-v10.dll --compiler clang
@@ -269,6 +269,21 @@ python -B tools\TongaLanPatch\test_firestorm_native.py --runtime .\Tonga-v10.dll
 - 只处理同一玩家管理器中尚在场的插件创建记录，排除正在删除和游戏不允许参与的条目。调用游戏的名单增删方法，不修改玩家身份或广播模拟进场事件。
 - 开关与游戏设置同时生效，且有真人和 Bot 达到目标人数时，运行时仅在游戏原生判定期间提供本局就绪状态。原生目标高于 60 时，名单满 60 才把本局实体门槛限制到房间上限。游戏负责计时、事件、网络同步与撤销。普通模式不调用这条路径。
 - 倒计时启动后继续读取地图绑定的 `ShouldSkipTimer`、`SkipTimerPlayerCount` 和 `SkipTimerCountdown`。当地图允许快进且后到的玩家使名单达到快进门槛时，再次调用原生判定。仅在名单恰好满 60 人、含真人和 Bot 且快进门槛为 61 至 64 时，按 60 人容量适配。仅当地图给出的秒数更短时才调整本局计时，不改共享地图参数。
+
+## 火线风暴散落物
+
+服务端在模拟线程通过 `PlayerManager:ReadFirestormLoot(entity)` 查询当前散落物。该入口仅检查对象是否仍有可领取内容。通过 `PlayerManager:TryFirestormPickup(soldier, entity)` 将单件物资提交给游戏的服务端处理流程。两个参数都使用运行时已有的对象类型和有效期检查。接口不接受地址、坐标、槽位或装备模板。
+
+提交要求地图处于火线风暴、热身已结束且火圈已启用。士兵必须属于当前管理器创建、在场且未排队删除的 Bot，并且存活、未倒地。检查物资类型、使用限制和武器条目，在离开实体注册表锁后复查距离与视线。游戏负责按物品规则判断接收条件、选择槽位、改变库存和处理地面物品。插件不创建网络消息，不写入物品或移除地面实体。
+
+| 返回值 | 说明 |
+| --- | --- |
+| 1 | 查询通过或请求已交给游戏，实际结果由装备和原物品回读确定 |
+| -1、-2、-3 | 代码版本不匹配、模式或阶段不符、士兵不符合条件 |
+| -4、-5、-6 | 实体不可用、超距、视线不通或无法检查 |
+| -7、-8 | 不支持的类型或禁止拾取、武器条目已空 |
+
+离线结构测试覆盖真人、排队删除、失效引用、重复请求、遮挡和物品组。快照测试从编译后的服务端方法进入游戏的单件拾取分支，覆盖距离、模拟库存拒收、槽位规则以及主武器和副武器条目选择。物理世界、库存接收结果和最终转移由桩模拟。该测试不测量真实客户端同步。
 
 ## 火线风暴航线与火圈
 

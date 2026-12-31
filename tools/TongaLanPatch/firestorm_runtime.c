@@ -314,11 +314,171 @@ static int read_lua(Object state) {
     return 18;
 }
 
+/* Use the same typed Lua handles and generation checks as soldier.player
+ * and entity.isValid. No IDs, slot choices, coordinates or addresses from Lua. */
+typedef struct { Object entity; Address generation; } EntityRef;
+extern Object check_userdata(Object, int, const char *);
+extern void check_entity(EntityRef *, Object, int);
+extern Object entity_mutex(void);
+extern int lock_registry(Object);
+extern int unlock_registry(Object);
+extern Object resolve_entity(const EntityRef *);
+
+#define LOOT_TABLE ((Object)0x143654b28ULL)
+#define VEST_TABLE ((Object)0x143702ec0ULL)
+#define SOLDIER_TABLE ((Object)0x143a62638ULL)
+#define WEAPON_TABLE ((Object)0x143702328ULL)
+typedef struct { float x, y, z, w; } Vec;
+typedef struct { Vec right, up, forward, position; } Transform;
+
+#ifndef FIRESTORM_TEST
+static int pickup_supported(void) {
+    return PTR(LOOT_TABLE, 0) == (Object)0x1409f0d10ULL &&
+        PTR(VEST_TABLE, 0) == (Object)0x140d78f10ULL &&
+        PTR(SOLDIER_TABLE, 0) == (Object)0x140df79d0ULL &&
+        PTR(WEAPON_TABLE, 0x50) == (Object)0x140d7d040ULL &&
+        AT(Address, 0x140d7d040ULL, 0) == 0x5541544157565540ULL &&
+        AT(Address, 0x1409f29fcULL, 0) == 0x4cfffffe488d8d48ULL &&
+        AT(Address, 0x1409edff0ULL, 0) == 0x00031b840fd28548ULL &&
+        AT(Address, 0x1409ee12eULL, 0) == 0x0f00000001c1b980ULL &&
+        AT(Address, 0x1409ee1adULL, 0) == 0x3c840fc0844050ffULL &&
+        AT(Address, 0x1409ee2eeULL, 0) == 0x8b4c5050ff018b48ULL &&
+        AT(Address, 0x1409f0cc0ULL, 0) == 0x08c1834870498b48ULL &&
+        AT(Address, 0x142099505ULL, 0) == 0x4800001d68998b48ULL &&
+        AT(Address, 0x1417c0420ULL, 0) == 0x49b60f4140498b4cULL &&
+        AT(Address, 0x1417c5290ULL, 0) == 0x4856415755c48b48ULL &&
+        AT(Address, 0x14185e880ULL, 0) == 0x74c9854898498b48ULL &&
+        AT(Address, 0x1420e77c0ULL, 0) == 0x4800000350898b48ULL &&
+        AT(Address, 0x141ec60f0ULL, 0) == 0x8b4820ec83485340ULL;
+}
+
+static int live_soldier(Object soldier) {
+    typedef unsigned char (*Query)(Object);
+    return PTR(soldier, 0x350) && PTR(soldier, 0x178) && PTR(soldier, 0xc80) &&
+        ((Query)0x14185e880ULL)(soldier + 0x3b8) && !((Query)0x1420e77c0ULL)(soldier);
+}
+
+static int visible(Object soldier, Object loot) {
+    /* Same transforms, pose and sight flags as the server's raycast API.
+     * Stop just short of the pickup's own collision. */
+    typedef void (*ReadTransform)(Object, Transform *);
+    typedef void (*Raycast)(Object, const char *, int, Vec *, Vec *, Vec *, int, Object, float);
+    Object world = PTR(0x144769968ULL, 0);
+    if (!world || !PTR(soldier, 0x40) || !PTR(loot, 0x40)) return -6;
+    _Alignas(16) Transform body, item;
+    ((ReadTransform)0x1417c0420ULL)(soldier, &body);
+    ((ReadTransform)0x1417c0420ULL)(loot, &item);
+    Vec *a = &body.position, *b = &item.position;
+    float dx = b->x - a->x, dz = b->z - a->z, dy = b->y - a->y;
+    float flat = dx*dx + dz*dz;
+    if (!(flat >= 0.04f && flat + dy*dy <= 9.0f)) return -5;
+    int pose = ((int (*)(Object))0x141ec60f0ULL)(PTR(soldier, 0x178));
+    a->y += pose == 2 ? 0.3f : pose == 1 ? 1.0f : 1.6f;
+    dy = b->y - a->y;
+    float length = __builtin_sqrtf(flat + dy*dy);
+    if (!(length > 0.25f && length <= 3.0f)) return -5;
+    float margin = 0.20f / length;
+    b->x -= dx*margin;
+    b->y -= dy*margin;
+    b->z -= dz*margin;
+    a->w = b->w = 0;
+    _Alignas(16) Vec hit[4] = {0};
+    hit[3].x = 2;
+    ((Raycast)0x1417c5290ULL)(world, "TongaRaycast", 1, a, b, hit, 0xb5, 0, 0);
+    return hit[3].x > 1.0f ? 1 : -6;
+}
+
+/* BFV's single-item server transaction. Using the same object as owner and
+ * selected pickup excludes the separate group-management operation. The
+ * engine owns acceptance, transfers, slot selection and world replication. */
+static void request_pickup(Object loot, Object soldier) {
+    ((void (*)(Object, Object, Object, int))0x1409edff0ULL)(loot, soldier, loot, -1);
+}
+#endif
+
+static int current_bot(Object manager, Object handle) {
+    if (!manager || manager != created_manager || !handle || !created_begin) return 0;
+    Object player = PTR(handle, 8), soldier = PTR(handle, 0);
+    if (!player || !soldier) return 0;
+    Address span = (Address)created_end - (Address)created_begin;
+    if (span > 256 * sizeof(Created) || span % sizeof(Created)) return 0;
+    Created *it = created_begin;
+    while (it != created_end && it->player != player) ++it;
+    if (it == created_end || ((Object)it)[0x24]) return 0;
+    Object *first = AT(Object *, manager, 0x2b0), *last = AT(Object *, manager, 0x2b8);
+    span = (Address)last - (Address)first;
+    if (!first || span > 256 * sizeof(Object) || span % sizeof(Object)) return 0;
+    while (first != last && *first != player) ++first;
+    return first != last && !player[0x1c3a] &&
+        AT(int, player, 0x1d60) == AT(int, handle, 0x10) && PTR(player, 0x1d68) == soldier &&
+        PTR(soldier, 0) == SOLDIER_TABLE && PTR(soldier, 0x428) == player && live_soldier(soldier);
+}
+
+static int inspect_pickup(Object handle, const EntityRef *reference) {
+    if (!supported() || !pickup_supported()) return -1;
+    Object server = SERVER;
+    if (!server || !PTR(server, 0x30) || !dakar(PTR(server, 0x30)) || !PTR(server, 0x10)) return -2;
+    if (handle) {
+        Listeners found = listeners(PTR(server, 0x10));
+        if (found.warmup || !found.area || AT(unsigned, found.area, 0x78) < 2 ||
+            AT(unsigned, found.area, 0x78) > 4) return -2;
+        if (!current_bot(PTR(server, 0x60), handle)) return -3;
+    }
+    Object mutex = entity_mutex();
+    if (!mutex || lock_registry(mutex)) return -4;
+    Object loot = resolve_entity(reference);
+    unlock_registry(mutex);
+    /* The simulation thread owns both objects. Never call game logic under
+     * the registry lock, and never touch loot after the transaction. */
+    if (!loot || (PTR(loot, 0) != LOOT_TABLE && PTR(loot, 0) != VEST_TABLE) ||
+        PTR(loot, 0x1a8) != (Object)0x143654dd8ULL ||
+        PTR(loot, 0x1b8) != (Object)0x143654de0ULL || !loot[0x1c1]) return -4;
+    Object kind = PTR(loot, 0x218);
+    if (!kind || !PTR(kind, 0) || !PTR(kind, 8)) return -7;
+    Object data = PTR(kind, 8);
+    if (AT(unsigned, data, 0x118) >= 10 || data[0x181] || !data[0xef] ||
+        ((Object (*)(Object))PTR(PTR(kind, 0), 0))(kind) == (Object)0x144cd61e0ULL) return -7;
+    if (PTR(kind, 0) == WEAPON_TABLE) {
+        /* The mesh may outlive the weapon. BFV's weapon selector needs a
+         * live unlock entry, even if its ammunition count is zero. */
+        Object first = PTR(kind, 0x28), end = PTR(kind, 0x30);
+        Address span = (Address)end - (Address)first;
+        if (!first || span > 64 * 0xd8 || span % 0xd8) return -8;
+        while (first != end && !PTR(first, 8)) first += 0xd8;
+        if (first == end) return -8;
+    }
+    if (!handle) return 1;
+    Object soldier = PTR(handle, 0);
+    int status = visible(soldier, loot);
+    if (status != 1) return status;
+    request_pickup(loot, soldier);
+    return 1; /* dispatched, never a receipt */
+}
+
+static int pickup_lua(Object state) {
+    server_only(state, "PlayerManager.TryFirestormPickup");
+    Object soldier = check_userdata(state, 1, "ServerSoldierEntity");
+    EntityRef ref;
+    check_entity(&ref, state, 2);
+    push_integer(state, soldier ? inspect_pickup(soldier, &ref) : -3);
+    return 1;
+}
+
+static int inspect_lua(Object state) {
+    server_only(state, "PlayerManager.ReadFirestormLoot");
+    EntityRef ref;
+    check_entity(&ref, state, 1);
+    push_integer(state, inspect_pickup(0, &ref));
+    return 1;
+}
+
 void register_firestorm(Object state, const char *name, const Method *original) {
-    Method methods[13];
+    Method methods[15];
     for (int i = 0; i < 10; ++i) methods[i] = original[i];
     methods[10] = (Method){"SyncFirestormPreRound", sync_lua};
     methods[11] = (Method){"ReadFirestorm", read_lua};
-    methods[12] = (Method){0};
+    methods[12] = (Method){"TryFirestormPickup", pickup_lua};
+    methods[13] = (Method){"ReadFirestormLoot", inspect_lua};
+    methods[14] = (Method){0};
     register_methods(state, name, methods);
 }

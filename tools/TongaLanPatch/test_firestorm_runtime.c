@@ -31,10 +31,41 @@ static unsigned char *bound(unsigned char *entity, unsigned long long getter, un
     assert(!locked);
     return entity + 0x28;
 }
+static int registry_locked, requests, visibility = 1, living = 1;
+static unsigned char handle[24], body[0x430], drop[0x220], registry;
+static int pickup_supported(void) { return valid; }
+static int live_soldier(unsigned char *p) { assert(p == body); return living; }
+static int visible(unsigned char *a, unsigned char *b) {
+    assert(a == body && b == drop && !locked && !registry_locked);
+    return visibility;
+}
+static void request_pickup(unsigned char *a, unsigned char *b) {
+    assert(a == drop && b == body && !locked && !registry_locked);
+    ++requests;
+    drop[0x1c1] = 0;
+}
 #include "firestorm_runtime.c"
 
 static unsigned char level[128], attrs[24], manager[0x300], dispatcher[0x100], topic[80],
     listener[80], other[80], entity[0x128], players[62][0x1e20];
+static int (*pickup)(Object);
+static Address generation = 1;
+Object check_userdata(Object state, int index, const char *name) {
+    assert(index == 1 && !strcmp(name, "ServerSoldierEntity"));
+    return handle;
+}
+void check_entity(EntityRef *ref, Object state, int index) {
+    assert(index == 2);
+    ref->entity = drop;
+    ref->generation = generation;
+}
+Object entity_mutex(void) { return &registry; }
+int lock_registry(Object p) { assert(!locked && !registry_locked); registry_locked = 1; return 0; }
+int unlock_registry(Object p) { assert(registry_locked); registry_locked = 0; return 0; }
+Object resolve_entity(const EntityRef *ref) {
+    assert(registry_locked);
+    return ref->generation == 1 ? ref->entity : 0;
+}
 static Object slots[62], references[62], roster[62];
 static Created created[61];
 Created *created_begin = created, *created_end = created + 59;
@@ -45,8 +76,11 @@ static int request, values[10], size;
 void register_methods(Object state, const char *name, const Method *methods) {
     assert(strcmp(name, "PlayerManager") == 0);
     for (int i = 0; i < 10; ++i) assert(strcmp(methods[i].name, "original") == 0);
-    assert(!methods[12].name && !strcmp(methods[10].name, "SyncFirestormPreRound"));
+    assert(!methods[14].name && !strcmp(methods[10].name, "SyncFirestormPreRound"));
+    assert(!strcmp(methods[13].name, "ReadFirestormLoot"));
     assert(!strcmp(methods[11].name, "ReadFirestorm"));
+    assert(!strcmp(methods[12].name, "TryFirestormPickup"));
+    pickup = methods[12].call;
     method = methods[10].call;
 }
 void server_only(Object state, const char *name) { ++checks; }
@@ -115,6 +149,64 @@ static void setup(const char *mode, int target) {
     enroll(entity, players[0]);
     adds = removes = started = prunes = 0;
 }
+static Object kind_type(Object p) { return (Object)0x144cd6060ULL; }
+static int attempt(void) {
+    size = 0;
+    assert(pickup(0) == 1 && size == 1 && !locked && !registry_locked);
+    return values[0];
+}
+static void test_pickup(void) {
+    static unsigned char area[0x1c0], node[80], kind[16], data[0x190];
+    static Object method_table[] = {(Object)kind_type};
+    setup("DakarSolo0", 60);
+    PTR(listener, 0) = node;
+    PTR(node, 0x20) = area + 0x1b8;
+    AT(unsigned, node, 0x28) = PLAYER_MESSAGES;
+    PTR(area, 0) = AREA_TABLE;
+    PTR(area, 0x1b8) = (Object)0x143655518ULL;
+    AT(unsigned, area, 0x78) = 2;
+    PTR(handle, 0) = body;
+    PTR(body, 0) = SOLDIER_TABLE;
+    PTR(body, 0x428) = PTR(handle, 8) = players[1];
+    PTR(players[1], 0x1d68) = body;
+    PTR(drop, 0) = LOOT_TABLE;
+    PTR(drop, 0x1a8) = (Object)0x143654dd8ULL;
+    PTR(drop, 0x1b8) = (Object)0x143654de0ULL;
+    drop[0x1c1] = 1;
+    PTR(drop, 0x218) = kind;
+    PTR(kind, 0) = (Object)method_table;
+    PTR(kind, 8) = data;
+    data[0xef] = 1;
+    assert(attempt() == -2);
+    entity[0xd8] = 0;
+    PTR(handle, 8) = players[0];
+    assert(attempt() == -3);
+    PTR(handle, 8) = players[1];
+    created_manager = 0;
+    assert(attempt() == -3);
+    created_manager = manager;
+    ((Object)created)[0x24] = 1;
+    assert(attempt() == -3);
+    ((Object)created)[0x24] = 0;
+    living = 0;
+    assert(attempt() == -3);
+    living = 1;
+    ++generation;
+    assert(attempt() == -4);
+    --generation;
+    data[0x181] = 1;
+    assert(attempt() == -7);
+    data[0x181] = 0;
+    AT(unsigned, data, 0x118) = 10;
+    assert(attempt() == -7);
+    AT(unsigned, data, 0x118) = 0;
+    visibility = -6;
+    assert(attempt() == -6 && !requests);
+    visibility = 1;
+    assert(attempt() == 1 && requests == 1);
+    assert(attempt() == -4 && requests == 1);
+    puts("PASS Firestorm typed bot, live item, warmup, stale handle, group, obstruction and duplicate checks");
+}
 int main(void) {
     Method methods[11] = {0};
     for (int i = 0; i < 10; ++i) methods[i].name = "original";
@@ -175,4 +267,5 @@ int main(void) {
     assert(sync_round(1).players == 59 && !started);
     assert(!locked);
     puts("PASS Firestorm server method, roster, room policy, membership and timer transitions");
+    test_pickup();
 }

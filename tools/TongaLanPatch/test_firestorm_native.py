@@ -69,13 +69,20 @@ def test(runtime, image):
     method = []
     result = []
     events = []
+    handle, soldier, loot, kind, loot_data, physics = range(0x300000, 0x306000, 0x1000)
+    player = 0x202000
+    transfers = []
+    alive, down, clear, capacity = True, False, True, True
+    locks = []
     # Model external Lua, locks, weak-reference allocation, clock, network
     # and event sinks. The roster algorithms, readiness test, native timer
     # and cancellation run directly from the supplied BFV image.
     services = {DLL + v for k, v in EXTERNALS.items() if not k.startswith("created_")}
     services.update(GAME + i for i in [
         0x5bcc50, 0x5be4a0, 0x58db10, 0x6b9d60, 0x84e930, 0x581ab0, 0x581b80,
-        0x179d6c0, 0x1b899b0, 0x1b9a7c0, 0x569f30, 0x196cbe0, 0x1b8da40, 0x1b90050])
+        0x179d6c0, 0x1b899b0, 0x1b9a7c0, 0x569f30, 0x196cbe0, 0x1b8da40, 0x1b90050,
+        0x185e880, 0x20e77c0, 0x1ec60f0, 0x17c5290, 0x20fc4b0])
+    services.update([0x310000, 0x310010, 0x310020])
     requested = 0
     clock = 100
     skip = threshold = short_time = 0
@@ -86,8 +93,51 @@ def test(runtime, image):
         value = 0
         if address == DLL + EXTERNALS["register_methods"]:
             assert bytes(read(get(c + 160), 22)) == b"SyncFirestormPreRound\0"
-            assert bytes(read(get(c + 176), 14)) == b"ReadFirestorm\0" and not get(c + 192)
-            method.extend((get(c + 168), get(c + 184)))
+            assert bytes(read(get(c + 176), 14)) == b"ReadFirestorm\0"
+            assert bytes(read(get(c + 192), 19)) == b"TryFirestormPickup\0"
+            assert bytes(read(get(c + 208), 18)) == b"ReadFirestormLoot\0" and not get(c + 224)
+            method.extend((get(c + 168), get(c + 184), get(c + 200), get(c + 216)))
+        elif address == DLL + EXTERNALS["check_userdata"]:
+            assert b == 1 and bytes(read(c, 20)) == b"ServerSoldierEntity\0"
+            value = handle
+        elif address == DLL + EXTERNALS["check_entity"]:
+            assert c in (1, 2) and not locks
+            put(a, loot)
+            put(a + 8, 21)
+        elif address == DLL + EXTERNALS["entity_mutex"]:
+            value = handle + 0x100
+        elif address == DLL + EXTERNALS["lock_registry"]:
+            assert not locks
+            locks.append(a)
+        elif address == DLL + EXTERNALS["resolve_entity"]:
+            assert locks and get(a) == loot and get(a + 8) == 21
+            value = loot
+        elif address == DLL + EXTERNALS["unlock_registry"]:
+            assert locks.pop() == a
+        elif address == GAME + 0x185e880:
+            assert a == soldier + 0x3b8
+            value = int(alive)
+        elif address == GAME + 0x20e77c0:
+            assert a == soldier
+            value = int(down)
+        elif address == GAME + 0x17c5290:
+            assert not locks and a == physics and c == 1 and get(sp + 56, "I") == 0xb5
+            assert abs(get(d + 4, "f") - 1.6) < 0.001
+            assert 1.0 < get(get(sp + 40), "f") < 1.5
+            put(get(sp + 48) + 48, 2 if clear else 0.25, "f")
+        elif address == GAME + 0x20fc4b0:
+            assert a == soldier + 0x660 and c == 0
+            write(b, bytes(64))
+        elif address == 0x310000:
+            assert a == kind
+            value = GAME + 0x4cd6060
+        elif address == 0x310010:
+            assert (a, b) == (kind, soldier)
+            value = int(capacity)
+        elif address == 0x310020:
+            assert (a, b) == (kind, soldier) and not locks
+            transfers.append((a, b))
+            put(loot + 0x1c1, 0, "B")
         elif address == DLL + EXTERNALS["check_integer"]:
             assert b == 1
             value = requested
@@ -257,6 +307,91 @@ def test(runtime, image):
     requested = 1
     assert call(method[0]) == [0] * 5
     print("PASS non-Dakar isolation")
+    # The compiled method and the game's single-item eligibility and distance
+    # branches run here. Mock physics, inventory policy and the transfer sink.
+    put(GAME + 0x4769968, physics)
+    put(handle, soldier)
+    put(handle + 8, player)
+    put(handle + 16, 2, "I")
+    put(player + 0x1d60, 2, "I")
+    put(player + 0x1d68, soldier)
+    put(soldier, GAME + 0x3a62638)
+    put(soldier + 0x428, player)
+    for offset in (0x178, 0x350, 0xc80):
+        put(soldier + offset, physics)
+    put(soldier + 0x40, physics + 0x100)
+    put(loot + 0x40, physics + 0x200)
+    put(loot, GAME + 0x3654b28)
+    put(loot + 0x1a8, GAME + 0x3654dd8)
+    put(loot + 0x1b8, GAME + 0x3654de0)
+    put(loot + 0x1c1, 1, "B")
+    put(loot + 0x218, kind)
+    put(kind, kind + 0x100)
+    put(kind + 0x100, 0x310000)
+    put(kind + 0x140, 0x310010)
+    put(kind + 0x150, 0x310020)
+    put(kind + 8, loot_data)
+    put(loot_data + 0xef, 1, "B")
+    put(loot_data + 0xdc, 4, "f")
+    put(physics + 0x240, 1.5, "f")
+    put(loot + 0x250, 1.5, "f")
+    put(listener, area + 0x400)
+    put(area + 0x42c, 0, "I")
+    assert call(method[2]) == [-2]
+    write(attrs + 0x80, b"DakarSquad0\0")
+    assert call(method[2]) == [-2]
+    put(entity + 0xd8, 0, "B")
+    put(handle + 8, 0x200000)
+    assert call(method[2]) == [-3]
+    put(handle + 8, player)
+    alive = False
+    assert call(method[2]) == [-3]
+    alive, down = True, True
+    assert call(method[2]) == [-3]
+    down = False
+    put(kind, GAME + 0x3702328)
+    assert call(method[3]) == [-8]
+    assert call(method[2]) == [-8]  # live model without a weapon
+    put(kind + 0x28, kind + 0x200)
+    put(kind + 0x30, kind + 0x2d8)
+    assert call(method[2]) == [-8]  # slot without an unlock
+    put(kind + 0x208, loot_data)
+    assert call(method[3]) == [1] and not transfers
+    put(physics + 0x240, 5, "f")
+    assert call(method[2]) == [-5]
+    put(kind, kind + 0x100)
+    put(physics + 0x240, 1.5, "f")
+    clear = False
+    assert call(method[2]) == [-6]
+    clear, capacity = True, False
+    assert call(method[2]) == [1] and not transfers
+    capacity = True
+    put(loot_data + 0xdc, 0.2, "f")
+    assert call(method[2]) == [1] and not transfers
+    put(loot_data + 0xdc, 4, "f")
+    assert call(method[2]) == [1] and len(transfers) == 1
+    assert call(method[3]) == [-4] and len(transfers) == 1
+    assert call(method[2]) == [-4] and len(transfers) == 1
+    put(loot + 0x1c1, 1, "B")
+    put(loot_data + 0xf3, 1, "B")
+    assert call(method[2]) == [1] and len(transfers) == 2
+    print("PASS compiled pickup entry, BFV inventory gate, distance, forced slot and single transfer dispatch")
+    # Exercise the actual weapon vtable and slot selection up to the point
+    # where BFV needs the live soldier inventory, without faking a slot gain.
+    put(kind, GAME + 0x3702328)
+    put(loot + 0x1c1, 1, "B")
+    for slot, category in ((0, 0), (1, 5)):
+        put(loot_data + 0x118, category, "I")
+        put(loot_data + 0xb0, slot, "I")
+        put(kind + 0x2b8, slot, "B")
+        put(kind + 0x268, 0, "B")
+        put(0x4ffe08, 0x4fff00)
+        cpu.reg_write(UC_X86_REG_RSP, 0x4ffe08)
+        cpu.emu_start(method[2], GAME + 0xd7d0cf, count=100000)
+        assert cpu.reg_read(UC_X86_REG_RIP) == GAME + 0xd7d0cf
+        assert cpu.reg_read(UC_X86_REG_R13) == soldier and not locks
+        assert get(kind + 0x268, "B") == 0x10
+    print("PASS BFV primary and sidearm weapon entry selection before live inventory transfer")
 
     # Run BFV's server team comparison and synced friendly-fire lookup,
     # stopping before the following damage processing or cleanup. This

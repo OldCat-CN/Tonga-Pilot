@@ -21,7 +21,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `src/TongaPilot.Application/` | 与 UI 框架无关的应用服务：会话/门禁、启动与 RCON 运行时服务、更新与 Bot 插件协调、展示模型、MVVM 基类 |
 | `src/TongaPilot.App/` | WinUI 3 入口、`MainWindow` 外壳、平台适配（`Platform/`）、ViewModel（`ViewModels/`）与 XAML 页面/共享控件（`Views/`、`Controls/`） |
 | `src/TongaPilot.Startup/` | 原生 Win32 lite 引导器：启动前检查可用 .NET、显示系统任务对话框，启动 `runtime\app\TongaPilotLauncher.exe` 并透传参数；普通启动交接后退出，`--ui-smoke-test` 与 `--apply-update` 等待子进程并回传退出码；仅由 lite 发布构建 |
-| `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动与游戏目录写入的最小补丁） |
+| `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动、游戏目录写入与符号链接二次提权的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 安装组件、Frosty 自动启动/游戏目录写入防护、取消/清理与持久资源索引缓存协议 |
 | `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 120 项） |

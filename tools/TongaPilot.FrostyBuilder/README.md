@@ -13,10 +13,11 @@
 ## 安全约束
 
 - 生成 `<BFV>\ModData\TongaPilot-<安装标识>`，并仅在显式安装/修复或停用/卸载恢复中管理 `<BFV>\CryptBase.dll` 与 `<BFV>\bcrypt.dll` 的既定布局；不启动 BFV。被隔离的 `bcrypt.dll` 必须存在校验通过的备份，用户原有且同哈希的 `CryptBase.dll` 只复用、不删除。
-- 随包 `FrostyModSupport.dll` 只由 `--patch-support` 模式修改两处 IL：
+- 随包 `FrostyModSupport.dll` 只由 `--patch-support` 模式修改三处 IL：
   - `FrostyModExecutor.LaunchGame` 首指令改为 `ret`；
   - `FrostyModExecutor.Run` 在 BFV 游戏目录 `CryptBase.dll` 复制/`bcrypt.dll` 删除的条件判断之前直接跳转到判断之后。
-- 父进程和工作进程开始执行前都会通过反射验证以上两项修改；格式与固定的 Frosty 1.0.6.3 不符时拒绝安装，避免绕过启动器的 EAAC 处理；游戏侧加载器布局由安装组件另行显式部署/恢复。
+  - `FrostyModExecutor.RunSymbolicLinkProcess` 启动 `cmd.exe /C run.bat` 时把 `runas` 参数改为 false，直接继承已提权安装器工作进程的管理员令牌，不再依赖第二次 UAC 确认。
+- 父进程和工作进程开始执行前都会通过反射验证以上三处修改，并确认自身以管理员身份运行；格式与固定的 Frosty 1.0.6.3 不符时拒绝安装，避免绕过启动器的 EAAC 处理；游戏侧加载器布局由安装组件另行显式部署/恢复。
 - 进度以 JSON 写入任务目录的 `.progress` 文件，字段为 `StepId`、`Label`、`Subphase`、`Percent`、`CanCancel`；写入使用临时文件后替换，失败不会影响安装。标签为中文源文案，由启动器按当前界面语言显示。
 - 安装组件在 ModData 校验通过后、提交结果前部署游戏侧加载器布局：校验随包 `ThirdParty\CryptBase.dll` 的固定 SHA-256；目标 `<BFV>\CryptBase.dll` 缺失时复制并校验，已存在同哈希时复用且记录为非启动器创建，存在异哈希时拒绝覆盖；`<BFV>\bcrypt.dll` 存在时先备份到 `%LOCALAPPDATA%\TongaPilot\game-loader-backup\` 并校验后移走。布局记录写入 `%LOCALAPPDATA%\TongaPilot\profiles\game-loader.json`。
 - 安装完成后由主启动器再校验退出码、结果路径、`layout.toc`、`initfs_win32`、`chunkmanifest` 和 `mods.json` 顺序，写入 v2 缓存清单和活动安装记录；只有成功安装才更新活动结果，取消或失败不会激活新结果，并回滚本次创建的加载器布局与 `bcrypt.dll` 备份。

@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
@@ -81,6 +82,7 @@ internal static class Program
             validated = true;
             AcquireBuildLock(request);
             EnsureSafeSupportAssembly();
+            EnsureElevatedWorker();
             cache = new ResourceCacheTransaction(request, requestDirectory, jobName, _runtimeDirectory);
             cache.Prepare();
             ReportProgressStage("prepare", "正在准备安装环境…", "启动安装环境", true);
@@ -193,6 +195,7 @@ internal static class Program
             request = ReadRequest(requestPath);
             ValidateRequest(request);
             EnsureSafeSupportAssembly();
+            EnsureElevatedWorker();
             ReportProgressStage("prepare", "正在准备安装环境…", "启动安装环境", true);
             Log("开始处理 MOD 安装。");
             RunBuilder(request);
@@ -429,7 +432,30 @@ internal static class Program
             runIl[0x22CF] != 0x2E ||
             runIl[0x22D0] != 0x56)
             throw new InvalidDataException("Frosty 游戏目录写入逻辑尚未禁用，已停止安装以避免修改 BFV 的 CryptBase.dll 或 bcrypt.dll。");
-        Log("已确认 Frosty 不会启动 BFV 或修改游戏目录中的 CryptBase.dll / bcrypt.dll。");
+
+        var symlink = typeof(FrostyModExecutor)
+            .GetMethods(BindingFlags.NonPublic | BindingFlags.Instance)
+            .SingleOrDefault(candidate =>
+                string.Equals(candidate.Name, "RunSymbolicLinkProcess", StringComparison.Ordinal) &&
+                candidate.GetParameters().Length == 1);
+        var symlinkIl = symlink?.GetMethodBody()?.GetILAsByteArray();
+        if (symlinkIl is null ||
+            symlinkIl.Length <= 0xCF ||
+            symlinkIl[0xCC] != 0x17 ||
+            symlinkIl[0xCD] != 0x16 ||
+            symlinkIl[0xCE] != 0x14 ||
+            symlinkIl[0xCF] != 0x28)
+        {
+            throw new InvalidDataException("Frosty 符号链接权限补丁尚未应用，已停止安装。");
+        }
+        Log("已确认 Frosty 不会启动 BFV、不会修改游戏目录中的 CryptBase.dll / bcrypt.dll，且符号链接步骤不再重复请求管理员权限。");
+    }
+
+    private static void EnsureElevatedWorker()
+    {
+        using var identity = WindowsIdentity.GetCurrent();
+        if (identity is null || !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            throw new InvalidOperationException("MOD 安装组件未以管理员权限运行，无法创建游戏数据符号链接。请允许管理员权限确认后重试。");
     }
 
     private static void RunBuilder(BuildRequest request)
@@ -483,7 +509,7 @@ internal static class Program
             if (result < 0)
                 throw new InvalidOperationException(
                     "Frosty 无法完成 MOD 数据生成（返回码 " + result +
-                    "）。请完全退出 BFV 和 bfvTrial 后重试；如创建符号链接时弹出管理员权限确认，请选择“是”。若仍失败，请确认游戏盘为 NTFS 且可写。");
+                    "）。请完全退出 BFV 和 bfvTrial 后重试；若仍失败，请确认游戏盘为 NTFS 且可写，并确认安全软件没有阻止创建符号链接。");
         }
         finally
         {

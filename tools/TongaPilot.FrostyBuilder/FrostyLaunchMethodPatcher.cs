@@ -7,8 +7,10 @@ internal static class FrostyLaunchMethodPatcher
     private const string TargetType = "Frosty.ModSupport.FrostyModExecutor";
     private const string TargetMethod = "LaunchGame";
     private const string RunMethod = "Run";
+    private const string RunSymlinkMethod = "RunSymbolicLinkProcess";
     private const int RunGameWriteGuardOffset = 0x22A1;
     private const int RunGameWriteTargetOffset = 0x2327;
+    private const int RunSymlinkAsAdminOffset = 0xCD;
 
     public static byte[] DisableAutomaticLaunch(byte[] assemblyImage)
     {
@@ -38,30 +40,53 @@ internal static class FrostyLaunchMethodPatcher
         var runHeaderSize = GetMethodHeaderSize(patched, runOffset);
         var guardOffset = runOffset + runHeaderSize + RunGameWriteGuardOffset;
         EnsureRange(patched, guardOffset, 5);
-        if (patched[guardOffset] == 0x38 &&
+        var guardAlreadyPatched = patched[guardOffset] == 0x38 &&
             patched[guardOffset + 1] == 0x81 &&
             patched[guardOffset + 2] == 0x00 &&
             patched[guardOffset + 3] == 0x00 &&
-            patched[guardOffset + 4] == 0x00)
-            return patched;
-        if (patched[guardOffset] != 0x28)
-            throw new InvalidDataException("Frosty MOD 游戏目录写入逻辑格式不符合预期，已停止处理。" );
-        var branchOffset = runOffset + runHeaderSize + 0x22CF;
-        if (branchOffset + 1 < patched.Length &&
-            patched[branchOffset] == 0x2B &&
-            patched[branchOffset + 1] == 0x56)
+            patched[guardOffset + 4] == 0x00;
+        if (!guardAlreadyPatched)
         {
-            // Normalize a copy produced by the earlier, non-verifiable
-            // conditional-branch patch before applying the safe jump.
-            patched[branchOffset] = 0x2E;
+            if (patched[guardOffset] != 0x28)
+                throw new InvalidDataException("Frosty MOD 游戏目录写入逻辑格式不符合预期，已停止处理。" );
+            var branchOffset = runOffset + runHeaderSize + 0x22CF;
+            if (branchOffset + 1 < patched.Length &&
+                patched[branchOffset] == 0x2B &&
+                patched[branchOffset + 1] == 0x56)
+            {
+                // Normalize a copy produced by the earlier, non-verifiable
+                // conditional-branch patch before applying the safe jump.
+                patched[branchOffset] = 0x2E;
+            }
+
+            patched[guardOffset] = 0x38;
+            var relative = RunGameWriteTargetOffset - (RunGameWriteGuardOffset + 5);
+            patched[guardOffset + 1] = (byte)relative;
+            patched[guardOffset + 2] = 0;
+            patched[guardOffset + 3] = 0;
+            patched[guardOffset + 4] = 0;
         }
 
-        patched[guardOffset] = 0x38;
-        var relative = RunGameWriteTargetOffset - (RunGameWriteGuardOffset + 5);
-        patched[guardOffset + 1] = (byte)relative;
-        patched[guardOffset + 2] = 0;
-        patched[guardOffset + 3] = 0;
-        patched[guardOffset + 4] = 0;
+        // The installer worker is already elevated. Frosty otherwise launches
+        // cmd.exe /C run.bat with Verb=runas, which can request a second UAC
+        // confirmation. Run the generated mklink script with the inherited
+        // elevated token instead so the symlink step does not depend on a
+        // second prompt.
+        var symlinkRva = FindMethodRva(patched, RunSymlinkMethod, 1);
+        var symlinkOffset = RvaToFileOffset(patched, symlinkRva);
+        var symlinkHeaderSize = GetMethodHeaderSize(patched, symlinkOffset);
+        var symlinkCode = symlinkOffset + symlinkHeaderSize;
+        EnsureRange(patched, symlinkCode, RunSymlinkAsAdminOffset + 3);
+        if (patched[symlinkCode + 0xCC] != 0x17 ||
+            patched[symlinkCode + 0xCE] != 0x14 ||
+            patched[symlinkCode + 0xCF] != 0x28)
+        {
+            throw new InvalidDataException("Frosty MOD 符号链接权限逻辑格式不符合预期，已停止处理。" );
+        }
+        if (patched[symlinkCode + RunSymlinkAsAdminOffset] == 0x17)
+            patched[symlinkCode + RunSymlinkAsAdminOffset] = 0x16;
+        else if (patched[symlinkCode + RunSymlinkAsAdminOffset] != 0x16)
+            throw new InvalidDataException("Frosty MOD 符号链接权限逻辑格式不符合预期，已停止处理。" );
 
         return patched;
     }

@@ -87,11 +87,12 @@
 5. 安装组件父进程先校验请求、获取写入锁、验证 Frosty 安全补丁并准备缓存事务，再启动同一可执行文件的独立工作进程（继承管理员权限）。工作进程把启用 MOD 以原文件名复制到独立暂存目录，再调用 Frosty 执行器把 MOD 应用到 `ModData\TongaPilot-<安装标识>`；`mods.json` 只记录文件名，不写入用户本机的 MOD 绝对路径，暂存目录在结束后删除。调用执行器前，工作进程先加载 BFV profile、编译版 EBX SDK（`Profiles\BFVSDK.dll`，程序集名 `EbxClasses`）和类型库，再初始化插件，使插件声明的 EBX 自定义处理器（如 `FsLocalizationPlugin` 的 `FsUITextDatabase` / `UITextDatabase` 本地化数据库处理器）成功注册，带 `localization/fs_cn_loc` 等处理器资源的 MOD 能被正确读取和合并。工作进程同时把 `StepId`、中文标签、子阶段、百分比和是否可取消写入任务目录的 `.progress` JSON 文件，启动器轮询后更新步骤弹窗。
 6. 父进程等待工作进程结束并监控请求同名的 `.cancel` 标记。启动器取消时写入该标记；父进程立即终止工作进程并等待退出，删除本次 `ModData` 与暂存目录，回退缓存事务，写入 `Cancelled=true` 的结果并以退出码 3 结束。权限取消、失败和校验失败分别返回非零退出码与错误信息。启动器不会从外部强行终止已提权的父进程，避免移除其任务文件或留下半写入的缓存；父进程负责结束它自己的工作进程并清理。
 7. 安装成功时父进程校验产物存在（`layout.toc`、`initfs_Win32`），原子提交持久缓存并写入结果 JSON。启动器再验证退出码、结果路径、数据完整性和 `mods.json` 顺序，随后把新选择的本地插件追加到插件管理、写入 v2 缓存清单与活动安装记录；返回失败、取消或结果不完整时不会激活新结果，游戏也不会带着不完整数据启动。
-8. 随包 `FrostyModSupport.dll` 只做两项最小修改并由安装组件在运行前再次验证：
+8. 随包 `FrostyModSupport.dll` 只做三处最小修改并由安装组件在运行前再次验证：
    - `FrostyModExecutor.LaunchGame` 直接返回，Frosty 不能自行启动 BFV；
-   - `Run` 在 BFV 数据版本判断之前直接跳转到判断之后，跳过 Frosty 自带的游戏目录 `CryptBase.dll` 复制与 `bcrypt.dll` 删除，改由 TongaPilot 安装组件显式管理加载器布局。
+   - `Run` 在 BFV 数据版本判断之前直接跳转到判断之后，跳过 Frosty 自带的游戏目录 `CryptBase.dll` 复制与 `bcrypt.dll` 删除，改由 TongaPilot 安装组件显式管理加载器布局；
+   - `RunSymbolicLinkProcess` 启动 `cmd.exe /C run.bat` 时不再传入 `runas`，直接使用已提权的安装器工作进程令牌创建符号链接，不再依赖第二次 UAC 确认；安装器父进程和工作进程在调用 Frosty 前都会验证自身确实以管理员身份运行。
 
-   安装组件在无法验证以上两项时拒绝执行，防止绕过启动器的 EAAC 处理。安装成功并校验 `ModData` 后、提交安装结果前，同一次提权安装流程会校验并部署游戏侧加载器布局：
+   安装组件在无法验证以上三处修改或自身不具备管理员身份时拒绝执行，防止绕过启动器的 EAAC 处理。安装成功并校验 `ModData` 后、提交安装结果前，同一次提权安装流程会校验并部署游戏侧加载器布局：
    - 随包 `ThirdParty\CryptBase.dll` 必须匹配固定 SHA-256（`3E87682118E593F334BA665826E2A6AB85BA460F2E1FE95B173A7199863AD454`）；目标 `<BFV>\CryptBase.dll` 不存在时复制并校验，已存在且哈希一致时直接复用并记录为非启动器创建，存在不同哈希或不是普通文件时中止安装且不覆盖。
    - `<BFV>\bcrypt.dll` 存在时先复制到 `%LOCALAPPDATA%\TongaPilot\game-loader-backup\bcrypt-<id>.bak` 并校验 SHA-256，再移走原文件；加载器归属、原始哈希与备份路径写入 `profiles\game-loader.json`。不存在时记录为原本不存在。
    - 布局变更属于安装事务：部署或状态写入失败、取消或安装结果校验失败时回滚本次创建的加载器、恢复刚被备份的 `bcrypt.dll` 并清理新备份；不触碰用户原有且哈希一致的加载器。命中可复用 `ModData` 时也必须校验加载器布局，缺失或变化时通过安装组件的轻量提权步骤补齐。
@@ -99,7 +100,7 @@
 
 安装组件不结束或改变 EAAC 服务；它只在上述显式安装与恢复流程中写入游戏目录，启动器启动游戏时不修改游戏目录。
 
-安装器进程失败时，启动器在删除临时任务文件前把其日志中的安装器目录、游戏目录、启动器数据目录和 MOD 路径替换为占位符，保存为 `%LOCALAPPDATA%\TongaPilot\logs\mod-install.log`；并在启动器日志中记录失败类型。Frosty 执行器返回负值时，错误信息会明确提示完全退出 BFV 和 bfvTrial、确认创建符号链接时的管理员权限确认，以及检查游戏盘为 NTFS 且可写。
+安装器进程失败时，启动器在删除临时任务文件前把其日志中的安装器目录、游戏目录、启动器数据目录和 MOD 路径替换为占位符，保存为 `%LOCALAPPDATA%\TongaPilot\logs\mod-install.log`；并在启动器日志中记录失败类型。Frosty 执行器返回负值时，错误信息会明确提示完全退出 BFV 和 bfvTrial，并检查游戏盘为 NTFS 且可写、安全软件是否阻止创建符号链接。
 
 ## 5. 启动整合
 

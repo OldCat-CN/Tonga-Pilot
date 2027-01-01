@@ -535,15 +535,12 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string UninstallLabel => T("卸载");
     public string ApplyUpdateLabel => T("应用更新");
     public string SaveChangesLabel => T("保存修改");
-    public string RebuildActionLabel => T("保存修改并重新安装");
     public string OpenCatalogLabel => T("浏览模组库");
     public string DragHandleLabel => T("拖动调整顺序");
     public string QueueOrderHint => T("列表顺序即最终安装顺序；待安装插件默认追加在已安装插件之后，可直接拖动到任意位置。");
     public string InstallCheckText => _installCheckText;
     public RuntimeStatusSeverity InstallCheckSeverity => _installCheckSeverity;
     public bool HasInstallCheckText => !string.IsNullOrWhiteSpace(_installCheckText);
-    public bool ShowRebuildAction => _activeBuildInfo is null &&
-        Context.Mods.Mods.Any(mod => mod.Installed && mod.Enabled);
     public bool RequiresLeavePrompt =>
         ModManagementState.EvaluateLeavePrompt(Context.Mods.Mods, Context.ModBuilder.GetActiveBuildInfo()).ShouldPrompt;
     public string OrderHint => T("左侧勾选后插件默认追加到右侧已安装插件之后；右侧列表顺序即最终安装顺序，可拖动到任意位置，确认检查结果后点击“保存修改”。");
@@ -1401,7 +1398,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(ManagedSummaryText));
         OnPropertyChanged(nameof(HasUpdateNotice));
         OnPropertyChanged(nameof(UpdateNoticeText));
-        OnPropertyChanged(nameof(RebuildActionLabel));
         OnPropertyChanged(nameof(IsBuilding));
         RefreshCommand.RaiseCanExecuteChanged();
         ImportCommand.RaiseCanExecuteChanged();
@@ -1439,7 +1435,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(InstallCheckText));
         OnPropertyChanged(nameof(InstallCheckSeverity));
         OnPropertyChanged(nameof(HasInstallCheckText));
-        OnPropertyChanged(nameof(ShowRebuildAction));
         OnPropertyChanged(nameof(RequiresLeavePrompt));
         SaveChangesCommand.RaiseCanExecuteChanged();
     }

@@ -767,17 +767,14 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("SaveChangesButton") is not Button saveMods ||
                         !ReferenceEquals(saveMods.Command, ViewModel.Mods.SaveChangesCommand) ||
                         !Equals(saveMods.Content, ViewModel.Mods.SaveChangesLabel) ||
-                        shellRoot.FindName("RebuildAfterUninstallButton") is not Button rebuildMods ||
-                        !ReferenceEquals(rebuildMods.Command, ViewModel.Mods.SaveChangesCommand) ||
-                        !Equals(rebuildMods.Content, ViewModel.Mods.RebuildActionLabel) ||
-                        rebuildMods.Visibility != Visibility.Collapsed ||
+                        shellRoot.FindName("RebuildAfterUninstallButton") is not null ||
                         shellRoot.FindName("InstallStateMessage") is not TextBlock installStateMessage ||
                         !Equals(installStateMessage.Text, ViewModel.Mods.InstallStateText) ||
                         installStateMessage.Visibility != Visibility.Collapsed ||
                         FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton") is not null ||
                         FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
-                        !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "RebuildAfterUninstallButton"), rebuildMods) ||
+                        FindVisualDescendantByName<Button>(managementCard, "RebuildAfterUninstallButton") is not null ||
                         shellRoot.FindName("OpenCatalogButton") is not Button openCatalog ||
                         !ReferenceEquals(openCatalog.Command, ViewModel.Mods.OpenCatalogCommand) ||
                         !Equals(openCatalog.Content, ViewModel.Mods.OpenCatalogLabel) ||
@@ -800,7 +797,7 @@ public sealed partial class MainWindow : Window
                         installCheckText.Visibility != Visibility.Collapsed)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, remove the standalone install button, and keep Save Changes with draggable ordering.");
+                            "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, remove the standalone install and reinstall buttons, and keep only Save Changes with draggable ordering.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,

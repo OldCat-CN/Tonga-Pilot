@@ -888,6 +888,44 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "Pending entries must append in selection order with the waiting state and queue removal action.");
                     }
+                    if (smokePending.CanShowDetails || smokePendingTwo.CanShowDetails ||
+                        smokePending.ShowDetailsCommand.CanExecute(null) ||
+                        smokePendingTwo.ShowDetailsCommand.CanExecute(null))
+                    {
+                        throw new InvalidOperationException(
+                            "Manually imported MODs must keep the Details command disabled.");
+                    }
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            FindVisualDescendantByName<Button>(catalogItems, "CatalogDetailsButton") is
+                                { IsEnabled: false, Visibility: Visibility.Visible } catalogDetails &&
+                            Equals(catalogDetails.Content, LauncherLocalization.T("详情")) &&
+                            FindVisualDescendantByName<Button>(managedMods, "ManagedDetailsButton") is
+                                { IsEnabled: false, Visibility: Visibility.Visible } managedDetails &&
+                            Equals(managedDetails.Content, LauncherLocalization.T("详情"))))
+                    {
+                        throw new InvalidOperationException(
+                            "Manually imported MODs must show disabled Details buttons in both lists.");
+                    }
+                    if (FindVisualDescendantByName<Button>(catalogItems, "CatalogDetailsButton") is not { } catalogDetailsButton ||
+                        FindVisualDescendantByName<Button>(catalogItems, "CatalogDeleteButton") is not { } catalogDeleteButton ||
+                        VisualTreeHelper.GetParent(catalogDetailsButton) is not StackPanel catalogActionPanel ||
+                        !ReferenceEquals(VisualTreeHelper.GetParent(catalogDeleteButton), catalogActionPanel) ||
+                        FindVisualDescendantByName<Button>(managedMods, "ManagedDetailsButton") is not { } managedDetailsButton ||
+                        FindVisualDescendantByName<Button>(managedMods, "ManagedUninstallButton") is not { } managedUninstallButton ||
+                        VisualTreeHelper.GetParent(managedDetailsButton) is not StackPanel managedActionPanel ||
+                        !ReferenceEquals(VisualTreeHelper.GetParent(managedUninstallButton), managedActionPanel))
+                    {
+                        throw new InvalidOperationException(
+                            "MOD Details buttons must share the action column with the red Delete / Uninstall buttons.");
+                    }
+                    var catalogActionChildren = catalogActionPanel.Children.OfType<FrameworkElement>().ToList();
+                    var managedActionChildren = managedActionPanel.Children.OfType<FrameworkElement>().ToList();
+                    if (catalogActionChildren.IndexOf(catalogDetailsButton) >= catalogActionChildren.IndexOf(catalogDeleteButton) ||
+                        managedActionChildren.IndexOf(managedDetailsButton) >= managedActionChildren.IndexOf(managedUninstallButton))
+                    {
+                        throw new InvalidOperationException(
+                            "MOD Details buttons must be placed above the red Delete / Uninstall buttons.");
+                    }
                     var managedItemsBeforeMove = ViewModel.Mods.ManagedItems.ToArray();
                     var managedMoveActions = new List<NotifyCollectionChangedAction>();
                     void TrackManagedMove(object? sender, NotifyCollectionChangedEventArgs args) =>

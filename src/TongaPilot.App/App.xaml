@@ -433,47 +433,6 @@
                     </controls:HudFrame>
                 </Grid>
             </ControlTemplate>
-            <ControlTemplate x:Key="TongaRoundedButtonTemplate" TargetType="Button">
-                <Grid x:Name="RoundedRootGrid" Background="Transparent">
-                    <VisualStateManager.VisualStateGroups>
-                        <VisualStateGroup x:Name="CommonStates">
-                            <VisualState x:Name="Normal" />
-                            <VisualState x:Name="PointerOver">
-                                <VisualState.Setters>
-                                    <Setter Target="RoundedBorder.Background" Value="#0C2E3C" />
-                                    <Setter Target="RoundedBorder.BorderBrush" Value="#5CEAFF" />
-                                </VisualState.Setters>
-                            </VisualState>
-                            <VisualState x:Name="Pressed">
-                                <VisualState.Setters>
-                                    <Setter Target="RoundedBorder.Background" Value="#071923" />
-                                    <Setter Target="RoundedBorder.BorderBrush" Value="#00A7BC" />
-                                </VisualState.Setters>
-                            </VisualState>
-                            <VisualState x:Name="Disabled">
-                                <VisualState.Setters>
-                                    <Setter Target="RoundedBorder.Background" Value="#08161F" />
-                                    <Setter Target="RoundedBorder.BorderBrush" Value="#1D3A48" />
-                                    <Setter Target="RoundedPresenter.Foreground" Value="#466676" />
-                                </VisualState.Setters>
-                            </VisualState>
-                        </VisualStateGroup>
-                    </VisualStateManager.VisualStateGroups>
-                    <Border x:Name="RoundedBorder" Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}"
-                            CornerRadius="{TemplateBinding CornerRadius}"
-                            Padding="{TemplateBinding Padding}"
-                            HorizontalAlignment="Stretch" VerticalAlignment="Stretch">
-                        <ContentPresenter x:Name="RoundedPresenter" Content="{TemplateBinding Content}"
-                                          ContentTemplate="{TemplateBinding ContentTemplate}"
-                                          Foreground="{TemplateBinding Foreground}"
-                                          HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalContentAlignment="{TemplateBinding VerticalContentAlignment}"
-                                          HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
-                    </Border>
-                </Grid>
-            </ControlTemplate>
             <ControlTemplate x:Key="TongaTheaterActionButtonTemplate" TargetType="controls:TheaterActionButton">
                 <Grid x:Name="ActionRoot" Background="Transparent">
                     <VisualStateManager.VisualStateGroups>
@@ -788,17 +747,6 @@
             <Style x:Key="TongaDangerButton" TargetType="Button" BasedOn="{StaticResource TongaButton}">
                 <Setter Property="Background" Value="{StaticResource TongaDangerSurfaceBrush}" />
                 <Setter Property="BorderBrush" Value="{StaticResource TongaDangerBorderBrush}" />
-            </Style>
-            <Style x:Key="TongaRoundedButton" TargetType="Button" BasedOn="{StaticResource TongaButton}">
-                <Setter Property="Foreground" Value="{StaticResource TongaAccentBrush}" />
-                <Setter Property="Background" Value="#0B2C38" />
-                <Setter Property="BorderBrush" Value="#6AE5F7" />
-                <Setter Property="Padding" Value="12,3,12,3" />
-                <Setter Property="MinWidth" Value="0" />
-                <Setter Property="MinHeight" Value="28" />
-                <Setter Property="FontSize" Value="13" />
-                <Setter Property="CornerRadius" Value="14" />
-                <Setter Property="Template" Value="{StaticResource TongaRoundedButtonTemplate}" />
             </Style>
             <Style x:Key="TongaPlainButton" TargetType="Button" BasedOn="{StaticResource TongaButton}">
                 <Setter Property="Background" Value="Transparent" />

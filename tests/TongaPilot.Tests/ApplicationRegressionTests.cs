@@ -210,6 +210,13 @@ internal static partial class Program
             "Settings opened from the Main Menu must keep the Main Menu as its back target");
         shellHistory.Navigate(PageIds.MainMenu, recordCurrent: true, clearOnArrival: true);
         Check(!shellHistory.CanGoBack(), "arriving at the Main Menu must clear navigation history");
+
+        Check(!PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Mods, PageIds.ModCatalog),
+            "opening the MOD catalog must preserve the MOD Management session draft without a leave prompt");
+        Check(PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Mods, PageIds.Start) &&
+              PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Mods, PageIds.Settings) &&
+              PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Start, PageIds.ModCatalog),
+            "other MOD Management exits and unrelated MOD catalog entries must retain leave confirmation");
         await Task.CompletedTask;
     }
 

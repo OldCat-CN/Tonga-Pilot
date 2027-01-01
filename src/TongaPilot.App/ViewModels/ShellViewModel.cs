@@ -319,6 +319,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         if (ReferenceEquals(target, _currentPage))
             return true;
         if (_currentPage is not null &&
+            PageNavigationPolicy.RequiresLeaveConfirmation(_currentPage.PageId, pageId) &&
             !await _currentPage.ConfirmLeaveAsync().ConfigureAwait(true))
             return false;
         if (!await ConfirmLeavingJoinedRoomAsync(pageId).ConfigureAwait(true))

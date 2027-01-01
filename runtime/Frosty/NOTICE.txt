@@ -11,8 +11,12 @@ Tonga-Pilot modifies only FrostyModSupport.dll. Two minimal IL changes are
 applied by the builder's patcher: FrostyModExecutor.LaunchGame returns
 immediately, and the BFV data-version guard for the game-directory
 CryptBase.dll copy / bcrypt.dll delete is jumped over before its first
-condition. This prevents
-Frosty from starting the game itself or changing those game files so every
-MOD launch stays inside Tonga-Pilot's normal Steam/EA, EAAC, injection and RCON
-flow. The remaining runtime files are unchanged. The modification source is
+condition. This prevents Frosty from starting the game itself or changing
+those game files. Tonga-Pilot's elevated installer separately deploys the
+unchanged ThirdParty\CryptBase.dll into <BFV>\CryptBase.dll when needed,
+reuses a pre-existing file only when its hash matches, and quarantines an
+existing <BFV>\bcrypt.dll only after a verified backup; the original layout is
+restored when MODs are disabled or removed. Every MOD launch still stays
+inside Tonga-Pilot's normal Steam/EA, EAAC, injection and RCON flow. The
+remaining runtime files are unchanged. The modification source is
 tools/TongaPilot.FrostyBuilder/FrostyLaunchMethodPatcher.cs in this repository.

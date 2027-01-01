@@ -68,6 +68,8 @@ public sealed class AppPaths
         ModsDirectory = Path.Combine(LauncherDataDirectory, "mods");
         ModProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "mods.json");
         ModActiveBuildPath = Path.Combine(LauncherDataDirectory, "profiles", "active-mod-build.json");
+        ModGameLoaderStatePath = ModGameLoader.GetStatePath(LauncherDataDirectory);
+        ModGameLoaderBackupDirectory = ModGameLoader.GetBackupDirectory(LauncherDataDirectory);
         ModBuildsDirectory = Path.Combine(LauncherDataDirectory, "mod-builds");
         ModIconsDirectory = Path.Combine(LauncherDataDirectory, "mod-icons");
         ModFrostyCacheDirectory = Path.Combine(LauncherDataDirectory, "cache", "frosty");
@@ -105,6 +107,8 @@ public sealed class AppPaths
     public string ModsDirectory { get; }
     public string ModProfilePath { get; }
     public string ModActiveBuildPath { get; }
+    public string ModGameLoaderStatePath { get; }
+    public string ModGameLoaderBackupDirectory { get; }
     public string ModBuildsDirectory { get; }
     public string ModIconsDirectory { get; }
     public string ModFrostyCacheDirectory { get; }

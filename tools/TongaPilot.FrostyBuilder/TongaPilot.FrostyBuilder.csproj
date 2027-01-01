@@ -16,6 +16,7 @@
     <FrostyWpfReferenceDirectory Condition="'$(FrostyWpfReferenceDirectory)' == '' and Exists('$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\WPF\PresentationFramework.dll')">$(WINDIR)\Microsoft.NET\Framework64\v4.0.30319\WPF</FrostyWpfReferenceDirectory>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\..\src\TongaPilot.Core\ModGameLoader.cs" Link="ModGameLoader.cs" />
     <Reference Include="System.Web.Extensions" />
     <Reference Include="WindowsBase" Condition="'$(FrostyWpfReferenceDirectory)' != ''">
       <HintPath>$(FrostyWpfReferenceDirectory)\WindowsBase.dll</HintPath>

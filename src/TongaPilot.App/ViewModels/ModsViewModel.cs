@@ -945,6 +945,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
+            Context.Log.Error("MOD installation failed: " + ex.GetType().Name);
             SetStatus(ex.Message, RuntimeStatusSeverity.Error);
             RefreshItems();
             return false;

@@ -11,6 +11,7 @@ using Frosty.Core;
 using Frosty.ModSupport;
 using FrostySdk;
 using FrostySdk.Interfaces;
+using TongaPilot.Core;
 
 namespace TongaPilot.FrostyBuilder;
 
@@ -49,6 +50,8 @@ internal static class Program
 
         if (args.Length == 5 && args[0] == "--worker")
             return RunWorker(args[1], args[2], args[3], args[4]);
+        if (args.Length == 2 && args[0] == "--ensure-game-loader")
+            return RunEnsureGameLoader(Path.GetFullPath(args[1]));
         if (args.Length != 1)
             return 2;
         return RunParent(Path.GetFullPath(args[0]));
@@ -120,6 +123,7 @@ internal static class Program
             if (File.Exists(cancelPath))
                 throw new OperationCanceledException();
             ReportProgressStage("activate", "正在完成安装…", "校验安装结果", false);
+            EnsureGameLoaderLayoutForJob(requestPath, request.GamePath);
             cache.Commit();
             WriteResult(resultPath, new BuildResult
             {
@@ -478,7 +482,8 @@ internal static class Program
             Log("Frosty executor returned " + result + ".");
             if (result < 0)
                 throw new InvalidOperationException(
-                    "Frosty 无法完成 MOD 数据生成。请关闭 BFV，并允许 MOD 安装组件以管理员权限运行。若仍失败，请检查游戏磁盘是否支持创建符号链接。");
+                    "Frosty 无法完成 MOD 数据生成（返回码 " + result +
+                    "）。请完全退出 BFV 和 bfvTrial 后重试；如创建符号链接时弹出管理员权限确认，请选择“是”。若仍失败，请确认游戏盘为 NTFS 且可写。");
         }
         finally
         {
@@ -587,6 +592,126 @@ internal static class Program
             throw new InvalidDataException("Frosty 未生成有效的游戏数据清单。");
         if (!File.Exists(Path.Combine(outputDataPath, "initfs_Win32")))
             throw new InvalidDataException("Frosty 未生成 BFV 初始化数据。");
+    }
+
+    private static int RunEnsureGameLoader(string requestPath)
+    {
+        var resultPath = requestPath + ".result.json";
+        var gameDirectory = string.Empty;
+        var launcherDataDirectory = string.Empty;
+        try
+        {
+            _runtimeDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            _logPath = requestPath + ".log";
+            Directory.SetCurrentDirectory(_runtimeDirectory);
+            gameDirectory = ReadGameLoaderGameDirectory(requestPath);
+            launcherDataDirectory = GetLauncherDataDirectory(requestPath);
+            EnsureGameLoaderLayoutForJob(requestPath, gameDirectory);
+            WriteResult(resultPath, new BuildResult { Success = true });
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            var error = ex is UnauthorizedAccessException
+                ? "无法写入 BFV 游戏目录或启动器数据目录，请检查权限后重试。"
+                : ex.GetBaseException().Message;
+            error = ReplacePath(error, _runtimeDirectory, "<Frosty>");
+            if (!string.IsNullOrWhiteSpace(gameDirectory))
+                error = ReplacePath(error, gameDirectory, "<BFV>");
+            if (!string.IsNullOrWhiteSpace(launcherDataDirectory))
+                error = ReplacePath(error, launcherDataDirectory, "<TongaPilot>");
+            try { Log("MOD 启动组件部署失败：" + error); } catch { }
+            try { WriteResult(resultPath, new BuildResult { Success = false, Error = error }); } catch { }
+            return 1;
+        }
+    }
+
+    private static string ReadGameLoaderGameDirectory(string requestPath)
+    {
+        if (new FileInfo(requestPath).Length > 16 * 1024)
+            throw new InvalidDataException("MOD 启动组件请求无效。");
+        var serializer = new JavaScriptSerializer { MaxJsonLength = 64 * 1024 };
+        var request = serializer.Deserialize<GameLoaderRequest>(
+                          File.ReadAllText(requestPath, Encoding.UTF8))
+                      ?? throw new InvalidDataException("MOD 启动组件请求无效。");
+        if (string.IsNullOrWhiteSpace(request.GamePath))
+            throw new InvalidDataException("MOD 启动组件请求无效。");
+
+        var gamePath = Path.GetFullPath(request.GamePath);
+        if (File.Exists(gamePath) &&
+            string.Equals(Path.GetFileName(gamePath), "bfv.exe", StringComparison.OrdinalIgnoreCase))
+        {
+            gamePath = Path.GetDirectoryName(gamePath)!;
+        }
+        if (!Directory.Exists(gamePath) || !File.Exists(Path.Combine(gamePath, "bfv.exe")))
+            throw new FileNotFoundException("找不到 BFV 游戏程序。");
+        return gamePath;
+    }
+
+    private static string GetLauncherDataDirectory(string requestPath)
+    {
+        var jobDirectory = Path.GetDirectoryName(Path.GetFullPath(requestPath))!;
+        var trimmed = jobDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!string.Equals(Path.GetFileName(trimmed), "mod-builds", StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("MOD 启动组件请求目录无效。");
+        return Path.GetDirectoryName(trimmed)
+               ?? throw new InvalidDataException("MOD 启动组件请求目录无效。");
+    }
+
+    private static void EnsureGameLoaderLayoutForJob(string requestPath, string gameDirectory)
+    {
+        var launcherDataDirectory = GetLauncherDataDirectory(requestPath);
+        var statePath = ModGameLoader.GetStatePath(launcherDataDirectory);
+        var existingState = ReadGameLoaderState(statePath);
+        var updatedState = ModGameLoader.EnsureInstalledLayout(
+            gameDirectory, _runtimeDirectory, launcherDataDirectory, existingState);
+        try
+        {
+            WriteGameLoaderState(statePath, updatedState);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            try
+            {
+                ModGameLoader.RestoreOriginalLayout(gameDirectory, launcherDataDirectory, updatedState);
+            }
+            catch
+            {
+                // Keep the original failure as the reported error.
+            }
+            throw new IOException("无法保存 MOD 启动组件状态记录，请检查启动器数据目录权限后重试。", ex);
+        }
+        Log("MOD 启动组件布局已就绪。");
+    }
+
+    private static GameLoaderLayoutState? ReadGameLoaderState(string path)
+    {
+        if (!File.Exists(path))
+            return null;
+        if (new FileInfo(path).Length > 64 * 1024)
+            throw new InvalidDataException("MOD 启动组件状态记录缺失或损坏，请前往 MOD 管理页点击“保存修改”修复。");
+        var serializer = new JavaScriptSerializer { MaxJsonLength = 256 * 1024 };
+        return serializer.Deserialize<GameLoaderLayoutState>(File.ReadAllText(path, Encoding.UTF8))
+               ?? throw new InvalidDataException("MOD 启动组件状态记录缺失或损坏，请前往 MOD 管理页点击“保存修改”修复。");
+    }
+
+    private static void WriteGameLoaderState(string path, GameLoaderLayoutState state)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var serializer = new JavaScriptSerializer();
+        var temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            File.WriteAllText(temporary, serializer.Serialize(state), new UTF8Encoding(false));
+            if (File.Exists(path))
+                File.Replace(temporary, path, destinationBackupFileName: null);
+            else
+                File.Move(temporary, path);
+        }
+        finally
+        {
+            TryDeleteFile(temporary);
+        }
     }
 
     private static Process StartWorker(string requestPath, string workerResultPath)
@@ -975,6 +1100,11 @@ internal static class Program
         public string[] ModPaths { get; set; } = Array.Empty<string>();
         public string CacheDirectory { get; set; } = string.Empty;
         public string CacheKey { get; set; } = string.Empty;
+    }
+
+    public sealed class GameLoaderRequest
+    {
+        public string GamePath { get; set; } = string.Empty;
     }
 
     public sealed class BuildResult

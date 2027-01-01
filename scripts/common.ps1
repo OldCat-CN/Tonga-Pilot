@@ -243,6 +243,15 @@ function Copy-TongaPilotFrostyRuntime {
             throw "Published output is missing a required Frosty component: $path"
         }
     }
+
+    $loaderPath = Join-Path $DestinationDirectory 'ThirdParty\CryptBase.dll'
+    if (-not (Test-Path -LiteralPath $loaderPath -PathType Leaf)) {
+        throw "Published output is missing the required game-side MOD loader: $loaderPath"
+    }
+    $loaderHash = (Get-FileHash -LiteralPath $loaderPath -Algorithm SHA256).Hash
+    if ($loaderHash -ne '3E87682118E593F334BA665826E2A6AB85BA460F2E1FE95B173A7199863AD454') {
+        throw "The published game-side MOD loader has an unexpected SHA-256: $loaderHash"
+    }
 }
 
 function Invoke-TongaPilotProcess {

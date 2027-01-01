@@ -104,6 +104,10 @@ public sealed class ModBuildService
             cancellationToken.ThrowIfCancellationRequested();
             if (TryGetReusablePack(plan, out var reusablePath))
             {
+                if (!IsGameLoaderLayoutValid(plan.GameDirectory))
+                    await EnsureGameLoaderAsync(plan.GameDirectory, progress, cancellationToken).ConfigureAwait(false);
+                ValidateGameLoaderLayout(plan.GameDirectory);
+                _log.Info("MOD game loader layout verified.");
                 WriteActiveBuildState(plan.BuildId);
                 progress?.Report(new OperationProgressUpdate(100,
                     LauncherLocalization.T("已复用现有安装结果。"),
@@ -141,6 +145,8 @@ public sealed class ModBuildService
                 cancellationToken.ThrowIfCancellationRequested();
                 var modDataPath = ValidateBuilderResult(plan, result);
                 cancellationToken.ThrowIfCancellationRequested();
+                ValidateGameLoaderLayout(plan.GameDirectory);
+                _log.Info("MOD game loader layout verified.");
                 WriteManifest(plan, modDataPath);
                 cancellationToken.ThrowIfCancellationRequested();
                 WriteActiveBuildState(plan.BuildId);
@@ -387,6 +393,8 @@ public sealed class ModBuildService
                 var result = await ReadResultAsync(resultPath).ConfigureAwait(false);
                 if (cancellationToken.IsCancellationRequested || result?.Cancelled == true)
                     throw new OperationCanceledException(cancellationToken);
+                if (process.ExitCode != 0 || result is null || !result.Success)
+                    PreserveInstallerFailureLog(logPath, plan);
                 if (process.ExitCode != 0)
                 {
                     throw new InvalidOperationException(
@@ -439,6 +447,193 @@ public sealed class ModBuildService
 
         return plan.ModDataPath;
     }
+
+    private bool IsGameLoaderLayoutValid(string gameDirectory)
+    {
+        try
+        {
+            ValidateGameLoaderLayout(gameDirectory);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or JsonException)
+        {
+            return false;
+        }
+    }
+
+    private void ValidateGameLoaderLayout(string gameDirectory)
+    {
+        try
+        {
+            var state = ReadGameLoaderState();
+            ModGameLoader.ValidateInstalledLayout(
+                gameDirectory, _paths.LauncherDataDirectory, state);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidDataException(LauncherLocalization.T(ex.Message), ex);
+        }
+    }
+
+    private GameLoaderLayoutState? ReadGameLoaderState()
+    {
+        var path = _paths.ModGameLoaderStatePath;
+        if (!File.Exists(path))
+            return null;
+        if (new FileInfo(path).Length > 64 * 1024)
+            throw new InvalidDataException("MOD 启动组件状态记录缺失或损坏，请前往 MOD 管理页点击“保存修改”修复。");
+        try
+        {
+            return JsonSerializer.Deserialize<GameLoaderLayoutState>(
+                File.ReadAllText(path), JsonOptions);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException(
+                "MOD 启动组件状态记录缺失或损坏，请前往 MOD 管理页点击“保存修改”修复。", ex);
+        }
+    }
+
+    private void RestoreGameLoaderLayout()
+    {
+        if (!File.Exists(_paths.ModGameLoaderStatePath))
+            return;
+        try
+        {
+            var state = ReadGameLoaderState()
+                        ?? throw new InvalidDataException(
+                            "MOD 启动组件状态记录缺失或损坏，请前往 MOD 管理页点击“保存修改”修复。");
+            ModGameLoader.RestoreOriginalLayout(
+                state.GameDirectory, _paths.LauncherDataDirectory, state);
+            var restoredLauncherOwnedLayout = state.LoaderCreatedByLauncher || state.BcryptWasPresent;
+            if (!restoredLauncherOwnedLayout)
+            {
+                _log.Info("The pre-existing BFV game loader layout was preserved.");
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
+        {
+            _log.Warn("Could not restore the MOD game loader layout: " + ex.GetType().Name);
+            if (ex is InvalidDataException)
+                throw new InvalidDataException(LauncherLocalization.T(ex.Message), ex);
+            throw;
+        }
+
+        TryDelete(_paths.ModGameLoaderStatePath);
+        _log.Info("Restored the BFV game loader layout.");
+    }
+
+    private void RestoreGameLoaderIfInactive()
+    {
+        if (HasActiveBuild)
+            return;
+        RestoreGameLoaderLayout();
+    }
+
+    private async Task EnsureGameLoaderAsync(
+        string gameDirectory,
+        IProgress<OperationProgressUpdate>? progress,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (!File.Exists(_paths.ModBuilderPath))
+            throw new FileNotFoundException(
+                "启动器内置 MOD 安装组件缺失，请重新解压完整启动器目录。", _paths.ModBuilderPath);
+        Directory.CreateDirectory(_paths.ModBuildsDirectory);
+
+        var jobId = Guid.NewGuid().ToString("N");
+        var requestPath = Path.Combine(_paths.ModBuildsDirectory, jobId + ".loader.json");
+        var resultPath = requestPath + ".result.json";
+        var logPath = requestPath + ".log";
+        try
+        {
+            await File.WriteAllTextAsync(
+                    requestPath,
+                    JsonSerializer.Serialize(
+                        new GameLoaderRequest { GamePath = gameDirectory }, JsonOptions))
+                .ConfigureAwait(false);
+            progress?.Report(new OperationProgressUpdate(null,
+                LauncherLocalization.T("正在部署 MOD 启动组件…"),
+                ModBuildSteps.Activate, AllowCancel: false));
+            cancellationToken.ThrowIfCancellationRequested();
+
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = _paths.ModBuilderPath,
+                Arguments = "--ensure-game-loader " + Quote(requestPath),
+                WorkingDirectory = _paths.ModRuntimeDirectory,
+                UseShellExecute = true,
+                Verb = "runas",
+                WindowStyle = ProcessWindowStyle.Hidden
+            }) ?? throw new InvalidOperationException("无法启动 MOD 安装组件。");
+            await process.WaitForExitAsync().ConfigureAwait(false);
+
+            var result = await ReadResultAsync(resultPath).ConfigureAwait(false);
+            if (cancellationToken.IsCancellationRequested)
+                throw new OperationCanceledException(cancellationToken);
+            if (process.ExitCode != 0)
+            {
+                throw new InvalidOperationException(
+                    string.IsNullOrWhiteSpace(result?.Error)
+                        ? ReadFailure(resultPath, "MOD 启动组件部署失败，请重试或检查 BFV 游戏目录权限。")
+                        : result.Error);
+            }
+            if (result is null)
+                throw new InvalidDataException("MOD 安装组件没有返回结果。");
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(string.IsNullOrWhiteSpace(result.Error)
+                    ? "MOD 启动组件部署失败，请重试或检查 BFV 游戏目录权限。"
+                    : result.Error);
+            }
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("Windows 权限确认已取消，未部署 MOD 启动组件。", ex);
+        }
+        finally
+        {
+            TryDelete(requestPath);
+            TryDelete(resultPath);
+            TryDelete(logPath);
+        }
+    }
+
+    private void PreserveInstallerFailureLog(string logPath, BuildPlan plan)
+    {
+        try
+        {
+            if (!File.Exists(logPath))
+                return;
+            var text = File.ReadAllText(logPath, Encoding.UTF8);
+            text = ReplacePath(text, _paths.ModRuntimeDirectory, "<Frosty>");
+            text = ReplacePath(text, plan.GameDirectory, "<BFV>");
+            text = ReplacePath(text, _paths.LauncherDataDirectory, "<TongaPilot>");
+            foreach (var modPath in plan.ModPaths)
+            {
+                text = ReplacePath(text, modPath, Path.GetFileName(modPath));
+                var modDirectory = Path.GetDirectoryName(modPath);
+                if (!string.IsNullOrWhiteSpace(modDirectory))
+                    text = ReplacePath(text, modDirectory, "<mods>");
+            }
+            Directory.CreateDirectory(_paths.LauncherLogDirectory);
+            File.WriteAllText(
+                Path.Combine(_paths.LauncherLogDirectory, "mod-install.log"),
+                text,
+                new UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Keeping a diagnostic copy must never hide the original failure.
+        }
+    }
+
+    private static string ReplacePath(string text, string path, string replacement) =>
+        string.IsNullOrWhiteSpace(path)
+            ? text
+            : text.Replace(path, replacement, StringComparison.OrdinalIgnoreCase);
 
     internal void WriteManifest(BuildPlan plan, string modDataPath)
     {
@@ -576,9 +771,9 @@ public sealed class ModBuildService
 
     public void ClearActiveBuild()
     {
-        if (!File.Exists(_paths.ModActiveBuildPath))
-            return;
-        File.Delete(_paths.ModActiveBuildPath);
+        RestoreGameLoaderLayout();
+        if (File.Exists(_paths.ModActiveBuildPath))
+            File.Delete(_paths.ModActiveBuildPath);
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -618,7 +813,10 @@ public sealed class ModBuildService
         }
 
         if (removedBuildIds.Count == 0)
+        {
+            RestoreGameLoaderIfInactive();
             return;
+        }
 
         var validated = new List<(string Path, BuildManifest Manifest, string DataPath)>();
         foreach (var item in manifests)
@@ -651,11 +849,13 @@ public sealed class ModBuildService
             // Keep manifests for a retry, but never leave an active record that
             // could load output which may already be partially deleted.
             ClearActiveBuildIfAffected(removedBuildIds);
+            RestoreGameLoaderIfInactive();
             Changed?.Invoke(this, EventArgs.Empty);
             throw new IOException(LauncherLocalization.T("部分已安装文件无法删除，请关闭占用程序后重试。"));
         }
 
         ClearActiveBuildIfAffected(removedBuildIds);
+        RestoreGameLoaderIfInactive();
         var manifestCleanupFailed = false;
         foreach (var item in validated)
         {
@@ -771,6 +971,7 @@ public sealed class ModBuildService
             !string.Equals(environment.GameDigest, manifest.GameDigest, StringComparison.Ordinal))
             throw new InvalidOperationException("BFV 或启动器 MOD 组件已更新，已安装的 MOD 需要重新安装。");
 
+        ValidateGameLoaderLayout(gameDirectory);
         return manifest.ModDataPath;
     }
 
@@ -1053,6 +1254,11 @@ public sealed class ModBuildService
         public string[] ModPaths { get; set; } = Array.Empty<string>();
         public string CacheDirectory { get; set; } = string.Empty;
         public string CacheKey { get; set; } = string.Empty;
+    }
+
+    private sealed class GameLoaderRequest
+    {
+        public string GamePath { get; set; } = string.Empty;
     }
 
     private sealed class BuildResult

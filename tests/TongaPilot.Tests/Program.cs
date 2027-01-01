@@ -91,6 +91,7 @@ internal static partial class Program
         await RunAsync("MOD catalog queue appends while downloading", ModCatalogDownloadQueueAppend);
         await RunAsync("MOD catalog detail snapshots preserve exact-version provenance", ApplicationModCatalogDetailLifecycle);
         await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
+        await RunAsync("MOD game loader layout", ModGameLoaderLayout);
         await RunAsync("MOD manifest comparison and required load order", ModManifestComparisonPolicy);
         await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);
         await RunAsync("MOD launch session snapshot", ModLaunchSessionSnapshot);
@@ -4175,6 +4176,10 @@ internal static partial class Program
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllText(path, relative);
             }
+            Directory.CreateDirectory(Path.Combine(paths.ModRuntimeDirectory, "ThirdParty"));
+            File.Copy(
+                Path.Combine(AppContext.BaseDirectory, "TestData", "CryptBase.dll"),
+                ModGameLoader.GetLoaderSourcePath(paths.ModRuntimeDirectory));
 
             var modsDirectory = Path.Combine(root, "mods");
             Directory.CreateDirectory(modsDirectory);
@@ -4233,6 +4238,13 @@ internal static partial class Program
             Check(builder.TryGetReusablePack(plan, out var cachedPath) &&
                   string.Equals(cachedPath, plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
                 "a complete pack with a matching manifest must be reusable");
+            var loaderState = ModGameLoader.EnsureInstalledLayout(
+                gameRoot, paths.ModRuntimeDirectory, paths.LauncherDataDirectory, null);
+            Directory.CreateDirectory(Path.GetDirectoryName(paths.ModGameLoaderStatePath)!);
+            File.WriteAllText(paths.ModGameLoaderStatePath, JsonSerializer.Serialize(loaderState));
+            var loaderTarget = ModGameLoader.GetLoaderTargetPath(gameRoot);
+            Check(loaderState.LoaderCreatedByLauncher && File.Exists(loaderTarget),
+                "installing MODs must deploy the bundled game-side loader into the game folder");
             var progressUpdates = new List<OperationProgressUpdate>();
             Check(string.Equals(await builder.BuildAsync(Path.Combine(gameRoot, "bfv.exe"), mods,
                         CancellationToken.None, new ImmediateProgress<OperationProgressUpdate>(progressUpdates.Add)),
@@ -4262,6 +4274,24 @@ internal static partial class Program
                       manifest.GetProperty("BuiltMods")[0].GetProperty("Sha256").GetString() == mods[0].Sha256,
                     "the v2 build manifest must retain component, game and per-MOD identity");
             }
+            File.Delete(loaderTarget);
+            var missingLoaderRejected = false;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(
+                    Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None);
+            }
+            catch (InvalidDataException)
+            {
+                missingLoaderRejected = true;
+            }
+            Check(missingLoaderRejected,
+                "an active MOD build must not launch when the game-side loader is missing");
+            loaderState = ModGameLoader.EnsureInstalledLayout(
+                gameRoot, paths.ModRuntimeDirectory, paths.LauncherDataDirectory, loaderState);
+            File.WriteAllText(paths.ModGameLoaderStatePath, JsonSerializer.Serialize(loaderState));
+            ModGameLoader.ValidateInstalledLayout(
+                gameRoot, paths.LauncherDataDirectory, loaderState);
             Check(string.Equals(await builder.GetActiveModDataPathAsync(
                         Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
                     plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
@@ -4286,6 +4316,8 @@ internal static partial class Program
                   await builder.GetActiveModDataPathAsync(
                       Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None) is null,
                 "clearing the active build must stop MOD launch without deleting cached data");
+            Check(!File.Exists(loaderTarget) && !File.Exists(paths.ModGameLoaderStatePath),
+                "clearing the active build must restore a launcher-created game loader layout");
             Check(Directory.Exists(plan.ModDataPath),
                 "clearing the active build must leave cached MOD data available for reuse");
             File.WriteAllText(paths.ModActiveBuildPath, "{broken");
@@ -4365,6 +4397,140 @@ internal static partial class Program
             }
             try { Directory.Delete(root, recursive: true); } catch { }
         }
+    }
+
+    private static Task ModGameLoaderLayout()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotGameLoaderTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var game = Path.Combine(root, "Battlefield V");
+            var otherGame = Path.Combine(root, "Battlefield V Two");
+            var foreignGame = Path.Combine(root, "Battlefield V Three");
+            var runtime = Path.Combine(root, "launcher", "Frosty");
+            var launcherData = Path.Combine(root, "data");
+            foreach (var directory in new[] { game, otherGame, foreignGame, Path.Combine(runtime, "ThirdParty"), launcherData })
+                Directory.CreateDirectory(directory);
+            foreach (var directory in new[] { game, otherGame, foreignGame })
+                File.WriteAllText(Path.Combine(directory, "bfv.exe"), "placeholder-game");
+
+            var loaderBytes = Encoding.UTF8.GetBytes("test-loader-bytes");
+            var loaderSha256 = Convert.ToHexString(SHA256.HashData(loaderBytes));
+            var sourcePath = ModGameLoader.GetLoaderSourcePath(runtime);
+            File.WriteAllBytes(sourcePath, loaderBytes);
+
+            var loaderTarget = ModGameLoader.GetLoaderTargetPath(game);
+            var bcryptTarget = ModGameLoader.GetBcryptTargetPath(game);
+            File.WriteAllText(bcryptTarget, "original-bcrypt");
+
+            var badSourceRejected = false;
+            try
+            {
+                _ = ModGameLoader.EnsureInstalledLayout(game, runtime, launcherData, null);
+            }
+            catch (InvalidDataException)
+            {
+                badSourceRejected = true;
+            }
+            Check(badSourceRejected && !File.Exists(loaderTarget) && File.Exists(bcryptTarget),
+                "loader layout must reject a mismatched bundled loader before changing the game folder");
+
+            var originalBcryptSha256 = ModGameLoader.ComputeSha256(bcryptTarget);
+            var state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, null, loaderSha256);
+            Check(state.LoaderCreatedByLauncher &&
+                  state.BcryptWasPresent &&
+                  state.BcryptOriginalSha256 == originalBcryptSha256 &&
+                  ModGameLoader.IsExpectedLoader(loaderTarget, loaderSha256) &&
+                  !File.Exists(bcryptTarget) &&
+                  ModGameLoader.IsRegularFile(state.BcryptBackupPath) &&
+                  ModGameLoader.ComputeSha256(state.BcryptBackupPath) == originalBcryptSha256,
+                "loader layout must deploy CryptBase.dll and back up and quarantine bcrypt.dll");
+            ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+
+            var backupPath = state.BcryptBackupPath;
+            state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, state, loaderSha256);
+            Check(state.LoaderCreatedByLauncher &&
+                  state.BcryptWasPresent &&
+                  state.BcryptBackupPath == backupPath &&
+                  ModGameLoader.IsRegularFile(backupPath),
+                "ensuring the loader layout again must be idempotent");
+
+            File.Delete(loaderTarget);
+            var missingLoaderRejected = false;
+            try
+            {
+                ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+            }
+            catch (InvalidDataException)
+            {
+                missingLoaderRejected = true;
+            }
+            Check(missingLoaderRejected,
+                "launch validation must reject a missing game-side MOD loader");
+            state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, state, loaderSha256);
+            ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+
+            File.WriteAllText(bcryptTarget, "unexpected-bcrypt");
+            var changedLayoutRejected = false;
+            try
+            {
+                ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+            }
+            catch (InvalidDataException)
+            {
+                changedLayoutRejected = true;
+            }
+            Check(changedLayoutRejected,
+                "launch validation must reject an unexpected game-directory bcrypt.dll");
+
+            state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, state, loaderSha256);
+            ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+            ModGameLoader.RestoreOriginalLayout(game, launcherData, state);
+            Check(!File.Exists(loaderTarget) &&
+                  File.Exists(bcryptTarget) &&
+                  ModGameLoader.ComputeSha256(bcryptTarget) == state.BcryptOriginalSha256 &&
+                  !File.Exists(state.BcryptBackupPath),
+                "restoring must remove a launcher-created loader and restore bcrypt.dll from backup");
+
+            var otherLoaderTarget = ModGameLoader.GetLoaderTargetPath(otherGame);
+            File.Copy(sourcePath, otherLoaderTarget);
+            var existingState = ModGameLoader.EnsureInstalledLayout(
+                otherGame, runtime, launcherData, null, loaderSha256);
+            Check(!existingState.LoaderCreatedByLauncher &&
+                  !existingState.BcryptWasPresent &&
+                  ModGameLoader.IsExpectedLoader(otherLoaderTarget, loaderSha256),
+                "a pre-existing matching Frosty loader must be reused without taking ownership");
+            ModGameLoader.ValidateInstalledLayout(otherGame, launcherData, existingState, loaderSha256);
+            ModGameLoader.RestoreOriginalLayout(otherGame, launcherData, existingState);
+            Check(File.Exists(otherLoaderTarget),
+                "restoring must preserve a pre-existing Frosty loader");
+
+            var foreignLoaderTarget = ModGameLoader.GetLoaderTargetPath(foreignGame);
+            File.WriteAllText(foreignLoaderTarget, "foreign-loader");
+            var foreignRejected = false;
+            try
+            {
+                _ = ModGameLoader.EnsureInstalledLayout(
+                    foreignGame, runtime, launcherData, null, loaderSha256);
+            }
+            catch (InvalidDataException)
+            {
+                foreignRejected = true;
+            }
+            Check(foreignRejected &&
+                  File.ReadAllText(foreignLoaderTarget) == "foreign-loader",
+                "loader layout must refuse to replace an unrecognized CryptBase.dll");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+
+        return Task.CompletedTask;
     }
 
     private static InstalledMod CloneInstalledMod(InstalledMod mod) => new()

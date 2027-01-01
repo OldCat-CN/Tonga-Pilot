@@ -20,6 +20,9 @@
     <Content Include="TestData\mod-catalog-compat.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
+    <Content Include="..\..\runtime\Frosty\ThirdParty\CryptBase.dll" Link="TestData\CryptBase.dll">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

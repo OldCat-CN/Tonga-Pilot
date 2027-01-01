@@ -37,4 +37,5 @@ public sealed record PluginDetailsPresentation(
     string SourceMatchText,
     IReadOnlyList<PluginDetailFact> TechnicalFacts,
     string SourceUrl,
-    string? IconPath);
+    string? IconPath,
+    string UpdatedText);

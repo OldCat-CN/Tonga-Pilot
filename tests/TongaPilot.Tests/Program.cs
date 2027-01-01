@@ -951,6 +951,12 @@ internal static partial class Program
             Check(LauncherLocalization.T("详情") == "Details" &&
                   LauncherLocalization.T("查看插件详情") == "View plugin details",
                 "plugin details button label was not translated");
+            Check(LauncherLocalization.T("依赖与兼容") == "Dependencies & Compatibility" &&
+                  LauncherLocalization.T("项不兼容") == "incompatible items" &&
+                  LauncherLocalization.F("{0} 项不兼容", 4) == "4 incompatible items" &&
+                  LauncherLocalization.F("{0} 项依赖提示", 2) == "2 dependency notes" &&
+                  LauncherLocalization.T("更新日期") == "Updated",
+                "plugin details redesign labels were not translated");
             Check(LauncherLocalization.T("移除") == "Remove" &&
                   LauncherLocalization.T("卸载") == "Uninstall",
                 "MOD row action labels were not translated");

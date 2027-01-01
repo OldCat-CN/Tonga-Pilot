@@ -74,9 +74,9 @@ public sealed class ModCatalogDetailService
             ? string.Join(", ", detail.Authors)
             : mod.Author;
         var category = detail.Category.Resolve(language);
-        var updated = LauncherLocalization.F(
-            "更新于 {0}",
-            detail.UpdatedAtUtc.ToLocalTime().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        var updatedDate = detail.UpdatedAtUtc.ToLocalTime()
+            .ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        var updated = LauncherLocalization.F("更新于 {0}", updatedDate);
         var meta = string.Join(" · ", new[]
         {
             category,
@@ -160,7 +160,8 @@ public sealed class ModCatalogDetailService
             LauncherLocalization.T("与当前制品一致"),
             facts,
             detail.SourceUrl,
-            ModIconCache.ResolvePath(_paths.ModIconsDirectory, mod.IconHash));
+            ModIconCache.ResolvePath(_paths.ModIconsDirectory, mod.IconHash),
+            updatedDate);
     }
 
     private ModCatalogDetailSnapshot? TryRebuildFromMatchingCache(ModCatalogOrigin origin)

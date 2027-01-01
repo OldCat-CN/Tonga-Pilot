@@ -968,6 +968,62 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "Unchecking local MODs must remove their pending entries and restore the empty state with Save Changes disabled but still visible.");
                     }
+                    var detailsProbe = new Controls.PluginDetailsCard();
+                    detailsProbe.Show(new PluginDetailsPresentation(
+                        "Probe Plugin",
+                        "Probe summary",
+                        "Probe description",
+                        "Probe meta",
+                        LauncherLocalization.T("尚未安装"),
+                        UserMessageKind.Information,
+                        LauncherLocalization.T("版本 1.2.3"),
+                        new[] { new PluginDetailBadge(LauncherLocalization.T("插件库")) },
+                        new[] { "probe" },
+                        new[]
+                        {
+                            new PluginDetailDependency(
+                                LauncherLocalization.T("不兼容"), "Another Mod · =1.0.0", "Probe reason"),
+                            new PluginDetailDependency(
+                                LauncherLocalization.T("不兼容"), "Third Mod · =2.0.0", "Probe reason")
+                        },
+                        LauncherLocalization.T("仅安装时检查；下载不会自动带入依赖。"),
+                        LauncherLocalization.T("插件库快照"),
+                        "1.2.3",
+                        LauncherLocalization.T("与当前制品一致"),
+                        new[]
+                        {
+                            new PluginDetailFact(LauncherLocalization.T("版本"), "1.2.3"),
+                            new PluginDetailFact(LauncherLocalization.T("大小"), "1.5 MB"),
+                            new PluginDetailFact(LauncherLocalization.T("文件"), "probe.fbmod", Monospace: true),
+                            new PluginDetailFact("SHA-256", "abc123", Monospace: true)
+                        },
+                        string.Empty,
+                        null,
+                        "2027-01-01"),
+                        null,
+                        _ => { });
+                    if (detailsProbe.FindName("VersionTileValue") is not TextBlock versionTile ||
+                        !Equals(versionTile.Text, "1.2.3") ||
+                        detailsProbe.FindName("SizeTileValue") is not TextBlock sizeTile ||
+                        !Equals(sizeTile.Text, "1.5 MB") ||
+                        detailsProbe.FindName("UpdatedTileValue") is not TextBlock updatedTile ||
+                        !Equals(updatedTile.Text, "2027-01-01") ||
+                        detailsProbe.FindName("StateTileValue") is not TextBlock stateTile ||
+                        !Equals(stateTile.Text, LauncherLocalization.T("尚未安装")) ||
+                        detailsProbe.FindName("DependencyCountText") is not TextBlock dependencyCount ||
+                        !Equals(dependencyCount.Text, "2") ||
+                        detailsProbe.FindName("DependencyCountCaption") is not TextBlock dependencyCaption ||
+                        !Equals(dependencyCaption.Text, LauncherLocalization.T("项不兼容")) ||
+                        detailsProbe.FindName("DependencyCountBadgeText") is not TextBlock dependencyBadge ||
+                        !Equals(dependencyBadge.Text, LauncherLocalization.F("{0} 项不兼容", 2)) ||
+                        detailsProbe.FindName("DependencyTitle") is not TextBlock dependencyTitle ||
+                        !Equals(dependencyTitle.Text, LauncherLocalization.T("依赖与兼容")) ||
+                        detailsProbe.FindName("TechnicalPanel") is not StackPanel technicalPanel ||
+                        technicalPanel.Visibility != Visibility.Visible)
+                    {
+                        throw new InvalidOperationException(
+                            "The plugin details card must show metric tiles, the dependency risk counter and the expanded technical panel.");
+                    }
                 }
                 if (id == PageIds.ModCatalog)
                 {

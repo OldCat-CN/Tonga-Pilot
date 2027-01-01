@@ -79,7 +79,7 @@ internal sealed class HudDialogHost : Grid
         await PresentAsync(
             LauncherLocalization.T("插件详情"),
             string.Empty,
-            840,
+            1000,
             new[]
             {
                 new ButtonSpec(
@@ -344,10 +344,12 @@ internal sealed class HudDialogHost : Grid
 
         Children.Clear();
         var accent = Brush(accentKey);
+        var hostWidth = ActualWidth > 0 ? ActualWidth - Padding.Left - Padding.Right : width;
+        var hostHeight = ActualHeight > 0 ? ActualHeight - Padding.Top - Padding.Bottom : 720;
         var frame = new HudFrame
         {
-            Width = width,
-            MaxHeight = 720,
+            Width = Math.Min(width, Math.Max(320, hostWidth)),
+            MaxHeight = Math.Min(720, Math.Max(360, hostHeight)),
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
             Fill = new SolidColorBrush(Color.FromArgb(250, 2, 9, 16)),

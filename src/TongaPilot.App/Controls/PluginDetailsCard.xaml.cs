@@ -2,7 +2,6 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Shapes;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
 using Windows.UI;
@@ -18,7 +17,7 @@ public sealed partial class PluginDetailsCard : UserControl
 {
     private Action<string>? _openSource;
     private string _sourceUrl = string.Empty;
-    private bool _technicalExpanded;
+    private bool _technicalExpanded = true;
 
     public PluginDetailsCard()
     {
@@ -53,6 +52,16 @@ public sealed partial class PluginDetailsCard : UserControl
         IconImage.Visibility = icon is null ? Visibility.Collapsed : Visibility.Visible;
         IconFallback.Visibility = icon is null ? Visibility.Visible : Visibility.Collapsed;
 
+        VersionTileValue.Text = details.TechnicalFacts.Count > 0
+            ? details.TechnicalFacts[0].Value
+            : details.VersionText;
+        SizeTileValue.Text = details.TechnicalFacts.Count > 1
+            ? details.TechnicalFacts[1].Value
+            : string.Empty;
+        UpdatedTileValue.Text = details.UpdatedText;
+        StateTileValue.Text = details.StateText;
+        StateTileValue.Foreground = BrushFor(details.StateKind);
+
         BadgesHost.Children.Clear();
         foreach (var badge in details.Badges)
             BadgesHost.Children.Add(BuildBadge(badge));
@@ -73,7 +82,7 @@ public sealed partial class PluginDetailsCard : UserControl
                 Background = Solid(0x16, 0x02, 0x0B, 0x13),
                 BorderBrush = Solid(0x4A, 0x69, 0xB5, 0xC8),
                 BorderThickness = new Thickness(1),
-                Padding = new Thickness(6, 1, 6, 1),
+                Padding = new Thickness(7, 1, 7, 1),
                 CornerRadius = new CornerRadius(2),
                 Child = new TextBlock
                 {
@@ -85,8 +94,24 @@ public sealed partial class PluginDetailsCard : UserControl
         }
         TagsHost.Visibility = details.Tags.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
 
+        var dependencies = details.Dependencies;
+        var dependencyCount = dependencies.Count;
+        var incompatibleLabel = LauncherLocalization.T("不兼容");
+        var allIncompatible = dependencyCount > 0 &&
+                              dependencies.All(dependency =>
+                                  string.Equals(dependency.Label, incompatibleLabel, StringComparison.Ordinal));
+        DependencyCountBadge.Visibility = dependencyCount == 0 ? Visibility.Collapsed : Visibility.Visible;
+        DependencyStats.Visibility = dependencyCount == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (dependencyCount > 0)
+        {
+            DependencyCountText.Text = dependencyCount.ToString();
+            DependencyCountCaption.Text = LauncherLocalization.T(allIncompatible ? "项不兼容" : "项依赖提示");
+            DependencyCountBadgeText.Text = LauncherLocalization.F(
+                allIncompatible ? "{0} 项不兼容" : "{0} 项依赖提示", dependencyCount);
+        }
+
         DependenciesHost.Children.Clear();
-        if (details.Dependencies.Count == 0)
+        if (dependencyCount == 0)
         {
             DependenciesHost.Children.Add(new TextBlock
             {
@@ -97,21 +122,37 @@ public sealed partial class PluginDetailsCard : UserControl
         }
         else
         {
-            foreach (var dependency in details.Dependencies)
+            for (var index = 0; index < dependencyCount; index++)
             {
-                var row = new StackPanel { Spacing = 1 };
-                row.Children.Add(new TextBlock
+                var dependency = dependencies[index];
+                if (index > 0)
                 {
-                    Text = dependency.Label,
-                    Style = TryStyle("TongaCaption")
-                });
-                row.Children.Add(new TextBlock
+                    DependenciesHost.Children.Add(new Border
+                    {
+                        Height = 1,
+                        Background = ResourceBrush("TongaSeparatorBrush"),
+                        Opacity = 0.5,
+                        Margin = new Thickness(0, 3, 0, 3)
+                    });
+                }
+
+                var row = new StackPanel { Spacing = 3 };
+                var header = new Grid { ColumnSpacing = 8 };
+                header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                header.Children.Add(BuildDependencyChip(dependency.Label));
+                var value = new TextBlock
                 {
                     Text = dependency.Value,
-                    FontSize = 12.2,
+                    FontSize = 12.5,
+                    FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
                     TextWrapping = TextWrapping.Wrap,
-                    Foreground = ResourceBrush("TongaTextPrimaryBrush")
-                });
+                    Foreground = ResourceBrush("TongaTextPrimaryBrush"),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                Grid.SetColumn(value, 1);
+                header.Children.Add(value);
+                row.Children.Add(header);
                 if (!string.IsNullOrWhiteSpace(dependency.Note))
                 {
                     row.Children.Add(new TextBlock
@@ -128,8 +169,8 @@ public sealed partial class PluginDetailsCard : UserControl
         FactsHost.Children.Clear();
         foreach (var fact in details.TechnicalFacts)
         {
-            var row = new Grid { ColumnSpacing = 10 };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54) });
+            var row = new Grid { ColumnSpacing = 8 };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var label = new TextBlock
             {
@@ -165,7 +206,7 @@ public sealed partial class PluginDetailsCard : UserControl
         DescriptionLabel.Text = LauncherLocalization.T("说明");
         TechnicalLabel.Text = LauncherLocalization.T("技术信息");
         TechnicalHint.Text = LauncherLocalization.T("文件 · 大小 · SHA-256");
-        DependencyTitle.Text = LauncherLocalization.T("依赖提示");
+        DependencyTitle.Text = LauncherLocalization.T("依赖与兼容");
         SourceTitle.Text = LauncherLocalization.T("来源与版本");
         SourceNameLabel.Text = LauncherLocalization.T("来源目录");
         SourceVersionLabel.Text = LauncherLocalization.T("目录版本");
@@ -173,6 +214,10 @@ public sealed partial class PluginDetailsCard : UserControl
         SourceNote.Text = LauncherLocalization.T("详情来自已验证的目录快照，不会在打开弹窗时联网更新。");
         SourceButton.Content = LauncherLocalization.T("打开来源页");
         AutomationProperties.SetName(SourceButton, LauncherLocalization.T("打开来源页"));
+        VersionTileLabel.Text = LauncherLocalization.T("版本");
+        SizeTileLabel.Text = LauncherLocalization.T("大小");
+        UpdatedTileLabel.Text = LauncherLocalization.T("更新日期");
+        StateTileLabel.Text = LauncherLocalization.T("状态");
     }
 
     private void TechnicalButton_Click(object sender, RoutedEventArgs e)
@@ -210,6 +255,32 @@ public sealed partial class PluginDetailsCard : UserControl
                 Text = badge.Text,
                 FontSize = 10.5,
                 Foreground = BrushFor(badge.Kind)
+            }
+        };
+    }
+
+    private Border BuildDependencyChip(string label)
+    {
+        var incompatible = string.Equals(label, LauncherLocalization.T("不兼容"), StringComparison.Ordinal);
+        var recommended = string.Equals(label, LauncherLocalization.T("建议搭配"), StringComparison.Ordinal);
+        var (background, border, foreground) = incompatible
+            ? (Solid(0x24, 0xFF, 0xCB, 0x7D), Solid(0x8A, 0xFF, 0xCB, 0x7D), BrushFor(UserMessageKind.Warning))
+            : recommended
+                ? (Solid(0x14, 0x5C, 0xF2, 0xC3), Solid(0x6B, 0x5C, 0xF2, 0xC3), BrushFor(UserMessageKind.Success))
+                : (Solid(0x1A, 0x00, 0xCE, 0xE8), Solid(0x6A, 0x69, 0xDF, 0xEF), BrushFor(UserMessageKind.Information));
+        return new Border
+        {
+            Background = background,
+            BorderBrush = border,
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(7, 1, 7, 1),
+            CornerRadius = new CornerRadius(3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = label,
+                FontSize = 10.5,
+                Foreground = foreground
             }
         };
     }

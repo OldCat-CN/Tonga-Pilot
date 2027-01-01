@@ -2385,6 +2385,7 @@ public sealed partial class MainWindow : Window
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }
+            AssertPageCallbackWiring();
             _context.Log.Info($"UI smoke test constructed {featurePageCount} feature page views without unlocking or navigating to them.");
             if (WantsDetail("styles") && validatedInputCount == 0)
                 throw new InvalidOperationException("The UI smoke input alignment check did not find any realized input controls.");
@@ -2455,6 +2456,27 @@ public sealed partial class MainWindow : Window
         {
             CloseFromSmoke();
         }
+    }
+
+    private void AssertPageCallbackWiring()
+    {
+        var navigateProperties = 0;
+        foreach (var page in ViewModel.Pages)
+        {
+            if (page is LocalizedViewModelBase localized && localized.OpenConsoleRequested is null)
+                throw new InvalidOperationException(
+                    $"UI smoke test page '{page.PageId}' has no console navigation callback wired.");
+            var navigation = page.GetType().GetProperty("NavigateRequested");
+            if (navigation is null)
+                continue;
+            navigateProperties++;
+            if (navigation.PropertyType != typeof(Func<string, Task>) || navigation.GetValue(page) is null)
+                throw new InvalidOperationException(
+                    $"UI smoke test page '{page.PageId}' has no navigation callback wired.");
+        }
+        if (navigateProperties == 0)
+            throw new InvalidOperationException(
+                "The UI smoke test did not find any page navigation callbacks to verify.");
     }
 
     private async Task ValidateLaunchHoverAsync(Grid startRoot)

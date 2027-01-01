@@ -501,8 +501,12 @@ public sealed class LanRoomDetailViewModel : LocalizedViewModelBase
             _modComparison,
             _modComparison.Policy,
             DateTimeOffset.UtcNow));
-        if (NavigateRequested is not null)
-            await NavigateRequested(PageIds.LanModList).ConfigureAwait(true);
+        if (NavigateRequested is null)
+        {
+            Context.Log.Warn("Could not open the LAN MOD list: navigation from the room detail page is not wired.");
+            return;
+        }
+        await NavigateRequested(PageIds.LanModList).ConfigureAwait(true);
     }
 
     private int LocalModCount() =>

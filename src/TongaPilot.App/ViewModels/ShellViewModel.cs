@@ -79,18 +79,6 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Register(Catalog);
         Register(AppliedMods);
         Register(LanModList);
-        WireNavigation(Start);
-        WireNavigation(MainMenu);
-        WireNavigation(OnlineHost);
-        WireNavigation(OnlineRoom);
-        WireNavigation(OnlineServers);
-        WireNavigation(LanHost);
-        WireNavigation(LanRoom);
-        WireNavigation(LanBrowse);
-        WireNavigation(Mods);
-        WireNavigation(Catalog);
-        WireNavigation(AppliedMods);
-        WireNavigation(LanModList);
         Settings.IsBotOperationRunning = () => Start.Bot.IsOperationRunning;
         MainMenu.SetBotBehaviorAvailability(() => Start.Bot.BehaviorSlidersInstalled);
         Start.Bot.PropertyChanged += OnBotPluginChanged;
@@ -246,6 +234,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             throw new InvalidOperationException($"Duplicate page id: {page.PageId}");
         if (page is LocalizedViewModelBase localizedPage)
             localizedPage.OpenConsoleRequested = OpenConsoleAsync;
+        WireNavigation(page);
     }
 
     private void WireNavigation(object page)

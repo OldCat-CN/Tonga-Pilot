@@ -1021,10 +1021,14 @@ public sealed partial class MainWindow : Window
                         detailsProbe.FindName("DependencyTitle") is not TextBlock dependencyTitle ||
                         !Equals(dependencyTitle.Text, LauncherLocalization.T("依赖与兼容")) ||
                         detailsProbe.FindName("TechnicalPanel") is not StackPanel technicalPanel ||
-                        technicalPanel.Visibility != Visibility.Visible)
+                        technicalPanel.Visibility != Visibility.Visible ||
+                        detailsProbe.FindName("TechnicalButton") is not Button technicalButton ||
+                        technicalButton.Content is not Grid technicalHeader ||
+                        technicalHeader.Margin.Left != technicalPanel.Padding.Left ||
+                        technicalHeader.Margin.Right != technicalPanel.Padding.Right)
                     {
                         throw new InvalidOperationException(
-                            "The plugin details card must show metric tiles, the dependency risk counter and the expanded technical panel.");
+                            "The plugin details card must show metric tiles, the dependency risk counter and an expanded technical panel aligned with the facts inset.");
                     }
                 }
                 if (id == PageIds.ModCatalog)

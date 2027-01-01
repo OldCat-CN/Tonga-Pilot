@@ -55,6 +55,7 @@ internal static partial class Program
         public List<DetailsRequest> DetailsCalls { get; } = new();
         public Queue<int> DetailsChoices { get; } = new();
         public List<string> ProgressCalls { get; } = new();
+        public List<string> ProgressMessages { get; } = new();
         public List<string> Messages { get; } = new();
         public List<string> OpenedUrls { get; } = new();
         public List<string> OpenedPaths { get; } = new();
@@ -118,6 +119,7 @@ internal static partial class Program
         public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work)
         {
             ProgressCalls.Add(title);
+            ProgressMessages.Add(message);
             return work();
         }
         public Task<T> RunBlockingProgressAsync<T>(
@@ -126,6 +128,7 @@ internal static partial class Program
             Func<IProgress<OperationProgressUpdate>, Task<T>> work)
         {
             ProgressCalls.Add(title);
+            ProgressMessages.Add(message);
             return work(new Progress<OperationProgressUpdate>());
         }
         public Task<T> RunCancellableProgressAsync<T>(
@@ -135,6 +138,7 @@ internal static partial class Program
             Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work)
         {
             ProgressCalls.Add(title);
+            ProgressMessages.Add(message);
             return work(new Progress<OperationProgressUpdate>(), CancellationToken.None);
         }
     }
@@ -699,6 +703,110 @@ internal static partial class Program
                   failedDialogs.ProgressCalls.SequenceEqual(new[] { "正在关闭游戏…" }) &&
                   failedDialogs.Messages.SequenceEqual(new[] { "无法关闭游戏: " + failure }),
                 "a failed game close must stay on the current page and show the actionable warning");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
+    private static async Task ApplicationModManagementWaitsForGameExit()
+    {
+        const string confirmTitle = "前往 MOD 管理";
+        const string confirmMessage =
+            "需要关闭本次启动器跟踪的 Battlefield V 并返回启动页。未保存的游戏进度可能丢失。关闭后请在 MOD 管理页安装与房主一致的内容，并重新启动游戏。";
+        const string confirmAction = "关闭游戏并继续";
+        const string progressTitle = "正在关闭游戏…";
+        const string progressMessage = "正在等待 Battlefield V 退出，请稍候。";
+        const string closeFailure = "无法关闭本次启动器跟踪的 Battlefield V。请手动退出游戏后重试。";
+        const string stillRunning = "游戏仍在运行。请完全退出 Battlefield V 后再重试。";
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+
+            var cancelledDialogs = new FakeDialogs { ConfirmResult = false };
+            var shutdownCalls = 0;
+            var waitCalls = 0;
+            var cancelled = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                cancelledDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.ClosedGracefully));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(true);
+                });
+            Check(!cancelled && shutdownCalls == 0 && waitCalls == 0 &&
+                  cancelledDialogs.ProgressCalls.Count == 0 && cancelledDialogs.ConfirmCalls.Count == 1 &&
+                  cancelledDialogs.ConfirmCalls[0] == new FakeDialogs.ConfirmRequest(
+                      confirmTitle, confirmMessage, confirmAction, "取消", true),
+                "cancelling the MOD management confirmation must not close the game or show progress");
+
+            var failedDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            waitCalls = 0;
+            var failed = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                failedDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.Failed, "denied"));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(true);
+                });
+            Check(!failed && shutdownCalls == 1 && waitCalls == 0 &&
+                  failedDialogs.ProgressCalls.SequenceEqual(new[] { progressTitle }) &&
+                  failedDialogs.ProgressMessages.SequenceEqual(new[] { progressMessage }) &&
+                  failedDialogs.Messages.SequenceEqual(new[] { confirmTitle + ": " + closeFailure }),
+                "a failed game close must stay on the LAN MOD list and show the close warning");
+
+            var runningDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            waitCalls = 0;
+            var stillRunningResult = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                runningDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.Terminated));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(false);
+                });
+            Check(!stillRunningResult && shutdownCalls == 1 && waitCalls == 1 &&
+                  runningDialogs.ProgressCalls.SequenceEqual(new[] { progressTitle }) &&
+                  runningDialogs.Messages.SequenceEqual(new[] { confirmTitle + ": " + stillRunning }),
+                "the MOD management transition must not continue while a BFV process is still running");
+
+            var successDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            waitCalls = 0;
+            var success = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                successDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.ClosedGracefully));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(true);
+                });
+            Check(success && shutdownCalls == 1 && waitCalls == 1 &&
+                  successDialogs.ProgressCalls.SequenceEqual(new[] { progressTitle }) &&
+                  successDialogs.ProgressMessages.SequenceEqual(new[] { progressMessage }) &&
+                  successDialogs.Messages.Count == 0,
+                "the MOD management transition must wait for the game process to exit behind the close progress dialog");
         }
         finally
         {

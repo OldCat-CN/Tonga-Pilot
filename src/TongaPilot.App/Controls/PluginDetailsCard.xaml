@@ -144,8 +144,8 @@
                             <StackPanel>
                                 <Button x:Name="TechnicalButton" Style="{StaticResource TongaPlainButton}"
                                         HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
-                                        Padding="12,8,12,6" Click="TechnicalButton_Click">
-                                    <Grid ColumnSpacing="6">
+                                        Click="TechnicalButton_Click">
+                                    <Grid ColumnSpacing="6" Margin="12,8,12,6">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />

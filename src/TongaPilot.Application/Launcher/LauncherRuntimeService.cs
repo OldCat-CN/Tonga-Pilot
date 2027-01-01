@@ -1233,6 +1233,26 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         return result;
     }
 
+    /// <summary>
+    /// Waits until the tracked game and any remaining bfv.exe process observed
+    /// by the launcher have exited after a confirmed close. It never requests
+    /// another close or terminates processes; pages that require a fully
+    /// exited game call this before opening.
+    /// </summary>
+    public async Task<bool> WaitForGameExitAsync(
+        TimeSpan? timeout = null,
+        TimeSpan? pollInterval = null,
+        CancellationToken cancellationToken = default)
+    {
+        var exited = await BfvProcessExitWait.WaitAsync(
+            () => IsTrackedGameRunning || BfvLocator.FindRunning() is not null,
+            timeout,
+            pollInterval,
+            cancellationToken).ConfigureAwait(true);
+        UpdateStatusLabels();
+        return exited;
+    }
+
     public async Task ReturnToStartAsync()
     {
         MarkRuntimeSessionEndedSilently();

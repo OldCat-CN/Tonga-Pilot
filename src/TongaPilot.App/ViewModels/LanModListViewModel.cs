@@ -433,28 +433,11 @@ public sealed class LanModListViewModel : LocalizedViewModelBase
 
     private async Task GoToModsAsync()
     {
-        if (!await Context.Dialogs.ConfirmAsync(
-                T("前往 MOD 管理"),
-                T("需要关闭本次启动器跟踪的 Battlefield V 并返回启动页。未保存的游戏进度可能丢失。关闭后请在 MOD 管理页安装与房主一致的内容，并重新启动游戏。"),
-                T("关闭游戏并继续"), T("取消"), dangerous: true, defaultCancel: true).ConfigureAwait(true))
+        if (!await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                Context.Dialogs,
+                Context.Runtime.ShutdownTrackedGameAsync,
+                () => Context.Runtime.WaitForGameExitAsync()).ConfigureAwait(true))
             return;
-
-        var result = await Context.Runtime.ShutdownTrackedGameAsync().ConfigureAwait(true);
-        if (!result.Succeeded)
-        {
-            await Context.Dialogs.ShowMessageAsync(T("前往 MOD 管理"),
-                T("无法关闭本次启动器跟踪的 Battlefield V。请手动退出游戏后重试。"),
-                UserMessageKind.Warning).ConfigureAwait(true);
-            return;
-        }
-
-        if (Context.Runtime.IsObservedGameRunning || Context.Runtime.IsTrackedGameRunning)
-        {
-            await Context.Dialogs.ShowMessageAsync(T("前往 MOD 管理"),
-                T("游戏仍在运行。请完全退出 Battlefield V 后再重试。"),
-                UserMessageKind.Warning).ConfigureAwait(true);
-            return;
-        }
 
         await Context.Runtime.ReturnToStartAsync().ConfigureAwait(true);
         Context.ModViewNavigation.ClearLanModList();

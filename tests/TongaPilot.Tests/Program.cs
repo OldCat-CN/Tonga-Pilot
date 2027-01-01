@@ -99,6 +99,7 @@ internal static partial class Program
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);
+        await RunAsync("BFV process exit wait polling", BfvProcessExitWaitTests);
         await RunAsync("process exit watcher", ProcessExitWatcherTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
@@ -147,6 +148,7 @@ internal static partial class Program
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
         await RunAsync("application remembers the room map without changing other defaults", ApplicationRoomMapMemory);
         await RunAsync("application return to launch closes tracked game and handles failures", ApplicationReturnToStartClosesGame);
+        await RunAsync("application MOD management waits for game exit", ApplicationModManagementWaitsForGameExit);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);

@@ -1,4 +1,5 @@
 using System.Collections;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
@@ -529,6 +530,8 @@ internal static class Program
     private const uint TokenQuery = 0x0008;
     private const uint SePrivilegeEnabled = 0x00000002;
     private const int ErrorNotAllAssigned = 1300;
+    private const uint SymbolicLinkFlagDirectory = 0x00000001;
+    private const uint SymbolicLinkFlagAllowUnprivilegedCreate = 0x00000002;
 
     [DllImport("advapi32.dll", SetLastError = true)]
     private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
@@ -550,6 +553,13 @@ internal static class Program
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true, ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.U1)]
+    private static extern bool CreateSymbolicLinkW(
+        string linkFileName,
+        string targetFileName,
+        uint flags);
 
     [DllImport("kernel32.dll", EntryPoint = "SetLastError")]
     private static extern void SetLastErrorValue(uint errorCode);
@@ -626,6 +636,7 @@ internal static class Program
         foreach (var source in ProfilesLibrary.Sources)
             fileSystem.AddSource(source.Path, source.SubDirs);
         fileSystem.Initialize();
+        EnsureModDataSymbolicLinkLayout(request);
 
         var stagingDirectory = Path.Combine(
             Path.GetDirectoryName(_logPath)!,
@@ -667,6 +678,128 @@ internal static class Program
                     Directory.Delete(stagingDirectory, recursive: true);
             }
             catch { }
+        }
+    }
+
+    private static void EnsureModDataSymbolicLinkLayout(BuildRequest request)
+    {
+        if (ProfilesLibrary.DataVersion != 20180628)
+            throw new InvalidOperationException(
+                "当前 Frosty BFV 配置的数据版本（" + ProfilesLibrary.DataVersion +
+                "）不受支持，无法建立 MOD 数据符号链接布局。");
+
+        var gameData = Path.GetFullPath(Path.Combine(request.GamePath, "Data"));
+        if (!Directory.Exists(gameData))
+            throw new DirectoryNotFoundException("BFV 游戏目录缺少 Data 目录，无法建立 MOD 数据符号链接布局。");
+
+        var modDataRoot = Path.GetFullPath(Path.Combine(request.GamePath, "ModData", request.ModDataName));
+        var dataRoot = Path.Combine(modDataRoot, "Data");
+        EnsurePlainDirectory(modDataRoot);
+        EnsurePlainDirectoryChain(modDataRoot, dataRoot);
+
+        var casFiles = Directory.EnumerateFiles(gameData, "*.cas", SearchOption.AllDirectories).ToArray();
+        if (casFiles.Length == 0)
+            throw new InvalidOperationException("BFV 游戏 Data 目录中没有 CAS 文件，无法建立 MOD 数据符号链接布局。");
+        Array.Sort(casFiles, StringComparer.OrdinalIgnoreCase);
+
+        var gameDataPrefix = gameData.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) +
+                             Path.DirectorySeparatorChar;
+        foreach (var source in casFiles)
+        {
+            if (!source.StartsWith(gameDataPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("CAS 文件不在 BFV 游戏 Data 目录内，无法建立 MOD 数据符号链接。");
+            var relative = source.Substring(gameDataPrefix.Length);
+            var relativeDirectory = Path.GetDirectoryName(relative) ?? string.Empty;
+            var destinationDirectory = Path.Combine(dataRoot, relativeDirectory.ToLowerInvariant());
+            EnsurePlainDirectoryChain(dataRoot, destinationDirectory);
+            var destination = Path.Combine(destinationDirectory, Path.GetFileName(relative));
+            CreateOrReplaceSymbolicLink(destination, source, directory: false);
+        }
+
+        var updateLink = Path.Combine(modDataRoot, "Update");
+        CreateOrReplaceSymbolicLink(
+            updateLink,
+            Path.Combine(request.GamePath, "Update"),
+            directory: true);
+        Log("已建立 MOD 数据符号链接布局：" + casFiles.Length + " 个 CAS 文件链接，1 个 Update 目录链接。");
+    }
+
+    private static void EnsurePlainDirectoryChain(string root, string directory)
+    {
+        var fullRoot = Path.GetFullPath(root).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var fullDirectory = Path.GetFullPath(directory).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (!string.Equals(fullRoot, fullDirectory, StringComparison.OrdinalIgnoreCase) &&
+            !fullDirectory.StartsWith(fullRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("MOD 数据目录超出预期的 ModData 路径，拒绝继续。");
+
+        EnsurePlainDirectory(fullRoot);
+        if (string.Equals(fullRoot, fullDirectory, StringComparison.OrdinalIgnoreCase))
+            return;
+        var relative = fullDirectory.Substring(fullRoot.Length)
+            .TrimStart(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var current = fullRoot;
+        foreach (var segment in relative.Split(
+                     new[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar },
+                     StringSplitOptions.RemoveEmptyEntries))
+        {
+            current = Path.Combine(current, segment);
+            EnsurePlainDirectory(current);
+        }
+    }
+
+    private static void EnsurePlainDirectory(string path)
+    {
+        if (TryGetAttributes(path, out var attributes))
+        {
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new InvalidOperationException("MOD 数据目录路径是符号链接，拒绝继续写入：" + path);
+            if ((attributes & FileAttributes.Directory) == 0)
+                throw new InvalidOperationException("MOD 数据目录路径被同名文件占用：" + path);
+            return;
+        }
+        Directory.CreateDirectory(path);
+    }
+
+    private static void CreateOrReplaceSymbolicLink(string linkPath, string targetPath, bool directory)
+    {
+        if (TryGetAttributes(linkPath, out var attributes))
+        {
+            if ((attributes & FileAttributes.ReparsePoint) == 0)
+                throw new InvalidOperationException("MOD 数据符号链接位置已被非链接文件或目录占用：" + linkPath);
+            if ((attributes & FileAttributes.Directory) != 0)
+                Directory.Delete(linkPath, recursive: false);
+            else
+                File.Delete(linkPath);
+        }
+
+        var flags = SymbolicLinkFlagAllowUnprivilegedCreate |
+                    (directory ? SymbolicLinkFlagDirectory : 0);
+        if (CreateSymbolicLinkW(linkPath, targetPath, flags))
+            return;
+        var error = Marshal.GetLastWin32Error();
+        throw new InvalidOperationException(
+            "无法创建 MOD 数据符号链接（Win32 错误 " + error + "：" +
+            new Win32Exception(error).Message + "）。请确认安装器已以管理员身份运行并启用符号链接权限，" +
+            "或开启 Windows 开发者模式 / 在本地安全策略中授予“创建符号链接”权限。位置：" +
+            linkPath + " -> " + targetPath);
+    }
+
+    private static bool TryGetAttributes(string path, out FileAttributes attributes)
+    {
+        try
+        {
+            attributes = File.GetAttributes(path);
+            return true;
+        }
+        catch (FileNotFoundException)
+        {
+            attributes = default;
+            return false;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            attributes = default;
+            return false;
         }
     }
 

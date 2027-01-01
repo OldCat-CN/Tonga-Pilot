@@ -57,6 +57,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             AutoRefreshOnActivate = !_launch.IsSmokeTest
         };
+        AppliedMods = new AppliedModsViewModel(context);
+        LanModList = new LanModListViewModel(context);
         Register(Start);
         Register(Settings);
         Register(Help);
@@ -75,6 +77,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Register(Console);
         Register(Mods);
         Register(Catalog);
+        Register(AppliedMods);
+        Register(LanModList);
         WireNavigation(Start);
         WireNavigation(MainMenu);
         WireNavigation(OnlineHost);
@@ -85,6 +89,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         WireNavigation(LanBrowse);
         WireNavigation(Mods);
         WireNavigation(Catalog);
+        WireNavigation(AppliedMods);
+        WireNavigation(LanModList);
         Settings.IsBotOperationRunning = () => Start.Bot.IsOperationRunning;
         MainMenu.SetBotBehaviorAvailability(() => Start.Bot.BehaviorSlidersInstalled);
         Start.Bot.PropertyChanged += OnBotPluginChanged;
@@ -140,6 +146,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public ConsoleViewModel Console { get; }
     public ModsViewModel Mods { get; }
     public ModCatalogViewModel Catalog { get; }
+    public AppliedModsViewModel AppliedMods { get; }
+    public LanModListViewModel LanModList { get; }
 
     public event EventHandler? PageChanged;
     public event EventHandler? NavigationStateChanged;
@@ -162,7 +170,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         CurrentPageId is PageIds.Console or PageIds.Rotation or PageIds.ServerSettings or PageIds.BotBehavior;
     public bool ShowReturnToStart => _featureUnlocked && CurrentPageId == PageIds.MainMenu;
     public bool ShowReturnToMain => _featureUnlocked && CurrentPageId != PageIds.MainMenu &&
-        !ShowCloseRoom && !ShowReturnRoomConsole && _history.PeekBack() != PageIds.MainMenu;
+        (CurrentPageId is PageIds.AppliedMods or PageIds.LanModList ||
+         (!ShowCloseRoom && !ShowReturnRoomConsole && _history.PeekBack() != PageIds.MainMenu));
     // Settings and Help are reachable before the runtime unlocks. Keep Back
     // available on every recordable page except the Main Menu and room-control
     // pages, matching the old WinForms navigation chrome.
@@ -255,6 +264,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             case LanRoomDetailViewModel lanDetail: lanDetail.NavigateRequested = navigate; break;
             case ModsViewModel mods: mods.NavigateRequested = navigate; break;
             case ModCatalogViewModel catalog: catalog.NavigateRequested = navigate; break;
+            case AppliedModsViewModel appliedMods: appliedMods.NavigateRequested = navigate; break;
+            case LanModListViewModel lanModList: lanModList.NavigateRequested = navigate; break;
         }
     }
 
@@ -374,6 +385,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         var staysInDetail = joinedOnline is not null && targetPageId == PageIds.OnlineRoomDetail;
         if (!staysInDetail)
             staysInDetail = joinedLan is not null && targetPageId == PageIds.LanRoomDetail;
+        if (!staysInDetail)
+            staysInDetail = joinedLan is not null && targetPageId == PageIds.LanModList;
         if (staysInDetail)
             return true;
         if (!await _context.Dialogs.ConfirmAsync(T("退出房间"),

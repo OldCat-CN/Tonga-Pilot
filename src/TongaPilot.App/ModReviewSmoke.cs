@@ -77,8 +77,12 @@ public sealed partial class MainWindow
             .ToArray();
         if (ViewModel.FindPage(PageIds.LanRoomDetail) is not LanRoomDetailViewModel detailViewModel)
             throw new InvalidOperationException("The MOD review could not find the LAN room detail view.");
+        if (ViewModel.FindPage(PageIds.LanModList) is not LanModListViewModel listViewModel)
+            throw new InvalidOperationException("The MOD review could not find the LAN MOD list view.");
         var detailView = CreateView(detailViewModel) as LanRoomDetailPage
                          ?? throw new InvalidOperationException("The MOD review could not create the LAN room detail view.");
+        var listView = CreateView(listViewModel) as LanModListPage
+                       ?? throw new InvalidOperationException("The MOD review could not create the LAN MOD list view.");
 
         try
         {
@@ -97,7 +101,10 @@ public sealed partial class MainWindow
             detailView.Opacity = 1;
             detailView.IsHitTestVisible = false;
             detailViewModel.OnActivated();
-            if (!await WaitForModReviewConditionAsync(() => detailViewModel.CanGoToMods, TimeSpan.FromSeconds(7)))
+            if (!await WaitForModReviewConditionAsync(
+                    () => string.Equals(detailViewModel.ModCheckStatusText,
+                        LauncherLocalization.T("与房主不一致"), StringComparison.Ordinal),
+                    TimeSpan.FromSeconds(7)))
             {
                 throw new InvalidOperationException(
                     $"The MOD review page did not produce the expected mismatch ({detailViewModel.ModCheckStatusText}).");
@@ -105,15 +112,30 @@ public sealed partial class MainWindow
 
             await Task.Delay(450);
             await CaptureSmokeElementAsync(Root, Path.Combine(output, "lan-room-detail-mod-strip.png"));
-            detailViewModel.ModCheckActionCommand.Execute(null);
-            if (!await WaitForModReviewConditionAsync(() => detailViewModel.IsModDiffOpen, TimeSpan.FromSeconds(3)))
-                throw new InvalidOperationException("The MOD review detail overlay did not open.");
+
+            foreach (var child in PageHost.Children.OfType<FrameworkElement>())
+                child.Visibility = Visibility.Collapsed;
+            if (!PageHost.Children.Contains(listView))
+                PageHost.Children.Add(listView);
+            listView.Visibility = Visibility.Visible;
+            listView.Opacity = 1;
+            listView.IsHitTestVisible = false;
+            listViewModel.OnActivated();
+            if (!await WaitForModReviewConditionAsync(() => listViewModel.HasRows, TimeSpan.FromSeconds(3)))
+                throw new InvalidOperationException("The LAN MOD list page did not populate its comparison rows.");
             await Task.Delay(450);
-            await CaptureSmokeElementAsync(Root, Path.Combine(output, "lan-room-detail-mod-overlay.png"));
+            await CaptureSmokeElementAsync(Root, Path.Combine(output, "lan-mod-list-page.png"));
+
+            listViewModel.Rows[0].ShowHostDetailsCommand.Execute(null);
+            if (!await WaitForModReviewConditionAsync(() => listViewModel.Details.IsOpen, TimeSpan.FromSeconds(3)))
+                throw new InvalidOperationException("The LAN MOD list read-only details did not open.");
+            await Task.Delay(450);
+            await CaptureSmokeElementAsync(Root, Path.Combine(output, "lan-mod-list-details.png"));
         }
         finally
         {
-            detailViewModel.CloseModDiffCommand.Execute(null);
+            listViewModel.Details.Close();
+            listViewModel.OnDeactivated();
             detailViewModel.OnDeactivated();
             _context.LanDetail.Clear();
             _context.ModLaunch.Clear();
@@ -121,8 +143,11 @@ public sealed partial class MainWindow
             foreach (var state in pageHostStates)
                 state.Child.Visibility = state.Visibility;
             PageHost.Children.Remove(detailView);
+            PageHost.Children.Remove(listView);
             detailView.Opacity = 0;
             detailView.IsHitTestVisible = false;
+            listView.Opacity = 0;
+            listView.IsHitTestVisible = false;
 
             _context.SetLanguage(previousLanguage);
         }

@@ -371,6 +371,8 @@ public sealed partial class MainWindow : Window
         ConsoleViewModel console => new ConsolePage(console),
         ModsViewModel mods => new ModsPage(mods),
         ModCatalogViewModel catalog => new ModCatalogPage(catalog),
+        AppliedModsViewModel appliedMods => new AppliedModsPage(appliedMods),
+        LanModListViewModel lanModList => new LanModListPage(lanModList),
         _ => throw new InvalidOperationException("No view is registered for page '" + page.PageId + "'.")
     };
 
@@ -1447,14 +1449,13 @@ public sealed partial class MainWindow : Window
                 if (WantsDetail("styles") && page.PageId == PageIds.LanRoomDetail)
                 {
                     if (featureRoot.FindName("ModCheckStrip") is not Border modCheckStrip ||
-                        featureRoot.FindName("ModDiffOverlay") is not Grid modDiffOverlay ||
-                        featureRoot.FindName("ModDiffRowsList") is not ItemsControl modDiffRows ||
-                        modDiffRows.ItemsSource is null ||
+                        featureRoot.FindName("ModCheckActionButton") is not Button modCheckAction ||
                         modCheckStrip.Visibility != Visibility.Visible ||
-                        modDiffOverlay.Visibility != Visibility.Collapsed)
+                        modCheckAction.Content is null ||
+                        featureRoot.FindName("ModDiffOverlay") is not null)
                     {
                         throw new InvalidOperationException(
-                            "The LAN room detail page must host the collapsible MOD check strip and its result overlay.");
+                            "The LAN room detail page must host the single MOD list action without the legacy overlay.");
                     }
                 }
                 if (WantsDetail("styles"))
@@ -1585,6 +1586,8 @@ public sealed partial class MainWindow : Window
                         featureRoot.FindName("ServerSettingsToolButton") is not Button serverSettingsToolButton ||
                         featureRoot.FindName("BotBehaviorToolButton") is not Button botBehaviorToolButton ||
                         featureRoot.FindName("ConsoleToolButton") is not Button consoleToolButton ||
+                        featureRoot.FindName("AppliedModsButton") is not Button appliedModsButton ||
+                        appliedModsButton.Content is null ||
                         featureRoot.FindName("ServerSettingsHintText") is not TextBlock serverSettingsHintText ||
                         featureRoot.FindName("BotBehaviorHintText") is not TextBlock botBehaviorHintText ||
                         featureRoot.FindName("ConsoleHintText") is not TextBlock consoleHintText ||
@@ -1611,6 +1614,29 @@ public sealed partial class MainWindow : Window
                         Grid.GetColumn(startNextRoundButton) != 2)
                         throw new InvalidOperationException(
                             $"The {page.PageId} room control page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, stretch the three left-aligned round actions across equal columns, and keep Game Mode and Maps between the last two actions.");
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.AppliedMods)
+                {
+                    if (featureRoot.FindName("SourceCard") is not Controls.HudFrame ||
+                        featureRoot.FindName("ModList") is not ItemsControl ||
+                        featureRoot.FindName("DetailsOverlay") is not Grid ||
+                        featureRoot.FindName("DetailsCard") is not Controls.PluginDetailsCard)
+                    {
+                        throw new InvalidOperationException(
+                            "The applied MOD page must provide its source card, list, and read-only detail overlay.");
+                    }
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.LanModList)
+                {
+                    if (featureRoot.FindName("ModListStatusStrip") is not Border ||
+                        featureRoot.FindName("ModListTableCard") is not Controls.HudFrame ||
+                        featureRoot.FindName("RecheckModListButton") is not Button ||
+                        featureRoot.FindName("DetailsOverlay") is not Grid ||
+                        featureRoot.FindName("DetailsCard") is not Controls.PluginDetailsCard)
+                    {
+                        throw new InvalidOperationException(
+                            "The LAN MOD list page must provide its status strip, comparison table, and read-only detail overlay.");
+                    }
                 }
                 if (WantsDetail("styles") && page.PageId == PageIds.Rotation)
                 {
@@ -2200,6 +2226,25 @@ public sealed partial class MainWindow : Window
                 }
                 if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu)
                 {
+                    if (featureRoot.FindName("BotBehaviorButton") is not Button botBehaviorButton ||
+                        featureRoot.FindName("ModListButton") is not Button modListButton ||
+                        modListButton.Parent is not StackPanel toolsPanel)
+                    {
+                        throw new InvalidOperationException(
+                            "The main-menu MOD list button must be present beside Bot Behavior.");
+                    }
+                    var toolButtons = toolsPanel.Children.OfType<Button>().ToList();
+                    if (toolButtons.Count != 4 ||
+                        !ReferenceEquals(toolButtons[0], botBehaviorButton) ||
+                        !ReferenceEquals(toolButtons[1], modListButton) ||
+                        modListButton.Height != botBehaviorButton.Height ||
+                        modListButton.Padding != botBehaviorButton.Padding ||
+                        modListButton.FontSize != botBehaviorButton.FontSize ||
+                        modListButton.HorizontalAlignment != botBehaviorButton.HorizontalAlignment)
+                    {
+                        throw new InvalidOperationException(
+                            "The main-menu MOD list button must follow Bot Behavior with the same tool-button style.");
+                    }
                     if (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
                         featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
                         featureRoot.FindName("OnlineCreateButton") is not Controls.TheaterActionButton onlineCreate ||
@@ -2688,6 +2733,8 @@ public sealed partial class MainWindow : Window
         PageIds.Console => "ConsolePageRoot",
         PageIds.Mods => "ModsPageRoot",
         PageIds.ModCatalog => "ModCatalogPageRoot",
+        PageIds.AppliedMods => "AppliedModsPageRoot",
+        PageIds.LanModList => "LanModListPageRoot",
         _ => string.Empty
     };
 

@@ -95,6 +95,7 @@ internal static partial class Program
         await RunAsync("MOD manifest comparison and required load order", ModManifestComparisonPolicy);
         await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);
         await RunAsync("MOD launch session snapshot", ModLaunchSessionSnapshot);
+        await RunAsync("read-only applied MOD projections and LAN MOD list state", ApplicationAppliedModReadOnlyProjection);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);

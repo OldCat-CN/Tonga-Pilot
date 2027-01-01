@@ -24,7 +24,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动、游戏目录写入与符号链接二次提权的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 安装组件、Frosty 自动启动/游戏目录写入防护、取消/清理与持久资源索引缓存协议 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 120 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 121 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |
@@ -75,7 +75,7 @@ src\TongaPilot.App\bin\Debug\net8.0-windows10.0.19041.0\win-x64\TongaPilotLaunch
 - 每次修改源码后都必须重新构建 Debug/Release，并重新生成 `dist\Tonga-Pilot` 与 `dist\Tonga-Pilot-selfcontained`；`dist/` 不入库。
 - 仅修改文档、README、注释等文本且不改变代码、测试或脚本行为时，不需要重新构建、运行验证或重新生成 `dist/`。
 - 新增测试在 `tests/TongaPilot.Tests/Program.cs` 的 `Main` 中注册，并用 `Check(...)` 断言；测试必须离线、可重复，临时文件放在唯一临时目录并在 `finally` 中清理。
-- `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助/MOD 管理/模组库页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 13 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素、游戏模式占位和 Bot 行为双栏对账、单行只读上下文栏及双方/单队一致性状态等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout,server-rules` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。UI 冒烟以行为和结构断言为主，不要依赖宿主屏幕尺寸，也不要加入固定像素尺寸、亚像素级行列对齐或默认窗口无滚动等脆弱断言。冒烟首帧等待为 20 秒（常规启动交接保持 5 秒），单个冒烟进程的脚本超时默认 90 秒。
+- `--ui-smoke-test` 默认 `core` 档，在加载任何配置/迁移之前隔离临时数据目录，验证真实 WinUI 窗口、启动/设置/帮助/MOD 管理/模组库页面、未解锁时的返回流程、语言即时生效与草稿保持、全部 15 个功能页视图的 XAML 构造（不导航、不解锁）、固定深色 HUD 与正常关闭。HUD 样式/底栏几何、设置页等宽按钮布局、更新日志样张、语言下拉弹层闭环、主菜单双战区命名元素、游戏模式占位和 Bot 行为双栏对账、单行只读上下文栏及双方/单队一致性状态等细节回归只在 `--ui-smoke-profile=full` 时全部执行，也可用 `--ui-smoke-detail=popup,styles,settings-layout,release-notes,main-menu,lan-mode,bot-layout,server-rules` 按组追加。`verify.ps1` 每次验证只在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）运行 `full`，其余构建输出与两个发布目录只跑 `core`；`ui-smoke-test.ps1` 默认 `core`，可显式 `-Profile Full` 或 `-Detail ...`。冒烟不得在正式程序中加入解锁或假装连接的测试参数。UI 冒烟以行为和结构断言为主，不要依赖宿主屏幕尺寸，也不要加入固定像素尺寸、亚像素级行列对齐或默认窗口无滚动等脆弱断言。冒烟首帧等待为 20 秒（常规启动交接保持 5 秒），单个冒烟进程的脚本超时默认 90 秒。
 - **UI 冒烟只跑与修改对应的分组，不默认跑全量**：日常修改/修复在 `core` 上按改动范围追加 `--ui-smoke-detail=<组>`，或运行 `.\scripts\ui-smoke-test.ps1 -Configuration Release -NoBuild -Detail <组>`（已有构建时；需要时先去构建），不要为了省事或“已修好”就跑 `--ui-smoke-profile=full`。分组对应：`HudComboBox`/语言下拉/状态栏语言选择 → `popup`；`App.xaml`/共享控件/窗口外壳/底栏/标题栏/页面边距/在线列表视觉控件 → `styles`；设置页操作区 → `settings-layout`；`ReleaseNotesView`/启动页更新日志 → `release-notes`；`MainMenuPage.xaml`/双战区 → `main-menu`；`LanHostViewModel`/模式目录/游戏模式占位 → `lan-mode`；`BotBehaviorPage`/`BotBehaviorViewModel`/Bot 行为目录与文案 → `bot-layout`；独立服务器设置页的三列分栏、滑块双向同步与值通知 → `server-rules`；只改其他页面或 ViewModel 且不涉及细节组时只跑默认 `core`。一次改动跨多个组时用逗号只列出涉及的组；只有发布前或项目负责人明确要求完整验证时才运行 `full` 或 `scripts\verify.ps1`。
 - `--live-env`、`--rcon-probe`、`--inject-selftest` 等本机探针默认不要运行，除非用户明确要求。MOD 安装组件的真实 BFV 资源安装验证属于本机探针，不应加入日常离线测试；日常测试只使用临时文件、合成 .fbmod 和伪运行组件。
 - 详细构建、发布与排错说明见 `docs/编译与构建.md` 和 `scripts/README.md`。

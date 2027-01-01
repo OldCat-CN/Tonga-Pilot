@@ -555,10 +555,15 @@
                         <TextBlock Text="{x:Bind ViewModel.ToolsTitle, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
                                    Foreground="{StaticResource TongaTextMutedBrush}" />
                         <Border Height="1" Background="#5200CEE8" Margin="0,4,0,10" />
-                        <Button Content="{x:Bind ViewModel.BotBehaviorTitle, Mode=OneWay}" Command="{x:Bind ViewModel.BotBehaviorCommand}"
+                        <Button x:Name="BotBehaviorButton" Content="{x:Bind ViewModel.BotBehaviorTitle, Mode=OneWay}" Command="{x:Bind ViewModel.BotBehaviorCommand}"
                                 IsEnabled="{x:Bind ViewModel.CanOpenBotBehavior, Mode=OneWay}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="40" Padding="16,0"
                                 FontSize="15" Margin="0,0,0,8" />
+                        <Button x:Name="ModListButton" Content="{x:Bind ViewModel.ModListTitle, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.ModListCommand}"
+                                HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="40" Padding="16,0"
+                                FontSize="15" Margin="0,0,0,8"
+                                AutomationProperties.Name="{x:Bind ViewModel.ModListTitle, Mode=OneWay}" />
                         <Button Content="{x:Bind ViewModel.ConsoleTitle, Mode=OneWay}" Command="{x:Bind ViewModel.ConsoleCommand}"
                                 HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Height="40" Padding="16,0"
                                 FontSize="15" Margin="0,0,0,8" />

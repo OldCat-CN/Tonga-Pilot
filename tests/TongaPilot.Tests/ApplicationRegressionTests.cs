@@ -231,6 +231,11 @@ internal static partial class Program
         Check(PageAllowed(context, PageIds.Settings, false, false), "settings page is always available");
         Check(PageAllowed(context, PageIds.Help, false, false), "help page is always available");
         Check(PageAllowed(context, PageIds.Mods, false, false), "MOD management must be available before runtime unlock");
+        Check(!PageAllowed(context, PageIds.AppliedMods, false, false) &&
+              PageAllowed(context, PageIds.AppliedMods, true, true),
+            "the applied MOD list must remain a feature page behind the runtime gate");
+        Check(!PageAllowed(context, PageIds.LanModList, true, true),
+            "the LAN MOD list requires a selected LAN room detail");
         Check(!PageAllowed(context, PageIds.ServerSettings, true, true), "server settings requires a host session");
         Check(!PageAllowed(context, PageIds.RoomConsole, true, true), "room console requires an online host session");
         Check(!PageAllowed(context, PageIds.LanRoom, true, true), "LAN room control requires a LAN host session");
@@ -1063,5 +1068,86 @@ internal static partial class Program
         {
             try { Directory.Delete(root, recursive: true); } catch { }
         }
+    }
+
+    private static async Task ApplicationAppliedModReadOnlyProjection()
+    {
+        LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        await using var app = new TempApplication();
+        var context = app.Context;
+        var unknown = context.ModViews.GetAppliedMods(allowActiveBuildFallback: false);
+        Check(!unknown.IsKnown && unknown.SourceKind == AppliedModSourceKind.Unknown &&
+              unknown.Entries.Count == 0,
+            "an unknown launch state must not be reported as an empty MOD list");
+
+        context.ModLaunch.SetKnown(ModManifest.Empty);
+        var confirmedEmpty = context.ModViews.GetAppliedMods(allowActiveBuildFallback: false);
+        Check(confirmedEmpty.IsKnown && confirmedEmpty.SourceKind == AppliedModSourceKind.LoadedThisSession &&
+              confirmedEmpty.Entries.Count == 0,
+            "a confirmed empty launch snapshot must remain distinct from an unknown state");
+
+        var firstHash = new string('a', 64);
+        var secondHash = new string('b', 64);
+        var manifest = ModManifest.Create(new[]
+        {
+            ModManifestEntry.Create("夜战扩展", "NightShift Studio", "1.4.0", firstHash),
+            ModManifestEntry.Create("高清贴图包", "Atlas Works", "1.3.0", secondHash)
+        });
+        context.ModLaunch.SetKnown(manifest);
+        var snapshot = context.ModViews.GetAppliedMods(allowActiveBuildFallback: false);
+        Check(snapshot.IsKnown && snapshot.SourceKind == AppliedModSourceKind.LoadedThisSession &&
+              snapshot.Entries.Count == 2 &&
+              snapshot.Entries[0].Order == 1 && snapshot.Entries[0].Title == "夜战扩展" &&
+              snapshot.Entries[1].Order == 2 && snapshot.Entries[1].Sha256 == secondHash &&
+              snapshot.Entries.All(entry => entry.Origin == AppliedModEntryOrigin.LocalApplied),
+            "applied MOD rows must preserve the launch snapshot order and identity");
+
+        var localDetails = context.ModViews.CreateDetails(snapshot.Entries[0]);
+        Check(localDetails.Title == "夜战扩展" && localDetails.StateText == "已加载" &&
+              localDetails.Description.Contains("基础信息", StringComparison.Ordinal) &&
+              localDetails.Badges.Any(badge => badge.Text == "仅基础信息") &&
+              localDetails.TechnicalFacts.Any(fact => fact.Label == "SHA-256" && fact.Value == firstHash) &&
+              localDetails.Dependencies.Count == 0,
+            "a local entry without a verified catalog snapshot must expose basic read-only details");
+
+        var hostEntry = context.ModViews.DescribeEntry(manifest.Entries[0], 1, AppliedModEntryOrigin.HostManifest);
+        var hostDetails = context.ModViews.CreateDetails(hostEntry);
+        Check(hostEntry.Origin == AppliedModEntryOrigin.HostManifest &&
+              hostDetails.StateText == "房主清单" &&
+              hostDetails.SourceName == "房主 MOD 清单" &&
+              hostDetails.Description.Contains("房主", StringComparison.Ordinal) &&
+              hostDetails.TechnicalFacts.Any(fact => fact.Value == firstHash),
+            "a host manifest entry must be clearly labelled and expose only manifest identity data without local details");
+
+        var localManifest = ModManifest.Create(new[]
+        {
+            ModManifestEntry.Create("高清贴图包", "Atlas Works", "1.3.0", secondHash),
+            ModManifestEntry.Create("真实天气", "Cloudline", "2.0.1", new string('c', 64))
+        });
+        var comparison = ModManifestComparer.Compare(manifest, localManifest, ModOrderPolicy.RequireSameOrder);
+        var request = new LanModListRequest(
+            "room-1", "Test room", LanModCheckStatus.Incompatible, comparison,
+            ModOrderPolicy.RequireSameOrder, DateTimeOffset.UtcNow);
+        context.ModViewNavigation.SetLanModList(request);
+        Check(ReferenceEquals(context.ModViewNavigation.CurrentLanModList, request),
+            "the standalone LAN MOD list must read the latest immutable comparison snapshot");
+        context.ModViewNavigation.ClearLanModList("another-room");
+        Check(ReferenceEquals(context.ModViewNavigation.CurrentLanModList, request),
+            "clearing a stale room must not discard the current room's MOD list");
+        context.ModViewNavigation.ClearLanModList("room-1");
+        Check(context.ModViewNavigation.CurrentLanModList is null,
+            "clearing the matching room must remove the in-memory LAN MOD list");
+
+        Check(!File.Exists(context.Paths.ModProfilePath) &&
+              !File.Exists(context.Paths.ModActiveBuildPath),
+            "read-only projections and details must not create MOD profile or active build files");
+        LauncherLocalization.SetLanguage(LauncherLocalization.English);
+        Check(LauncherLocalization.T("已应用 MOD · {0}") == "Applied MODs · {0}" &&
+              LauncherLocalization.T("本机清单") == "Local list" &&
+              LauncherLocalization.T("仅基础信息") == "Basic info only" &&
+              LauncherLocalization.T("房主清单") == "Host list",
+            "the new read-only MOD page strings must load from the English overlay");
+        LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        await Task.CompletedTask;
     }
 }

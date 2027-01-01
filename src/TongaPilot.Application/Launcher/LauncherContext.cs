@@ -44,6 +44,7 @@ public sealed class LauncherContext : IAsyncDisposable
         Mods = new ModManagerService(paths);
         ModBuilder = new ModBuildService(paths, Log);
         ModLaunch = new ModLaunchSession();
+        ModViews = new ModReadOnlyViewService(paths, Mods, ModBuilder, ModLaunch);
         LanModVerification = new LanModVerificationService(ModLaunch);
         if (!ModBuilder.HasActiveBuild)
         {
@@ -95,6 +96,8 @@ public sealed class LauncherContext : IAsyncDisposable
     public ModManagerService Mods { get; }
     public ModBuildService ModBuilder { get; }
     public ModLaunchSession ModLaunch { get; }
+    public ModReadOnlyViewService ModViews { get; }
+    public ModViewNavigationState ModViewNavigation { get; } = new();
     public LanModVerificationService LanModVerification { get; }
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }

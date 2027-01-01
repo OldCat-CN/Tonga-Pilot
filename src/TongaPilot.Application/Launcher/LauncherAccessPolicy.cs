@@ -77,6 +77,10 @@ public static class LauncherAccessPolicy
                 source = "请先从局域网房间列表选择一个房间。";
                 blockedReason = LauncherLocalization.T(source);
                 return false;
+            case PageIds.LanModList when lanDetail.Current is null:
+                source = "请先从局域网房间列表选择一个房间。";
+                blockedReason = LauncherLocalization.T(source);
+                return false;
             default:
                 return true;
         }

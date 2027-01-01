@@ -28,7 +28,8 @@ public sealed partial class PluginDetailsCard : UserControl
     public void Show(
         PluginDetailsPresentation details,
         ImageSource? icon,
-        Action<string> openSource)
+        Action<string> openSource,
+        string? sourceNote = null)
     {
         ArgumentNullException.ThrowIfNull(details);
         _openSource = openSource;
@@ -47,6 +48,9 @@ public sealed partial class PluginDetailsCard : UserControl
         SourceNameText.Text = details.SourceName;
         SourceVersionText.Text = details.SourceVersion;
         SourceMatchText.Text = details.SourceMatchText;
+        SourceNote.Text = string.IsNullOrWhiteSpace(sourceNote)
+            ? LauncherLocalization.T("详情来自已验证的目录快照，不会在打开弹窗时联网更新。")
+            : sourceNote;
 
         IconImage.Source = icon;
         IconImage.Visibility = icon is null ? Visibility.Collapsed : Visibility.Visible;

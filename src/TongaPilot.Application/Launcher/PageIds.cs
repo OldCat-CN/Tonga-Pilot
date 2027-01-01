@@ -19,6 +19,8 @@ public static class PageIds
     public const string Console = "console";
     public const string Mods = "mods";
     public const string ModCatalog = "mod-catalog";
+    public const string AppliedMods = "applied-mods";
+    public const string LanModList = "lan-mod-list";
     public const string Help = "help";
     public const string Settings = "settings";
 }

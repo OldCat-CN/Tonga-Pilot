@@ -400,6 +400,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private ModInstallValidationResult _managedInstallValidation = ModInstallValidationResult.Empty;
     private string _installCheckText = string.Empty;
     private RuntimeStatusSeverity _installCheckSeverity = RuntimeStatusSeverity.Neutral;
+    private bool _rebuildAfterUninstallPending;
 
     public ModsViewModel(LauncherContext context)
         : base(context, PageIds.Mods, "MOD 管理", isFeaturePage: false)
@@ -409,11 +410,17 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OpenModsFolderCommand = new AsyncRelayCommand(OpenModsFolderAsync, () => !IsBusy, HandleCommandError);
         RefreshCommand = new AsyncRelayCommand(RefreshAsync, () => !IsBusy && !Context.ModBuilder.IsBuilding, HandleCommandError);
         InstallCommand = new AsyncRelayCommand(
-            () => InstallAsync(includeSelectedLocal: true),
+            async () =>
+            {
+                await InstallAsync(includeSelectedLocal: true).ConfigureAwait(true);
+            },
             () => !IsBusy && !Context.ModBuilder.IsBuilding && _canInstall,
             HandleCommandError);
         SaveChangesCommand = new AsyncRelayCommand(
-            SaveChangesAsync,
+            async () =>
+            {
+                await SaveChangesAsync().ConfigureAwait(true);
+            },
             () => !IsBusy && !Context.ModBuilder.IsBuilding && _pendingChangeCount > 0 &&
                   !_managedInstallValidation.HasErrors,
             HandleCommandError);
@@ -499,12 +506,17 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string ApplyUpdateLabel => T("应用更新");
     public string InstallLabel => T("安装");
     public string SaveChangesLabel => T("保存修改");
+    public string RebuildActionLabel => T("保存修改并重新安装");
     public string OpenCatalogLabel => T("浏览模组库");
     public string DragHandleLabel => T("拖动调整顺序");
     public string QueueOrderHint => T("列表顺序即最终安装顺序；待安装插件默认追加在已安装插件之后，可直接拖动到任意位置。");
     public string InstallCheckText => _installCheckText;
     public RuntimeStatusSeverity InstallCheckSeverity => _installCheckSeverity;
     public bool HasInstallCheckText => !string.IsNullOrWhiteSpace(_installCheckText);
+    public bool ShowRebuildAction => _activeBuildInfo is null &&
+        Context.Mods.Mods.Any(mod => mod.Installed && mod.Enabled);
+    public bool RequiresLeavePrompt =>
+        ModManagementState.EvaluateLeavePrompt(Context.Mods.Mods, Context.ModBuilder.GetActiveBuildInfo()).ShouldPrompt;
     public string OrderHint => T("左侧勾选后插件默认追加到右侧已安装插件之后；右侧列表顺序即最终安装顺序，可拖动到任意位置，确认检查通过后点击“安装”。");
     public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
     public string CatalogQuery
@@ -538,7 +550,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             {
                 var enabled = Context.Mods.Mods.Count(mod => mod.Installed && mod.Enabled);
                 return enabled > 0
-                    ? F("有 {0} 个插件已启用，尚未安装。", enabled)
+                    ? F("有 {0} 个已启用插件尚未安装；点击“保存修改”并重新安装后才会加载。", enabled)
                     : T("尚未启用插件。");
             }
             return T("启用列表与已安装版本一致。");
@@ -555,6 +567,30 @@ public sealed class ModsViewModel : LocalizedViewModelBase
 
     public override void OnDeactivated()
     {
+    }
+
+    public override async Task<bool> ConfirmLeaveAsync()
+    {
+        var state = ModManagementState.EvaluateLeavePrompt(
+            Context.Mods.Mods, Context.ModBuilder.GetActiveBuildInfo());
+        if (!state.ShouldPrompt)
+            return true;
+
+        var message = state.RebuildRequired
+            ? (_rebuildAfterUninstallPending
+                ? F("卸载已生效；剩余 {0} 个已启用插件尚未重新安装。保存修改会重新安装这些插件；暂不保存将返回，启动游戏时不会加载它们。",
+                    state.PendingChangeCount)
+                : F("当前有 {0} 个已启用插件尚未重新安装。保存修改会重新安装这些插件；暂不保存将返回，启动游戏时不会加载它们。",
+                    state.PendingChangeCount))
+            : F("有 {0} 项启用或排序修改尚未保存。保存修改会应用这些修改；暂不保存将保留当前会话草稿并返回，但启动游戏时不会使用这些修改。",
+                state.PendingChangeCount);
+        var choice = await Context.Dialogs.ChooseAsync(
+            T("离开 MOD 管理"),
+            message,
+            new[] { T("保存修改并返回"), T("暂不保存并返回"), T("取消") }).ConfigureAwait(true);
+        if (choice == 0)
+            return await SaveChangesAsync().ConfigureAwait(true);
+        return choice == 1;
     }
 
     private async Task OpenCatalogAsync()
@@ -669,17 +705,17 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task InstallAsync(bool includeSelectedLocal)
+    private async Task<bool> InstallAsync(bool includeSelectedLocal)
     {
         if (!CanEditNow(out var reason))
         {
             ShowBlocked(reason);
-            return;
+            return false;
         }
         if (Context.ModBuilder.IsBuilding)
         {
             ShowBlocked(T("正在安装 MOD 数据，请等待完成。"));
-            return;
+            return false;
         }
         var validation = includeSelectedLocal
             ? _pendingInstallValidation
@@ -688,7 +724,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             SetStatus(T("安装前检查未通过，请先处理列出的冲突、依赖或加载顺序问题。"),
                 RuntimeStatusSeverity.Error);
-            return;
+            return false;
         }
 
         var mods = Context.Mods.Mods;
@@ -707,7 +743,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         if (toInstall.Length == 0)
         {
             SetStatus(T("请至少启用或选中一个插件后再安装。"), RuntimeStatusSeverity.Warning);
-            return;
+            return false;
         }
         var duplicateVersion = toInstall
             .GroupBy(mod => StandardIdentity(mod), StringComparer.Ordinal)
@@ -716,7 +752,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             SetStatus(T("同一插件只能安装一个版本，请先在旧版本上应用更新或卸载旧版本。"),
                 RuntimeStatusSeverity.Warning);
-            return;
+            return false;
         }
 
         var gamePath = BfvLocator.FindInstalled(Context.Settings.BfvPath);
@@ -725,7 +761,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             await Context.Dialogs.ShowMessageAsync(T("安装 MOD"),
                 T("找不到 BFV 游戏目录。请先在“设置与诊断”中选择 bfv.exe。"),
                 UserMessageKind.Warning).ConfigureAwait(true);
-            return;
+            return false;
         }
 
         Context.Settings.BfvPath = gamePath;
@@ -760,16 +796,19 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 Context.Mods.CommitPendingChanges();
             SetStatus(F("已安装并启用 {0} 个插件。", toInstall.Length), RuntimeStatusSeverity.Success);
             RefreshItems();
+            return true;
         }
         catch (OperationCanceledException)
         {
             SetStatus(T("已取消安装，并清理了本次未完成的数据。"), RuntimeStatusSeverity.Warning);
             RefreshItems();
+            return false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException)
         {
             SetStatus(ex.Message, RuntimeStatusSeverity.Error);
             RefreshItems();
+            return false;
         }
         finally
         {
@@ -777,35 +816,40 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
     }
 
-    private async Task SaveChangesAsync()
+    private async Task<bool> SaveChangesAsync()
     {
         if (!CanEditNow(out var reason))
         {
             ShowBlocked(reason);
-            return;
+            return false;
         }
         if (Context.ModBuilder.IsBuilding)
         {
             ShowBlocked(T("正在安装 MOD 数据，请等待完成。"));
-            return;
+            return false;
+        }
+        if (_managedInstallValidation.HasErrors)
+        {
+            SetStatus(T("安装前检查未通过，请先处理列出的冲突、依赖或加载顺序问题。"),
+                RuntimeStatusSeverity.Error);
+            return false;
         }
 
         var mods = Context.Mods.Mods;
         var enabledInstalled = mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
         if (enabledInstalled.Length > 0)
         {
-            await InstallAsync(includeSelectedLocal: false).ConfigureAwait(true);
-            return;
+            return await InstallAsync(includeSelectedLocal: false).ConfigureAwait(true);
         }
         if (!Context.ModBuilder.HasActiveBuild)
         {
             SetStatus(T("没有需要保存的修改。"), RuntimeStatusSeverity.Info);
-            return;
+            return true;
         }
         if (!await Context.Dialogs.ConfirmAsync(T("保存修改"),
                 T("当前没有启用任何插件。保存后将停用当前已安装的 MOD，启动游戏不再加载 MOD 数据。"),
                 T("保存修改"), T("取消")).ConfigureAwait(true))
-            return;
+            return false;
 
         try
         {
@@ -813,10 +857,12 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             Context.Mods.CommitPendingChanges();
             SetStatus(T("已保存修改，并停用当前已安装的 MOD。"), RuntimeStatusSeverity.Success);
             RefreshItems();
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             SetStatus(ex.Message, RuntimeStatusSeverity.Error);
+            return false;
         }
     }
 
@@ -946,9 +992,15 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             Context.ModBuilder.RemoveInstalledDataForMod(mod.Id);
             Context.Mods.Uninstall(mod.Id);
-            SetStatus(F("已卸载 {0}，原始文件仍保留在插件目录中。", mod.Name),
-                RuntimeStatusSeverity.Success);
             RefreshItems();
+            var remainingEnabled = Context.Mods.Mods.Count(item => item.Installed && item.Enabled);
+            var needsRebuild = _activeBuildInfo is null && remainingEnabled > 0;
+            _rebuildAfterUninstallPending = needsRebuild;
+            SetStatus(needsRebuild
+                    ? F("已卸载 {0}，原始文件仍保留在插件目录中。剩余 {1} 个已启用插件尚未重新安装，需点击“保存修改”后才会加载。",
+                        mod.Name, remainingEnabled)
+                    : F("已卸载 {0}，原始文件仍保留在插件目录中。", mod.Name),
+                RuntimeStatusSeverity.Success);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
         {
@@ -1268,6 +1320,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             .Where(id => modsById.TryGetValue(id, out var mod) && mod.Installed && mod.Enabled)
             .Select(id => modsById[id])
             .ToArray();
+        if (_activeBuildInfo is not null || enabledInstalled.Length == 0)
+            _rebuildAfterUninstallPending = false;
         var desiredInstall = _queueOrder
             .Where(id => modsById.TryGetValue(id, out var mod) &&
                          (pendingIds.Contains(id) || (mod.Installed && mod.Enabled)))
@@ -1291,7 +1345,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             : shownValidation.Issues.Count > 0
                 ? RuntimeStatusSeverity.Warning
                 : RuntimeStatusSeverity.Success;
-        _pendingChangeCount = CountManagedChanges(enabledInstalled, _activeBuildInfo);
+        _pendingChangeCount = ModManagementState.CountManagedChanges(enabledInstalled, _activeBuildInfo);
         _canInstall = pendingMods.Length > 0 && !_pendingInstallValidation.HasErrors;
         _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
         OnPropertyChanged(nameof(HasItems));
@@ -1309,6 +1363,9 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(InstallCheckText));
         OnPropertyChanged(nameof(InstallCheckSeverity));
         OnPropertyChanged(nameof(HasInstallCheckText));
+        OnPropertyChanged(nameof(ShowRebuildAction));
+        OnPropertyChanged(nameof(RebuildActionLabel));
+        OnPropertyChanged(nameof(RequiresLeavePrompt));
         OnPropertyChanged(nameof(IsBuilding));
         InstallCommand.RaiseCanExecuteChanged();
         SaveChangesCommand.RaiseCanExecuteChanged();
@@ -1479,37 +1536,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 return true;
         }
         return false;
-    }
-
-    private static int CountManagedChanges(
-        IReadOnlyList<InstalledMod> enabledInstalled,
-        ModActiveBuildInfo? active)
-    {
-        if (active is null)
-            return enabledInstalled.Count;
-        var activeById = active.Mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
-        var desiredById = enabledInstalled.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
-        var changed = 0;
-        foreach (var mod in enabledInstalled)
-        {
-            if (!activeById.TryGetValue(mod.Id, out var built) ||
-                !string.Equals(built.Sha256, mod.Sha256, StringComparison.OrdinalIgnoreCase))
-                changed++;
-        }
-        foreach (var built in active.Mods)
-        {
-            if (!desiredById.ContainsKey(built.Id))
-                changed++;
-        }
-        if (changed == 0 && enabledInstalled.Count == active.Mods.Count)
-        {
-            for (var index = 0; index < enabledInstalled.Count; index++)
-            {
-                if (!string.Equals(enabledInstalled[index].Id, active.Mods[index].Id, StringComparison.Ordinal))
-                    changed++;
-            }
-        }
-        return changed;
     }
 
     private void OnModsChanged(object? sender, EventArgs e) =>

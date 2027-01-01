@@ -205,4 +205,67 @@ internal static partial class Program
         Check(!session.IsKnown && session.Current is null, "clearing the MOD launch session did not clear it");
         return Task.CompletedTask;
     }
+
+    private static Task ModLeavePromptState()
+    {
+        var hashA = new string('a', 64);
+        var hashB = new string('b', 64);
+        var alpha = new InstalledMod
+        {
+            Id = "alpha",
+            Name = "alpha.fbmod",
+            Title = "Alpha",
+            Sha256 = hashA,
+            Installed = true,
+            Enabled = true
+        };
+        var beta = new InstalledMod
+        {
+            Id = "beta",
+            Name = "beta.fbmod",
+            Title = "Beta",
+            Sha256 = hashB,
+            Installed = true,
+            Enabled = true
+        };
+        var pendingLocal = new InstalledMod
+        {
+            Id = "pending",
+            Name = "pending.fbmod",
+            Title = "Pending",
+            Sha256 = new string('c', 64),
+            Installed = false,
+            Enabled = true
+        };
+        var active = new ModActiveBuildInfo(
+            "build-1",
+            DateTime.UnixEpoch,
+            new[]
+            {
+                new BuiltModInfo(alpha.Id, alpha.Name, alpha.Title, "1.0", hashA, string.Empty, string.Empty, string.Empty),
+                new BuiltModInfo(beta.Id, beta.Name, beta.Title, "1.0", hashB, string.Empty, string.Empty, string.Empty)
+            });
+
+        var clean = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta, pendingLocal }, active);
+        Check(!clean.ShouldPrompt && clean.Reason == ModLeavePromptReason.None,
+            "MOD management must not prompt to leave for a clean active build or a session-only pending queue");
+
+        beta.Enabled = false;
+        var unsaved = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta }, active);
+        Check(unsaved.ShouldPrompt && !unsaved.RebuildRequired &&
+              unsaved.Reason == ModLeavePromptReason.UnsavedChanges && unsaved.PendingChangeCount == 1,
+            "disabling an active plugin without saving must require the unsaved-change leave prompt");
+
+        beta.Installed = false;
+        var rebuild = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta }, null);
+        Check(rebuild.ShouldPrompt && rebuild.RebuildRequired &&
+              rebuild.Reason == ModLeavePromptReason.RebuildRequired && rebuild.PendingChangeCount == 1,
+            "uninstalling a plugin from the active build must require the rebuild prompt for the remaining plugin");
+
+        alpha.Enabled = false;
+        var stopped = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta }, null);
+        Check(!stopped.ShouldPrompt && stopped.Reason == ModLeavePromptReason.None,
+            "leaving MOD management must not prompt when no enabled installed plugins remain");
+        return Task.CompletedTask;
+    }
 }

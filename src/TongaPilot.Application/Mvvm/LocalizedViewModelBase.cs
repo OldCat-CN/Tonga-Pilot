@@ -70,6 +70,8 @@ public abstract class LocalizedViewModelBase : ObservableObject, IPageViewModel
     {
     }
 
+    public virtual Task<bool> ConfirmLeaveAsync() => Task.FromResult(true);
+
     public virtual Task<bool> ConfirmCloseAsync() => Task.FromResult(true);
 
     protected virtual void RefreshLocalization()

@@ -769,9 +769,14 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("SaveChangesButton") is not Button saveMods ||
                         !ReferenceEquals(saveMods.Command, ViewModel.Mods.SaveChangesCommand) ||
                         !Equals(saveMods.Content, ViewModel.Mods.SaveChangesLabel) ||
+                        shellRoot.FindName("RebuildAfterUninstallButton") is not Button rebuildMods ||
+                        !ReferenceEquals(rebuildMods.Command, ViewModel.Mods.SaveChangesCommand) ||
+                        !Equals(rebuildMods.Content, ViewModel.Mods.RebuildActionLabel) ||
+                        rebuildMods.Visibility != Visibility.Collapsed ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton"), installMods) ||
                         FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
+                        !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "RebuildAfterUninstallButton"), rebuildMods) ||
                         shellRoot.FindName("OpenCatalogButton") is not Button openCatalog ||
                         !ReferenceEquals(openCatalog.Command, ViewModel.Mods.OpenCatalogCommand) ||
                         !Equals(openCatalog.Content, ViewModel.Mods.OpenCatalogLabel) ||
@@ -851,6 +856,7 @@ public sealed partial class MainWindow : Window
                             ViewModel.Mods.ManagedItems.All(item =>
                                 Equals(item.StateText, LauncherLocalization.T("等待安装"))) &&
                             ViewModel.Mods.InstallCommand.CanExecute(null) &&
+                            !ViewModel.Mods.RequiresLeavePrompt &&
                             ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning))
                     {
                         throw new InvalidOperationException(

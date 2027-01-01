@@ -264,6 +264,13 @@
                                    Foreground="{x:Bind ViewModel.InstallCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                    Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
                                    Visibility="{x:Bind ViewModel.HasInstallCheckText, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                        <Button x:Name="RebuildAfterUninstallButton"
+                                Content="{x:Bind ViewModel.RebuildActionLabel, Mode=OneWay}"
+                                Command="{x:Bind ViewModel.SaveChangesCommand}"
+                                Style="{StaticResource AccentButtonStyle}"
+                                HorizontalAlignment="Left"
+                                Visibility="{x:Bind ViewModel.ShowRebuildAction, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                AutomationProperties.Name="{x:Bind ViewModel.RebuildActionLabel, Mode=OneWay}" />
                     </StackPanel>
 
                     <Grid Grid.Row="2">

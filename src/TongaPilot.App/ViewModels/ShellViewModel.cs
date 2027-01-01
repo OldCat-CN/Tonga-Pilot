@@ -318,6 +318,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         }
         if (ReferenceEquals(target, _currentPage))
             return true;
+        if (_currentPage is not null &&
+            !await _currentPage.ConfirmLeaveAsync().ConfigureAwait(true))
+            return false;
         if (!await ConfirmLeavingJoinedRoomAsync(pageId).ConfigureAwait(true))
             return false;
 
@@ -399,6 +402,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 _history.DiscardBack();
                 continue;
             }
+            if (_currentPage is not null &&
+                !await _currentPage.ConfirmLeaveAsync().ConfigureAwait(true))
+                return false;
             if (!await ConfirmLeavingJoinedRoomAsync(candidateId).ConfigureAwait(true))
                 return false;
             _navigating = true;

@@ -83,6 +83,7 @@ internal static partial class Program
         await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
         await RunAsync("MOD local catalog search", LocalModCatalogSearch);
         await RunAsync("MOD pending install validation", ModPendingInstallValidation);
+        await RunAsync("MOD leave prompt state", ModLeavePromptState);
         await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
         await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
         await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);

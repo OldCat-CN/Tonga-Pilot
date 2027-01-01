@@ -10,5 +10,6 @@ public interface IPageViewModel : INotifyPropertyChanged, IDisposable
     void OnActivated();
     void OnDeactivated();
     void OnFeatureAccessChanged(bool granted);
+    Task<bool> ConfirmLeaveAsync();
     Task<bool> ConfirmCloseAsync();
 }

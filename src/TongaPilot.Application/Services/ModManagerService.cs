@@ -619,6 +619,26 @@ public sealed class ModManagerService
         return changed;
     }
 
+    /// <summary>
+    /// Drops the session-scoped enable-state and ordering drafts without
+    /// changing the committed profile. This is used when there is no active
+    /// build whose configuration can be restored.
+    /// </summary>
+    public bool DiscardPendingChanges()
+    {
+        var changed = false;
+        lock (_gate)
+        {
+            changed = _pendingEnabled.Count > 0 || _pendingOrder is not null;
+            _pendingEnabled.Clear();
+            _pendingOrder = null;
+        }
+
+        if (changed)
+            RaiseChanged();
+        return changed;
+    }
+
     /// <summary>Removes a plugin from plugin management but keeps its local file.</summary>
     public bool Uninstall(string id)
     {

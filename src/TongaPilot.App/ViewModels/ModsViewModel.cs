@@ -618,19 +618,55 @@ public sealed class ModsViewModel : LocalizedViewModelBase
 
         var message = state.RebuildRequired
             ? (_rebuildAfterUninstallPending
-                ? F("卸载已生效；剩余 {0} 个已启用插件尚未重新安装。保存修改会重新安装这些插件；暂不保存将返回，启动游戏时不会加载它们。",
+                ? F("卸载已生效；剩余 {0} 个已启用插件尚未重新安装，卸载操作无法通过丢弃修改撤销。保存修改会重新安装这些插件；丢弃修改会清除未保存的草稿和待安装队列并返回，启动游戏时不会加载它们。",
                     state.PendingChangeCount)
-                : F("当前有 {0} 个已启用插件尚未重新安装。保存修改会重新安装这些插件；暂不保存将返回，启动游戏时不会加载它们。",
+                : F("当前有 {0} 个已启用插件尚未重新安装。保存修改会重新安装这些插件；丢弃修改会清除未保存的草稿和待安装队列并返回，启动游戏时不会加载它们，已生效的卸载或应用更新不会撤销。",
                     state.PendingChangeCount))
-            : F("有 {0} 项启用或排序修改尚未保存。保存修改会应用这些修改；暂不保存将保留当前会话草稿并返回，但启动游戏时不会使用这些修改。",
+            : F("有 {0} 项启用或排序修改尚未保存。保存修改会应用这些修改；丢弃修改会恢复当前活动安装配置并清空待安装队列，已生效的卸载或应用更新不会撤销。",
                 state.PendingChangeCount);
         var choice = await Context.Dialogs.ChooseAsync(
             T("离开 MOD 管理"),
             message,
-            new[] { T("保存修改并返回"), T("暂不保存并返回"), T("取消") }).ConfigureAwait(true);
+            new[] { T("保存修改并返回"), T("丢弃修改并返回"), T("取消") }).ConfigureAwait(true);
         if (choice == 0)
             return await SaveChangesAsync().ConfigureAwait(true);
-        return choice == 1;
+        if (choice != 1)
+            return false;
+        return DiscardDraftAndLeave();
+    }
+
+    private bool DiscardDraftAndLeave()
+    {
+        var activeBuild = Context.ModBuilder.GetActiveBuildInfo();
+        try
+        {
+            SuppressModsChangedRefresh(() =>
+            {
+                if (activeBuild is not null)
+                {
+                    Context.Mods.RestoreFromActiveBuild(
+                        activeBuild.Mods.Select(mod => mod.Id).ToArray());
+                }
+                else
+                {
+                    Context.Mods.DiscardPendingChanges();
+                }
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            SetStatus(T("无法恢复已安装的 MOD 配置，请重试。"), RuntimeStatusSeverity.Error);
+            RefreshItems();
+            return false;
+        }
+
+        _pendingLocalIds.Clear();
+        _queueOrder.Clear();
+        _knownInstalledOrder.Clear();
+        _rebuildAfterUninstallPending = false;
+        ClearStatus();
+        RefreshItems();
+        return true;
     }
 
     private async Task OpenCatalogAsync()

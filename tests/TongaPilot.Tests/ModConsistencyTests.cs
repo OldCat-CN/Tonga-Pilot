@@ -269,6 +269,10 @@ internal static partial class Program
         var stopped = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta }, null);
         Check(!stopped.ShouldPrompt && stopped.Reason == ModLeavePromptReason.None,
             "leaving MOD management must not prompt when no enabled installed plugins remain");
+        Check(LauncherLocalization.EnglishTranslations.ContainsKey("丢弃修改并返回") &&
+              LauncherLocalization.EnglishTranslations.ContainsKey(
+                  "有 {0} 项启用或排序修改尚未保存。保存修改会应用这些修改；丢弃修改会恢复当前活动安装配置并清空待安装队列，已生效的卸载或应用更新不会撤销。"),
+            "the MOD leave discard action and its explanation must have English translations");
         return Task.CompletedTask;
     }
 }

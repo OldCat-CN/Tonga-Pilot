@@ -862,7 +862,7 @@ public sealed partial class MainWindow : Window
                             ViewModel.Mods.InstallCommand.CanExecute(null) &&
                             !ViewModel.Mods.RequiresLeavePrompt &&
                             Equals(ViewModel.Mods.InstallStateText,
-                                LauncherLocalization.F("有 {0} 项改动，确认后点击“安装”。", 1)) &&
+                                LauncherLocalization.F("有 {0} 项改动，确认后点击“安装”。", 2)) &&
                             ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning))
                     {
                         throw new InvalidOperationException(

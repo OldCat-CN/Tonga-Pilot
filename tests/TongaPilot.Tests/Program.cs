@@ -3158,6 +3158,15 @@ internal static partial class Program
                       .SequenceEqual(new[] { alphaId, betaId }) &&
                   reloaded.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled),
                 "pending enabled-state and order changes must differ from the active MOD build");
+            Check(reloaded.DiscardPendingChanges() &&
+                  !reloaded.DiscardPendingChanges() &&
+                  !reloaded.Mods.Single(mod => mod.Id == betaId).Enabled &&
+                  reloaded.Mods.Single(mod => mod.Id == alphaId).Enabled &&
+                  reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "discarding session-only MOD drafts without an active build must restore the committed enabled state and order");
+            reloaded.SetEnabled(betaId, true);
+            reloaded.Move(alphaId, -1);
             var restoredFromActive = reloaded.RestoreFromActiveBuild(new[] { betaId });
             Check(restoredFromActive &&
                   reloaded.Mods.Single(mod => mod.Id == betaId).Enabled &&

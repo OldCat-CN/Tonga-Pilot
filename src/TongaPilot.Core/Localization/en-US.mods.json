@@ -358,7 +358,7 @@
   "已选": "Selected",
   "已追加到右侧安装队列，可拖动调整位置后点击“安装”。": "Appended to the right-hand install list. Drag it to another position, then click “Install”.",
   "列表顺序即最终安装顺序；待安装插件默认追加在已安装插件之后，可直接拖动到任意位置。": "List order is the final installation order. Pending plugins are appended after installed plugins by default and can be dragged anywhere.",
-  "使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者": "Please read the MOD description on the details page or its source page carefully before use. Report issues related to running on GitHub; for MOD-related issues, contact the original author.",
+  "使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者": "Read the MOD details or source page first. Report runtime issues on GitHub; contact the original author for MOD issues.",
   "安装顺序已更新；待安装插件点击“安装”生效，已安装插件点击“保存修改”生效。": "Installation order updated. Pending plugins take effect with “Install”; installed plugins take effect with “Save Changes”.",
   "已启用 {0} 个 · 已安装 {1} 个 · 待安装 {2} 个": "{0} enabled · {1} installed · {2} pending",
   "暂未安装插件": "No plugins installed",

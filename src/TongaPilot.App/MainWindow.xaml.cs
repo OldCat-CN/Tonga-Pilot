@@ -757,9 +757,6 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("CatalogCard") is not FrameworkElement catalogCard ||
                         shellRoot.FindName("ManagementCard") is not FrameworkElement managementCard ||
                         Grid.GetColumn(catalogCard) != 0 || Grid.GetColumn(managementCard) != 1 ||
-                        shellRoot.FindName("InstallModsButton") is not Button installMods ||
-                        !ReferenceEquals(installMods.Command, ViewModel.Mods.InstallCommand) ||
-                        !Equals(installMods.Content, ViewModel.Mods.InstallLabel) ||
                         shellRoot.FindName("ImportModsButton") is not Button importMods ||
                         !ReferenceEquals(importMods.Command, ViewModel.Mods.ImportCommand) ||
                         !Equals(importMods.Content, ViewModel.Mods.ImportLabel) ||
@@ -777,7 +774,7 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("InstallStateMessage") is not TextBlock installStateMessage ||
                         !Equals(installStateMessage.Text, ViewModel.Mods.InstallStateText) ||
                         installStateMessage.Visibility != Visibility.Collapsed ||
-                        !ReferenceEquals(FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton"), installMods) ||
+                        FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton") is not null ||
                         FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "RebuildAfterUninstallButton"), rebuildMods) ||
@@ -803,7 +800,7 @@ public sealed partial class MainWindow : Window
                         installCheckText.Visibility != Visibility.Collapsed)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, and keep Save Changes with draggable ordering.");
+                            "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, remove the standalone install button, and keep Save Changes with draggable ordering.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,
@@ -859,14 +856,14 @@ public sealed partial class MainWindow : Window
                             ViewModel.Mods.ManagedItems.Count == 2 &&
                             ViewModel.Mods.ManagedItems.All(item =>
                                 Equals(item.StateText, LauncherLocalization.T("等待安装"))) &&
-                            ViewModel.Mods.InstallCommand.CanExecute(null) &&
+                            ViewModel.Mods.SaveChangesCommand.CanExecute(null) &&
                             !ViewModel.Mods.RequiresLeavePrompt &&
                             Equals(ViewModel.Mods.InstallStateText,
-                                LauncherLocalization.F("有 {0} 项改动，确认后点击“安装”。", 2)) &&
+                                LauncherLocalization.F("有 {0} 项改动，确认后点击“保存修改”。", 2)) &&
                             ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning))
                     {
                         throw new InvalidOperationException(
-                            "Checking local MODs must append waiting entries to the unified right-hand list without blocking metadata-free plugins.");
+                            "Checking local MODs must append waiting entries to the unified right-hand list and enable Save Changes without blocking metadata-free plugins.");
                     }
                     if (ViewModel.Mods.ManagedItems[0].Title != "UI Smoke Pending" ||
                         ViewModel.Mods.ManagedItems[1].Title != "UI Smoke Pending Two" ||

@@ -1,6 +1,6 @@
 # TongaPilot.FrostyBuilder
 
-独立的 .NET Framework 4.7.2 WPF MOD 安装组件，负责在用户于「MOD 管理」页点击「安装」或「保存修改」时生成 BFV 的 Frosty `ModData`。主启动器通过请求/结果 JSON 调用它，并通过同名 `.progress` JSON 文件显示步骤、子阶段和百分比，不在自身进程中加载 Frosty 类型。启动游戏只加载已经安装激活的结果，不调用本工具。
+独立的 .NET Framework 4.7.2 WPF MOD 安装组件，负责在用户于「MOD 管理」页点击「保存修改」时生成 BFV 的 Frosty `ModData`。主启动器通过请求/结果 JSON 调用它，并通过同名 `.progress` JSON 文件显示步骤、子阶段和百分比，不在自身进程中加载 Frosty 类型。启动游戏只加载已经安装激活的结果，不调用本工具。
 
 ## 工作方式
 

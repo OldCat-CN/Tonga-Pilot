@@ -20,6 +20,7 @@ public enum ModInstallIssueKind
 public enum ModInstallIssueSeverity
 {
     Error,
+    Risk,
     Warning
 }
 
@@ -57,9 +58,13 @@ public sealed class ModInstallValidationResult
 
     public int ErrorCount => Issues.Count(issue => issue.Severity == ModInstallIssueSeverity.Error);
 
+    public int RiskCount => Issues.Count(issue => issue.Severity == ModInstallIssueSeverity.Risk);
+
     public int WarningCount => Issues.Count(issue => issue.Severity == ModInstallIssueSeverity.Warning);
 
     public bool HasErrors => ErrorCount > 0;
+
+    public bool RequiresConfirmation => RiskCount > 0;
 }
 
 /// <summary>
@@ -176,7 +181,7 @@ public static class ModInstallValidator
                         {
                             Add(
                                 ModInstallIssueKind.MissingDependency,
-                                ModInstallIssueSeverity.Error,
+                                ModInstallIssueSeverity.Risk,
                                 entry.Mod,
                                 null,
                                 relation.Name,
@@ -192,7 +197,7 @@ public static class ModInstallValidator
                             entries[targetIndex],
                             relation,
                             ModInstallIssueKind.DependencyVersionMismatch,
-                            ModInstallIssueSeverity.Error);
+                            ModInstallIssueSeverity.Risk);
                         break;
 
                     case "incompatible":
@@ -216,7 +221,7 @@ public static class ModInstallValidator
                         {
                             Add(
                                 ModInstallIssueKind.Incompatible,
-                                ModInstallIssueSeverity.Error,
+                                ModInstallIssueSeverity.Risk,
                                 entry.Mod,
                                 entries[targetIndex].Mod,
                                 relation.Name,
@@ -249,7 +254,7 @@ public static class ModInstallValidator
                                 relation.Kind == "load-after"
                                     ? ModInstallIssueKind.LoadAfterViolation
                                     : ModInstallIssueKind.LoadBeforeViolation,
-                                ModInstallIssueSeverity.Error,
+                                ModInstallIssueSeverity.Risk,
                                 entry.Mod,
                                 entries[targetIndex].Mod,
                                 relation.Name,
@@ -264,7 +269,12 @@ public static class ModInstallValidator
 
         return new ModInstallValidationResult(
             issues
-                .OrderBy(issue => issue.Severity == ModInstallIssueSeverity.Error ? 0 : 1)
+                .OrderBy(issue => issue.Severity switch
+                {
+                    ModInstallIssueSeverity.Error => 0,
+                    ModInstallIssueSeverity.Risk => 1,
+                    _ => 2
+                })
                 .ThenBy(issue => issue.Kind)
                 .ThenBy(issue => issue.ModTitle, StringComparer.OrdinalIgnoreCase)
                 .ThenBy(issue => issue.RelatedModTitle, StringComparer.OrdinalIgnoreCase)

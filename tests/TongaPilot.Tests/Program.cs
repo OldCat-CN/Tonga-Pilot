@@ -946,6 +946,16 @@ internal static partial class Program
                   LauncherLocalization.T("没有找到匹配的本地插件。请调整关键词或清除搜索。") ==
                       "No local plugins match. Adjust the search or clear it.",
                 "local catalog search text was not translated");
+            Check(LauncherLocalization.T("安装风险确认") == "Confirm Install Risks" &&
+                  LauncherLocalization.T("了解风险并安装") == "Install with Risks" &&
+                  LauncherLocalization.F("发现 {0} 个需要确认的风险项：", 1) ==
+                      "Risks requiring confirmation: 1" &&
+                  LauncherLocalization.F(
+                      "有 {0} 项改动，确认后点击“保存修改”；有 {1} 个风险项需要确认。",
+                      2,
+                      1) ==
+                      "2 changes. Review them, then click “Save Changes”; risks requiring confirmation: 1.",
+                "MOD install risk confirmation text was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(
                       "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。") ==
@@ -2866,14 +2876,20 @@ internal static partial class Program
             "a dependency-complete queue in the required load order must pass validation");
 
         var reversed = Validate((support, supportDetail), (vehicles, vehiclesDetail));
-        Check(reversed.HasErrors &&
-              reversed.Issues.Any(issue => issue.Kind == ModInstallIssueKind.LoadAfterViolation),
-            "a load-after requirement must block the opposite install order");
+        Check(!reversed.HasErrors &&
+              reversed.RequiresConfirmation &&
+              reversed.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.LoadAfterViolation &&
+                  issue.Severity == ModInstallIssueSeverity.Risk),
+            "a load-after violation must require confirmation without hard-blocking the opposite install order");
 
         var missing = Validate((support, supportDetail));
-        Check(missing.HasErrors &&
-              missing.Issues.Any(issue => issue.Kind == ModInstallIssueKind.MissingDependency),
-            "a missing required dependency must block installation");
+        Check(!missing.HasErrors &&
+              missing.RequiresConfirmation &&
+              missing.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.MissingDependency &&
+                  issue.Severity == ModInstallIssueSeverity.Risk),
+            "a missing required dependency must require confirmation without hard-blocking installation");
 
         var mismatchDetail = Detail(
             "uv-support",
@@ -2881,10 +2897,13 @@ internal static partial class Program
             "3.0.0",
             Relation("requires", "uv-vehicles", "vehicles", "=4.0.0", "Vehicles"));
         var mismatch = Validate((vehicles, vehiclesDetail), (support, mismatchDetail));
-        Check(mismatch.Issues.Any(issue =>
+        Check(!mismatch.HasErrors &&
+              mismatch.RequiresConfirmation &&
+              mismatch.Issues.Any(issue =>
                   issue.Kind == ModInstallIssueKind.DependencyVersionMismatch &&
+                  issue.Severity == ModInstallIssueSeverity.Risk &&
                   issue.ActualVersion == "3.0.0"),
-            "a required dependency with a different version must block installation");
+            "a required dependency with a different version must require confirmation and retain the actual version");
 
         var incompatibleDetail = Detail(
             "uv-support",
@@ -2898,10 +2917,13 @@ internal static partial class Program
                 "Vehicles",
                 new LocalizedCatalogText("不能同时启用", "Cannot be enabled together")));
         var incompatible = Validate((vehicles, vehiclesDetail), (support, incompatibleDetail));
-        Check(incompatible.Issues.Any(issue =>
+        Check(!incompatible.HasErrors &&
+              incompatible.RequiresConfirmation &&
+              incompatible.Issues.Any(issue =>
                   issue.Kind == ModInstallIssueKind.Incompatible &&
+                  issue.Severity == ModInstallIssueSeverity.Risk &&
                   issue.Reason?.Chinese == "不能同时启用"),
-            "a declared incompatibility must block installation and retain its reason");
+            "a declared incompatibility must require confirmation and retain its reason");
 
         var loadBeforeDetail = Detail(
             "uv-support",
@@ -2909,8 +2931,12 @@ internal static partial class Program
             "3.0.0",
             Relation("load-before", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles"));
         var loadBefore = Validate((vehicles, vehiclesDetail), (support, loadBeforeDetail));
-        Check(loadBefore.Issues.Any(issue => issue.Kind == ModInstallIssueKind.LoadBeforeViolation),
-            "a load-before requirement must block the opposite install order");
+        Check(!loadBefore.HasErrors &&
+              loadBefore.RequiresConfirmation &&
+              loadBefore.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.LoadBeforeViolation &&
+                  issue.Severity == ModInstallIssueSeverity.Risk),
+            "a load-before violation must require confirmation without hard-blocking the opposite install order");
 
         var manual = Mod("manual", "Manual Local Plugin", "1.0.0");
         var manualResult = Validate((manual, null));
@@ -2923,14 +2949,30 @@ internal static partial class Program
         var duplicateFile = Validate(
             (Mod("first", "First", "1.0.0", fileName: "shared.fbmod"), null),
             (Mod("second", "Second", "1.0.0", fileName: "shared.fbmod"), null));
-        Check(duplicateFile.Issues.Any(issue => issue.Kind == ModInstallIssueKind.DuplicateFile),
-            "two queued plugins with the same file name must be rejected");
+        Check(duplicateFile.HasErrors &&
+              duplicateFile.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DuplicateFile &&
+                  issue.Severity == ModInstallIssueSeverity.Error),
+            "two queued plugins with the same file name must remain a hard error");
 
         var duplicateIdentity = Validate(
             (Mod("version-a", "Same Plugin", "1.0.0"), null),
             (Mod("version-b", "Same Plugin", "2.0.0"), null));
-        Check(duplicateIdentity.Issues.Any(issue => issue.Kind == ModInstallIssueKind.DuplicateIdentity),
-            "two versions of the same plugin must be rejected together");
+        Check(duplicateIdentity.HasErrors &&
+              duplicateIdentity.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DuplicateIdentity &&
+                  issue.Severity == ModInstallIssueSeverity.Error),
+            "two versions of the same plugin must remain a hard error");
+
+        var mixedSeverity = Validate(
+            (support, supportDetail),
+            (vehicles, vehiclesDetail),
+            (Mod("support-copy", "Support", "3.0.0"), null));
+        Check(mixedSeverity.HasErrors &&
+              mixedSeverity.RequiresConfirmation &&
+              mixedSeverity.ErrorCount == 1 &&
+              mixedSeverity.RiskCount == 1,
+            "hard errors and confirmable risks must remain distinguishable in the same installation set");
 
         Check(ModVersionConstraint.TryMatch("3.0.0", "*", out var wildcard) && wildcard &&
               ModVersionConstraint.TryMatch("3.0.0", "=3.0.0", out var exact) && exact &&

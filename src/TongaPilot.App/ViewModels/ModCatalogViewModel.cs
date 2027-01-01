@@ -163,7 +163,7 @@ public sealed class ModCatalogItemViewModel : ObservableObject
     public string Key => Mod.Id + ":" + Artifact.Id + ":" + Artifact.Sha256;
     public string ReleaseTag => Artifact.ReleaseTag ?? string.Empty;
     public bool HasReleaseTag => !string.IsNullOrWhiteSpace(Artifact.ReleaseTag);
-    public string ReleaseTagLabel => HasReleaseTag ? "RELEASE // " + Artifact.ReleaseTag : string.Empty;
+    public string ReleaseTagLabel => Artifact.ReleaseTag ?? string.Empty;
     internal DateTimeOffset ReleaseSortTimeUtc => Mod.PublishedAtUtc ?? Mod.UpdatedAtUtc;
     public string Title => Mod.Name.Resolve(LauncherLocalization.CurrentLanguage);
     public string Summary => Mod.Summary.Resolve(LauncherLocalization.CurrentLanguage);

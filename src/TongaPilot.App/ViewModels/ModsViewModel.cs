@@ -541,6 +541,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string OpenCatalogLabel => T("浏览模组库");
     public string DragHandleLabel => T("拖动调整顺序");
     public string QueueOrderHint => T("列表顺序即最终安装顺序；待安装插件默认追加在已安装插件之后，可直接拖动到任意位置。");
+    public string UsageNotice => T("使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者");
     public string InstallCheckText => _installCheckText;
     public RuntimeStatusSeverity InstallCheckSeverity => _installCheckSeverity;
     public bool HasInstallCheckText => !string.IsNullOrWhiteSpace(_installCheckText);

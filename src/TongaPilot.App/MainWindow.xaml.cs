@@ -801,6 +801,16 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, remove the standalone install and reinstall buttons, and keep only Save Changes with draggable ordering.");
                     }
+                    if (shellRoot.FindName("ModsUsageNotice") is not TextBlock modsUsageNotice ||
+                        !Equals(modsUsageNotice.Text, ViewModel.Mods.UsageNotice) ||
+                        !Equals(modsUsageNotice.Text, LauncherLocalization.T("使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者")) ||
+                        modsUsageNotice.TextAlignment != Microsoft.UI.Xaml.TextAlignment.Right ||
+                        Grid.GetRow(modsUsageNotice) != 1 ||
+                        !ReferenceEquals(FindVisualDescendantByName<TextBlock>(managementCard, "ModsUsageNotice"), modsUsageNotice))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management page must show the localized, right-aligned usage notice in the footer row of the right-hand management card.");
+                    }
                     if (shellRoot.FindName("ManagementEmptyState") is not StackPanel managementEmptyState ||
                         shellRoot.FindName("ManagementEmptyGlyph") is not Viewbox managementEmptyGlyph ||
                         managementEmptyGlyph.Child is not Canvas managementEmptyGeometry ||

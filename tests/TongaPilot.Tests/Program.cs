@@ -952,6 +952,10 @@ internal static partial class Program
                 "local catalog search text was not translated");
             Check(LauncherLocalization.T("暂未安装插件") == "No plugins installed",
                 "MOD management empty-state label was not translated");
+            Check(LauncherLocalization.T(
+                      "使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者") ==
+                  "Please read the MOD description on the details page or its source page carefully before use. Report issues related to running on GitHub; for MOD-related issues, contact the original author.",
+                "MOD management usage notice was not translated");
             Check(LauncherLocalization.T("详情") == "Details" &&
                   LauncherLocalization.T("查看插件详情") == "View plugin details",
                 "plugin details button label was not translated");

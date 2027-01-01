@@ -102,6 +102,26 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
       <sub>Bot 行为控制</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-management.png"><img src="docs/assets/screenshots/mod-management.png" alt="MOD 管理" width="100%"></a><br>
+      <sub>MOD 管理</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-details.png"><img src="docs/assets/screenshots/mod-details.png" alt="MOD 详情" width="100%"></a><br>
+      <sub>MOD 详情</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-installation.png"><img src="docs/assets/screenshots/mod-installation.png" alt="MOD 安装" width="100%"></a><br>
+      <sub>MOD 安装</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-catalog.png"><img src="docs/assets/screenshots/mod-catalog.png" alt="模组库" width="100%"></a><br>
+      <sub>模组库</sub>
+    </td>
+  </tr>
 </table>
 
 

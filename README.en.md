@@ -102,6 +102,26 @@ The screenshots below show the English interface; click an image to view it at f
       <sub>Bot Behavior</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-management.png"><img src="docs/assets/screenshots/en/mod-management.png" alt="MOD Management" width="100%"></a><br>
+      <sub>MOD Management</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-details.png"><img src="docs/assets/screenshots/en/mod-details.png" alt="MOD Details" width="100%"></a><br>
+      <sub>MOD Details</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-installation.png"><img src="docs/assets/screenshots/en/mod-installation.png" alt="MOD Installation" width="100%"></a><br>
+      <sub>MOD Installation</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-catalog.png"><img src="docs/assets/screenshots/en/mod-catalog.png" alt="MOD Catalog" width="100%"></a><br>
+      <sub>MOD Catalog</sub>
+    </td>
+  </tr>
 </table>
 
 

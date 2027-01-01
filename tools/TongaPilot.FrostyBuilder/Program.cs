@@ -460,6 +460,7 @@ internal static class Program
 
     private static void RunBuilder(BuildRequest request)
     {
+        ProbeSymbolicLinkCreation(request);
         var application = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         var dialogCloser = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         dialogCloser.Tick += (_, _) =>
@@ -519,6 +520,70 @@ internal static class Program
                     Directory.Delete(stagingDirectory, recursive: true);
             }
             catch { }
+        }
+    }
+
+    private static void ProbeSymbolicLinkCreation(BuildRequest request)
+    {
+        var probeRoot = Path.Combine(
+            request.GamePath, "ModData", ".TongaPilot-link-probe-" + Guid.NewGuid().ToString("N"));
+        var dataLink = Path.Combine(probeRoot, "Data");
+        var updateLink = Path.Combine(probeRoot, "Update");
+        var batchPath = Path.Combine(
+            _runtimeDirectory, "run-probe-" + Guid.NewGuid().ToString("N") + ".bat");
+        Directory.CreateDirectory(probeRoot);
+        try
+        {
+            File.WriteAllLines(batchPath, new[]
+            {
+                "@echo off",
+                "mklink/D \"" + dataLink + "\" \"" + Path.Combine(request.GamePath, "Data") + "\"",
+                "mklink/D \"" + updateLink + "\" \"" + Path.Combine(request.GamePath, "Update") + "\""
+            }, new UTF8Encoding(false));
+
+            using var process = Process.Start(new ProcessStartInfo
+            {
+                FileName = "cmd.exe",
+                Arguments = "/d /c \"" + batchPath + "\"",
+                WorkingDirectory = _runtimeDirectory,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true
+            }) ?? throw new InvalidOperationException("无法启动符号链接检查进程。");
+            var outputTask = process.StandardOutput.ReadToEndAsync();
+            var errorTask = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(15000))
+            {
+                try { process.Kill(); } catch { }
+                throw new InvalidOperationException("检查 BFV 游戏目录能否创建符号链接时超时。");
+            }
+            process.WaitForExit();
+            var output = (outputTask.Result + Environment.NewLine + errorTask.Result).Trim();
+            output = SanitizeDiagnostic(output, request);
+            if (!Directory.Exists(dataLink) || !Directory.Exists(updateLink))
+            {
+                if (output.Length > 800)
+                    output = output.Substring(0, 800) + "…";
+                throw new InvalidOperationException(
+                    "无法在 BFV 游戏目录创建 MOD 数据符号链接（mklink 退出码 " + process.ExitCode + "）。" +
+                    (output.Length > 0
+                        ? " " + output
+                        : " cmd.exe 没有返回错误信息，可能被安全软件拦截。"));
+            }
+            Log("符号链接预检通过。");
+        }
+        finally
+        {
+            try { if (Directory.Exists(dataLink)) Directory.Delete(dataLink, recursive: false); } catch { }
+            try { if (Directory.Exists(updateLink)) Directory.Delete(updateLink, recursive: false); } catch { }
+            try
+            {
+                if (Directory.Exists(probeRoot))
+                    Directory.Delete(probeRoot, recursive: true);
+            }
+            catch { }
+            TryDeleteFile(batchPath);
         }
     }
 

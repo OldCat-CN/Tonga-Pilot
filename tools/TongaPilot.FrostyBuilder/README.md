@@ -9,7 +9,8 @@
 - 父进程等待工作进程并轮询请求同名的 `.cancel` 文件。发现取消标记后终止工作进程并等待退出，删除本次 `ModData` 与暂存目录、回退缓存事务，写入取消结果并以退出码 3 结束。取消不会删除已有活动安装结果或持久资源索引缓存。
 - 只有成功安装并校验产物后，父进程才把本次工作缓存通过临时文件原子替换到持久缓存，并写入成功结果；退出码 0 表示成功，1 表示安装或校验失败，2 表示参数无效，3 表示取消。安装失败同样会清理本次未完成的输出并回退缓存事务。
 - 调用 Frosty 执行器前，先加载 BFV profile、编译版 EBX SDK（`Profiles\BFVSDK.dll`，程序集名 `EbxClasses`）和类型库，再初始化插件，使插件声明的 EBX 自定义处理器（如 `FsLocalizationPlugin` 的 `FsUITextDatabase` / `UITextDatabase` 本地化数据库处理器）注册成功；带 `localization/fs_cn_loc` 等处理器资源的 MOD 才能被正确读取和合并。
-- 调用 Frosty 前在 `<BFV>\ModData` 下创建临时探针目录，以相同的 `mklink/D` 批处理方式验证游戏 `Data` 与 `Update` 符号链接可创建；失败时返回 cmd 退出码与脱敏输出，并通过 `finally` 立即清理探针与批处理文件。
+- 调用 Frosty 前在 `<BFV>\ModData` 下创建临时探针目录，以相同的 `mklink/D` 批处理方式验证游戏 `Data` 与 `Update` 符号链接可创建；失败时返回 cmd 退出码、符号链接权限状态与脱敏输出，并通过 `finally` 立即清理探针与批处理文件。
+- 当启动器运行目录路径包含 cmd 特殊字符（如 `&`、`%`、`!`、`^` 等）时，父进程把当前 Frosty 运行目录复制到系统临时目录下的 `TongaPilot\runtime-<id>` 隔离目录（跳过 `Caches` 与 `run*.bat`），从隔离目录启动工作进程、符号链接预检与 Frosty 执行，结束后清理，避免 `cmd.exe` 把安装路径误解析为命令。
 
 ## 安全约束
 

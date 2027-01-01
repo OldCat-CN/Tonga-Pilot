@@ -31,6 +31,7 @@ internal static class Program
     private static int? _lastProgressPercent;
     private static Mutex? _buildMutex;
     private static string _symbolicLinkPrivilegeStatus = "尚未检查";
+    private static string? _isolatedRuntimeDirectory;
     private static readonly object LogGate = new();
     private static readonly object ProgressGate = new();
 
@@ -85,6 +86,8 @@ internal static class Program
             AcquireBuildLock(request);
             EnsureSafeSupportAssembly();
             EnsureElevatedWorker();
+            PrepareCommandSafeRuntimeDirectory();
+            Directory.SetCurrentDirectory(_runtimeDirectory);
             cache = new ResourceCacheTransaction(request, requestDirectory, jobName, _runtimeDirectory);
             cache.Prepare();
             ReportProgressStage("prepare", "正在准备安装环境…", "启动安装环境", true);
@@ -175,7 +178,67 @@ internal static class Program
             TryDeleteFile(cancelPath);
             cache?.Dispose();
             TryDeleteDirectory(stagingDirectory);
+            if (_isolatedRuntimeDirectory is not null)
+            {
+                TryDeleteDirectory(_isolatedRuntimeDirectory);
+                _isolatedRuntimeDirectory = null;
+            }
             ReleaseBuildLock();
+        }
+    }
+
+    private static void PrepareCommandSafeRuntimeDirectory()
+    {
+        var source = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+        if (!NeedsCommandSafePath(source))
+            return;
+        var temporaryBase = Path.Combine(Path.GetTempPath(), "TongaPilot");
+        if (NeedsCommandSafePath(temporaryBase))
+        {
+            temporaryBase = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "TongaPilot");
+        }
+        if (NeedsCommandSafePath(temporaryBase))
+            throw new InvalidOperationException(
+                "启动器安装路径包含 cmd 特殊字符，且系统临时目录无法使用；请将 Tonga-Pilot 解压到普通路径后重试。");
+
+        var isolated = Path.Combine(temporaryBase, "runtime-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            CopyRuntimeDirectory(source, isolated);
+        }
+        catch
+        {
+            TryDeleteDirectory(isolated);
+            throw;
+        }
+        _isolatedRuntimeDirectory = isolated;
+        _runtimeDirectory = isolated;
+        Log("启动器路径包含 cmd 特殊字符，已使用隔离的临时运行目录。");
+    }
+
+    private static bool NeedsCommandSafePath(string path) =>
+        path.IndexOfAny(new[] { '&', '%', '!', '^', '|', '<', '>', '"', ';', ',', '=' }) >= 0;
+
+    private static void CopyRuntimeDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (var file in Directory.EnumerateFiles(source))
+        {
+            var name = Path.GetFileName(file);
+            if (string.Equals(name, "run.bat", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("run-probe-", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            File.Copy(file, Path.Combine(destination, name), overwrite: false);
+        }
+        foreach (var directory in Directory.EnumerateDirectories(source))
+        {
+            var name = Path.GetFileName(directory);
+            if (string.Equals(name, "Caches", StringComparison.OrdinalIgnoreCase))
+                continue;
+            CopyRuntimeDirectory(directory, Path.Combine(destination, name));
         }
     }
 
@@ -628,7 +691,7 @@ internal static class Program
             using var process = Process.Start(new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                Arguments = "/d /c \"" + batchPath + "\"",
+                Arguments = "/d /c \"" + Path.GetFileName(batchPath) + "\"",
                 WorkingDirectory = _runtimeDirectory,
                 UseShellExecute = false,
                 CreateNoWindow = true,

@@ -298,6 +298,7 @@
   "已保存修改，并停用当前已安装的 MOD。": "Changes saved and the currently installed MODs were disabled.",
   "没有需要保存的修改。": "There are no changes to save.",
   "查看插件详情": "View plugin details",
+  "详情": "Details",
   "插件详情": "Plugin Details",
   "当前版本的插件详情暂不可用。": "Plugin details for this version are not available.",
   "插件库": "Plugin Library",

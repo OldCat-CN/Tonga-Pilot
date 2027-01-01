@@ -86,6 +86,7 @@ public sealed class CatalogModItemViewModel : ObservableObject
     public bool HasIcon => Icon is not null;
     public string DeleteLabel => LauncherLocalization.T("删除");
     public string ShowDetailsLabel => LauncherLocalization.T("查看插件详情");
+    public string ShowDetailsButtonLabel => LauncherLocalization.T("详情");
     public AsyncRelayCommand DeleteCommand { get; }
     public AsyncRelayCommand ShowDetailsCommand { get; }
 
@@ -122,6 +123,7 @@ public sealed class CatalogModItemViewModel : ObservableObject
         CanShowDetails = canShowDetails;
         OnPropertyChanged(nameof(DeleteLabel));
         OnPropertyChanged(nameof(ShowDetailsLabel));
+        OnPropertyChanged(nameof(ShowDetailsButtonLabel));
         DeleteCommand.RaiseCanExecuteChanged();
     }
 
@@ -287,6 +289,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
     public string UninstallLabel => LauncherLocalization.T(_isPending ? "移出队列" : "卸载");
     public string ApplyUpdateLabel => LauncherLocalization.T("应用更新");
     public string ShowDetailsLabel => LauncherLocalization.T("查看插件详情");
+    public string ShowDetailsButtonLabel => LauncherLocalization.T("详情");
     public RelayCommand MoveUpCommand { get; }
     public RelayCommand MoveDownCommand { get; }
     public AsyncRelayCommand UninstallCommand { get; }
@@ -374,6 +377,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
             OnPropertyChanged(nameof(MoveDownLabel));
             OnPropertyChanged(nameof(ApplyUpdateLabel));
             OnPropertyChanged(nameof(ShowDetailsLabel));
+            OnPropertyChanged(nameof(ShowDetailsButtonLabel));
         }
         MoveUpCommand.RaiseCanExecuteChanged();
         MoveDownCommand.RaiseCanExecuteChanged();

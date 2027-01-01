@@ -151,31 +151,18 @@
                                                           VerticalAlignment="Center"
                                                           MinWidth="0"
                                                           AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
-                                                <Grid Grid.Column="1" Width="44" Height="44" VerticalAlignment="Center">
-                                                    <Border Width="44" Height="44"
-                                                            Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
-                                                            CornerRadius="2">
-                                                        <Grid>
-                                                            <TextBlock Text="MOD" FontFamily="Consolas" FontSize="10"
-                                                                       Foreground="{StaticResource TongaTextMutedBrush}"
-                                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                       Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-                                                            <Image Source="{x:Bind Icon, Mode=OneWay}" Stretch="UniformToFill"
-                                                                   Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                                        </Grid>
-                                                    </Border>
-                                                    <Button Width="23" Height="23" MinWidth="0" MinHeight="0" Padding="0"
-                                                            Background="#0B2C38" BorderBrush="#6AE5F7" BorderThickness="1"
-                                                            CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                            Margin="0,-4,-4,0"
-                                                            Command="{x:Bind ShowDetailsCommand}"
-                                                            Visibility="{x:Bind CanShowDetails, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                                            ToolTipService.ToolTip="{x:Bind ShowDetailsLabel, Mode=OneWay}"
-                                                            AutomationProperties.Name="{x:Bind ShowDetailsLabel, Mode=OneWay}">
-                                                        <FontIcon Glyph="&#xE946;" FontSize="9"
-                                                                  Foreground="{StaticResource TongaAccentBrush}" />
-                                                    </Button>
-                                                </Grid>
+                                                <Border Grid.Column="1" Width="44" Height="44" VerticalAlignment="Center"
+                                                        Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
+                                                        CornerRadius="2">
+                                                    <Grid>
+                                                        <TextBlock Text="MOD" FontFamily="Consolas" FontSize="10"
+                                                                   Foreground="{StaticResource TongaTextMutedBrush}"
+                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                                   Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                                                        <Image Source="{x:Bind Icon, Mode=OneWay}" Stretch="UniformToFill"
+                                                               Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                    </Grid>
+                                                </Border>
                                                 <StackPanel Grid.Column="2" Spacing="4" VerticalAlignment="Center">
                                                     <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="4">
                                                         <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
@@ -192,12 +179,25 @@
                                                     <TextBlock Text="{x:Bind VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
                                                                Foreground="{StaticResource TongaAccentBrush}" />
                                                 </StackPanel>
-                                                <Button Grid.Column="3" Content="{x:Bind DeleteLabel, Mode=OneWay}" Padding="10,3"
-                                                        VerticalAlignment="Center"
-                                                        Style="{StaticResource TongaDangerButton}"
-                                                        Command="{x:Bind DeleteCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}" />
+                                                <Grid Grid.Column="3">
+                                                    <Grid.RowDefinitions>
+                                                        <RowDefinition Height="*" />
+                                                        <RowDefinition Height="Auto" />
+                                                    </Grid.RowDefinitions>
+                                                    <Button Grid.Row="0" Content="{x:Bind DeleteLabel, Mode=OneWay}" Padding="10,3"
+                                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                            Style="{StaticResource TongaDangerButton}"
+                                                            Command="{x:Bind DeleteCommand}"
+                                                            ToolTipService.ToolTip="{x:Bind DeleteLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind DeleteLabel, Mode=OneWay}" />
+                                                    <Button Grid.Row="1" Content="{x:Bind ShowDetailsButtonLabel, Mode=OneWay}"
+                                                            Margin="0,6,0,0" HorizontalAlignment="Right"
+                                                            Style="{StaticResource TongaRoundedButton}"
+                                                            Command="{x:Bind ShowDetailsCommand}"
+                                                            Visibility="{x:Bind CanShowDetails, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                            ToolTipService.ToolTip="{x:Bind ShowDetailsLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind ShowDetailsLabel, Mode=OneWay}" />
+                                                </Grid>
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -357,31 +357,18 @@
                                                       IsChecked="{x:Bind IsEnabled, Mode=TwoWay}"
                                                       VerticalAlignment="Center"
                                                       AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
-                                            <Grid Grid.Column="2" Width="44" Height="44" VerticalAlignment="Center">
-                                                <Border Width="44" Height="44"
-                                                        Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
-                                                        CornerRadius="2">
-                                                    <Grid>
-                                                        <TextBlock Text="MOD" FontFamily="Consolas" FontSize="10"
-                                                                   Foreground="{StaticResource TongaTextMutedBrush}"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                   Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-                                                        <Image Source="{x:Bind Icon, Mode=OneWay}" Stretch="UniformToFill"
-                                                               Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                                    </Grid>
-                                                </Border>
-                                                <Button Width="23" Height="23" MinWidth="0" MinHeight="0" Padding="0"
-                                                        Background="#0B2C38" BorderBrush="#6AE5F7" BorderThickness="1"
-                                                        CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                        Margin="0,-4,-4,0"
-                                                        Command="{x:Bind ShowDetailsCommand}"
-                                                        Visibility="{x:Bind CanShowDetails, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                                        ToolTipService.ToolTip="{x:Bind ShowDetailsLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind ShowDetailsLabel, Mode=OneWay}">
-                                                    <FontIcon Glyph="&#xE946;" FontSize="9"
-                                                              Foreground="{StaticResource TongaAccentBrush}" />
-                                                </Button>
-                                            </Grid>
+                                            <Border Grid.Column="2" Width="44" Height="44" VerticalAlignment="Center"
+                                                    Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
+                                                    CornerRadius="2">
+                                                <Grid>
+                                                    <TextBlock Text="MOD" FontFamily="Consolas" FontSize="10"
+                                                               Foreground="{StaticResource TongaTextMutedBrush}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                               Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                                                    <Image Source="{x:Bind Icon, Mode=OneWay}" Stretch="UniformToFill"
+                                                           Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                                </Grid>
+                                            </Border>
                                             <StackPanel Grid.Column="3" Spacing="3" VerticalAlignment="Center">
                                                 <StackPanel Orientation="Horizontal" Spacing="8">
                                                     <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
@@ -401,27 +388,40 @@
                                                            Foreground="{x:Bind StateSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                                            TextWrapping="Wrap" />
                                             </StackPanel>
-                                            <controls:WrapPanel Grid.Column="4" HorizontalAlignment="Right"
-                                                                 VerticalAlignment="Center" HorizontalSpacing="6"
-                                                                 VerticalSpacing="6">
-                                                <Button Content="↑" Padding="8,3"
-                                                        Command="{x:Bind MoveUpCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind MoveUpLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind MoveUpLabel, Mode=OneWay}" />
-                                                <Button Content="↓" Padding="8,3"
-                                                        Command="{x:Bind MoveDownCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind MoveDownLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind MoveDownLabel, Mode=OneWay}" />
-                                                <Button Content="{x:Bind ApplyUpdateLabel, Mode=OneWay}" Padding="10,3"
-                                                        Command="{x:Bind ApplyUpdateCommand}"
-                                                        Visibility="{x:Bind HasUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                                        AutomationProperties.Name="{x:Bind ApplyUpdateLabel, Mode=OneWay}" />
-                                                <Button Content="{x:Bind UninstallLabel, Mode=OneWay}" Padding="10,3"
-                                                        Style="{StaticResource TongaDangerButton}"
-                                                        Command="{x:Bind UninstallCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind UninstallLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind UninstallLabel, Mode=OneWay}" />
-                                            </controls:WrapPanel>
+                                            <Grid Grid.Column="4">
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition Height="*" />
+                                                    <RowDefinition Height="Auto" />
+                                                </Grid.RowDefinitions>
+                                                <controls:WrapPanel Grid.Row="0" HorizontalAlignment="Right"
+                                                                     VerticalAlignment="Center" HorizontalSpacing="6"
+                                                                     VerticalSpacing="6">
+                                                    <Button Content="↑" Padding="8,3"
+                                                            Command="{x:Bind MoveUpCommand}"
+                                                            ToolTipService.ToolTip="{x:Bind MoveUpLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind MoveUpLabel, Mode=OneWay}" />
+                                                    <Button Content="↓" Padding="8,3"
+                                                            Command="{x:Bind MoveDownCommand}"
+                                                            ToolTipService.ToolTip="{x:Bind MoveDownLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind MoveDownLabel, Mode=OneWay}" />
+                                                    <Button Content="{x:Bind ApplyUpdateLabel, Mode=OneWay}" Padding="10,3"
+                                                            Command="{x:Bind ApplyUpdateCommand}"
+                                                            Visibility="{x:Bind HasUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.Name="{x:Bind ApplyUpdateLabel, Mode=OneWay}" />
+                                                    <Button Content="{x:Bind UninstallLabel, Mode=OneWay}" Padding="10,3"
+                                                            Style="{StaticResource TongaDangerButton}"
+                                                            Command="{x:Bind UninstallCommand}"
+                                                            ToolTipService.ToolTip="{x:Bind UninstallLabel, Mode=OneWay}"
+                                                            AutomationProperties.Name="{x:Bind UninstallLabel, Mode=OneWay}" />
+                                                </controls:WrapPanel>
+                                                <Button Grid.Row="1" Content="{x:Bind ShowDetailsButtonLabel, Mode=OneWay}"
+                                                        Margin="0,6,0,0" HorizontalAlignment="Right"
+                                                        Style="{StaticResource TongaRoundedButton}"
+                                                        Command="{x:Bind ShowDetailsCommand}"
+                                                        Visibility="{x:Bind CanShowDetails, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                                        ToolTipService.ToolTip="{x:Bind ShowDetailsLabel, Mode=OneWay}"
+                                                        AutomationProperties.Name="{x:Bind ShowDetailsLabel, Mode=OneWay}" />
+                                            </Grid>
                                         </Grid>
                                     </Border>
                                 </DataTemplate>

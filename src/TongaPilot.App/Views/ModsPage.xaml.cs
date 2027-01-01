@@ -32,8 +32,4 @@ public sealed partial class ModsPage : UserControl
         ViewModel.CommitDraggedOrder();
     }
 
-    private void PendingModsList_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
-    {
-        ViewModel.CommitDraggedPendingOrder();
-    }
 }

@@ -2936,9 +2936,53 @@ internal static partial class Program
               ModVersionConstraint.TryMatch("3.5.0", ">=3.0.0, <4.0.0", out var range) && range &&
               ModVersionConstraint.TryMatch("4.0.0", ">=3.0.0, <4.0.0", out var outOfRange) && !outOfRange &&
               ModVersionConstraint.TryMatch("2.9.0", "=2.9.0 || =3.0.0", out var either) && either &&
+              ModVersionConstraint.TryMatch("v1", "=1.0.0", out var normalizedRange) && normalizedRange &&
+              ModVersionConstraint.TryMatch("1.2", ">=1.2.0, <1.3.0", out var paddedRange) && paddedRange &&
               !ModVersionConstraint.TryMatch("3.0.0", ">=", out _) &&
               !ModVersionConstraint.TryMatch("3.0.0", string.Empty, out _),
-            "catalog version ranges must support wildcard, exact, comparison and OR clauses");
+            "catalog version ranges must support wildcard, exact, comparison and OR clauses with normalized versions");
+
+        Check(ModVersionCompatibility.TryNormalize("v1", out var normalizedShort) &&
+              normalizedShort == "1.0.0" &&
+              ModVersionCompatibility.TryNormalize("1.2", out var normalizedPadded) &&
+              normalizedPadded == "1.2.0" &&
+              ModVersionCompatibility.TryNormalize("V1.2.3+build.7", out var normalizedFull) &&
+              normalizedFull == "1.2.3+build.7" &&
+              ModVersionCompatibility.AreEquivalent("v1", "1.0.0") &&
+              ModVersionCompatibility.AreEquivalent("1.2.3+build.7", "1.2.3") &&
+              ModVersionCompatibility.Compare("v2", "1.9.9") > 0 &&
+              ModVersionCompatibility.Compare("1.0.0-beta.1", "1.0.0") < 0 &&
+              !ModVersionCompatibility.TryNormalize("1.2.3.4", out _),
+            "MOD version compatibility must normalize v-prefixed and short versions and follow SemVer precedence");
+
+        var rawVersionTarget = Mod(
+            "raw-version-target", "Raw Version Target", "v1", "uv-raw-target", "main");
+        var rawVersionTargetDetail = Detail("uv-raw-target", "main", "1.0.0");
+        var normalizedDependent = Mod(
+            "normalized-dependent", "Normalized Dependent", "1.0.0", "uv-normalized", "main");
+        var normalizedDependentDetail = Detail(
+            "uv-normalized",
+            "main",
+            "1.0.0",
+            Relation("requires", "uv-raw-target", "main", "=1.0.0", "Raw Version Target"));
+        var catalogNormalizedVersion = Validate(
+            (rawVersionTarget, rawVersionTargetDetail),
+            (normalizedDependent, normalizedDependentDetail));
+        Check(!catalogNormalizedVersion.HasErrors,
+            "dependency validation must use the catalog-normalized target version instead of the raw package version");
+
+        var normalizedMismatchDetail = Detail(
+            "uv-normalized",
+            "main",
+            "1.0.0",
+            Relation("requires", "uv-raw-target", "main", "=2.0.0", "Raw Version Target"));
+        var normalizedMismatch = Validate(
+            (rawVersionTarget, rawVersionTargetDetail),
+            (normalizedDependent, normalizedMismatchDetail));
+        Check(normalizedMismatch.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DependencyVersionMismatch &&
+                  issue.ActualVersion == "1.0.0"),
+            "dependency mismatch messages must report the catalog-normalized version");
         return Task.CompletedTask;
     }
 

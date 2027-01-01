@@ -346,5 +346,12 @@
   "「{0}」与「{1}」不兼容：{2}": "“{0}” is incompatible with “{1}”: {2}",
   "「{0}」必须在「{1}」之后加载，请调整安装顺序。": "“{0}” must load after “{1}”. Adjust the installation order.",
   "「{0}」必须在「{1}」之前加载，请调整安装顺序。": "“{0}” must load before “{1}”. Adjust the installation order.",
-  "「{0}」的安装前检查未通过。": "The pre-install check for “{0}” did not pass."
+  "「{0}」的安装前检查未通过。": "The pre-install check for “{0}” did not pass.",
+  "已选": "Selected",
+  "已追加到右侧安装队列，可拖动调整位置后点击“安装”。": "Appended to the right-hand install list. Drag it to another position, then click “Install”.",
+  "列表顺序即最终安装顺序；待安装插件默认追加在已安装插件之后，可直接拖动到任意位置。": "List order is the final installation order. Pending plugins are appended after installed plugins by default and can be dragged anywhere.",
+  "安装顺序已更新；待安装插件点击“安装”生效，已安装插件点击“保存修改”生效。": "Installation order updated. Pending plugins take effect with “Install”; installed plugins take effect with “Save Changes”.",
+  "已启用 {0} 个 · 已安装 {1} 个 · 待安装 {2} 个": "{0} enabled · {1} installed · {2} pending",
+  "还没有已安装的插件。请在左侧勾选插件，调整右侧顺序后点击“安装”。": "No plugins are installed yet. Select plugins on the left, adjust their order on the right, then click “Install”.",
+  "左侧勾选后插件默认追加到右侧已安装插件之后；右侧列表顺序即最终安装顺序，可拖动到任意位置，确认检查通过后点击“安装”。": "Checking a plugin adds it after the installed plugins on the right by default. The right-hand list order is the final installation order and rows can be dragged anywhere; confirm the checks pass, then click “Install”."
 }

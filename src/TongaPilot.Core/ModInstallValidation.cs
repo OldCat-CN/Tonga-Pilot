@@ -189,7 +189,7 @@ public static class ModInstallValidator
 
                         ValidateRange(
                             entry.Mod,
-                            entries[targetIndex].Mod,
+                            entries[targetIndex],
                             relation,
                             ModInstallIssueKind.DependencyVersionMismatch,
                             ModInstallIssueSeverity.Error);
@@ -199,7 +199,7 @@ public static class ModInstallValidator
                         if (targetIndex < 0 || targetIndex == index)
                             break;
                         if (!ModVersionConstraint.TryMatch(
-                                entries[targetIndex].Mod.Version,
+                                CatalogVersionOf(entries[targetIndex]),
                                 relation.VersionRange,
                                 out var incompatible))
                         {
@@ -221,7 +221,7 @@ public static class ModInstallValidator
                                 entries[targetIndex].Mod,
                                 relation.Name,
                                 relation.VersionRange,
-                                entries[targetIndex].Mod.Version,
+                                CatalogVersionOf(entries[targetIndex]),
                                 relation.Reason);
                         }
                         break;
@@ -231,7 +231,7 @@ public static class ModInstallValidator
                         if (targetIndex < 0 || targetIndex == index)
                             break;
                         if (!ModVersionConstraint.TryMatch(
-                                entries[targetIndex].Mod.Version,
+                                CatalogVersionOf(entries[targetIndex]),
                                 relation.VersionRange,
                                 out var orderApplies))
                         {
@@ -254,7 +254,7 @@ public static class ModInstallValidator
                                 entries[targetIndex].Mod,
                                 relation.Name,
                                 relation.VersionRange,
-                                entries[targetIndex].Mod.Version,
+                                CatalogVersionOf(entries[targetIndex]),
                                 relation.Reason);
                         }
                         break;
@@ -272,12 +272,14 @@ public static class ModInstallValidator
 
         void ValidateRange(
             InstalledMod source,
-            InstalledMod target,
+            ModInstallQueueEntry targetEntry,
             ModCatalogDetailRelation relation,
             ModInstallIssueKind mismatchKind,
             ModInstallIssueSeverity severity)
         {
-            if (!ModVersionConstraint.TryMatch(target.Version, relation.VersionRange, out var matched))
+            var target = targetEntry.Mod;
+            var actualVersion = CatalogVersionOf(targetEntry);
+            if (!ModVersionConstraint.TryMatch(actualVersion, relation.VersionRange, out var matched))
             {
                 AddInvalidRange(source, relation);
                 return;
@@ -292,7 +294,7 @@ public static class ModInstallValidator
                     target,
                     relation.Name,
                     relation.VersionRange,
-                    target.Version,
+                    actualVersion,
                     relation.Reason);
             }
         }
@@ -367,6 +369,15 @@ public static class ModInstallValidator
         }
 
         return -1;
+    }
+
+    private static string CatalogVersionOf(ModInstallQueueEntry entry)
+    {
+        if (!string.IsNullOrWhiteSpace(entry.Metadata?.Version))
+            return entry.Metadata.Version;
+        if (!string.IsNullOrWhiteSpace(entry.Mod.CatalogOrigin?.Version))
+            return entry.Mod.CatalogOrigin.Version;
+        return ModVersionCompatibility.NormalizeOrOriginal(entry.Mod.Version);
     }
 
     private static string Identity(InstalledMod mod) =>
@@ -447,7 +458,7 @@ public static class ModVersionConstraint
             return true;
         }
 
-        var result = ModProfileStore.CompareVersions(version, target);
+        var result = ModVersionCompatibility.Compare(version, target);
         matched = comparison switch
         {
             "=" => result == 0,

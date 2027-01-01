@@ -949,7 +949,7 @@ internal static partial class Program
             var sourceDirectory = Path.Combine(root, "source");
             Directory.CreateDirectory(sourceDirectory);
             var packagePath = Path.Combine(sourceDirectory, "vehicles-v3.fbmod");
-            WriteModPackage(packagePath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "3.0.0",
+            WriteModPackage(packagePath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "v3",
                 "descriptor-v3", string.Empty, "payload-v3");
             var packageBytes = await File.ReadAllBytesAsync(packagePath);
             var packageHash = Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant();
@@ -973,6 +973,7 @@ internal static partial class Program
             var mods = new ModManagerService(paths);
             var imported = mods.ImportVerified(packagePath, packageHash, packageSize, exactDetail);
             Check(imported.Outcome == ModCatalogImportOutcome.Imported &&
+                  imported.Mod.Version == "3.0.0" &&
                   imported.Mod.CatalogOrigin is
                   {
                         ModId: "uv-vehicles",
@@ -982,7 +983,7 @@ internal static partial class Program
                   } &&
                   revision == snapshot.Revision &&
                   imported.Mod.CatalogOrigin.ArtifactSha256 == packageHash,
-                "a verified catalog package must keep its catalog origin in the local plugin record");
+                "a verified catalog package must keep its catalog origin and normalized catalog version in the local plugin record");
 
             var detailService = new ModCatalogDetailService(paths);
             Check(detailService.Find(imported.Mod)?.Sha256 == packageHash &&
@@ -1010,7 +1011,7 @@ internal static partial class Program
                 "catalog origin and exact-version details must survive a profile reload");
 
             var newerPath = Path.Combine(sourceDirectory, "vehicles-v31.fbmod");
-            WriteModPackage(newerPath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "3.1.0",
+            WriteModPackage(newerPath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "v3.1",
                 "descriptor-v31", string.Empty, "payload-v31");
             var newerBytes = await File.ReadAllBytesAsync(newerPath);
             var newerHash = Convert.ToHexString(SHA256.HashData(newerBytes)).ToLowerInvariant();
@@ -1027,6 +1028,7 @@ internal static partial class Program
             mods.ApplyUpdate(imported.Mod.Id, newer.Id);
             var updated = new ModManagerService(paths).Mods.Single(mod => mod.Id == imported.Mod.Id);
             Check(updated.CatalogOrigin?.Version == "3.1.0" &&
+                  updated.Version == "3.1.0" &&
                   updated.CatalogOrigin.ArtifactSha256 == newerHash &&
                   new ModCatalogDetailService(paths).Find(updated)?.Version == "3.1.0",
                 "applying a catalog update must carry the newer artifact's origin and detail snapshot");

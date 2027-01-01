@@ -245,7 +245,6 @@ public sealed class ModManagerService
                         Title = TitleOf(metadata, fileName),
                         Author = metadata.Author,
                         Category = metadata.Category,
-                        Version = metadata.Version,
                         ModPageLink = metadata.ModPageLink,
                         IconHash = iconHash,
                         FilePath = destination,
@@ -253,7 +252,8 @@ public sealed class ModManagerService
                         Size = info.Length,
                         Installed = false,
                         Enabled = false,
-                        CatalogOrigin = catalogOrigin
+                        CatalogOrigin = catalogOrigin,
+                        Version = catalogOrigin?.Version ?? metadata.Version
                     };
                     _profile.Mods.Add(item);
                     try
@@ -796,7 +796,7 @@ public sealed class ModManagerService
             return _profile.Mods
                 .Where(candidate => !string.Equals(candidate.Id, mod.Id, StringComparison.Ordinal) &&
                                     string.Equals(Identity(candidate), identity, StringComparison.Ordinal) &&
-                                    ModProfileStore.CompareVersions(candidate.Version, mod.Version) > 0)
+                                    ModVersionCompatibility.Compare(candidate.Version, mod.Version) > 0)
                 .OrderByDescending(candidate => candidate.Version, VersionComparer.Instance)
                 .Select(Clone)
                 .FirstOrDefault();
@@ -811,7 +811,7 @@ public sealed class ModManagerService
             var newer = Find(newerId);
             if (!string.Equals(Identity(target), Identity(newer), StringComparison.Ordinal))
                 throw new InvalidOperationException("这两个 MOD 不是同一项目的不同版本。");
-            if (ModProfileStore.CompareVersions(newer.Version, target.Version) <= 0)
+            if (ModVersionCompatibility.Compare(newer.Version, target.Version) <= 0)
                 throw new InvalidOperationException("所选 MOD 不是更新版本。");
 
             var targetPath = Path.GetFullPath(target.FilePath);
@@ -835,7 +835,7 @@ public sealed class ModManagerService
             target.Title = newer.Title;
             target.Author = newer.Author;
             target.Category = newer.Category;
-            target.Version = newer.Version;
+            target.Version = newer.CatalogOrigin?.Version ?? newer.Version;
             target.ModPageLink = newer.ModPageLink;
             target.IconHash = newer.IconHash;
             target.FilePath = newerFile;
@@ -1072,7 +1072,7 @@ public sealed class ModManagerService
         return _profile.Mods.Any(candidate =>
             !string.Equals(candidate.Id, mod.Id, StringComparison.Ordinal) &&
             string.Equals(Identity(candidate), identity, StringComparison.Ordinal) &&
-            ModProfileStore.CompareVersions(candidate.Version, mod.Version) > 0);
+            ModVersionCompatibility.Compare(candidate.Version, mod.Version) > 0);
     }
 
     private static string Identity(InstalledMod mod)
@@ -1209,6 +1209,6 @@ public sealed class ModManagerService
     {
         public static VersionComparer Instance { get; } = new();
 
-        public int Compare(string? x, string? y) => ModProfileStore.CompareVersions(x, y);
+        public int Compare(string? x, string? y) => ModVersionCompatibility.Compare(x, y);
     }
 }

@@ -222,7 +222,6 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
 
@@ -236,6 +235,10 @@
                                        Style="{StaticResource TongaSectionTitle}" />
                             <TextBlock Text="{x:Bind ViewModel.ManagedSummaryText, Mode=OneWay}"
                                        Style="{StaticResource TongaCaption}"
+                                       Foreground="{StaticResource TongaTextMutedBrush}" />
+                            <TextBlock x:Name="QueueOrderHintText"
+                                       Text="{x:Bind ViewModel.QueueOrderHint, Mode=OneWay}"
+                                       Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
                                        Foreground="{StaticResource TongaTextMutedBrush}" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Top">
@@ -263,97 +266,7 @@
                                    Visibility="{x:Bind ViewModel.HasInstallCheckText, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                     </StackPanel>
 
-                    <StackPanel x:Name="PendingQueuePanel" Grid.Row="2" Spacing="6"
-                                Visibility="{x:Bind ViewModel.HasPendingItems, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
-                        <TextBlock Text="{x:Bind ViewModel.PendingSectionLabel, Mode=OneWay}"
-                                   Style="{StaticResource TongaSectionTitle}" />
-                        <TextBlock Text="{x:Bind ViewModel.PendingHint, Mode=OneWay}"
-                                   Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
-                                   Foreground="{StaticResource TongaTextMutedBrush}" />
-                        <ListView x:Name="PendingModsList"
-                                  ItemsSource="{x:Bind ViewModel.PendingItems, Mode=OneWay}"
-                                  SelectionMode="None"
-                                  IsItemClickEnabled="False"
-                                  CanDragItems="{x:Bind ViewModel.CanManage, Mode=OneWay}"
-                                  CanReorderItems="{x:Bind ViewModel.CanManage, Mode=OneWay}"
-                                  AllowDrop="{x:Bind ViewModel.CanManage, Mode=OneWay}"
-                                  DragItemsCompleted="PendingModsList_DragItemsCompleted"
-                                  MaxHeight="210"
-                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="ListViewItem">
-                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                    <Setter Property="Padding" Value="0" />
-                                    <Setter Property="Margin" Value="0,0,0,6" />
-                                    <Setter Property="MinHeight" Value="0" />
-                                    <Setter Property="Background" Value="Transparent" />
-                                    <Setter Property="IsTabStop" Value="False" />
-                                </Style>
-                            </ListView.ItemContainerStyle>
-                            <ListView.ItemTemplate>
-                                <DataTemplate x:DataType="viewModels:PendingInstallItemViewModel">
-                                    <Border Background="#6A020B13" BorderBrush="#3B00CEE8" BorderThickness="1"
-                                            Padding="8,8,10,8">
-                                        <Grid ColumnSpacing="8">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="Auto" />
-                                                <ColumnDefinition Width="*" />
-                                                <ColumnDefinition Width="Auto" />
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="0" Text="⋮⋮" FontFamily="Consolas" FontSize="16"
-                                                       Foreground="{StaticResource TongaTextMutedBrush}"
-                                                       VerticalAlignment="Center"
-                                                       ToolTipService.ToolTip="{x:Bind DragHandleLabel, Mode=OneWay}"
-                                                       AutomationProperties.Name="{x:Bind DragHandleLabel, Mode=OneWay}" />
-                                            <Grid Grid.Column="1" Width="44" Height="44" VerticalAlignment="Center">
-                                                <Border Width="44" Height="44"
-                                                        Background="#52020B13" BorderBrush="#5A00CEE8" BorderThickness="1"
-                                                        CornerRadius="2">
-                                                    <Grid>
-                                                        <TextBlock Text="MOD" FontFamily="Consolas" FontSize="10"
-                                                                   Foreground="{StaticResource TongaTextMutedBrush}"
-                                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                                   Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
-                                                        <Image Source="{x:Bind Icon, Mode=OneWay}" Stretch="UniformToFill"
-                                                               Visibility="{x:Bind HasIcon, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                                    </Grid>
-                                                </Border>
-                                            </Grid>
-                                            <StackPanel Grid.Column="2" Spacing="3" VerticalAlignment="Center">
-                                                <TextBlock Text="{x:Bind Title, Mode=OneWay}" Style="{StaticResource TongaSectionTitle}"
-                                                           TextWrapping="Wrap" />
-                                                <TextBlock Text="{x:Bind MetadataText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                           Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap" />
-                                                <TextBlock Text="{x:Bind VersionText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                           Foreground="{StaticResource TongaAccentBrush}" />
-                                                <TextBlock Text="{x:Bind StateText, Mode=OneWay}" Style="{StaticResource TongaCaption}"
-                                                           Foreground="{StaticResource TongaWarningBrush}" />
-                                            </StackPanel>
-                                            <controls:WrapPanel Grid.Column="3" HorizontalAlignment="Right"
-                                                                 VerticalAlignment="Center" HorizontalSpacing="6"
-                                                                 VerticalSpacing="6">
-                                                <Button Content="↑" Padding="8,3"
-                                                        Command="{x:Bind MoveUpCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind MoveUpLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind MoveUpLabel, Mode=OneWay}" />
-                                                <Button Content="↓" Padding="8,3"
-                                                        Command="{x:Bind MoveDownCommand}"
-                                                        ToolTipService.ToolTip="{x:Bind MoveDownLabel, Mode=OneWay}"
-                                                        AutomationProperties.Name="{x:Bind MoveDownLabel, Mode=OneWay}" />
-                                                <Button Content="{x:Bind RemoveLabel, Mode=OneWay}" Padding="10,3"
-                                                        Command="{x:Bind RemoveCommand}"
-                                                        AutomationProperties.Name="{x:Bind RemoveLabel, Mode=OneWay}" />
-                                            </controls:WrapPanel>
-                                        </Grid>
-                                    </Border>
-                                </DataTemplate>
-                            </ListView.ItemTemplate>
-                        </ListView>
-                    </StackPanel>
-
-                    <Grid Grid.Row="3">
+                    <Grid Grid.Row="2">
                         <TextBlock Text="{x:Bind ViewModel.EmptyManagementText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                    Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap"
                                    Margin="4,18,4,18"

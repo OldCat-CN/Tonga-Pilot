@@ -787,17 +787,14 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Mods.VisibleCatalogItems) ||
                         shellRoot.FindName("CatalogNoSearchMatchesText") is not TextBlock catalogNoSearchMatches ||
                         !Equals(catalogNoSearchMatches.Text, ViewModel.Mods.NoCatalogSearchMatchesText) ||
-                        shellRoot.FindName("PendingQueuePanel") is not StackPanel pendingQueuePanel ||
-                        pendingQueuePanel.Visibility != Visibility.Collapsed ||
-                        shellRoot.FindName("PendingModsList") is not ListView pendingMods ||
-                        !ReferenceEquals(pendingMods.ItemsSource, ViewModel.Mods.PendingItems) ||
-                        !pendingMods.CanReorderItems || !pendingMods.CanDragItems || !pendingMods.AllowDrop ||
+                        shellRoot.FindName("QueueOrderHintText") is not TextBlock queueHint ||
+                        !Equals(queueHint.Text, ViewModel.Mods.QueueOrderHint) ||
                         shellRoot.FindName("InstallCheckText") is not TextBlock installCheckText ||
                         !Equals(installCheckText.Text, ViewModel.Mods.InstallCheckText) ||
                         installCheckText.Visibility != Visibility.Collapsed)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep search inside the local catalog, expose a draggable pending install queue and pre-install check on the right, and keep Save Changes with draggable installed ordering.");
+                            "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, and keep Save Changes with draggable ordering.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,
@@ -827,50 +824,66 @@ public sealed partial class MainWindow : Window
                     }
                     var smokePendingPath = Path.Combine(
                         _context.Paths.ModsDirectory, "ui-smoke-pending.fbmod");
+                    var smokePendingPathTwo = Path.Combine(
+                        _context.Paths.ModsDirectory, "ui-smoke-pending-two.fbmod");
                     WriteSmokeFbmod(
                         smokePendingPath, "UI Smoke Pending", "Smoke Author",
                         "Gameplay", "1.0.0");
-                    if (_context.Mods.Import(new[] { smokePendingPath }).Added != 1 ||
+                    WriteSmokeFbmod(
+                        smokePendingPathTwo, "UI Smoke Pending Two", "Smoke Author",
+                        "Gameplay", "1.0.0");
+                    if (_context.Mods.Import(new[] { smokePendingPath, smokePendingPathTwo }).Added != 2 ||
                         !await WaitForSmokeConditionAsync(() =>
-                            ViewModel.Mods.CatalogItems.Any(item =>
-                                string.Equals(item.Title, "UI Smoke Pending", StringComparison.Ordinal))))
+                            ViewModel.Mods.CatalogItems.Count(item =>
+                                item.Title.StartsWith("UI Smoke Pending", StringComparison.Ordinal)) == 2))
                     {
                         throw new InvalidOperationException(
                             "The MOD Management smoke fixture could not enter the local catalog.");
                     }
                     var smokePending = ViewModel.Mods.CatalogItems.Single(item =>
                         string.Equals(item.Title, "UI Smoke Pending", StringComparison.Ordinal));
+                    var smokePendingTwo = ViewModel.Mods.CatalogItems.Single(item =>
+                        string.Equals(item.Title, "UI Smoke Pending Two", StringComparison.Ordinal));
                     smokePending.IsSelected = true;
+                    smokePendingTwo.IsSelected = true;
                     if (!await WaitForSmokeConditionAsync(() =>
-                            ViewModel.Mods.PendingItems.Count == 1 &&
-                            ViewModel.Mods.HasPendingItems &&
+                            ViewModel.Mods.ManagedItems.Count == 2 &&
+                            ViewModel.Mods.ManagedItems.All(item =>
+                                Equals(item.StateText, LauncherLocalization.T("等待安装"))) &&
                             ViewModel.Mods.InstallCommand.CanExecute(null) &&
-                            ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning &&
-                            pendingQueuePanel.Visibility == Visibility.Visible))
+                            ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning))
                     {
                         throw new InvalidOperationException(
-                            "Checking a local MOD must show a waiting entry in the pending install queue without blocking metadata-free plugins.");
+                            "Checking local MODs must append waiting entries to the unified right-hand list without blocking metadata-free plugins.");
                     }
-                    var smokeWaiting = ViewModel.Mods.PendingItems.Single();
-                    if (!Equals(smokeWaiting.StateText, LauncherLocalization.T("等待安装")) ||
-                        !Equals(ViewModel.Mods.PendingSectionLabel,
-                            LauncherLocalization.F("待安装队列 · {0} 个", 1)) ||
+                    if (ViewModel.Mods.ManagedItems[0].Title != "UI Smoke Pending" ||
+                        ViewModel.Mods.ManagedItems[1].Title != "UI Smoke Pending Two" ||
                         !ViewModel.Mods.HasInstallCheckText ||
                         string.IsNullOrWhiteSpace(ViewModel.Mods.InstallCheckText) ||
-                        ViewModel.Mods.PendingItems[0] != smokeWaiting)
+                        !Equals(ViewModel.Mods.ManagedItems[0].UninstallLabel,
+                            LauncherLocalization.T("移出队列")))
                     {
                         throw new InvalidOperationException(
-                            "The pending install queue must expose its waiting state, order and metadata compatibility notice.");
+                            "Pending entries must append in selection order with the waiting state and queue removal action.");
+                    }
+                    ViewModel.Mods.ManagedItems[1].MoveUpCommand.Execute(null);
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.ManagedItems.Count == 2 &&
+                            ViewModel.Mods.ManagedItems[0].Title == "UI Smoke Pending Two" &&
+                            ViewModel.Mods.ManagedItems[1].Title == "UI Smoke Pending"))
+                    {
+                        throw new InvalidOperationException(
+                            "Reordering the unified right-hand list must move a pending entry to another position.");
                     }
                     smokePending.IsSelected = false;
+                    smokePendingTwo.IsSelected = false;
                     if (!await WaitForSmokeConditionAsync(() =>
-                            ViewModel.Mods.PendingItems.Count == 0 &&
-                            !ViewModel.Mods.HasPendingItems &&
-                            !ViewModel.Mods.HasInstallCheckText &&
-                            pendingQueuePanel.Visibility == Visibility.Collapsed))
+                            ViewModel.Mods.ManagedItems.Count == 0 &&
+                            !ViewModel.Mods.HasManagedItems &&
+                            !ViewModel.Mods.HasInstallCheckText))
                     {
                         throw new InvalidOperationException(
-                            "Unchecking a local MOD must remove it from the pending install queue.");
+                            "Unchecking local MODs must remove their pending entries from the unified right-hand list.");
                     }
                 }
                 if (id == PageIds.ModCatalog)

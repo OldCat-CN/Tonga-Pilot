@@ -4300,21 +4300,11 @@ internal static partial class Program
 
             var builderFilePath = Path.Combine(paths.ModRuntimeDirectory, "TongaPilot.FrostyBuilder.exe");
             File.WriteAllText(builderFilePath, "changed-builder");
-            string? runtimeMismatchMessage = null;
-            try
-            {
-                _ = await builder.GetActiveModDataPathAsync(
-                    Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None);
-            }
-            catch (InvalidOperationException ex)
-            {
-                runtimeMismatchMessage = ex.Message;
-            }
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "an install-time launcher component change must not block an already complete active pack");
             File.WriteAllText(builderFilePath, "TongaPilot.FrostyBuilder.exe");
-            Check(runtimeMismatchMessage is not null &&
-                  runtimeMismatchMessage.Contains("启动器 MOD 组件已更新", StringComparison.Ordinal) &&
-                  runtimeMismatchMessage.Contains("没有修改 MOD", StringComparison.Ordinal),
-                "a launcher component change must invalidate the build and explain that no MOD edits are required");
 
             var gameExecutablePath = Path.Combine(gameRoot, "bfv.exe");
             File.WriteAllText(gameExecutablePath, "changed-game");
@@ -4328,9 +4318,8 @@ internal static partial class Program
                 gameMismatchMessage = ex.Message;
             }
             File.WriteAllText(gameExecutablePath, "placeholder-game");
-            Check(gameMismatchMessage is not null &&
-                  gameMismatchMessage.Contains("BFV 游戏文件已更新", StringComparison.Ordinal),
-                "a game file change must invalidate the build with a distinct message");
+            Check(gameMismatchMessage == "BFV 游戏文件已更新，已安装的 MOD 数据需要重新安装。",
+                "a game file change must invalidate the build with only the concise reinstall reason");
 
             File.WriteAllText(modPaths[1], "mod-two-changed");
             var changedMods = mods.Select(CloneInstalledMod).ToArray();

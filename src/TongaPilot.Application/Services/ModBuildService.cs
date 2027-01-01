@@ -967,15 +967,15 @@ public sealed class ModBuildService
         var environment = await Task.Run(
             () => ComputeEnvironmentDigests(gameExecutable, gameDirectory, cancellationToken),
             cancellationToken).ConfigureAwait(false);
-        if (!string.Equals(environment.RuntimeDigest, manifest.RuntimeDigest, StringComparison.Ordinal))
-        {
-            throw new InvalidOperationException(
-                "启动器 MOD 组件已更新，已安装的 MOD 数据需要重新安装。即使没有修改 MOD，也会出现此提示；请前往 MOD 管理页点击“保存修改”。");
-        }
+        // The Frosty helper and installer components are used only to create
+        // ModData. They are not loaded by the game when an already complete
+        // pack is launched; a later explicit rebuild uses the current tools.
+        // Only BFV files that define the generated data version invalidate an
+        // existing complete active pack at launch time.
         if (!string.Equals(environment.GameDigest, manifest.GameDigest, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                "BFV 游戏文件已更新，已安装的 MOD 数据需要重新安装。请前往 MOD 管理页点击“保存修改”。");
+                "BFV 游戏文件已更新，已安装的 MOD 数据需要重新安装。");
         }
 
         ValidateGameLoaderLayout(gameDirectory);

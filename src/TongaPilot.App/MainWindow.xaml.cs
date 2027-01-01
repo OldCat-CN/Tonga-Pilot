@@ -514,7 +514,6 @@ public sealed partial class MainWindow : Window
         try { _context.Log.Info("Launcher is closing."); } catch { }
         try { _context.SaveSettings(); } catch (Exception ex) { _context.Log.Warn("Could not save settings on exit: " + ex.Message); }
         try { _context.ClearSessions(); } catch (Exception ex) { _context.Log.Warn("Could not clear sessions on exit: " + ex.Message); }
-        try { _context.Runtime.RestoreEaac("Launcher exit", showError: false); } catch (Exception ex) { _context.Log.Warn("EAAC restore on exit failed: " + ex.Message); }
         try { await _context.Runtime.DisposeAsync(); } catch (Exception ex) { _context.Log.Warn("Runtime cleanup failed on exit: " + ex.Message); }
         try { _context.LifetimeSource.Cancel(); } catch { }
         _closeApproved = true;

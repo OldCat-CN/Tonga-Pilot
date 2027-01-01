@@ -13,8 +13,6 @@ namespace TongaPilot.Application.Launcher;
 /// </summary>
 public sealed class LauncherRuntimeService : IAsyncDisposable
 {
-    private const int RoutineRconPushLogIntervalSeconds = 60;
-    private const int LaunchHeartbeatIntervalSeconds = 10;
     private const int LaunchSlowWarningSeconds = 90;
     private const int StableBfvObservationMilliseconds = 1000;
     private static readonly TimeSpan PendingLaunchReuseWindow = TimeSpan.FromMinutes(3);
@@ -22,18 +20,12 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
     private static readonly TimeSpan AutoOfflineMinimumDelay = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan AutoOfflineFrontendWait = TimeSpan.FromSeconds(45);
     private static readonly TimeSpan AutoOfflinePollInterval = TimeSpan.FromMilliseconds(250);
-    private static readonly HashSet<string> RoutineRconPushCommands = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "clientstate", "modlist", "playerstats", "switchteam"
-    };
 
     private readonly LauncherContext _context;
     private readonly IUserDialogService _dialogs;
     private readonly SemaphoreSlim _runtimeGate = new(1, 1);
     private readonly SemaphoreSlim _hostSettingsOperation = new(1, 1);
-    private readonly object _rconLogGate = new();
-    private readonly Dictionary<string, (DateTimeOffset At, int Suppressed)> _rconRoutineLogs =
-        new(StringComparer.Ordinal);
+    private readonly RconRoutineLogState _rconRoutineLogs = new();
     private readonly PendingLaunchRequest _pendingLaunch = new();
     private readonly ProcessExitWatcher _trackedExitWatcher = new();
     private readonly CancellationTokenSource _monitorCts = new();
@@ -41,7 +33,6 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
 
     private CancellationTokenSource? _launchWaitCts;
     private DateTime _launchProgressStartedAtUtc;
-    private DateTime _nextLaunchHeartbeatUtc;
     private LaunchProgressStage _launchProgressStage;
     private int _lastLaunchProgressSecond = -1;
     private bool _launchSlowWarningLogged;
@@ -325,7 +316,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                 {
                     _context.Log.Error($"Could not start BFV through {DisplayLaunchMethod(launchMethod)}: {ex.Message}");
                     SuggestStartupCleanup();
-                    RestoreEaac("Game launch request failed", showError: false);
+                    RestoreEaac("Game launch request failed");
                     var failureMessage = launchMethod switch
                     {
                         BfvLaunchMethod.Steam => LauncherLocalization.T("无法通过 Steam 启动游戏。\n\n请确认 Steam 已安装并已登录，然后重试。"),
@@ -358,7 +349,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                         if (!_closing)
                         {
                             _context.Log.Info("Stopped waiting for BFV/Tonga.dll at the user's request.");
-                            RestoreEaac("Launch wait canceled", showError: true);
+                            RestoreEaac("Launch wait canceled");
                         }
                         return false;
                     }
@@ -366,13 +357,11 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                         return false;
                     if (launchInjection.AlreadyLoaded)
                     {
-                        _context.Log.Info("Tonga.dll is already loaded in BFV.");
-                        RestoreEaac("Tonga.dll was already loaded", showError: true);
+                        RestoreEaac("Tonga.dll was already loaded");
                     }
                     else
                     {
-                        _context.Log.Info("Tonga.dll injected into BFV.");
-                        RestoreEaac("Tonga.dll injected", showError: true);
+                        RestoreEaac("Tonga.dll injected");
                     }
                 }
                 finally
@@ -392,7 +381,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                     existingPort = FindExistingControlPort(process.Id);
                     if (existingPort is null)
                     {
-                        RestoreEaac("Tonga.dll loaded but TONGA control listener is unavailable", showError: true);
+                        RestoreEaac("Tonga.dll loaded but TONGA control listener is unavailable");
                         _context.Log.Warn("Tonga.dll is loaded in BFV, but no TONGA control listener is running. The runtime must be restarted after its last control connection closes.");
                         await ShowControlConnectionClosedMessageAsync().ConfigureAwait(true);
                         return false;
@@ -400,7 +389,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                     _context.Log.Info($"Existing TONGA control listener found on port {existingPort.Value}; skipping injection.");
                     if (!await EnsureRconPasswordForExistingRuntimeAsync().ConfigureAwait(true))
                         return false;
-                    RestoreEaac("Tonga.dll was already loaded", showError: true);
+                    RestoreEaac("Tonga.dll was already loaded");
                 }
                 else if (moduleState == TongaModuleState.Unknown)
                 {
@@ -414,7 +403,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                     _context.Log.Info($"Existing TONGA control listener found on port {existingPort.Value}; skipping injection.");
                     if (!await EnsureRconPasswordForExistingRuntimeAsync().ConfigureAwait(true))
                         return false;
-                    RestoreEaac("Existing TONGA control listener found", showError: true);
+                    RestoreEaac("Existing TONGA control listener found");
                 }
                 else
                 {
@@ -438,7 +427,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
                         return false;
                     }
                     _context.Log.Info("Tonga.dll injected into BFV.");
-                    RestoreEaac("Tonga.dll injected", showError: true);
+                    RestoreEaac("Tonga.dll injected");
                 }
             }
 
@@ -642,7 +631,6 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         _launchProgressStage = LaunchProgressStage.None;
         _lastLaunchProgressSecond = -1;
         _launchSlowWarningLogged = false;
-        _nextLaunchHeartbeatUtc = DateTime.UtcNow.AddSeconds(LaunchHeartbeatIntervalSeconds);
         SetLaunchProgressStage(stage);
     }
 
@@ -680,11 +668,6 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         if (elapsed < TimeSpan.Zero)
             elapsed = TimeSpan.Zero;
         var elapsedSeconds = (int)elapsed.TotalSeconds;
-        if (now >= _nextLaunchHeartbeatUtc)
-        {
-            _nextLaunchHeartbeatUtc = now.AddSeconds(LaunchHeartbeatIntervalSeconds);
-            _context.Log.Info($"Launch progress: {DescribeLaunchStage(_launchProgressStage)}; elapsed {elapsedSeconds}s.");
-        }
         if (!force && elapsedSeconds == _lastLaunchProgressSecond)
             return;
         _lastLaunchProgressSecond = elapsedSeconds;
@@ -963,6 +946,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
             _context.RoomRoster.Clear();
             Volatile.Write(ref _runtimeSettings, null);
             Volatile.Write(ref _runtimeConsoleFeedback, null);
+            _rconRoutineLogs.Reset();
             var rcon = await RconClient.ConnectAsync(host, port, _context.Config.RconPassword, _context.Lifetime,
                 authTimeout: TimeSpan.FromSeconds(authTimeoutSeconds),
                 messageHandler: OnRconMessage).ConfigureAwait(true);
@@ -1079,26 +1063,12 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
     private void LogRconReceivedMessage(RconMessage message)
     {
         var summary = message.Summary;
-        var command = message.Command;
-        if (string.IsNullOrEmpty(command) || !RoutineRconPushCommands.Contains(command))
-        {
-            _context.Log.Info("RCON << " + summary);
+        var decision = _rconRoutineLogs.Observe(message);
+        if (!decision.ShouldLog)
             return;
-        }
-        var now = DateTimeOffset.UtcNow;
-        int suppressed;
-        lock (_rconLogGate)
-        {
-            _rconRoutineLogs.TryGetValue(summary, out var previous);
-            if (now - previous.At < TimeSpan.FromSeconds(RoutineRconPushLogIntervalSeconds))
-            {
-                _rconRoutineLogs[summary] = (previous.At, previous.Suppressed + 1);
-                return;
-            }
-            suppressed = previous.Suppressed;
-            _rconRoutineLogs[summary] = (now, 0);
-        }
-        var suffix = suppressed > 0 ? $" (+{suppressed} repeated push message(s) suppressed)" : string.Empty;
+        var suffix = decision.Suppressed > 0
+            ? $" (+{decision.Suppressed} unchanged repeated push message(s) suppressed)"
+            : string.Empty;
         _context.Log.Info("RCON << " + summary + suffix);
     }
 
@@ -1206,7 +1176,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         _controlPort = 0;
         _context.RoomRoster.Clear();
-        RestoreEaac("Manual disconnect", showError: false);
+        RestoreEaac("Manual disconnect");
         _context.ClearSessions();
         SetFeatureUi(false);
         _context.Log.Info("Disconnected the local TONGA control connection.");
@@ -1266,7 +1236,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         }
         _controlPort = 0;
         _context.ClearSessions();
-        RestoreEaac("Return to start page", showError: false);
+        RestoreEaac("Return to start page");
         SetFeatureUi(false);
         _context.Log.Info("Returned to the start page and locked feature access.");
         UpdateStatusLabels();
@@ -1284,7 +1254,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         try
         {
             await DisconnectForCleanupAsync().ConfigureAwait(true);
-            RestoreEaac("Background cleanup", showError: false);
+            RestoreEaac("Background cleanup");
             ResolvePendingLaunch("background process cleanup");
             SetStartStatus("正在清理 BFV / EA 后台进程...", RuntimeStatusSeverity.Info);
             var result = await Task.Run(() => BackgroundProcessCleanup.Clean(_context.Lifetime)).ConfigureAwait(true);
@@ -1395,7 +1365,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         Volatile.Write(ref _runtimeConsoleFeedback, null);
         _context.RoomRoster.Clear();
         _context.ClearSessions();
-        RestoreEaac("Control connection disconnected", showError: false);
+        RestoreEaac("Control connection disconnected");
         SetFeatureUi(false);
         _context.Log.Warn("RCON connection lost: " + reason);
         UpdateStatusLabels();
@@ -1441,6 +1411,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
 
     private void HandleSilentGameExit()
     {
+        var endedTrackedSession = _game is not null || _rcon is not null || _featureUiShown;
         var rcon = _rcon;
         _rcon = null;
         _controlPort = 0;
@@ -1448,7 +1419,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         Volatile.Write(ref _runtimeConsoleFeedback, null);
         _context.RoomRoster.Clear();
         _context.ClearSessions();
-        RestoreEaac("Tracked BFV exited", showError: false);
+        RestoreEaac("Tracked BFV exited");
         SetTrackedGame(null);
         MarkRuntimeSessionEndedSilently();
         SetFeatureUi(false);
@@ -1456,7 +1427,8 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         {
             try { _ = rcon.DisposeAsync().AsTask(); } catch { }
         }
-        _context.Log.Info("Tracked Battlefield V exited; runtime session ended.");
+        if (endedTrackedSession)
+            _context.Log.Info("Tracked Battlefield V exited; runtime session ended.");
         UpdateStatusLabels();
     }
 
@@ -1563,7 +1535,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
             RuntimeStatusSeverity.Warning);
     }
 
-    public void RestoreEaac(string reason, bool showError)
+    public void RestoreEaac(string reason)
     {
         var path = BfvLocator.NormalizeGamePath(_context.Settings.BfvPath);
         if (path is null)
@@ -1571,10 +1543,10 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
         try
         {
             var result = EaacBypass.Restore(path);
-            if (!result.RestoreSucceeded && showError)
-                _context.Log.Warn($"Could not restore EAAC ({reason}): {result.Message}");
-            else
+            if (result.Outcome == EaacBypassOutcome.Restored)
                 _context.Log.Info($"EAAC restore ({reason}): {result.Outcome}.");
+            else if (!result.RestoreSucceeded)
+                _context.Log.Warn($"Could not restore EAAC ({reason}): {result.Message}");
         }
         catch (Exception ex)
         {
@@ -1629,7 +1601,7 @@ public sealed class LauncherRuntimeService : IAsyncDisposable
             }
             catch { }
         }
-        RestoreEaac("Launcher exit", showError: false);
+        RestoreEaac("Launcher exit");
         _trackedExitWatcher.Dispose();
         _monitorCts.Dispose();
         try { _game?.Dispose(); } catch { }

@@ -190,10 +190,20 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             var check = await updater.CheckForUpdateAsync(_checkCts.Token).ConfigureAwait(true);
             if (version != _checkVersion || _disposed)
                 return;
+            var previousCheck = _latestCheck;
+            var checkChanged = previousCheck is not null &&
+                               (!string.Equals(previousCheck.Commit, check.Commit, StringComparison.OrdinalIgnoreCase) ||
+                                !string.Equals(previousCheck.Branch, check.Branch, StringComparison.Ordinal) ||
+                                !string.Equals(previousCheck.Source, check.Source, StringComparison.OrdinalIgnoreCase) ||
+                                previousCheck.UsedMirror != check.UsedMirror);
+            var hasUpdate = check.HasUpdateFor(_inspection?.InstallIdentity?.UpstreamCommit);
             _latestCheck = check;
             _checkState = BotPluginCheckState.Succeeded;
-            _context.Log.Info($"Bot plugin update check: upstream {check.Commit} on {check.Branch} from {check.Source}" +
-                              $"{(check.UsedMirror ? " (configured CNB mirror)" : string.Empty)}.");
+            if (manual || check.UsedMirror || hasUpdate || checkChanged)
+            {
+                _context.Log.Info($"Bot plugin update check: upstream {check.Commit} on {check.Branch} from {check.Source}" +
+                                  $"{(check.UsedMirror ? " (configured CNB mirror)" : string.Empty)}.");
+            }
             SetOverride(null, null, RuntimeStatusSeverity.Neutral);
         }
         catch (OperationCanceledException)

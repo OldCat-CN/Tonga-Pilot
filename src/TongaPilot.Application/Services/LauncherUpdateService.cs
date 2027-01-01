@@ -276,9 +276,13 @@ public sealed class LauncherUpdateService : ObservableObject, IDisposable
                 _manifest.Version.CompareTo(current) > 0 && _asset is null ? UpdateState.NoAsset : UpdateState.UpToDate;
             _statusOverrideSource = null;
             _statusSeverity = RuntimeStatusSeverity.Neutral;
-            _context.Log.Info($"Launcher update check: remote {check.Manifest.Version}, current {_context.Version.Number}, " +
-                              $"flavor {_context.Version.UpdateFlavor ?? "(unknown)"}, source={_activeSource.Url}, " +
-                              $"updateAvailable={_updateAvailable}, notModified={check.IsNotModified}.");
+            if (manual || _usedMirror || _updateAvailable || _state != UpdateState.UpToDate ||
+                change is LauncherUpdateCacheChange.NoCache or LauncherUpdateCacheChange.Updated)
+            {
+                _context.Log.Info($"Launcher update check: remote {check.Manifest.Version}, current {_context.Version.Number}, " +
+                                  $"flavor {_context.Version.UpdateFlavor ?? "(unknown)"}, source={_activeSource.Url}, " +
+                                  $"updateAvailable={_updateAvailable}, notModified={check.IsNotModified}.");
+            }
         }
         catch (OperationCanceledException) when (version != _checkVersion || _disposed)
         {

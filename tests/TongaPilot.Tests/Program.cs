@@ -157,6 +157,7 @@ internal static partial class Program
         await RunAsync("application online room detail gate rejects stale rooms", ApplicationOnlineRoomDetailRequestGate);
         await RunAsync("application LAN firewall preflight flow", ApplicationLanFirewallFlow);
         await RunAsync("application presence backoff and availability", ApplicationPresenceBackoffAndAvailability);
+        await RunAsync("application launcher logging noise filtering", ApplicationLauncherLogNoiseFiltering);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");

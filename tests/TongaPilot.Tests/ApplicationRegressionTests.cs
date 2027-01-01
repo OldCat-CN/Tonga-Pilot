@@ -1304,4 +1304,112 @@ internal static partial class Program
         LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
         await Task.CompletedTask;
     }
+
+    private static async Task ApplicationLauncherLogNoiseFiltering()
+    {
+        static RconMessage Routine(string command, JsonObject values)
+        {
+            var payload = new JsonObject { ["command"] = command };
+            foreach (var pair in values)
+                payload[pair.Key] = pair.Value?.DeepClone();
+            return new RconMessage(payload);
+        }
+
+        var routineLogs = new RconRoutineLogState();
+        var firstState = routineLogs.Observe(Routine("clientstate", new JsonObject
+        {
+            ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Arras/MP_Arras",
+            ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 10
+        }));
+        var unchangedState = routineLogs.Observe(Routine("clientstate", new JsonObject
+        {
+            ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Arras/MP_Arras",
+            ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 20
+        }));
+        var changedState = routineLogs.Observe(Routine("clientstate", new JsonObject
+        {
+            ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Devastation/MP_Devastation",
+            ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 30
+        }));
+        Check(firstState is { ShouldLog: true, Changed: false, Suppressed: 0 } &&
+              unchangedState.ShouldLog == false &&
+              changedState is { ShouldLog: true, Changed: true, Suppressed: 1 },
+            "routine clientstate logging must record the first sample and only meaningful state changes");
+
+        var firstPlayers = routineLogs.Observe(Routine("playerstats", new JsonObject { ["m_Name"] = "A", ["m_Kills"] = 1 }));
+        var repeatedPlayers = routineLogs.Observe(Routine("playerstats", new JsonObject { ["m_Name"] = "B", ["m_Kills"] = 9 }));
+        var reshapedPlayers = routineLogs.Observe(Routine("playerstats", new JsonObject
+        {
+            ["m_Name"] = "B", ["m_Kills"] = 9, ["m_Deaths"] = 2
+        }));
+        var firstSwitch = routineLogs.Observe(Routine("switchteam", new JsonObject { ["m_Name"] = "A", ["m_TeamId"] = 1 }));
+        var anotherSwitch = routineLogs.Observe(Routine("switchteam", new JsonObject { ["m_Name"] = "B", ["m_TeamId"] = 2 }));
+        Check(firstPlayers.ShouldLog && !repeatedPlayers.ShouldLog &&
+              reshapedPlayers is { ShouldLog: true, Changed: true } &&
+              firstSwitch.ShouldLog && !anotherSwitch.ShouldLog,
+            "player statistics and team switches must not flood the persisted log; payload-shape changes still record");
+
+        var reply = new RconMessage(new JsonObject { ["command"] = "error", ["m_Value"] = "first" });
+        Check(routineLogs.Observe(reply).ShouldLog && routineLogs.Observe(reply).ShouldLog,
+            "non-routine RCON messages must always remain in the log");
+        routineLogs.Reset();
+        Check(routineLogs.Observe(Routine("clientstate", new JsonObject
+              {
+                  ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Arras/MP_Arras",
+                  ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 10
+              })) is { ShouldLog: true, Changed: false },
+            "a new runtime session must record its first routine push again");
+
+        await using var app = new TempApplication();
+        var logLines = new List<string>();
+        app.Context.Log.LineWritten += logLines.Add;
+        var gameDirectory = Path.Combine(app.Root, "game");
+        Directory.CreateDirectory(gameDirectory);
+        var gamePath = Path.Combine(gameDirectory, "bfv.exe");
+        File.WriteAllText(gamePath, "placeholder");
+        app.Context.Settings.BfvPath = gamePath;
+        var eaacActive = Path.Combine(gameDirectory, EaacBypass.ActiveFileName);
+        var eaacBackup = Path.Combine(gameDirectory, EaacBypass.BackupFileName);
+
+        File.WriteAllText(eaacActive, "active");
+        app.Context.Runtime.RestoreEaac("noop");
+        Check(!logLines.Any(line => line.Contains("EAAC restore", StringComparison.Ordinal)),
+            "an already-normal EAAC restore must not write a log line");
+
+        File.Delete(eaacActive);
+        File.WriteAllText(eaacBackup, "backup");
+        app.Context.Runtime.RestoreEaac("transition");
+        app.Context.Runtime.RestoreEaac("repeated no-op");
+        var restoreLines = logLines.Where(line => line.Contains("EAAC restore", StringComparison.Ordinal)).ToArray();
+        Check(restoreLines.Length == 1 &&
+              restoreLines[0].Contains("EAAC restore (transition): Restored.", StringComparison.Ordinal),
+            "only the EAAC restore that changes state should be logged");
+
+        File.WriteAllText(eaacActive, "conflict-active");
+        File.WriteAllText(eaacBackup, "conflict-backup");
+        app.Context.Runtime.RestoreEaac("conflict");
+        Check(logLines.Count(line => line.Contains("Could not restore EAAC (conflict):", StringComparison.Ordinal)) == 1,
+            "a failed EAAC restore must still be logged as a warning");
+        File.Delete(eaacBackup);
+
+        var updateManifestJson = BuildLauncherUpdateManifestJson(
+            "1.4.0", "v1.4.0", new string('A', 64), new string('B', 64), "log filter notes");
+        var updateManifest = LauncherReleaseManifest.Parse(updateManifestJson);
+        var repository = LauncherUpdateRepository.Default;
+        var cacheEntry = new LauncherUpdateCacheEntry(
+            repository.Url, updateManifest, updateManifestJson,
+            new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero), "\"log-filter\"", DateTimeOffset.UtcNow);
+        Directory.CreateDirectory(Path.GetDirectoryName(app.Context.Paths.LauncherUpdateCachePath)!);
+        Check(LauncherUpdateCache.TrySave(app.Context.Paths.LauncherUpdateCachePath, cacheEntry),
+            "the log filter test needs a cached launcher manifest");
+        using var http = new HttpClient(new StubHandler(_ => JsonResponse(updateManifestJson)));
+        using var update = new LauncherUpdateService(app.Context, http);
+        await update.CheckAsync(manual: false);
+        await update.CheckAsync(manual: false);
+        Check(!logLines.Any(line => line.Contains("Launcher update check:", StringComparison.Ordinal)),
+            "automatic launcher update checks with no change must not write an INFO line");
+        await update.CheckAsync(manual: true);
+        Check(logLines.Count(line => line.Contains("Launcher update check:", StringComparison.Ordinal)) == 1,
+            "a manual launcher update check must still write one concise result line");
+    }
 }

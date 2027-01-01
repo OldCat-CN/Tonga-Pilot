@@ -4298,6 +4298,40 @@ internal static partial class Program
                     plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
                 "the active build must resolve without rebuilding");
 
+            var builderFilePath = Path.Combine(paths.ModRuntimeDirectory, "TongaPilot.FrostyBuilder.exe");
+            File.WriteAllText(builderFilePath, "changed-builder");
+            string? runtimeMismatchMessage = null;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(
+                    Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None);
+            }
+            catch (InvalidOperationException ex)
+            {
+                runtimeMismatchMessage = ex.Message;
+            }
+            File.WriteAllText(builderFilePath, "TongaPilot.FrostyBuilder.exe");
+            Check(runtimeMismatchMessage is not null &&
+                  runtimeMismatchMessage.Contains("启动器 MOD 组件已更新", StringComparison.Ordinal) &&
+                  runtimeMismatchMessage.Contains("没有修改 MOD", StringComparison.Ordinal),
+                "a launcher component change must invalidate the build and explain that no MOD edits are required");
+
+            var gameExecutablePath = Path.Combine(gameRoot, "bfv.exe");
+            File.WriteAllText(gameExecutablePath, "changed-game");
+            string? gameMismatchMessage = null;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(gameExecutablePath, CancellationToken.None);
+            }
+            catch (InvalidOperationException ex)
+            {
+                gameMismatchMessage = ex.Message;
+            }
+            File.WriteAllText(gameExecutablePath, "placeholder-game");
+            Check(gameMismatchMessage is not null &&
+                  gameMismatchMessage.Contains("BFV 游戏文件已更新", StringComparison.Ordinal),
+                "a game file change must invalidate the build with a distinct message");
+
             File.WriteAllText(modPaths[1], "mod-two-changed");
             var changedMods = mods.Select(CloneInstalledMod).ToArray();
             changedMods[1].Sha256 = ModProfileStore.ComputeSha256(modPaths[1]);

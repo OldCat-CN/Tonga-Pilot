@@ -282,7 +282,6 @@ public sealed class ManagedModItemViewModel : ObservableObject
         }
     }
     public bool HasIcon => Icon is not null;
-    public string SelectionLabel => LauncherLocalization.T(_isPending ? "已选" : "启用");
     public string DragHandleLabel => LauncherLocalization.T("拖动调整顺序");
     public string MoveUpLabel => LauncherLocalization.T("上移");
     public string MoveDownLabel => LauncherLocalization.T("下移");
@@ -367,7 +366,6 @@ public sealed class ManagedModItemViewModel : ObservableObject
         }
         if (previousIsPending != _isPending || languageChanged)
         {
-            OnPropertyChanged(nameof(SelectionLabel));
             OnPropertyChanged(nameof(UninstallLabel));
         }
         if (languageChanged)

@@ -351,8 +351,9 @@
                                                        VerticalAlignment="Center"
                                                        ToolTipService.ToolTip="{x:Bind DragHandleLabel, Mode=OneWay}"
                                                        AutomationProperties.Name="{x:Bind DragHandleLabel, Mode=OneWay}" />
-                                            <CheckBox Grid.Column="1" Content="{x:Bind SelectionLabel, Mode=OneWay}"
+                                            <CheckBox Grid.Column="1"
                                                       IsChecked="{x:Bind IsEnabled, Mode=TwoWay}"
+                                                      MinWidth="0" Padding="0"
                                                       VerticalAlignment="Center"
                                                       AutomationProperties.Name="{x:Bind Title, Mode=OneWay}" />
                                             <Border Grid.Column="2" Width="44" Height="44" VerticalAlignment="Center"

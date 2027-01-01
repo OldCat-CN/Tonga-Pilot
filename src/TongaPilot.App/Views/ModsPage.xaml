@@ -239,7 +239,6 @@
                                 Command="{x:Bind ViewModel.SaveChangesCommand}"
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Top"
-                                Visibility="{x:Bind ViewModel.HasManagedItems, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
                                 AutomationProperties.Name="{x:Bind ViewModel.SaveChangesLabel, Mode=OneWay}" />
                     </Grid>
 
@@ -269,10 +268,52 @@
                     </ScrollViewer>
 
                     <Grid Grid.Row="2">
-                        <TextBlock Text="{x:Bind ViewModel.EmptyManagementText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                   Foreground="{StaticResource TongaTextMutedBrush}" TextWrapping="Wrap"
-                                   Margin="4,18,4,18"
-                                   Visibility="{x:Bind ViewModel.HasManagedItems, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}" />
+                        <StackPanel x:Name="ManagementEmptyState"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"
+                                    Spacing="6"
+                                    Visibility="{x:Bind ViewModel.HasManagedItems, Mode=OneWay, Converter={StaticResource InverseBoolToVisibility}}">
+                            <Viewbox x:Name="ManagementEmptyGlyph" Width="180" Height="132"
+                                     HorizontalAlignment="Center" Stretch="Uniform"
+                                     IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw">
+                                <Canvas x:Name="ManagementEmptyGeometry" Width="272" Height="200">
+                                    <Line X1="136" Y1="0" X2="136" Y2="200"
+                                          Stroke="#485FA8C6" StrokeThickness="1.4" StrokeDashArray="2.8,5.7" />
+
+                                    <Path Data="M 36,146 L 136,111 L 236,146 L 136,181 Z"
+                                          Stroke="#16488EA3" StrokeThickness="8" />
+                                    <Path Data="M 36,146 L 136,111 L 236,146 L 136,181 Z"
+                                          Fill="#69061621" Stroke="#96488EA3" StrokeThickness="2.2"
+                                          StrokeLineJoin="Round" />
+
+                                    <Path Data="M 32,100 L 136,63 L 240,100 L 136,137 Z"
+                                          Stroke="#1C5BB1C6" StrokeThickness="8" />
+                                    <Path Data="M 32,100 L 136,63 L 240,100 L 136,137 Z"
+                                          Fill="#78071824" Stroke="#B95BB1C6" StrokeThickness="2.2"
+                                          StrokeLineJoin="Round" />
+
+                                    <Path Data="M 28,54 L 136,15 L 244,54 L 136,93 Z"
+                                          Stroke="#2478E6F7" StrokeThickness="9" />
+                                    <Path Data="M 28,54 L 136,15 L 244,54 L 136,93 Z"
+                                          Fill="#87091D2B" Stroke="#E17DD8EB" StrokeThickness="2.6"
+                                          StrokeDashArray="5,2.7" StrokeLineJoin="Round" />
+
+                                    <Path Data="M 120,54 L 136,46.2 L 152,54 L 136,61.8 Z"
+                                          Fill="#D2081D2A" Stroke="#E69DEDFA" StrokeThickness="1.8"
+                                          StrokeLineJoin="Round" />
+                                    <Ellipse Canvas.Left="133.4" Canvas.Top="51.4"
+                                             Width="5.2" Height="5.2" Fill="#EB9DEDFA" />
+
+                                    <Path Data="M 19,82 H 14 M 253,82 H 258 M 19,118 H 14 M 253,118 H 258 M 19,100 H 5 M 253,100 H 267"
+                                          Stroke="#5F56A4B8" StrokeThickness="1.4" />
+                                </Canvas>
+                            </Viewbox>
+                            <TextBlock x:Name="ManagementEmptyLabel"
+                                       Text="{x:Bind ViewModel.EmptyManagementText, Mode=OneWay}"
+                                       FontFamily="{StaticResource TongaBodyFontFamily}"
+                                       FontSize="16" CharacterSpacing="65"
+                                       Foreground="{StaticResource TongaTextSecondaryBrush}"
+                                       HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+                        </StackPanel>
                         <ListView x:Name="ManagedModsList"
                                   ItemsSource="{x:Bind ViewModel.ManagedItems, Mode=OneWay}"
                                   SelectionMode="None"

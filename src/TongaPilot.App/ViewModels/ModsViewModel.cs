@@ -502,7 +502,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string CatalogSearchPlaceholder => T("搜索本地插件、作者、分类或文件名");
     public string CatalogSearchSummary => F("显示 {0} / {1} 个", VisibleCatalogItems.Count, CatalogItems.Count);
     public string CatalogSearchPreservesSelectionHint => T("不改变勾选");
-    public string EmptyManagementText => T("还没有已安装的插件。请在左侧勾选插件，调整右侧顺序后点击“保存修改”。");
+    public string EmptyManagementText => T("暂未安装插件");
     public string CatalogSummaryText => F("本地 {0} 个", Context.Mods.GetSummary().Installed);
     public string ManagedSummaryText
     {

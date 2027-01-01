@@ -799,6 +799,20 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, remove the standalone install and reinstall buttons, and keep only Save Changes with draggable ordering.");
                     }
+                    if (shellRoot.FindName("ManagementEmptyState") is not StackPanel managementEmptyState ||
+                        shellRoot.FindName("ManagementEmptyGlyph") is not Viewbox managementEmptyGlyph ||
+                        managementEmptyGlyph.Child is not Canvas managementEmptyGeometry ||
+                        managementEmptyGeometry.Children.Count < 8 ||
+                        shellRoot.FindName("ManagementEmptyLabel") is not TextBlock managementEmptyLabel ||
+                        !Equals(managementEmptyLabel.Text, ViewModel.Mods.EmptyManagementText) ||
+                        !Equals(managementEmptyLabel.Text, LauncherLocalization.T("暂未安装插件")) ||
+                        managementEmptyState.Visibility != Visibility.Visible ||
+                        saveMods.Visibility != Visibility.Visible ||
+                        saveMods.IsEnabled)
+                    {
+                        throw new InvalidOperationException(
+                            "The empty MOD management list must show the vector empty-state emblem and caption while keeping Save Changes visible and disabled.");
+                    }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,
                         Convert.FromBase64String(
@@ -854,6 +868,8 @@ public sealed partial class MainWindow : Window
                             ViewModel.Mods.ManagedItems.All(item =>
                                 Equals(item.StateText, LauncherLocalization.T("等待安装"))) &&
                             ViewModel.Mods.SaveChangesCommand.CanExecute(null) &&
+                            saveMods.IsEnabled &&
+                            managementEmptyState.Visibility != Visibility.Visible &&
                             !ViewModel.Mods.RequiresLeavePrompt &&
                             Equals(ViewModel.Mods.InstallStateText,
                                 LauncherLocalization.F("有 {0} 项改动，确认后点击“保存修改”。", 2)) &&
@@ -906,10 +922,13 @@ public sealed partial class MainWindow : Window
                     if (!await WaitForSmokeConditionAsync(() =>
                             ViewModel.Mods.ManagedItems.Count == 0 &&
                             !ViewModel.Mods.HasManagedItems &&
-                            !ViewModel.Mods.HasInstallCheckText))
+                            !ViewModel.Mods.HasInstallCheckText &&
+                            saveMods.Visibility == Visibility.Visible &&
+                            !saveMods.IsEnabled &&
+                            managementEmptyState.Visibility == Visibility.Visible))
                     {
                         throw new InvalidOperationException(
-                            "Unchecking local MODs must remove their pending entries from the unified right-hand list.");
+                            "Unchecking local MODs must remove their pending entries and restore the empty state with Save Changes disabled but still visible.");
                     }
                 }
                 if (id == PageIds.ModCatalog)

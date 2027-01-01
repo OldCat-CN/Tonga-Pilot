@@ -946,6 +946,8 @@ internal static partial class Program
                   LauncherLocalization.T("没有找到匹配的本地插件。请调整关键词或清除搜索。") ==
                       "No local plugins match. Adjust the search or clear it.",
                 "local catalog search text was not translated");
+            Check(LauncherLocalization.T("暂未安装插件") == "No plugins installed",
+                "MOD management empty-state label was not translated");
             Check(LauncherLocalization.T("安装风险确认") == "Confirm Install Risks" &&
                   LauncherLocalization.T("了解风险并安装") == "Install with Risks" &&
                   LauncherLocalization.F("发现 {0} 个需要确认的风险项：", 1) ==

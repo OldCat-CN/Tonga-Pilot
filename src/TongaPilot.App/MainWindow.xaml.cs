@@ -883,7 +883,7 @@ public sealed partial class MainWindow : Window
                         !ViewModel.Mods.HasInstallCheckText ||
                         string.IsNullOrWhiteSpace(ViewModel.Mods.InstallCheckText) ||
                         !Equals(ViewModel.Mods.ManagedItems[0].UninstallLabel,
-                            LauncherLocalization.T("移出队列")))
+                            LauncherLocalization.T("移除")))
                     {
                         throw new InvalidOperationException(
                             "Pending entries must append in selection order with the waiting state and queue removal action.");

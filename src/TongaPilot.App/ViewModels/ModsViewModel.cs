@@ -286,7 +286,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
     public string DragHandleLabel => LauncherLocalization.T("拖动调整顺序");
     public string MoveUpLabel => LauncherLocalization.T("上移");
     public string MoveDownLabel => LauncherLocalization.T("下移");
-    public string UninstallLabel => LauncherLocalization.T(_isPending ? "移出队列" : "卸载");
+    public string UninstallLabel => LauncherLocalization.T(_isPending ? "移除" : "卸载");
     public string ApplyUpdateLabel => LauncherLocalization.T("应用更新");
     public string ShowDetailsLabel => LauncherLocalization.T("查看插件详情");
     public string ShowDetailsButtonLabel => LauncherLocalization.T("详情");

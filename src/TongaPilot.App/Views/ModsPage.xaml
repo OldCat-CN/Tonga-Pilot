@@ -245,10 +245,20 @@
                                     HorizontalAlignment="Right"
                                     Visibility="{x:Bind ViewModel.HasManagedItems, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
                                     AutomationProperties.Name="{x:Bind ViewModel.SaveChangesLabel, Mode=OneWay}" />
+                            <Button x:Name="RebuildAfterUninstallButton"
+                                    Content="{x:Bind ViewModel.RebuildActionLabel, Mode=OneWay}"
+                                    Command="{x:Bind ViewModel.SaveChangesCommand}"
+                                    Style="{StaticResource AccentButtonStyle}"
+                                    HorizontalAlignment="Right"
+                                    Visibility="{x:Bind ViewModel.ShowRebuildAction, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
+                                    AutomationProperties.Name="{x:Bind ViewModel.RebuildActionLabel, Mode=OneWay}" />
                         </StackPanel>
                     </Grid>
 
-                    <StackPanel Grid.Row="1" Spacing="4">
+                    <ScrollViewer Grid.Row="1" Height="76"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel Spacing="4">
                         <TextBlock x:Name="ModsStatusMessage" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
                                    Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                    Style="{StaticResource TongaBody}" TextWrapping="Wrap"
@@ -267,14 +277,8 @@
                                    Foreground="{x:Bind ViewModel.InstallCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
                                    Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
                                    Visibility="{x:Bind ViewModel.HasInstallCheckText, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                        <Button x:Name="RebuildAfterUninstallButton"
-                                Content="{x:Bind ViewModel.RebuildActionLabel, Mode=OneWay}"
-                                Command="{x:Bind ViewModel.SaveChangesCommand}"
-                                Style="{StaticResource AccentButtonStyle}"
-                                HorizontalAlignment="Left"
-                                Visibility="{x:Bind ViewModel.ShowRebuildAction, Mode=OneWay, Converter={StaticResource BoolToVisibility}}"
-                                AutomationProperties.Name="{x:Bind ViewModel.RebuildActionLabel, Mode=OneWay}" />
-                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
 
                     <Grid Grid.Row="2">
                         <TextBlock Text="{x:Bind ViewModel.EmptyManagementText, Mode=OneWay}" Style="{StaticResource TongaBody}"

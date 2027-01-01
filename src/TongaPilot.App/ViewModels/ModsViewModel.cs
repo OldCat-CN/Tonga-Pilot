@@ -194,6 +194,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
     private bool _isPending;
     private bool _canMoveUp;
     private bool _canMoveDown;
+    private string _language = string.Empty;
 
     public ManagedModItemViewModel(
         string id,
@@ -233,8 +234,24 @@ public sealed class ManagedModItemViewModel : ObservableObject
                 ShowDetailsCommand.RaiseCanExecuteChanged();
         }
     }
-    public bool CanMoveUp { get => _canMoveUp; private set => SetProperty(ref _canMoveUp, value); }
-    public bool CanMoveDown { get => _canMoveDown; private set => SetProperty(ref _canMoveDown, value); }
+    public bool CanMoveUp
+    {
+        get => _canMoveUp;
+        private set
+        {
+            if (SetProperty(ref _canMoveUp, value))
+                MoveUpCommand.RaiseCanExecuteChanged();
+        }
+    }
+    public bool CanMoveDown
+    {
+        get => _canMoveDown;
+        private set
+        {
+            if (SetProperty(ref _canMoveDown, value))
+                MoveDownCommand.RaiseCanExecuteChanged();
+        }
+    }
     public bool IsEnabled
     {
         get => _enabled;
@@ -285,6 +302,11 @@ public sealed class ManagedModItemViewModel : ObservableObject
         bool canShowDetails,
         bool isPending)
     {
+        var previousIsPending = _isPending;
+        var previousEnabled = _enabled;
+        var language = LauncherLocalization.CurrentLanguage;
+        var languageChanged = !string.Equals(_language, language, StringComparison.OrdinalIgnoreCase);
+        _language = language;
         _isPending = isPending;
         _enabled = isPending || mod.Enabled;
         Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
@@ -335,19 +357,35 @@ public sealed class ManagedModItemViewModel : ObservableObject
 
         UpdateIcon(mod.IconHash);
         CanShowDetails = canShowDetails;
-        OnPropertyChanged(nameof(IsEnabled));
-        OnPropertyChanged(nameof(CardOpacity));
-        OnPropertyChanged(nameof(SelectionLabel));
-        OnPropertyChanged(nameof(DragHandleLabel));
-        OnPropertyChanged(nameof(MoveUpLabel));
-        OnPropertyChanged(nameof(MoveDownLabel));
-        OnPropertyChanged(nameof(UninstallLabel));
-        OnPropertyChanged(nameof(ApplyUpdateLabel));
-        OnPropertyChanged(nameof(ShowDetailsLabel));
+        if (previousEnabled != _enabled)
+        {
+            OnPropertyChanged(nameof(IsEnabled));
+            OnPropertyChanged(nameof(CardOpacity));
+        }
+        if (previousIsPending != _isPending || languageChanged)
+        {
+            OnPropertyChanged(nameof(SelectionLabel));
+            OnPropertyChanged(nameof(UninstallLabel));
+        }
+        if (languageChanged)
+        {
+            OnPropertyChanged(nameof(DragHandleLabel));
+            OnPropertyChanged(nameof(MoveUpLabel));
+            OnPropertyChanged(nameof(MoveDownLabel));
+            OnPropertyChanged(nameof(ApplyUpdateLabel));
+            OnPropertyChanged(nameof(ShowDetailsLabel));
+        }
         MoveUpCommand.RaiseCanExecuteChanged();
         MoveDownCommand.RaiseCanExecuteChanged();
         UninstallCommand.RaiseCanExecuteChanged();
         ApplyUpdateCommand.RaiseCanExecuteChanged();
+        ShowDetailsCommand.RaiseCanExecuteChanged();
+    }
+
+    public void UpdatePosition(int index, int count)
+    {
+        CanMoveUp = index > 0;
+        CanMoveDown = index < count - 1;
     }
 
     private void UpdateIcon(string iconHash)
@@ -396,11 +434,13 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private readonly List<string> _knownInstalledOrder = new();
     private readonly HashSet<string> _pendingCleanupIds = new(StringComparer.Ordinal);
     private readonly ModCatalogDetailService _modCatalogDetails;
+    private readonly Dictionary<string, ModCatalogDetailSnapshot?> _detailSnapshots = new(StringComparer.Ordinal);
     private ModInstallValidationResult _pendingInstallValidation = ModInstallValidationResult.Empty;
     private ModInstallValidationResult _managedInstallValidation = ModInstallValidationResult.Empty;
     private string _installCheckText = string.Empty;
     private RuntimeStatusSeverity _installCheckSeverity = RuntimeStatusSeverity.Neutral;
     private bool _rebuildAfterUninstallPending;
+    private int _suppressModsChangedRefresh;
 
     public ModsViewModel(LauncherContext context)
         : base(context, PageIds.Mods, "MOD 管理", isFeaturePage: false)
@@ -784,16 +824,21 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                     return await Context.ModBuilder.BuildAsync(gamePath, toInstall, linked.Token, progress)
                         .ConfigureAwait(false);
                 }).ConfigureAwait(true);
-            if (selectedLocal.Length > 0)
+            SuppressModsChangedRefresh(() =>
             {
-                Context.Mods.MarkInstalled(selectedLocal.Select(mod => mod.Id).ToArray());
-                foreach (var mod in selectedLocal)
-                    _pendingLocalIds.RemoveAll(id =>
-                        string.Equals(id, mod.Id, StringComparison.Ordinal));
-                PersistInstalledOrderFromQueue();
-            }
-            else
-                Context.Mods.CommitPendingChanges();
+                if (selectedLocal.Length > 0)
+                {
+                    Context.Mods.MarkInstalled(selectedLocal.Select(mod => mod.Id).ToArray());
+                    foreach (var mod in selectedLocal)
+                        _pendingLocalIds.RemoveAll(id =>
+                            string.Equals(id, mod.Id, StringComparison.Ordinal));
+                    PersistInstalledOrderFromQueue();
+                }
+                else
+                {
+                    Context.Mods.CommitPendingChanges();
+                }
+            });
             SetStatus(F("已安装并启用 {0} 个插件。", toInstall.Length), RuntimeStatusSeverity.Success);
             RefreshItems();
             return true;
@@ -853,8 +898,11 @@ public sealed class ModsViewModel : LocalizedViewModelBase
 
         try
         {
-            Context.ModBuilder.ClearActiveBuild();
-            Context.Mods.CommitPendingChanges();
+            SuppressModsChangedRefresh(() =>
+            {
+                Context.ModBuilder.ClearActiveBuild();
+                Context.Mods.CommitPendingChanges();
+            });
             SetStatus(T("已保存修改，并停用当前已安装的 MOD。"), RuntimeStatusSeverity.Success);
             RefreshItems();
             return true;
@@ -935,7 +983,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         (reordered[index], reordered[target]) = (reordered[target], reordered[index]);
         ApplyQueueOrder(reordered);
         ClearStatus();
-        RefreshItems();
+        RefreshAfterOrderChange();
     }
 
     public void CommitDraggedOrder()
@@ -951,7 +999,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             ApplyQueueOrder(ManagedItems.Select(item => item.Id).ToArray());
             ClearStatus();
-            RefreshItems();
+            RefreshAfterOrderChange();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
         {
@@ -985,8 +1033,11 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         IsBusy = true;
         try
         {
-            Context.ModBuilder.RemoveInstalledDataForMod(mod.Id);
-            Context.Mods.Uninstall(mod.Id);
+            SuppressModsChangedRefresh(() =>
+            {
+                Context.ModBuilder.RemoveInstalledDataForMod(mod.Id);
+                Context.Mods.Uninstall(mod.Id);
+            });
             RefreshItems();
             var remainingEnabled = Context.Mods.Mods.Count(item => item.Installed && item.Enabled);
             var needsRebuild = _activeBuildInfo is null && remainingEnabled > 0;
@@ -1164,7 +1215,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         if (desiredInstalled.Length == currentInstalled.Length &&
             !desiredInstalled.SequenceEqual(currentInstalled, StringComparer.Ordinal))
         {
-            Context.Mods.Reorder(desiredInstalled);
+            SuppressModsChangedRefresh(() => Context.Mods.Reorder(desiredInstalled));
         }
         _knownInstalledOrder.Clear();
         _knownInstalledOrder.AddRange(desiredInstalled);
@@ -1183,8 +1234,11 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             .Where(id => !desired.Contains(id, StringComparer.Ordinal)));
         if (desired.Count != installed.Length)
             return;
-        Context.Mods.Reorder(desired);
-        Context.Mods.CommitPendingChanges();
+        SuppressModsChangedRefresh(() =>
+        {
+            Context.Mods.Reorder(desired);
+            Context.Mods.CommitPendingChanges();
+        });
         _knownInstalledOrder.Clear();
         _knownInstalledOrder.AddRange(desired);
     }
@@ -1193,18 +1247,11 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     {
         var mods = Context.Mods.Mods;
         var modsById = mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
-        var detailLookup = new Dictionary<string, ModCatalogDetailSnapshot?>(StringComparer.Ordinal);
-        ModCatalogDetailSnapshot? DetailOf(InstalledMod mod)
-        {
-            if (!detailLookup.TryGetValue(mod.Id, out var detail))
-            {
-                detail = _modCatalogDetails.Find(mod);
-                detailLookup[mod.Id] = detail;
-            }
-            return detail;
-        }
+        _detailSnapshots.Clear();
+        foreach (var mod in mods)
+            _detailSnapshots[mod.Id] = _modCatalogDetails.Find(mod);
         var detailIds = mods
-            .Where(mod => DetailOf(mod) is not null)
+            .Where(mod => _detailSnapshots[mod.Id] is not null)
             .Select(mod => mod.Id)
             .ToHashSet(StringComparer.Ordinal);
         _activeBuildInfo = Context.ModBuilder.GetActiveBuildInfo();
@@ -1239,10 +1286,6 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         _knownInstalledOrder.AddRange(serviceInstalledOrder);
         _pendingLocalIds.Clear();
         _pendingLocalIds.AddRange(_queueOrder.Where(pendingIds.Contains));
-        var pendingMods = _pendingLocalIds
-            .Where(modsById.ContainsKey)
-            .Select(id => modsById[id])
-            .ToArray();
         _canManage = !_busy && !Context.ModBuilder.IsBuilding && BfvLocator.FindRunning() is null;
 
         var existingCatalog = CatalogItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
@@ -1307,7 +1350,27 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             desiredManaged.Add(item);
         }
         ObservableCollectionReconciler.Reconcile(ManagedItems, desiredManaged);
+        RefreshInstallState(modsById);
+        OnPropertyChanged(nameof(HasItems));
+        OnPropertyChanged(nameof(HasVisibleCatalogItems));
+        OnPropertyChanged(nameof(HasManagedItems));
+        OnPropertyChanged(nameof(HasActiveBuild));
+        OnPropertyChanged(nameof(CanManage));
+        OnPropertyChanged(nameof(CatalogSummaryText));
+        OnPropertyChanged(nameof(QueueOrderHint));
+        OnPropertyChanged(nameof(ManagedSummaryText));
+        OnPropertyChanged(nameof(HasUpdateNotice));
+        OnPropertyChanged(nameof(UpdateNoticeText));
+        OnPropertyChanged(nameof(RebuildActionLabel));
+        OnPropertyChanged(nameof(IsBuilding));
+        RefreshCommand.RaiseCanExecuteChanged();
+        ImportCommand.RaiseCanExecuteChanged();
+        OpenModsFolderCommand.RaiseCanExecuteChanged();
+    }
 
+    private void RefreshInstallState(IReadOnlyDictionary<string, InstalledMod> modsById)
+    {
+        var pendingIds = _pendingLocalIds.ToHashSet(StringComparer.Ordinal);
         var enabledInstalled = _queueOrder
             .Where(id => modsById.TryGetValue(id, out var mod) && mod.Installed && mod.Enabled)
             .Select(id => modsById[id])
@@ -1321,16 +1384,17 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             .ToArray();
         ModInstallValidationResult ValidateSet(IReadOnlyList<InstalledMod> set) =>
             ModInstallValidator.Validate(set
-                .Select(mod => new ModInstallQueueEntry(mod, DetailOf(mod)))
+                .Select(mod => new ModInstallQueueEntry(mod, DetailFor(mod)))
                 .ToArray());
         _pendingInstallValidation = ValidateSet(desiredInstall);
         _managedInstallValidation = ValidateSet(enabledInstalled);
-        var shownValidation = pendingMods.Length > 0
+        var pendingCount = _pendingLocalIds.Count;
+        var shownValidation = pendingCount > 0
             ? _pendingInstallValidation
             : enabledInstalled.Length > 0
                 ? _managedInstallValidation
                 : ModInstallValidationResult.Empty;
-        var hasShownCheck = pendingMods.Length > 0 || enabledInstalled.Length > 0;
+        var hasShownCheck = pendingCount > 0 || enabledInstalled.Length > 0;
         _installCheckText = hasShownCheck ? BuildInstallCheckText(shownValidation) : string.Empty;
         _installCheckSeverity = shownValidation.HasErrors
             ? RuntimeStatusSeverity.Error
@@ -1338,33 +1402,45 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 ? RuntimeStatusSeverity.Warning
                 : RuntimeStatusSeverity.Success;
         _pendingChangeCount = ModManagementState.CountManagedChanges(enabledInstalled, _activeBuildInfo);
-        _canInstall = pendingMods.Length > 0 && !_pendingInstallValidation.HasErrors;
+        _canInstall = pendingCount > 0 && !_pendingInstallValidation.HasErrors;
         _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
-        OnPropertyChanged(nameof(HasItems));
-        OnPropertyChanged(nameof(HasVisibleCatalogItems));
-        OnPropertyChanged(nameof(HasManagedItems));
-        OnPropertyChanged(nameof(HasActiveBuild));
         OnPropertyChanged(nameof(HasPendingBuildChanges));
-        OnPropertyChanged(nameof(CanManage));
-        OnPropertyChanged(nameof(CatalogSummaryText));
-        OnPropertyChanged(nameof(QueueOrderHint));
-        OnPropertyChanged(nameof(ManagedSummaryText));
-        OnPropertyChanged(nameof(HasUpdateNotice));
-        OnPropertyChanged(nameof(UpdateNoticeText));
         OnPropertyChanged(nameof(InstallStateText));
         OnPropertyChanged(nameof(HasInstallStateText));
         OnPropertyChanged(nameof(InstallCheckText));
         OnPropertyChanged(nameof(InstallCheckSeverity));
         OnPropertyChanged(nameof(HasInstallCheckText));
         OnPropertyChanged(nameof(ShowRebuildAction));
-        OnPropertyChanged(nameof(RebuildActionLabel));
         OnPropertyChanged(nameof(RequiresLeavePrompt));
-        OnPropertyChanged(nameof(IsBuilding));
         InstallCommand.RaiseCanExecuteChanged();
         SaveChangesCommand.RaiseCanExecuteChanged();
-        RefreshCommand.RaiseCanExecuteChanged();
-        ImportCommand.RaiseCanExecuteChanged();
-        OpenModsFolderCommand.RaiseCanExecuteChanged();
+    }
+
+    private ModCatalogDetailSnapshot? DetailFor(InstalledMod mod) =>
+        _detailSnapshots.TryGetValue(mod.Id, out var detail) ? detail : null;
+
+    private void RefreshAfterOrderChange()
+    {
+        var mods = Context.Mods.Mods;
+        var modsById = mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+        var managedById = ManagedItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var desiredManaged = new List<ManagedModItemViewModel>(ManagedItems.Count);
+        var included = new HashSet<ManagedModItemViewModel>();
+        foreach (var id in _queueOrder)
+        {
+            if (!managedById.TryGetValue(id, out var item) || !included.Add(item))
+                continue;
+            desiredManaged.Add(item);
+        }
+        foreach (var item in ManagedItems)
+        {
+            if (included.Add(item))
+                desiredManaged.Add(item);
+        }
+        ObservableCollectionReconciler.Reconcile(ManagedItems, desiredManaged);
+        for (var index = 0; index < ManagedItems.Count; index++)
+            ManagedItems[index].UpdatePosition(index, ManagedItems.Count);
+        RefreshInstallState(modsById);
     }
 
     private void ApplyCatalogFilter()
@@ -1528,11 +1604,25 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         return false;
     }
 
-    private void OnModsChanged(object? sender, EventArgs e) =>
-        Context.Dispatcher.Post(() =>
+    private void OnModsChanged(object? sender, EventArgs e)
+    {
+        if (_suppressModsChangedRefresh > 0)
+            return;
+        Context.Dispatcher.Post(RefreshItems);
+    }
+
+    private void SuppressModsChangedRefresh(Action action)
+    {
+        _suppressModsChangedRefresh++;
+        try
         {
-            RefreshItems();
-        });
+            action();
+        }
+        finally
+        {
+            _suppressModsChangedRefresh--;
+        }
+    }
 
     private void SetStatus(string message, RuntimeStatusSeverity severity = RuntimeStatusSeverity.Neutral)
     {

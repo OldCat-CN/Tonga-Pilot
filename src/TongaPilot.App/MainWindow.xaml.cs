@@ -1386,6 +1386,24 @@ public sealed partial class MainWindow : Window
                             !string.Equals(copyAction.Label, copyLabel, StringComparison.Ordinal))
                             throw new InvalidOperationException(
                                 $"LAN page '{page.PageId}' must use the shared copy-icon share-code action.");
+                        var disabledBrush =
+                            Microsoft.UI.Xaml.Application.Current.Resources["TongaDisabledTextBrush"] as SolidColorBrush;
+                        if (copyCommand is not null && !copyCommand.CanExecute(null))
+                        {
+                            if (disabledBrush is null ||
+                                !await WaitForSmokeConditionAsync(() =>
+                                    !copyAction.CopyButtonEnabled &&
+                                    copyAction.CopyIconBrush is SolidColorBrush iconBrush &&
+                                    iconBrush.Color == disabledBrush.Color &&
+                                    copyAction.CopyLabelBrush is SolidColorBrush labelBrush &&
+                                    labelBrush.Color == disabledBrush.Color))
+                            {
+                                var iconColor = (copyAction.CopyIconBrush as SolidColorBrush)?.Color;
+                                var labelColor = (copyAction.CopyLabelBrush as SolidColorBrush)?.Color;
+                                throw new InvalidOperationException(
+                                    $"Disabled LAN page '{page.PageId}' share-code action must use the same muted gray as the adjacent disabled action buttons (enabled={copyAction.CopyButtonEnabled}, icon={iconColor?.ToString() ?? "null"}, label={labelColor?.ToString() ?? "null"}, expected={disabledBrush?.Color.ToString() ?? "null"}).");
+                            }
+                        }
                     }
                 }
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))

@@ -4,12 +4,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Button x:Name="CopyButton"
             Style="{StaticResource TongaPageActionButton}"
-            Command="{x:Bind Command, Mode=OneWay}"
             AutomationProperties.Name="{x:Bind Label, Mode=OneWay}">
         <StackPanel Orientation="Horizontal" Spacing="6">
-            <FontIcon Glyph="&#xE8C8;" FontSize="13" Foreground="{StaticResource TongaAccentBrush}"
+            <FontIcon x:Name="CopyShareCodeIcon" Glyph="&#xE8C8;" FontSize="13"
                       VerticalAlignment="Center" />
-            <TextBlock Text="{x:Bind Label, Mode=OneWay}" VerticalAlignment="Center" FontWeight="SemiBold" />
+            <TextBlock x:Name="CopyShareCodeLabel" Text="{x:Bind Label, Mode=OneWay}"
+                       VerticalAlignment="Center" FontWeight="SemiBold" />
         </StackPanel>
     </Button>
 </UserControl>

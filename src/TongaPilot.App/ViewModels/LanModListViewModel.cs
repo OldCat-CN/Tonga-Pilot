@@ -13,6 +13,7 @@ public sealed class LanModListRowViewModel : ObservableObject
 
     public LanModListRowViewModel(
         ModMatchRow row,
+        string title,
         int sequence,
         Func<LanModListRowViewModel, Task> showHostDetails,
         Func<LanModListRowViewModel, Task> showLocalDetails,
@@ -24,7 +25,6 @@ public sealed class LanModListRowViewModel : ObservableObject
         _showHostDetails = showHostDetails;
         _showLocalDetails = showLocalDetails;
         (StatusText, Subtitle, Severity) = KindPresentation(row.Kind);
-        var title = row.Host?.Title ?? row.Local?.Title;
         Title = string.IsNullOrWhiteSpace(title) ? LauncherLocalization.T("未命名 MOD") : title;
         var author = row.Host?.Author ?? row.Local?.Author;
         AuthorText = string.IsNullOrWhiteSpace(author)
@@ -290,19 +290,31 @@ public sealed class LanModListViewModel : LocalizedViewModelBase
             return;
 
         var sequence = 0;
-        foreach (var row in comparison.Rows
-                     .OrderBy(row => RowPriority(row.Kind))
-                     .ThenBy(row => row.Host?.Title ?? row.Local?.Title ?? string.Empty,
-                         StringComparer.CurrentCultureIgnoreCase))
+        var ordered = comparison.Rows
+            .Select(row => (Row: row, Title: ResolveRowTitle(row)))
+            .OrderBy(item => RowPriority(item.Row.Kind))
+            .ThenBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ToList();
+        foreach (var item in ordered)
         {
             sequence++;
             _rows.Add(new LanModListRowViewModel(
-                row,
+                item.Row,
+                item.Title,
                 sequence,
                 ShowHostDetailsAsync,
                 ShowLocalDetailsAsync,
                 HandleError));
         }
+    }
+
+    private string ResolveRowTitle(ModMatchRow row)
+    {
+        if (row.Host is not null)
+            return Context.ModViews.ResolveListTitle(row.Host.Sha256, row.Host.Title);
+        if (row.Local is not null)
+            return Context.ModViews.ResolveListTitle(row.Local.Sha256, row.Local.Title);
+        return T("未命名 MOD");
     }
 
     private static int RowPriority(ModMatchKind kind) => kind switch
@@ -400,7 +412,7 @@ public sealed class LanModListViewModel : LocalizedViewModelBase
         foreach (var row in comparison.Rows.Where(row => row.Host is not null).Select(row => row.Host!))
         {
             number++;
-            var title = string.IsNullOrWhiteSpace(row.Title) ? T("未命名 MOD") : row.Title;
+            var title = Context.ModViews.ResolveListTitle(row.Sha256, row.Title);
             var version = string.IsNullOrWhiteSpace(row.Version) ? "—" : row.Version;
             var author = string.IsNullOrWhiteSpace(row.Author) ? T("未知作者") : row.Author;
             lines.Add(F("{0}. {1} · {2} · {3}", number, title, version, author));

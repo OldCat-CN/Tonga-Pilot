@@ -170,7 +170,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         CurrentPageId is PageIds.Console or PageIds.Rotation or PageIds.ServerSettings or PageIds.BotBehavior;
     public bool ShowReturnToStart => _featureUnlocked && CurrentPageId == PageIds.MainMenu;
     public bool ShowReturnToMain => _featureUnlocked && CurrentPageId != PageIds.MainMenu &&
-        (CurrentPageId is PageIds.AppliedMods or PageIds.LanModList ||
+        (CurrentPageId == PageIds.LanModList ||
          (!ShowCloseRoom && !ShowReturnRoomConsole && _history.PeekBack() != PageIds.MainMenu));
     // Settings and Help are reachable before the runtime unlocks. Keep Back
     // available on every recordable page except the Main Menu and room-control

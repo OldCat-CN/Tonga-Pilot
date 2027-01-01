@@ -92,13 +92,13 @@ public sealed class CatalogModItemViewModel : ObservableObject
 
     public void Update(
         InstalledMod mod,
+        ModCatalogDetailSnapshot? catalogDetail,
         InstalledMod? update,
         bool canManage,
         bool selected,
         bool canShowDetails)
     {
-        var title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
-        Title = title;
+        Title = ModTitleResolver.Resolve(mod, catalogDetail);
         VersionText = CatalogModItemViewModel.FormatVersion(mod.Version);
         MetadataText = CatalogModItemViewModel.BuildMetadata(mod);
         HasUpdate = update is not null;
@@ -302,6 +302,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
         InstalledMod? update,
         ModActiveBuildInfo? activeBuild,
         bool canShowDetails,
+        ModCatalogDetailSnapshot? catalogDetail,
         bool isPending)
     {
         var previousIsPending = _isPending;
@@ -311,7 +312,7 @@ public sealed class ManagedModItemViewModel : ObservableObject
         _language = language;
         _isPending = isPending;
         _enabled = isPending || mod.Enabled;
-        Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
+        Title = ModTitleResolver.Resolve(mod, catalogDetail);
         VersionText = CatalogModItemViewModel.FormatVersion(mod.Version);
         MetadataText = CatalogModItemViewModel.BuildMetadata(mod);
         HasUpdate = !isPending && update is not null;
@@ -1331,7 +1332,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         var existingCatalog = CatalogItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var desiredCatalog = new List<CatalogModItemViewModel>(mods.Count);
         foreach (var mod in mods
-                     .OrderBy(TitleOrName, StringComparer.OrdinalIgnoreCase)
+                     .OrderBy(mod => ModTitleResolver.Resolve(mod, DetailFor(mod)),
+                         StringComparer.OrdinalIgnoreCase)
                      .ThenBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase))
         {
             if (!existingCatalog.TryGetValue(mod.Id, out var item))
@@ -1347,6 +1349,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             }
             item.Update(
                 mod,
+                DetailFor(mod),
                 Context.Mods.FindUpdate(mod),
                 _canManage,
                 _pendingLocalIds.Contains(mod.Id),
@@ -1386,6 +1389,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 isPending ? null : Context.Mods.FindUpdate(mod),
                 _activeBuildInfo,
                 detailIds.Contains(mod.Id),
+                DetailFor(mod),
                 isPending);
             desiredManaged.Add(item);
         }

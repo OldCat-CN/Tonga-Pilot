@@ -1010,11 +1010,57 @@ internal static partial class Program
                   details.SourceUrl == catalogMod.SourceUrl,
                 "catalog-origin details must render from the matching snapshot without network access");
 
+            var previousLanguage = LauncherLocalization.CurrentLanguage;
+            var resolvedDetail = detailService.Find(imported.Mod);
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(ModTitleResolver.Resolve(imported.Mod, resolvedDetail) == catalogMod.Name.Chinese,
+                "MOD management must prefer the verified catalog title in the current language");
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(ModTitleResolver.Resolve(imported.Mod, resolvedDetail) == catalogMod.Name.English,
+                "the verified catalog title must follow an immediate language switch");
+            LauncherLocalization.SetLanguage(previousLanguage);
+            var packageTitleOnly = new InstalledMod
+            {
+                Name = "package-title-only.fbmod",
+                Title = "Package title"
+            };
+            Check(ModTitleResolver.Resolve(packageTitleOnly, null) == "Package title" &&
+                  ModTitleResolver.Resolve(new InstalledMod { Name = "package-title-only.fbmod" }, null) ==
+                      "package-title-only.fbmod",
+                "MOD management must fall back to the package title and then the file name without catalog metadata");
+
+            var launch = new ModLaunchSession();
+            launch.SetKnown(ModManifest.Create(new[]
+            {
+                ModManifestEntry.Create("Raw Snapshot Title", "Tester", "3.0.0", packageHash)
+            }));
+            var views = new ModReadOnlyViewService(
+                paths,
+                mods,
+                new ModBuildService(paths, new LauncherLog(paths.LauncherLogPath)),
+                launch);
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(views.GetAppliedMods(allowActiveBuildFallback: false).Entries.Single().Title ==
+                      catalogMod.Name.Chinese &&
+                  views.DescribeEntry(
+                      launch.Current!.Entries.Single(), 1, AppliedModEntryOrigin.HostManifest).Title ==
+                      catalogMod.Name.Chinese &&
+                  views.ResolveListTitle(packageHash, "Raw Host Title") == catalogMod.Name.Chinese,
+                "Current MODs and LAN MOD lists must prefer the verified catalog title over raw snapshot or host titles");
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(views.GetAppliedMods(allowActiveBuildFallback: false).Entries.Single().Title ==
+                      catalogMod.Name.English &&
+                  views.ResolveListTitle(packageHash, "Raw Host Title") == catalogMod.Name.English &&
+                  views.ResolveListTitle(new string('0', 64), "Raw Package Title") == "Raw Package Title",
+                "read-only MOD lists must follow the interface language and fall back when no exact catalog metadata matches");
+            LauncherLocalization.SetLanguage(previousLanguage);
+
             Check(ModCatalogDetailStore.TrySave(
                       paths.ModCatalogDetailsDirectory,
                       exactDetail with { Version = "9.9.9" }) &&
-                  detailService.Find(imported.Mod) is null,
-                "a detail snapshot that does not match the recorded catalog version must not be shown");
+                  detailService.Find(imported.Mod) is null &&
+                  ModTitleResolver.Resolve(imported.Mod, null) == imported.Mod.Title,
+                "a detail snapshot that does not match the recorded catalog version must not be shown or supply a list title");
             ModCatalogDetailStore.TrySave(paths.ModCatalogDetailsDirectory, exactDetail);
 
             var reloaded = new ModManagerService(paths).Mods.Single(mod => mod.Id == imported.Mod.Id);

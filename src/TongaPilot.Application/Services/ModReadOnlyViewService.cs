@@ -139,7 +139,7 @@ public sealed class ModReadOnlyViewService
                 var iconHash = string.IsNullOrWhiteSpace(local?.IconHash) ? mod.IconHash : local.IconHash;
                 entries.Add(new AppliedModEntry(
                     index + 1,
-                    FirstNonEmpty(mod.Title, mod.Name, local?.Title, local?.Name,
+                    ResolveTitle(local, mod.Title, mod.Name, local?.Title, local?.Name,
                         LauncherLocalization.T("未命名 MOD")),
                     FirstNonEmpty(mod.Author, local?.Author, LauncherLocalization.T("未知作者")),
                     FirstNonEmpty(mod.Version, local?.Version, LauncherLocalization.T("未声明")),
@@ -172,6 +172,18 @@ public sealed class ModReadOnlyViewService
     {
         ArgumentNullException.ThrowIfNull(entry);
         return DescribeEntry(entry, order, origin, SnapshotLocalMods());
+    }
+
+    /// <summary>
+    /// Resolves the display title for a manifest or installed-list row. A local
+    /// catalog snapshot is used only when it is still verified for the exact
+    /// package hash; all other rows keep their original manifest/package title.
+    /// </summary>
+    public string ResolveListTitle(string sha256, string? fallbackTitle)
+    {
+        var local = FindLocalMod(sha256);
+        return ResolveTitle(local, fallbackTitle, local?.Title, local?.Name,
+            LauncherLocalization.T("未命名 MOD"));
     }
 
     /// <summary>
@@ -265,7 +277,8 @@ public sealed class ModReadOnlyViewService
         var iconHash = local?.IconHash ?? string.Empty;
         return new AppliedModEntry(
             order,
-            FirstNonEmpty(entry.Title, local?.Title, local?.Name, LauncherLocalization.T("未命名 MOD")),
+            ResolveTitle(local, entry.Title, local?.Title, local?.Name,
+                LauncherLocalization.T("未命名 MOD")),
             FirstNonEmpty(entry.Author, local?.Author, LauncherLocalization.T("未知作者")),
             FirstNonEmpty(entry.Version, local?.Version, LauncherLocalization.T("未声明")),
             FirstNonEmpty(local?.Category, LauncherLocalization.T("未分类")),
@@ -274,6 +287,12 @@ public sealed class ModReadOnlyViewService
             ModIconCache.ResolvePath(_paths.ModIconsDirectory, iconHash),
             local?.Id,
             origin);
+    }
+
+    private string ResolveTitle(InstalledMod? local, params string?[] fallbackTitles)
+    {
+        var detail = local is null ? null : _details.Find(local);
+        return ModTitleResolver.Resolve(detail, fallbackTitles);
     }
 
     private InstalledMod? FindLocalMod(string sha256)

@@ -186,6 +186,36 @@ public sealed record ModCatalogDetailSnapshot(
 }
 
 /// <summary>
+/// Chooses the title shown in MOD management. Catalog metadata is supplied only
+/// after exact source and package validation by the caller; otherwise the
+/// verified package title is the fallback.
+/// </summary>
+public static class ModTitleResolver
+{
+    public static string Resolve(InstalledMod mod, ModCatalogDetailSnapshot? catalogDetail)
+        => Resolve(catalogDetail, mod.Title, mod.Name);
+
+    public static string Resolve(
+        ModCatalogDetailSnapshot? catalogDetail,
+        params string?[] fallbackTitles)
+    {
+        var catalogTitle = catalogDetail?.Name.Resolve(LauncherLocalization.CurrentLanguage);
+        if (!string.IsNullOrWhiteSpace(catalogTitle))
+            return catalogTitle.Trim();
+        if (fallbackTitles is not null)
+        {
+            foreach (var title in fallbackTitles)
+            {
+                if (!string.IsNullOrWhiteSpace(title))
+                    return title.Trim();
+            }
+        }
+
+        return string.Empty;
+    }
+}
+
+/// <summary>
 /// Content-addressed storage for exact-version catalog detail snapshots.
 /// Files are named by the verified package SHA-256; a malformed or mismatched
 /// file is treated as a cache miss.

@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -785,10 +786,18 @@ public sealed partial class MainWindow : Window
                         shellRoot.FindName("CatalogItemsList") is not ItemsControl catalogItems ||
                         !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Mods.VisibleCatalogItems) ||
                         shellRoot.FindName("CatalogNoSearchMatchesText") is not TextBlock catalogNoSearchMatches ||
-                        !Equals(catalogNoSearchMatches.Text, ViewModel.Mods.NoCatalogSearchMatchesText))
+                        !Equals(catalogNoSearchMatches.Text, ViewModel.Mods.NoCatalogSearchMatchesText) ||
+                        shellRoot.FindName("PendingQueuePanel") is not StackPanel pendingQueuePanel ||
+                        pendingQueuePanel.Visibility != Visibility.Collapsed ||
+                        shellRoot.FindName("PendingModsList") is not ListView pendingMods ||
+                        !ReferenceEquals(pendingMods.ItemsSource, ViewModel.Mods.PendingItems) ||
+                        !pendingMods.CanReorderItems || !pendingMods.CanDragItems || !pendingMods.AllowDrop ||
+                        shellRoot.FindName("InstallCheckText") is not TextBlock installCheckText ||
+                        !Equals(installCheckText.Text, ViewModel.Mods.InstallCheckText) ||
+                        installCheckText.Visibility != Visibility.Collapsed)
                     {
                         throw new InvalidOperationException(
-                            "The MOD Management page must keep install beside import and search inside the local catalog on the left, and Save Changes with draggable ordering in plugin management on the right.");
+                            "The MOD Management page must keep search inside the local catalog, expose a draggable pending install queue and pre-install check on the right, and keep Save Changes with draggable installed ordering.");
                     }
                     var iconHash = ModIconCache.TryStore(
                         _context.Paths.ModIconsDirectory,
@@ -815,6 +824,53 @@ public sealed partial class MainWindow : Window
                     {
                         throw new InvalidOperationException(
                             "Clearing the local catalog search must restore the unfiltered view.");
+                    }
+                    var smokePendingPath = Path.Combine(
+                        _context.Paths.ModsDirectory, "ui-smoke-pending.fbmod");
+                    WriteSmokeFbmod(
+                        smokePendingPath, "UI Smoke Pending", "Smoke Author",
+                        "Gameplay", "1.0.0");
+                    if (_context.Mods.Import(new[] { smokePendingPath }).Added != 1 ||
+                        !await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.CatalogItems.Any(item =>
+                                string.Equals(item.Title, "UI Smoke Pending", StringComparison.Ordinal))))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management smoke fixture could not enter the local catalog.");
+                    }
+                    var smokePending = ViewModel.Mods.CatalogItems.Single(item =>
+                        string.Equals(item.Title, "UI Smoke Pending", StringComparison.Ordinal));
+                    smokePending.IsSelected = true;
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.PendingItems.Count == 1 &&
+                            ViewModel.Mods.HasPendingItems &&
+                            ViewModel.Mods.InstallCommand.CanExecute(null) &&
+                            ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning &&
+                            pendingQueuePanel.Visibility == Visibility.Visible))
+                    {
+                        throw new InvalidOperationException(
+                            "Checking a local MOD must show a waiting entry in the pending install queue without blocking metadata-free plugins.");
+                    }
+                    var smokeWaiting = ViewModel.Mods.PendingItems.Single();
+                    if (!Equals(smokeWaiting.StateText, LauncherLocalization.T("等待安装")) ||
+                        !Equals(ViewModel.Mods.PendingSectionLabel,
+                            LauncherLocalization.F("待安装队列 · {0} 个", 1)) ||
+                        !ViewModel.Mods.HasInstallCheckText ||
+                        string.IsNullOrWhiteSpace(ViewModel.Mods.InstallCheckText) ||
+                        ViewModel.Mods.PendingItems[0] != smokeWaiting)
+                    {
+                        throw new InvalidOperationException(
+                            "The pending install queue must expose its waiting state, order and metadata compatibility notice.");
+                    }
+                    smokePending.IsSelected = false;
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.PendingItems.Count == 0 &&
+                            !ViewModel.Mods.HasPendingItems &&
+                            !ViewModel.Mods.HasInstallCheckText &&
+                            pendingQueuePanel.Visibility == Visibility.Collapsed))
+                    {
+                        throw new InvalidOperationException(
+                            "Unchecking a local MOD must remove it from the pending install queue.");
                     }
                 }
                 if (id == PageIds.ModCatalog)
@@ -2429,6 +2485,38 @@ public sealed partial class MainWindow : Window
                 return false;
             await Task.Delay(SmokeConditionPollMilliseconds);
         }
+    }
+
+    private static void WriteSmokeFbmod(
+        string path,
+        string title,
+        string author,
+        string category,
+        string version)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var writer = new BinaryWriter(stream, new UTF8Encoding(false), leaveOpen: false);
+        writer.Write(0x01005954534F5246UL);
+        writer.Write(6u);
+        writer.Write(0L);
+        writer.Write(0);
+        WriteSmokeString(writer, "bfv");
+        writer.Write(0u);
+        foreach (var value in new[]
+                 {
+                     title, author, category, version, "smoke", string.Empty
+                 })
+        {
+            WriteSmokeString(writer, value);
+        }
+        writer.Write(Encoding.UTF8.GetBytes("smoke-payload"));
+    }
+
+    private static void WriteSmokeString(BinaryWriter writer, string value)
+    {
+        writer.Write(Encoding.UTF8.GetBytes(value));
+        writer.Write((byte)0);
     }
 
     private static string GetSmokeRootName(string pageId) => pageId switch

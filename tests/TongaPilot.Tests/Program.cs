@@ -82,6 +82,7 @@ internal static partial class Program
         await RunAsync("MOD launch argument transport", ModLaunchArgumentTransport);
         await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
         await RunAsync("MOD local catalog search", LocalModCatalogSearch);
+        await RunAsync("MOD pending install validation", ModPendingInstallValidation);
         await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
         await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
         await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);
@@ -2772,6 +2773,172 @@ internal static partial class Program
             "local MOD search must preserve the catalog order of matching entries");
         Check(LocalModSearch.Filter(mods, "missing").Count() == 0,
             "local MOD search must return no matches for an unknown term");
+        return Task.CompletedTask;
+    }
+
+    private static Task ModPendingInstallValidation()
+    {
+        static InstalledMod Mod(
+            string id,
+            string title,
+            string version,
+            string? catalogModId = null,
+            string? artifactId = null,
+            string? fileName = null) => new()
+        {
+            Id = id,
+            Name = fileName ?? id + ".fbmod",
+            Title = title,
+            Author = "Tester",
+            Version = version,
+            Sha256 = new string('b', 64),
+            Size = 10,
+            CatalogOrigin = catalogModId is null
+                ? null
+                : new ModCatalogOrigin
+                {
+                    ModId = catalogModId,
+                    ArtifactId = artifactId!,
+                    Version = version,
+                    SnapshotRevision = new string('a', 64),
+                    ArtifactSha256 = new string('b', 64)
+                }
+        };
+
+        static ModCatalogDetailSnapshot Detail(
+            string modId,
+            string artifactId,
+            string version,
+            params ModCatalogDetailRelation[] relations) => new(
+            modId,
+            artifactId,
+            version,
+            new string('a', 64),
+            new LocalizedCatalogText(modId, modId),
+            new LocalizedCatalogText("summary", "summary"),
+            new LocalizedCatalogText("description", "description"),
+            "gameplay",
+            new LocalizedCatalogText("Gameplay", "Gameplay"),
+            Array.Empty<string>(),
+            new[] { "Tester" },
+            "https://example.test/mod",
+            DateTimeOffset.UnixEpoch,
+            null,
+            null,
+            null,
+            modId + ".fbmod",
+            10,
+            new string('b', 64),
+            Array.Empty<ModCatalogDetailDependency>())
+        {
+            CompatibilityVersion = ModCatalogDetailSnapshot.CurrentCompatibilityVersion,
+            Relations = relations
+        };
+
+        static ModInstallValidationResult Validate(
+            params (InstalledMod Mod, ModCatalogDetailSnapshot? Metadata)[] entries) =>
+            ModInstallValidator.Validate(entries
+                .Select(entry => new ModInstallQueueEntry(entry.Mod, entry.Metadata))
+                .ToArray());
+
+        static ModCatalogDetailRelation Relation(
+            string kind,
+            string modId,
+            string artifactId,
+            string range,
+            string name,
+            LocalizedCatalogText? reason = null) =>
+            new(kind, modId, artifactId, range, new LocalizedCatalogText(name, name), reason);
+
+        var vehicles = Mod("vehicles", "Vehicles", "3.0.0", "uv-vehicles", "vehicles");
+        var support = Mod("support", "Support", "3.0.0", "uv-support", "support");
+        var vehiclesDetail = Detail("uv-vehicles", "vehicles", "3.0.0");
+        var requiresVehicles = Relation(
+            "requires", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles");
+        var loadsAfterVehicles = Relation(
+            "load-after", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles");
+        var supportDetail = Detail(
+            "uv-support", "support", "3.0.0", requiresVehicles, loadsAfterVehicles);
+
+        var passing = Validate((vehicles, vehiclesDetail), (support, supportDetail));
+        Check(!passing.HasErrors && passing.Issues.Count == 0,
+            "a dependency-complete queue in the required load order must pass validation");
+
+        var reversed = Validate((support, supportDetail), (vehicles, vehiclesDetail));
+        Check(reversed.HasErrors &&
+              reversed.Issues.Any(issue => issue.Kind == ModInstallIssueKind.LoadAfterViolation),
+            "a load-after requirement must block the opposite install order");
+
+        var missing = Validate((support, supportDetail));
+        Check(missing.HasErrors &&
+              missing.Issues.Any(issue => issue.Kind == ModInstallIssueKind.MissingDependency),
+            "a missing required dependency must block installation");
+
+        var mismatchDetail = Detail(
+            "uv-support",
+            "support",
+            "3.0.0",
+            Relation("requires", "uv-vehicles", "vehicles", "=4.0.0", "Vehicles"));
+        var mismatch = Validate((vehicles, vehiclesDetail), (support, mismatchDetail));
+        Check(mismatch.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DependencyVersionMismatch &&
+                  issue.ActualVersion == "3.0.0"),
+            "a required dependency with a different version must block installation");
+
+        var incompatibleDetail = Detail(
+            "uv-support",
+            "support",
+            "3.0.0",
+            Relation(
+                "incompatible",
+                "uv-vehicles",
+                "vehicles",
+                "=3.0.0",
+                "Vehicles",
+                new LocalizedCatalogText("不能同时启用", "Cannot be enabled together")));
+        var incompatible = Validate((vehicles, vehiclesDetail), (support, incompatibleDetail));
+        Check(incompatible.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.Incompatible &&
+                  issue.Reason?.Chinese == "不能同时启用"),
+            "a declared incompatibility must block installation and retain its reason");
+
+        var loadBeforeDetail = Detail(
+            "uv-support",
+            "support",
+            "3.0.0",
+            Relation("load-before", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles"));
+        var loadBefore = Validate((vehicles, vehiclesDetail), (support, loadBeforeDetail));
+        Check(loadBefore.Issues.Any(issue => issue.Kind == ModInstallIssueKind.LoadBeforeViolation),
+            "a load-before requirement must block the opposite install order");
+
+        var manual = Mod("manual", "Manual Local Plugin", "1.0.0");
+        var manualResult = Validate((manual, null));
+        Check(!manualResult.HasErrors &&
+              manualResult.Issues.Count == 1 &&
+              manualResult.Issues[0].Kind == ModInstallIssueKind.MetadataUnavailable &&
+              manualResult.Issues[0].Severity == ModInstallIssueSeverity.Warning,
+            "a manually imported plugin without catalog metadata must remain installable with a notice");
+
+        var duplicateFile = Validate(
+            (Mod("first", "First", "1.0.0", fileName: "shared.fbmod"), null),
+            (Mod("second", "Second", "1.0.0", fileName: "shared.fbmod"), null));
+        Check(duplicateFile.Issues.Any(issue => issue.Kind == ModInstallIssueKind.DuplicateFile),
+            "two queued plugins with the same file name must be rejected");
+
+        var duplicateIdentity = Validate(
+            (Mod("version-a", "Same Plugin", "1.0.0"), null),
+            (Mod("version-b", "Same Plugin", "2.0.0"), null));
+        Check(duplicateIdentity.Issues.Any(issue => issue.Kind == ModInstallIssueKind.DuplicateIdentity),
+            "two versions of the same plugin must be rejected together");
+
+        Check(ModVersionConstraint.TryMatch("3.0.0", "*", out var wildcard) && wildcard &&
+              ModVersionConstraint.TryMatch("3.0.0", "=3.0.0", out var exact) && exact &&
+              ModVersionConstraint.TryMatch("3.5.0", ">=3.0.0, <4.0.0", out var range) && range &&
+              ModVersionConstraint.TryMatch("4.0.0", ">=3.0.0, <4.0.0", out var outOfRange) && !outOfRange &&
+              ModVersionConstraint.TryMatch("2.9.0", "=2.9.0 || =3.0.0", out var either) && either &&
+              !ModVersionConstraint.TryMatch("3.0.0", ">=", out _) &&
+              !ModVersionConstraint.TryMatch("3.0.0", string.Empty, out _),
+            "catalog version ranges must support wildcard, exact, comparison and OR clauses");
         return Task.CompletedTask;
     }
 

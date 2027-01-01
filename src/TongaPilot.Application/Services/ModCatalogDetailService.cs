@@ -34,7 +34,18 @@ public sealed class ModCatalogDetailService
         var snapshot = ModCatalogDetailStore.TryLoad(
             _paths.ModCatalogDetailsDirectory, origin.ArtifactSha256);
         if (snapshot is null || !ModCatalogDetailStore.MatchesOrigin(origin, snapshot))
+        {
             snapshot = TryRebuildFromMatchingCache(origin);
+        }
+        else if (snapshot.CompatibilityVersion < ModCatalogDetailSnapshot.CurrentCompatibilityVersion)
+        {
+            // Older display-only snapshots can be upgraded from the exact
+            // matching catalog revision so install-time validation has its
+            // structured dependency and load-order edges.
+            var upgraded = TryRebuildFromMatchingCache(origin);
+            if (ModCatalogDetailStore.MatchesOrigin(origin, upgraded))
+                snapshot = upgraded;
+        }
         if (!ModCatalogDetailStore.MatchesOrigin(origin, snapshot) ||
             snapshot is null ||
             snapshot.Size != mod.Size ||

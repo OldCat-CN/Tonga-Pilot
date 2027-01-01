@@ -964,7 +964,10 @@ internal static partial class Program
                   ModCatalogDetailStore.TryLoad(paths.ModCatalogDetailsDirectory, packageHash) is { } stored &&
                   stored.ModId == detail.ModId &&
                   stored.Summary.Chinese == detail.Summary.Chinese &&
-                  stored.Dependencies.Count == detail.Dependencies.Count,
+                  stored.Dependencies.Count == detail.Dependencies.Count &&
+                  stored.CompatibilityVersion == ModCatalogDetailSnapshot.CurrentCompatibilityVersion &&
+                  stored.Relations.Count == detail.Relations.Count &&
+                  stored.Relations.Any(relation => relation.Kind == "recommends"),
                 "the exact-version detail snapshot must round-trip through its content-addressed store");
 
             var mods = new ModManagerService(paths);

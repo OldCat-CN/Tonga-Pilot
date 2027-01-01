@@ -172,6 +172,111 @@ public sealed class CatalogModItemViewModel : ObservableObject
 }
 
 /// <summary>
+/// One local plugin waiting in the session-only install queue. Its order and
+/// membership are controlled by the left selection and the queue reorder
+/// actions; it becomes an installed managed plugin only after Install succeeds.
+/// </summary>
+public sealed class PendingInstallItemViewModel : ObservableObject
+{
+    private readonly Func<string, Task<ImageSource?>> _loadIcon;
+    private ImageSource? _icon;
+    private string _iconHash = string.Empty;
+    private int _iconRequest;
+    private string _title = string.Empty;
+    private string _versionText = string.Empty;
+    private string _metadataText = string.Empty;
+    private string _stateText = string.Empty;
+    private bool _canMoveUp;
+    private bool _canMoveDown;
+
+    public PendingInstallItemViewModel(
+        string id,
+        Func<string, Task<ImageSource?>> loadIcon,
+        Func<bool> canEdit,
+        Action<string, int> move,
+        Action<string> remove)
+    {
+        Id = id;
+        _loadIcon = loadIcon;
+        MoveUpCommand = new RelayCommand(() => move(Id, -1), () => canEdit() && CanMoveUp);
+        MoveDownCommand = new RelayCommand(() => move(Id, 1), () => canEdit() && CanMoveDown);
+        RemoveCommand = new RelayCommand(() => remove(Id), canEdit);
+    }
+
+    public string Id { get; }
+    public string Title { get => _title; private set => SetProperty(ref _title, value); }
+    public string VersionText { get => _versionText; private set => SetProperty(ref _versionText, value); }
+    public string MetadataText { get => _metadataText; private set => SetProperty(ref _metadataText, value); }
+    public string StateText { get => _stateText; private set => SetProperty(ref _stateText, value); }
+    public bool CanMoveUp { get => _canMoveUp; private set => SetProperty(ref _canMoveUp, value); }
+    public bool CanMoveDown { get => _canMoveDown; private set => SetProperty(ref _canMoveDown, value); }
+    public ImageSource? Icon
+    {
+        get => _icon;
+        private set
+        {
+            if (SetProperty(ref _icon, value))
+                OnPropertyChanged(nameof(HasIcon));
+        }
+    }
+    public bool HasIcon => Icon is not null;
+    public string DragHandleLabel => LauncherLocalization.T("拖动调整安装顺序");
+    public string MoveUpLabel => LauncherLocalization.T("上移");
+    public string MoveDownLabel => LauncherLocalization.T("下移");
+    public string RemoveLabel => LauncherLocalization.T("移出队列");
+    public RelayCommand MoveUpCommand { get; }
+    public RelayCommand MoveDownCommand { get; }
+    public RelayCommand RemoveCommand { get; }
+
+    public void Update(InstalledMod mod, int index, int count)
+    {
+        Title = string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;
+        VersionText = CatalogModItemViewModel.FormatVersion(mod.Version);
+        MetadataText = CatalogModItemViewModel.BuildMetadata(mod);
+        StateText = LauncherLocalization.T("等待安装");
+        CanMoveUp = index > 0;
+        CanMoveDown = index < count - 1;
+        UpdateIcon(mod.IconHash);
+        OnPropertyChanged(nameof(DragHandleLabel));
+        OnPropertyChanged(nameof(MoveUpLabel));
+        OnPropertyChanged(nameof(MoveDownLabel));
+        OnPropertyChanged(nameof(RemoveLabel));
+        MoveUpCommand.RaiseCanExecuteChanged();
+        MoveDownCommand.RaiseCanExecuteChanged();
+        RemoveCommand.RaiseCanExecuteChanged();
+    }
+
+    private void UpdateIcon(string iconHash)
+    {
+        if (string.Equals(_iconHash, iconHash, StringComparison.Ordinal))
+            return;
+        _iconHash = iconHash;
+        var request = ++_iconRequest;
+        if (string.IsNullOrWhiteSpace(iconHash))
+        {
+            Icon = null;
+            return;
+        }
+        _ = LoadIconAsync(iconHash, request);
+    }
+
+    private async Task LoadIconAsync(string iconHash, int request)
+    {
+        ImageSource? icon = null;
+        try
+        {
+            icon = await _loadIcon(iconHash).ConfigureAwait(true);
+        }
+        catch
+        {
+            icon = null;
+        }
+        if (request == _iconRequest)
+            Icon = icon;
+    }
+}
+
+/// <summary>
 /// A plugin in plugin management. Membership means it has been installed at
 /// least once; the enable checkbox and order describe the next installation.
 /// </summary>
@@ -380,9 +485,13 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private bool _canInstall;
     private int _pendingChangeCount;
     private string _catalogQuery = string.Empty;
-    private readonly HashSet<string> _selectedLocalIds = new(StringComparer.Ordinal);
+    private readonly List<string> _pendingLocalIds = new();
     private readonly HashSet<string> _pendingCleanupIds = new(StringComparer.Ordinal);
     private readonly ModCatalogDetailService _modCatalogDetails;
+    private ModInstallValidationResult _pendingInstallValidation = ModInstallValidationResult.Empty;
+    private ModInstallValidationResult _managedInstallValidation = ModInstallValidationResult.Empty;
+    private string _installCheckText = string.Empty;
+    private RuntimeStatusSeverity _installCheckSeverity = RuntimeStatusSeverity.Neutral;
 
     public ModsViewModel(LauncherContext context)
         : base(context, PageIds.Mods, "MOD 管理", isFeaturePage: false)
@@ -397,7 +506,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             HandleCommandError);
         SaveChangesCommand = new AsyncRelayCommand(
             SaveChangesAsync,
-            () => !IsBusy && !Context.ModBuilder.IsBuilding && _pendingChangeCount > 0,
+            () => !IsBusy && !Context.ModBuilder.IsBuilding && _pendingChangeCount > 0 &&
+                  !_managedInstallValidation.HasErrors,
             HandleCommandError);
         OpenCatalogCommand = new AsyncRelayCommand(OpenCatalogAsync, () => true, HandleCommandError);
         Context.Mods.Changed += OnModsChanged;
@@ -412,6 +522,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
 
     public ObservableCollection<CatalogModItemViewModel> CatalogItems { get; } = new();
     public ObservableCollection<CatalogModItemViewModel> VisibleCatalogItems { get; } = new();
+    public ObservableCollection<PendingInstallItemViewModel> PendingItems { get; } = new();
     public ObservableCollection<ManagedModItemViewModel> ManagedItems { get; } = new();
     public AsyncRelayCommand ImportCommand { get; }
     public AsyncRelayCommand OpenModsFolderCommand { get; }
@@ -436,6 +547,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public bool HasVisibleCatalogItems => VisibleCatalogItems.Count > 0;
     public bool HasCatalogQuery => !string.IsNullOrWhiteSpace(_catalogQuery);
     public bool ShowCatalogNoMatches => HasItems && !HasVisibleCatalogItems;
+    public bool HasPendingItems => PendingItems.Count > 0;
     public bool HasManagedItems => ManagedItems.Count > 0;
     public bool HasActiveBuild => Context.ModBuilder.HasActiveBuild;
     public bool HasPendingBuildChanges => _hasPendingBuildChanges;
@@ -447,7 +559,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string CatalogSearchPlaceholder => T("搜索本地插件、作者、分类或文件名");
     public string CatalogSearchSummary => F("显示 {0} / {1} 个", VisibleCatalogItems.Count, CatalogItems.Count);
     public string CatalogSearchPreservesSelectionHint => T("不改变勾选");
-    public string EmptyManagementText => T("还没有已安装的插件。请在左侧勾选插件后点击“安装”。");
+    public string EmptyManagementText => T("还没有已安装的插件。请在左侧勾选插件，在右侧待安装队列中确认顺序后点击“安装”。");
     public string CatalogSummaryText => F("本地 {0} 个", Context.Mods.GetSummary().Installed);
     public string ManagedSummaryText
     {
@@ -471,6 +583,8 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     }
     public string CatalogSectionLabel => T("本地插件目录");
     public string ManagementSectionLabel => T("插件管理");
+    public string PendingSectionLabel => F("待安装队列 · {0} 个", PendingItems.Count);
+    public string PendingHint => T("队列按此顺序追加到已启用插件之后安装；可拖动或使用箭头调整顺序。");
     public string ImportLabel => T("导入");
     public string OpenFolderLabel => T("打开插件目录");
     public string RefreshLabel => T("刷新");
@@ -482,7 +596,11 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     public string SaveChangesLabel => T("保存修改");
     public string OpenCatalogLabel => T("浏览模组库");
     public string DragHandleLabel => T("拖动调整顺序");
-    public string OrderHint => T("左侧勾选要安装的本地插件，点击“安装”；安装成功后在右侧管理顺序和启用状态，修改后点击“保存修改”生效。");
+    public string DragPendingHandleLabel => T("拖动调整安装顺序");
+    public string InstallCheckText => _installCheckText;
+    public RuntimeStatusSeverity InstallCheckSeverity => _installCheckSeverity;
+    public bool HasInstallCheckText => !string.IsNullOrWhiteSpace(_installCheckText);
+    public string OrderHint => T("左侧勾选后插件进入右侧待安装队列；调整队列顺序并确认检查通过后点击“安装”。已安装插件的启用和排序修改仍由“保存修改”应用。");
     public string CatalogHint => T("导入或拖入 .fbmod 到插件目录后，点击“刷新”即可获取。");
     public string CatalogQuery
     {
@@ -500,10 +618,14 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             if (HasActiveBuild && _activeBuildInfo is null)
                 return T("已安装记录异常，请重新安装或卸载插件。");
+            if (_pendingLocalIds.Count > 0)
+            {
+                return _pendingInstallValidation.HasErrors
+                    ? F("待安装队列有 {0} 个插件；请先处理安装前检查发现的问题。", _pendingLocalIds.Count)
+                    : F("待安装队列有 {0} 个插件；确认顺序后点击“安装”。", _pendingLocalIds.Count);
+            }
             if (_activeBuildInfo is not null && _pendingChangeCount > 0)
                 return F("有 {0} 项切换或排序尚未保存；点击“保存修改”后生效。", _pendingChangeCount);
-            if (_selectedLocalIds.Count > 0)
-                return F("已选择 {0} 个本地插件；点击“安装”开始安装。", _selectedLocalIds.Count);
             if (_activeBuildInfo is not null &&
                 !Context.Mods.Mods.Any(mod => mod.Installed && mod.Enabled))
                 return T("未启用任何插件；点击“保存修改”可停止加载当前已安装数据。");
@@ -654,6 +776,15 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             ShowBlocked(T("正在安装 MOD 数据，请等待完成。"));
             return;
         }
+        var validation = includeSelectedLocal
+            ? _pendingInstallValidation
+            : _managedInstallValidation;
+        if (validation.HasErrors)
+        {
+            SetStatus(T("安装前检查未通过，请先处理列出的冲突、依赖或加载顺序问题。"),
+                RuntimeStatusSeverity.Error);
+            return;
+        }
 
         var mods = Context.Mods.Mods;
         var selectedLocal = includeSelectedLocal
@@ -710,7 +841,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             else
                 Context.Mods.CommitPendingChanges();
             foreach (var mod in selectedLocal)
-                _selectedLocalIds.Remove(mod.Id);
+                _pendingLocalIds.Remove(mod.Id);
             SetStatus(F("已安装并启用 {0} 个插件。", toInstall.Length), RuntimeStatusSeverity.Success);
             RefreshItems();
         }
@@ -907,7 +1038,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             if (isInstalled)
                 Context.ModBuilder.RemoveInstalledDataForMod(mod.Id);
             Context.Mods.Remove(mod.Id);
-            _selectedLocalIds.Remove(mod.Id);
+            _pendingLocalIds.Remove(mod.Id);
             SetStatus(F("已删除本地插件 {0}。", mod.Name), RuntimeStatusSeverity.Success);
             RefreshItems();
         }
@@ -1001,13 +1132,29 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     private void RefreshItems()
     {
         var mods = Context.Mods.Mods;
+        var modsById = mods.ToDictionary(mod => mod.Id, StringComparer.Ordinal);
+        var detailLookup = new Dictionary<string, ModCatalogDetailSnapshot?>(StringComparer.Ordinal);
+        ModCatalogDetailSnapshot? DetailOf(InstalledMod mod)
+        {
+            if (!detailLookup.TryGetValue(mod.Id, out var detail))
+            {
+                detail = _modCatalogDetails.Find(mod);
+                detailLookup[mod.Id] = detail;
+            }
+            return detail;
+        }
         var detailIds = mods
-            .Where(mod => _modCatalogDetails.Find(mod) is not null)
+            .Where(mod => DetailOf(mod) is not null)
             .Select(mod => mod.Id)
             .ToHashSet(StringComparer.Ordinal);
         _activeBuildInfo = Context.ModBuilder.GetActiveBuildInfo();
         var localIds = mods.Where(mod => !mod.Installed).Select(mod => mod.Id).ToHashSet(StringComparer.Ordinal);
-        _selectedLocalIds.RemoveWhere(id => !localIds.Contains(id));
+        _pendingLocalIds.RemoveAll(id => !localIds.Contains(id));
+        var pendingMods = _pendingLocalIds
+            .Where(modsById.ContainsKey)
+            .Select(id => modsById[id])
+            .Where(mod => !mod.Installed)
+            .ToArray();
         _canManage = !_busy && !Context.ModBuilder.IsBuilding && BfvLocator.FindRunning() is null;
 
         var existingCatalog = CatalogItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
@@ -1031,12 +1178,31 @@ public sealed class ModsViewModel : LocalizedViewModelBase
                 mod,
                 Context.Mods.FindUpdate(mod),
                 _canManage,
-                _selectedLocalIds.Contains(mod.Id),
+                _pendingLocalIds.Contains(mod.Id),
                 detailIds.Contains(mod.Id));
             desiredCatalog.Add(item);
         }
         ObservableCollectionReconciler.Reconcile(CatalogItems, desiredCatalog);
         ApplyCatalogFilter();
+
+        var existingPending = PendingItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
+        var desiredPending = new List<PendingInstallItemViewModel>(pendingMods.Length);
+        for (var index = 0; index < pendingMods.Length; index++)
+        {
+            var mod = pendingMods[index];
+            if (!existingPending.TryGetValue(mod.Id, out var item))
+            {
+                item = new PendingInstallItemViewModel(
+                    mod.Id,
+                    iconHash => ModIconImageCache.GetAsync(Context.Paths.ModIconsDirectory, iconHash),
+                    () => !_busy && !Context.ModBuilder.IsBuilding,
+                    MovePending,
+                    RemovePendingItem);
+            }
+            item.Update(mod, index, pendingMods.Length);
+            desiredPending.Add(item);
+        }
+        ObservableCollectionReconciler.Reconcile(PendingItems, desiredPending);
 
         var existingManaged = ManagedItems.ToDictionary(item => item.Id, StringComparer.Ordinal);
         var installed = mods.Where(mod => mod.Installed).ToArray();
@@ -1068,23 +1234,47 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         }
         ObservableCollectionReconciler.Reconcile(ManagedItems, desiredManaged);
 
-        var selectedLocal = GetSelectedLocalMods(mods);
         var enabledInstalled = installed.Where(mod => mod.Enabled).ToArray();
-        var desiredInstall = enabledInstalled.Concat(selectedLocal).ToArray();
+        var desiredInstall = enabledInstalled.Concat(pendingMods).ToArray();
+        ModInstallValidationResult ValidateSet(IReadOnlyList<InstalledMod> set) =>
+            ModInstallValidator.Validate(set
+                .Select(mod => new ModInstallQueueEntry(mod, DetailOf(mod)))
+                .ToArray());
+        _pendingInstallValidation = ValidateSet(desiredInstall);
+        _managedInstallValidation = ValidateSet(enabledInstalled);
+        var shownValidation = pendingMods.Length > 0
+            ? _pendingInstallValidation
+            : enabledInstalled.Length > 0
+                ? _managedInstallValidation
+                : ModInstallValidationResult.Empty;
+        var hasShownCheck = pendingMods.Length > 0 || enabledInstalled.Length > 0;
+        _installCheckText = hasShownCheck ? BuildInstallCheckText(shownValidation) : string.Empty;
+        _installCheckSeverity = shownValidation.HasErrors
+            ? RuntimeStatusSeverity.Error
+            : shownValidation.Issues.Count > 0
+                ? RuntimeStatusSeverity.Warning
+                : RuntimeStatusSeverity.Success;
         _pendingChangeCount = CountManagedChanges(enabledInstalled, _activeBuildInfo);
-        _canInstall = selectedLocal.Length > 0 && _pendingChangeCount == 0;
+        _canInstall = pendingMods.Length > 0 && !_pendingInstallValidation.HasErrors;
         _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(HasVisibleCatalogItems));
+        OnPropertyChanged(nameof(HasPendingItems));
         OnPropertyChanged(nameof(HasManagedItems));
         OnPropertyChanged(nameof(HasActiveBuild));
         OnPropertyChanged(nameof(HasPendingBuildChanges));
         OnPropertyChanged(nameof(CanManage));
         OnPropertyChanged(nameof(CatalogSummaryText));
+        OnPropertyChanged(nameof(PendingSectionLabel));
+        OnPropertyChanged(nameof(PendingHint));
+        OnPropertyChanged(nameof(DragPendingHandleLabel));
         OnPropertyChanged(nameof(ManagedSummaryText));
         OnPropertyChanged(nameof(HasUpdateNotice));
         OnPropertyChanged(nameof(UpdateNoticeText));
         OnPropertyChanged(nameof(InstallStateText));
+        OnPropertyChanged(nameof(InstallCheckText));
+        OnPropertyChanged(nameof(InstallCheckSeverity));
+        OnPropertyChanged(nameof(HasInstallCheckText));
         OnPropertyChanged(nameof(IsBuilding));
         InstallCommand.RaiseCanExecuteChanged();
         SaveChangesCommand.RaiseCanExecuteChanged();
@@ -1123,36 +1313,163 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         var mod = Context.Mods.Mods.FirstOrDefault(item => item.Id == id);
         if (mod is null || mod.Installed || !_canManage)
         {
-            _selectedLocalIds.Remove(id);
+            _pendingLocalIds.Remove(id);
+            RefreshItems();
             return;
         }
         if (selected)
-            _selectedLocalIds.Add(id);
+        {
+            if (!_pendingLocalIds.Contains(id))
+                _pendingLocalIds.Add(id);
+        }
         else
-            _selectedLocalIds.Remove(id);
-        UpdateSelectionDerivedState();
-    }
-
-    private void UpdateSelectionDerivedState()
-    {
-        var mods = Context.Mods.Mods;
-        var selectedLocal = GetSelectedLocalMods(mods);
-        var enabledInstalled = mods.Where(mod => mod.Installed && mod.Enabled).ToArray();
-        var desiredInstall = enabledInstalled.Concat(selectedLocal).ToArray();
-        _pendingChangeCount = CountManagedChanges(enabledInstalled, _activeBuildInfo);
-        _canInstall = selectedLocal.Length > 0 && _pendingChangeCount == 0;
-        _hasPendingBuildChanges = InstallDiffersFromActive(desiredInstall, _activeBuildInfo);
-        OnPropertyChanged(nameof(HasPendingBuildChanges));
-        OnPropertyChanged(nameof(InstallStateText));
-        InstallCommand.RaiseCanExecuteChanged();
-        SaveChangesCommand.RaiseCanExecuteChanged();
+        {
+            _pendingLocalIds.RemoveAll(candidate => string.Equals(candidate, id, StringComparison.Ordinal));
+        }
+        SetStatus(selected
+                ? T("已加入待安装队列，可调整顺序后点击“安装”。")
+                : T("已从待安装队列移出插件。"),
+            RuntimeStatusSeverity.Info);
+        RefreshItems();
     }
 
     private InstalledMod[] GetSelectedLocalMods(IReadOnlyList<InstalledMod> mods) =>
-        mods.Where(mod => !mod.Installed && _selectedLocalIds.Contains(mod.Id))
-            .OrderBy(TitleOrName, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(mod => mod.Name, StringComparer.OrdinalIgnoreCase)
+        _pendingLocalIds
+            .Select(id => mods.FirstOrDefault(mod => string.Equals(mod.Id, id, StringComparison.Ordinal)))
+            .Where(mod => mod is not null && !mod.Installed)
+            .Select(mod => mod!)
             .ToArray();
+
+    private void MovePending(string id, int offset)
+    {
+        if (!CanEditNow(out var reason))
+        {
+            ShowBlocked(reason);
+            return;
+        }
+        var index = _pendingLocalIds.IndexOf(id);
+        if (index < 0)
+            return;
+        var target = index + offset;
+        if (target < 0 || target >= _pendingLocalIds.Count)
+            return;
+        (_pendingLocalIds[index], _pendingLocalIds[target]) = (_pendingLocalIds[target], _pendingLocalIds[index]);
+        SetStatus(T("待安装队列顺序已更新。"), RuntimeStatusSeverity.Info);
+        RefreshItems();
+    }
+
+    private void RemovePendingItem(string id)
+    {
+        if (!CanEditNow(out var reason))
+        {
+            ShowBlocked(reason);
+            return;
+        }
+        if (!_pendingLocalIds.Remove(id))
+            return;
+        SetStatus(T("已从待安装队列移出插件。"), RuntimeStatusSeverity.Info);
+        RefreshItems();
+    }
+
+    public void CommitDraggedPendingOrder()
+    {
+        if (!CanEditNow(out var reason))
+        {
+            ShowBlocked(reason);
+            RefreshItems();
+            return;
+        }
+        var ordered = PendingItems
+            .Select(item => item.Id)
+            .Where(id => _pendingLocalIds.Contains(id))
+            .ToList();
+        ordered.AddRange(_pendingLocalIds.Where(id => !ordered.Contains(id)));
+        _pendingLocalIds.Clear();
+        _pendingLocalIds.AddRange(ordered);
+        SetStatus(T("待安装队列顺序已更新。"), RuntimeStatusSeverity.Info);
+        RefreshItems();
+    }
+
+    private string BuildInstallCheckText(ModInstallValidationResult result)
+    {
+        if (result.Issues.Count == 0)
+            return T("安装前检查通过。");
+
+        var lines = new List<string>();
+        var errors = result.Issues
+            .Where(issue => issue.Severity == ModInstallIssueSeverity.Error)
+            .ToArray();
+        if (errors.Length > 0)
+        {
+            lines.Add(F("发现 {0} 个必须处理的问题：", errors.Length));
+            lines.AddRange(errors.Select(issue => "• " + BuildInstallIssueText(issue)));
+        }
+
+        if (result.WarningCount > 0)
+            lines.Add(F("有 {0} 个提醒：", result.WarningCount));
+        var metadataWarnings = result.Issues
+            .Where(issue => issue.Kind == ModInstallIssueKind.MetadataUnavailable)
+            .ToArray();
+        if (metadataWarnings.Length > 0)
+        {
+            var titles = metadataWarnings
+                .Select(issue => issue.ModTitle)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            lines.Add("• " + F(
+                "以下 {0} 个插件缺少插件库依赖资料，无法检测其冲突、依赖和加载顺序：{1}",
+                titles.Length,
+                string.Join(", ", titles)));
+        }
+        lines.AddRange(result.Issues
+            .Where(issue => issue.Severity == ModInstallIssueSeverity.Warning &&
+                            issue.Kind != ModInstallIssueKind.MetadataUnavailable)
+            .Select(issue => "• " + BuildInstallIssueText(issue)));
+        return string.Join("\n", lines);
+    }
+
+    private string BuildInstallIssueText(ModInstallIssue issue)
+    {
+        var related = RelatedIssueName(issue);
+        return issue.Kind switch
+        {
+            ModInstallIssueKind.MetadataUnavailable =>
+                F("「{0}」缺少插件库依赖资料，无法检测其冲突、依赖和加载顺序。", issue.ModTitle),
+            ModInstallIssueKind.MetadataInvalid =>
+                F("「{0}」的依赖或顺序资料无效，无法检查与「{1}」的关系（版本要求：{2}）。",
+                    issue.ModTitle, related, issue.VersionRange),
+            ModInstallIssueKind.DuplicateFile =>
+                F("「{0}」与「{1}」使用相同文件名，不能同时安装。", issue.ModTitle, related),
+            ModInstallIssueKind.DuplicateIdentity =>
+                F("同一插件只能安装一个版本：「{0}」与「{1}」冲突，请移出一个。",
+                    issue.ModTitle, related),
+            ModInstallIssueKind.MissingDependency =>
+                F("「{0}」依赖「{1}」（版本要求：{2}），请先将该插件加入待安装队列。",
+                    issue.ModTitle, related, issue.VersionRange),
+            ModInstallIssueKind.DependencyVersionMismatch =>
+                F("「{0}」需要「{1}」的版本 {2}，但当前队列中的版本为 {3}。",
+                    issue.ModTitle, related, issue.VersionRange, issue.ActualVersion),
+            ModInstallIssueKind.Incompatible =>
+                string.IsNullOrWhiteSpace(issue.Reason?.Resolve(LauncherLocalization.CurrentLanguage))
+                    ? F("「{0}」与「{1}」不兼容。", issue.ModTitle, related)
+                    : F("「{0}」与「{1}」不兼容：{2}",
+                        issue.ModTitle, related, issue.Reason!.Resolve(LauncherLocalization.CurrentLanguage)),
+            ModInstallIssueKind.LoadAfterViolation =>
+                F("「{0}」必须在「{1}」之后加载，请调整安装顺序。", issue.ModTitle, related),
+            ModInstallIssueKind.LoadBeforeViolation =>
+                F("「{0}」必须在「{1}」之前加载，请调整安装顺序。", issue.ModTitle, related),
+            _ => F("「{0}」的安装前检查未通过。", issue.ModTitle)
+        };
+    }
+
+    private static string RelatedIssueName(ModInstallIssue issue)
+    {
+        if (!string.IsNullOrWhiteSpace(issue.RelatedModTitle))
+            return issue.RelatedModTitle;
+        if (issue.RelatedCatalogName is not null)
+            return issue.RelatedCatalogName.Resolve(LauncherLocalization.CurrentLanguage);
+        return string.IsNullOrWhiteSpace(issue.RelatedModId) ? "—" : issue.RelatedModId;
+    }
 
     private static string TitleOrName(InstalledMod mod) =>
         string.IsNullOrWhiteSpace(mod.Title) ? mod.Name : mod.Title;

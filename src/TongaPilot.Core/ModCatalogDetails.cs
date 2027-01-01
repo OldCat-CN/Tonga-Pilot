@@ -19,6 +19,19 @@ public sealed record ModCatalogDetailDependency(
     LocalizedCatalogText? Reason = null);
 
 /// <summary>
+/// One structured dependency, incompatibility or load-order edge from the exact
+/// catalog artifact. Unlike <see cref="ModCatalogDetailDependency"/> this keeps
+/// the target mod/artifact identity needed by install-time validation.
+/// </summary>
+public sealed record ModCatalogDetailRelation(
+    string Kind,
+    string ModId,
+    string ArtifactId,
+    string VersionRange,
+    LocalizedCatalogText Name,
+    LocalizedCatalogText? Reason = null);
+
+/// <summary>
 /// Immutable, localized catalog information for one exact artifact. It is
 /// stored beside the verified package so the detail dialog keeps describing the
 /// version that was actually downloaded even after the catalog advances.
@@ -45,6 +58,18 @@ public sealed record ModCatalogDetailSnapshot(
     string Sha256,
     IReadOnlyList<ModCatalogDetailDependency> Dependencies)
 {
+    public const int CurrentCompatibilityVersion = 1;
+
+    /// <summary>
+    /// Zero means a snapshot written before structured compatibility relations
+    /// were stored. Such snapshots remain displayable but cannot prove that an
+    /// install queue has no conflicts or unmet dependencies.
+    /// </summary>
+    public int CompatibilityVersion { get; init; }
+
+    public IReadOnlyList<ModCatalogDetailRelation> Relations { get; init; } =
+        Array.Empty<ModCatalogDetailRelation>();
+
     public static ModCatalogDetailSnapshot Create(
         ModCatalogSnapshot snapshot,
         ModCatalogMod mod,
@@ -72,6 +97,22 @@ public sealed record ModCatalogDetailSnapshot(
                 incompatible.Reason));
         }
 
+        var relations = new List<ModCatalogDetailRelation>();
+        AddRelations(relations, snapshot, artifact.Requires, "requires");
+        AddRelations(relations, snapshot, artifact.Recommends, "recommends");
+        foreach (var incompatible in artifact.Incompatible)
+        {
+            relations.Add(new ModCatalogDetailRelation(
+                "incompatible",
+                incompatible.ModId,
+                incompatible.ArtifactId,
+                incompatible.VersionRange,
+                ResolveName(snapshot, incompatible.ModId, incompatible.ArtifactId),
+                incompatible.Reason));
+        }
+        AddRelations(relations, snapshot, artifact.LoadAfter, "load-after");
+        AddRelations(relations, snapshot, artifact.LoadBefore, "load-before");
+
         return new ModCatalogDetailSnapshot(
             mod.Id,
             artifact.Id,
@@ -92,7 +133,11 @@ public sealed record ModCatalogDetailSnapshot(
             artifact.FileName,
             artifact.Size,
             artifact.Sha256,
-            dependencies.ToArray());
+            dependencies.ToArray())
+        {
+            CompatibilityVersion = CurrentCompatibilityVersion,
+            Relations = relations.ToArray()
+        };
     }
 
     private static void AddDependencies(
@@ -107,6 +152,23 @@ public sealed record ModCatalogDetailSnapshot(
                 kind,
                 ResolveName(snapshot, reference.ModId, reference.ArtifactId),
                 reference.VersionRange));
+        }
+    }
+
+    private static void AddRelations(
+        ICollection<ModCatalogDetailRelation> target,
+        ModCatalogSnapshot snapshot,
+        IReadOnlyList<ModCatalogReference> references,
+        string kind)
+    {
+        foreach (var reference in references)
+        {
+            target.Add(new ModCatalogDetailRelation(
+                kind,
+                reference.ModId,
+                reference.ArtifactId,
+                reference.VersionRange,
+                ResolveName(snapshot, reference.ModId, reference.ArtifactId)));
         }
     }
 
@@ -231,7 +293,10 @@ public static class ModCatalogDetailStore
         snapshot.Category is not null &&
         snapshot.Tags is not null &&
         snapshot.Authors is not null &&
-        snapshot.Dependencies is not null;
+        snapshot.Dependencies is not null &&
+        snapshot.Relations is not null &&
+        snapshot.CompatibilityVersion >= 0 &&
+        snapshot.CompatibilityVersion <= ModCatalogDetailSnapshot.CurrentCompatibilityVersion;
 
     private static bool IsSha256(string? value) =>
         value is { Length: 64 } && value.All(Uri.IsHexDigit);

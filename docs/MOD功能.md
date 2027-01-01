@@ -90,7 +90,7 @@
 8. 随包 `FrostyModSupport.dll` 只做三处最小修改并由安装组件在运行前再次验证：
    - `FrostyModExecutor.LaunchGame` 直接返回，Frosty 不能自行启动 BFV；
    - `Run` 在 BFV 数据版本判断之前直接跳转到判断之后，跳过 Frosty 自带的游戏目录 `CryptBase.dll` 复制与 `bcrypt.dll` 删除，改由 TongaPilot 安装组件显式管理加载器布局；
-   - `RunSymbolicLinkProcess` 启动 `cmd.exe /C run.bat` 时不再传入 `runas`，直接使用已提权的安装器工作进程令牌创建符号链接，不再依赖第二次 UAC 确认；安装器父进程和工作进程在调用 Frosty 前都会验证自身确实以管理员身份运行。
+   - `RunSymbolicLinkProcess` 启动 `cmd.exe /C run.bat` 时不再传入 `runas`，直接使用已提权的安装器工作进程令牌创建符号链接，不再依赖第二次 UAC 确认；安装器父进程和工作进程在调用 Frosty 前都会验证自身确实以管理员身份运行，并通过 `AdjustTokenPrivileges` 尝试在当前进程令牌中启用 `SeCreateSymbolicLinkPrivilege`，启用结果（已启用、当前令牌不包含或 Win32 错误码）写入安装日志。符号链接预检在启用权限之后执行。
 
    安装组件在无法验证以上三处修改或自身不具备管理员身份时拒绝执行，防止绕过启动器的 EAAC 处理。安装成功并校验 `ModData` 后、提交安装结果前，同一次提权安装流程会校验并部署游戏侧加载器布局：
    - 随包 `ThirdParty\CryptBase.dll` 必须匹配固定 SHA-256（`3E87682118E593F334BA665826E2A6AB85BA460F2E1FE95B173A7199863AD454`）；目标 `<BFV>\CryptBase.dll` 不存在时复制并校验，已存在且哈希一致时直接复用并记录为非启动器创建，存在不同哈希或不是普通文件时中止安装且不覆盖。

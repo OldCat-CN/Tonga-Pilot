@@ -2,6 +2,7 @@ using System.Collections;
 using System.Diagnostics;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -29,6 +30,7 @@ internal static class Program
     private static string _lastProgressKey = string.Empty;
     private static int? _lastProgressPercent;
     private static Mutex? _buildMutex;
+    private static string _symbolicLinkPrivilegeStatus = "尚未检查";
     private static readonly object LogGate = new();
     private static readonly object ProgressGate = new();
 
@@ -456,6 +458,88 @@ internal static class Program
         using var identity = WindowsIdentity.GetCurrent();
         if (identity is null || !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
             throw new InvalidOperationException("MOD 安装组件未以管理员权限运行，无法创建游戏数据符号链接。请允许管理员权限确认后重试。");
+        _symbolicLinkPrivilegeStatus = EnableSymbolicLinkPrivilege();
+        Log("符号链接权限：" + _symbolicLinkPrivilegeStatus);
+    }
+
+    private const uint TokenAdjustPrivileges = 0x0020;
+    private const uint TokenQuery = 0x0008;
+    private const uint SePrivilegeEnabled = 0x00000002;
+    private const int ErrorNotAllAssigned = 1300;
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(IntPtr processHandle, uint desiredAccess, out IntPtr tokenHandle);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool LookupPrivilegeValue(string? systemName, string name, out Luid luid);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool AdjustTokenPrivileges(
+        IntPtr tokenHandle,
+        bool disableAllPrivileges,
+        ref TokenPrivileges newState,
+        int bufferLength,
+        IntPtr previousState,
+        IntPtr returnLength);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    [DllImport("kernel32.dll", EntryPoint = "SetLastError")]
+    private static extern void SetLastErrorValue(uint errorCode);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct Luid
+    {
+        public uint LowPart;
+        public int HighPart;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TokenPrivileges
+    {
+        public uint PrivilegeCount;
+        public Luid LuidValue;
+        public uint Attributes;
+    }
+
+    private static string EnableSymbolicLinkPrivilege()
+    {
+        var token = IntPtr.Zero;
+        try
+        {
+            if (!OpenProcessToken(GetCurrentProcess(), TokenAdjustPrivileges | TokenQuery, out token))
+                return "无法打开当前进程令牌（Win32 错误 " + Marshal.GetLastWin32Error() + "）。";
+            if (!LookupPrivilegeValue(null, "SeCreateSymbolicLinkPrivilege", out var luid))
+                return "无法查询 SeCreateSymbolicLinkPrivilege（Win32 错误 " + Marshal.GetLastWin32Error() + "）。";
+            var state = new TokenPrivileges
+            {
+                PrivilegeCount = 1,
+                LuidValue = luid,
+                Attributes = SePrivilegeEnabled
+            };
+            SetLastErrorValue(0);
+            if (!AdjustTokenPrivileges(token, false, ref state, 0, IntPtr.Zero, IntPtr.Zero))
+                return "启用 SeCreateSymbolicLinkPrivilege 失败（Win32 错误 " + Marshal.GetLastWin32Error() + "）。";
+            var error = Marshal.GetLastWin32Error();
+            if (error == 0)
+                return "已启用 SeCreateSymbolicLinkPrivilege。";
+            if (error == ErrorNotAllAssigned)
+                return "当前令牌不包含 SeCreateSymbolicLinkPrivilege；如符号链接预检失败，请开启 Windows 开发者模式或在本地安全策略中授予“创建符号链接”权限。";
+            return "启用 SeCreateSymbolicLinkPrivilege 后返回 Win32 错误 " + error + "。";
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return "无法调用符号链接权限 API：" + ex.GetType().Name + "。";
+        }
+        finally
+        {
+            if (token != IntPtr.Zero)
+                CloseHandle(token);
+        }
     }
 
     private static void RunBuilder(BuildRequest request)
@@ -567,6 +651,7 @@ internal static class Program
                     output = output.Substring(0, 800) + "…";
                 throw new InvalidOperationException(
                     "无法在 BFV 游戏目录创建 MOD 数据符号链接（mklink 退出码 " + process.ExitCode + "）。" +
+                    " 符号链接权限：" + _symbolicLinkPrivilegeStatus +
                     (output.Length > 0
                         ? " " + output
                         : " cmd.exe 没有返回错误信息，可能被安全软件拦截。"));

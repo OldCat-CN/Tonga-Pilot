@@ -7,7 +7,7 @@ $ErrorActionPreference = 'Stop'
 # When upgrading Tonga.dll, build it reproducibly from the approved baseline, update this file,
 # runtime/README.md and every document that records hashes, and document the source and validation results.
 $script:TongaPilotExpectedRuntimeDllSize = 9451520
-$script:TongaPilotExpectedRuntimeDllSha256 = 'F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92'
+$script:TongaPilotExpectedRuntimeDllSha256 = 'E99C77BD88B72E2395795539DA62BC819920AFC2EBFFE16058DDF456C4770CAC'
 
 function Get-TongaPilotRoot {
     [CmdletBinding()]
@@ -160,6 +160,97 @@ function Assert-TongaPilotRuntimeDll {
         Path   = $runtimeDllPath
         Length = $runtimeDll.Length
         Sha256 = $actualHash
+    }
+}
+
+function Build-TongaPilotFrostyBuilder {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root,
+        [Parameter(Mandatory = $true)]
+        [string]$DotNetPath
+    )
+
+    $projectPath = Join-Path $Root 'tools\TongaPilot.FrostyBuilder\TongaPilot.FrostyBuilder.csproj'
+    if (-not (Test-Path -LiteralPath $projectPath -PathType Leaf)) {
+        throw "Could not find the Frosty builder project: $projectPath"
+    }
+
+    $buildArguments = @('build', $projectPath, '-c', 'Release') + @(Get-TongaPilotSourceControlArguments -Root $Root)
+    Write-TongaPilotStep 'Build embedded Frosty MOD builder'
+    $null = Invoke-TongaPilotProcess -FilePath $DotNetPath -ArgumentList $buildArguments `
+        -WorkingDirectory $Root -Description 'Build embedded Frosty MOD builder'
+
+    $outputDirectory = Join-Path $Root 'tools\TongaPilot.FrostyBuilder\bin\Release\net472'
+    $builderPath = Join-Path $outputDirectory 'TongaPilot.FrostyBuilder.exe'
+    $configPath = Join-Path $outputDirectory 'TongaPilot.FrostyBuilder.exe.config'
+    foreach ($required in @($builderPath, $configPath)) {
+        if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+            throw "The embedded Frosty builder output is missing: $required"
+        }
+    }
+
+    Write-TongaPilotSuccess 'Embedded Frosty MOD builder is ready'
+    return [pscustomobject]@{
+        BuilderPath = $builderPath
+        ConfigPath  = $configPath
+    }
+}
+
+function Copy-TongaPilotFrostyRuntime {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Root,
+        [Parameter(Mandatory = $true)]
+        [string]$DestinationDirectory,
+        [Parameter(Mandatory = $true)]
+        [pscustomobject]$Builder
+    )
+
+    $sourceDirectory = Join-Path $Root 'runtime\Frosty'
+    if (-not (Test-Path -LiteralPath $sourceDirectory -PathType Container)) {
+        throw "The bundled Frosty runtime directory is missing: $sourceDirectory"
+    }
+
+    New-Item -ItemType Directory -Path $DestinationDirectory -Force | Out-Null
+    Get-ChildItem -LiteralPath $sourceDirectory -Force | Copy-Item -Destination $DestinationDirectory -Recurse -Force
+    Copy-Item -LiteralPath $Builder.BuilderPath `
+        -Destination (Join-Path $DestinationDirectory 'TongaPilot.FrostyBuilder.exe') -Force
+    Copy-Item -LiteralPath $Builder.ConfigPath `
+        -Destination (Join-Path $DestinationDirectory 'TongaPilot.FrostyBuilder.exe.config') -Force
+    $destinationBuilder = Join-Path $DestinationDirectory 'TongaPilot.FrostyBuilder.exe'
+    $destinationSupport = Join-Path $DestinationDirectory 'FrostyModSupport.dll'
+    $patchArguments = '--patch-support "' + $destinationSupport + '"'
+    $patchProcess = Start-Process -FilePath $destinationBuilder -ArgumentList $patchArguments `
+        -WorkingDirectory $DestinationDirectory -WindowStyle Hidden -Wait -PassThru
+    if ($patchProcess.ExitCode -ne 0) {
+        throw "Could not disable Frosty automatic launch and game-directory writes (exit code $($patchProcess.ExitCode))."
+    }
+
+    $required = @(
+        'FrostyCore.dll',
+        'FrostyModSupport.dll',
+        'FrostySdk.dll',
+        'Profiles\BFVSDK.dll',
+        'TongaPilot.FrostyBuilder.exe',
+        'TongaPilot.FrostyBuilder.exe.config'
+    )
+    foreach ($relativePath in $required) {
+        $path = Join-Path $DestinationDirectory $relativePath
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            throw "Published output is missing a required Frosty component: $path"
+        }
+    }
+
+    $loaderPath = Join-Path $DestinationDirectory 'ThirdParty\CryptBase.dll'
+    if (-not (Test-Path -LiteralPath $loaderPath -PathType Leaf)) {
+        throw "Published output is missing the required game-side MOD loader: $loaderPath"
+    }
+    $loaderHash = (Get-FileHash -LiteralPath $loaderPath -Algorithm SHA256).Hash
+    if ($loaderHash -ne '3E87682118E593F334BA665826E2A6AB85BA460F2E1FE95B173A7199863AD454') {
+        throw "The published game-side MOD loader has an unexpected SHA-256: $loaderHash"
     }
 }
 
@@ -676,6 +767,7 @@ function Assert-TongaPilotArtifact {
                 throw "Framework-dependent publish is missing a required WinUI file: $requiredPath"
             }
         }
+        $frostyDirectory = Join-Path $managedAppDirectory 'Frosty'
     }
     else {
         # Self-contained single-file layout: the managed and native WinUI
@@ -690,6 +782,21 @@ function Assert-TongaPilotArtifact {
         # optional components.
         if ($exeSize -lt 140MB) {
             throw "Self-contained single-file executable is unexpectedly small ($exeSize bytes); the Windows App SDK payload may be missing: $exePath"
+        }
+        $frostyDirectory = Join-Path $OutputDirectory 'Frosty'
+    }
+
+    foreach ($required in @(
+        'FrostyCore.dll',
+        'FrostyModSupport.dll',
+        'FrostySdk.dll',
+        'Profiles\BFVSDK.dll',
+        'TongaPilot.FrostyBuilder.exe',
+        'TongaPilot.FrostyBuilder.exe.config'
+    )) {
+        $requiredPath = Join-Path $frostyDirectory $required
+        if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+            throw "Published output is missing a required Frosty component: $requiredPath"
         }
     }
 
@@ -819,6 +926,7 @@ function Invoke-TongaPilotPublish {
 
     $version = Get-TongaPilotVersion -Root $Root
     $null = Assert-TongaPilotRuntimeDll -Root $Root
+    $frostyBuilder = Build-TongaPilotFrostyBuilder -Root $Root -DotNetPath $DotNetPath
     $scmArguments = @(Get-TongaPilotSourceControlArguments -Root $Root)
     $targets = @(Get-TongaPilotPublishTargets -Mode $Mode)
 
@@ -872,6 +980,14 @@ function Invoke-TongaPilotPublish {
                 $nativeStartup = Build-TongaPilotNativeStartup -Root $Root -Version $version
                 Copy-Item -LiteralPath $nativeStartup -Destination (Join-Path $stageDirectory 'TongaPilotLauncher.exe') -Force
             }
+
+            $frostyDirectory = if ($target.SelfContained) {
+                Join-Path $distDirectory 'Frosty'
+            }
+            else {
+                Join-Path $publishOutputDirectory 'Frosty'
+            }
+            Copy-TongaPilotFrostyRuntime -Root $Root -DestinationDirectory $frostyDirectory -Builder $frostyBuilder
 
             if ($null -ne $stageDirectory) {
                 if (Test-Path -LiteralPath $distDirectory) {

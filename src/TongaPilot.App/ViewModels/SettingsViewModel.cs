@@ -19,6 +19,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _botPluginBranch;
     private string _launcherUpdateRepositoryUrl;
     private string _launcherUpdateMirrorUrl;
+    private string _modCatalogRepositoryUrl;
+    private string _modCatalogMirrorUrl;
+    private string _modCatalogBranch;
     private bool _autoCheckLauncherUpdates;
     private string _controlHost;
     private double _controlPort;
@@ -30,6 +33,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string _botBranchError = string.Empty;
     private string _launcherUpdateRepositoryError = string.Empty;
     private string _launcherUpdateMirrorError = string.Empty;
+    private string _modCatalogRepositoryError = string.Empty;
+    private string _modCatalogMirrorError = string.Empty;
+    private string _modCatalogBranchError = string.Empty;
     private string _dllHashText = string.Empty;
     private string _dllSourceText = string.Empty;
     private string _statusMessage = string.Empty;
@@ -46,6 +52,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     private string? _botBranchStatusSource;
     private object?[] _botBranchStatusArgs = Array.Empty<object?>();
     private RuntimeStatusSeverity _botBranchStatusSeverity = RuntimeStatusSeverity.Neutral;
+    private readonly ObservableCollection<string> _modCatalogBranchOptions = new();
+    private IReadOnlyList<string> _remoteModCatalogBranches = Array.Empty<string>();
+    private int _modCatalogBranchFetchVersion;
+    private CancellationTokenSource? _modCatalogBranchFetchCts;
+    private bool _updatingModCatalogBranches;
+    private bool _fetchingModCatalogBranches;
+    private string? _modCatalogBranchStatusSource;
+    private object?[] _modCatalogBranchStatusArgs = Array.Empty<object?>();
+    private RuntimeStatusSeverity _modCatalogBranchStatusSeverity = RuntimeStatusSeverity.Neutral;
 
     public SettingsViewModel(LauncherContext context)
         : base(context, PageIds.Settings, "设置与诊断", isFeaturePage: false)
@@ -58,6 +73,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _botPluginBranch = context.Settings.BotPluginBranch;
         _launcherUpdateRepositoryUrl = context.Settings.LauncherUpdateRepositoryUrl;
         _launcherUpdateMirrorUrl = context.Settings.LauncherUpdateMirrorUrl;
+        _modCatalogRepositoryUrl = context.Settings.ModCatalogRepositoryUrl;
+        _modCatalogMirrorUrl = context.Settings.ModCatalogMirrorUrl;
+        _modCatalogBranch = context.Settings.ModCatalogBranch;
         _autoCheckLauncherUpdates = context.Settings.AutoCheckLauncherUpdates;
         _controlHost = string.IsNullOrWhiteSpace(context.Settings.ControlHost) ? "127.0.0.1" : context.Settings.ControlHost;
         _controlPort = context.Settings.ControlPort;
@@ -94,6 +112,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         RefreshBotBranchesCommand = new AsyncRelayCommand(RefreshBotBranchesAsync,
             () => !_loading && !_fetchingBotBranches, HandleCommandError);
         UpdateBotBranchOptions(_remoteBotBranches, _botPluginBranch);
+        ResetModCatalogRepositoryCommand = new RelayCommand(
+            () => ModCatalogRepositoryUrl = ModCatalogRepository.DefaultGitHubUrl, () => !_loading);
+        ResetModCatalogMirrorCommand = new RelayCommand(
+            () => ModCatalogMirrorUrl = ModCatalogRepository.DefaultCnbUrl, () => !_loading);
+        ResetModCatalogBranchCommand = new RelayCommand(
+            () => ModCatalogBranch = ModCatalogBranchPolicy.DefaultBranch, () => !_loading);
+        RefreshModCatalogBranchesCommand = new AsyncRelayCommand(RefreshModCatalogBranchesAsync,
+            () => !_loading && !_fetchingModCatalogBranches, HandleCommandError);
+        UpdateModCatalogBranchOptions(_remoteModCatalogBranches, _modCatalogBranch);
 
         Context.Runtime.AccessChanged += OnAccessChanged;
         Context.Runtime.StatusChanged += OnRuntimeStatusChanged;
@@ -121,6 +148,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public AsyncRelayCommand RefreshBotBranchesCommand { get; }
     public RelayCommand ResetLauncherUpdateRepositoryCommand { get; }
     public RelayCommand ResetLauncherUpdateMirrorCommand { get; }
+    public RelayCommand ResetModCatalogRepositoryCommand { get; }
+    public RelayCommand ResetModCatalogMirrorCommand { get; }
+    public RelayCommand ResetModCatalogBranchCommand { get; }
+    public AsyncRelayCommand RefreshModCatalogBranchesCommand { get; }
 
     // Wired by the shell to the bot/update services.
     public Func<bool>? IsBotOperationRunning { get; set; }
@@ -130,17 +161,26 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public Func<Task>? OnAutoCheckEnabledAsync { get; set; }
     public Func<Task>? OnBotLocalRefreshAsync { get; set; }
     public Func<string, string, CancellationToken, Task<BotPluginBranchList>>? FetchBotBranchesAsync { get; set; }
+    public Func<string, string, CancellationToken, Task<ModCatalogBranchList>>? FetchModCatalogBranchesAsync { get; set; }
 
     public string BfvPath
     {
         get => _bfvPath;
-        set => SetProperty(ref _bfvPath, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _bfvPath, value ?? string.Empty))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string TongaDllPath
     {
         get => _tongaDllPath;
-        set => SetProperty(ref _tongaDllPath, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _tongaDllPath, value ?? string.Empty))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string BotPluginRepositoryUrl
@@ -152,6 +192,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             {
                 BotRepositoryError = string.Empty;
                 InvalidateRemoteBotBranches();
+                NotifyUnsavedSettingsChanged();
             }
         }
     }
@@ -164,11 +205,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             var next = value ?? string.Empty;
             if (_updatingBotBranches)
             {
-                SetProperty(ref _botPluginBranch, next);
+                if (SetProperty(ref _botPluginBranch, next))
+                    NotifyUnsavedSettingsChanged();
                 return;
             }
             if (SetProperty(ref _botPluginBranch, next))
+            {
                 BotBranchError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
         }
     }
 
@@ -180,7 +225,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set
         {
             if (SetProperty(ref _launcherUpdateRepositoryUrl, value ?? string.Empty))
+            {
                 LauncherUpdateRepositoryError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
         }
     }
 
@@ -190,7 +238,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         set
         {
             if (SetProperty(ref _launcherUpdateMirrorUrl, value ?? string.Empty))
+            {
                 LauncherUpdateMirrorError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
         }
     }
 
@@ -203,34 +254,102 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             {
                 BotMirrorError = string.Empty;
                 InvalidateRemoteBotBranches();
+                NotifyUnsavedSettingsChanged();
             }
         }
     }
 
+    public string ModCatalogRepositoryUrl
+    {
+        get => _modCatalogRepositoryUrl;
+        set
+        {
+            if (SetProperty(ref _modCatalogRepositoryUrl, value ?? string.Empty))
+            {
+                ModCatalogRepositoryError = string.Empty;
+                InvalidateRemoteModCatalogBranches();
+                NotifyUnsavedSettingsChanged();
+            }
+        }
+    }
+
+    public string ModCatalogMirrorUrl
+    {
+        get => _modCatalogMirrorUrl;
+        set
+        {
+            if (SetProperty(ref _modCatalogMirrorUrl, value ?? string.Empty))
+            {
+                ModCatalogMirrorError = string.Empty;
+                InvalidateRemoteModCatalogBranches();
+                NotifyUnsavedSettingsChanged();
+            }
+        }
+    }
+
+    public string ModCatalogBranch
+    {
+        get => _modCatalogBranch;
+        set
+        {
+            var next = value ?? string.Empty;
+            if (_updatingModCatalogBranches)
+            {
+                if (SetProperty(ref _modCatalogBranch, next))
+                    NotifyUnsavedSettingsChanged();
+                return;
+            }
+            if (SetProperty(ref _modCatalogBranch, next))
+            {
+                ModCatalogBranchError = string.Empty;
+                NotifyUnsavedSettingsChanged();
+            }
+        }
+    }
+
+    public ObservableCollection<string> ModCatalogBranchOptions => _modCatalogBranchOptions;
+
     public bool AutoCheckLauncherUpdates
     {
         get => _autoCheckLauncherUpdates;
-        set => SetProperty(ref _autoCheckLauncherUpdates, value);
+        set
+        {
+            if (SetProperty(ref _autoCheckLauncherUpdates, value))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string ControlHost
     {
         get => _controlHost;
-        set => SetProperty(ref _controlHost, value ?? string.Empty);
+        set
+        {
+            if (SetProperty(ref _controlHost, value ?? string.Empty))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public double ControlPort
     {
         get => _controlPort;
-        set => SetProperty(ref _controlPort, double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value), 0, 65535));
+        set
+        {
+            var next = double.IsNaN(value) ? 0 : Math.Clamp(Math.Round(value), 0, 65535);
+            if (SetProperty(ref _controlPort, next))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public double RconAuthTimeoutSeconds
     {
         get => _rconAuthTimeoutSeconds;
-        set => SetProperty(ref _rconAuthTimeoutSeconds,
-            double.IsNaN(value) ? 10 : Math.Clamp(Math.Round(value),
-                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds));
+        set
+        {
+            var next = double.IsNaN(value) ? 10 : Math.Clamp(Math.Round(value),
+                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds);
+            if (SetProperty(ref _rconAuthTimeoutSeconds, next))
+                NotifyUnsavedSettingsChanged();
+        }
     }
 
     public string RconPassword
@@ -305,6 +424,42 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
 
     public bool HasLauncherUpdateMirrorError => !string.IsNullOrEmpty(_launcherUpdateMirrorError);
 
+    public string ModCatalogRepositoryError
+    {
+        get => _modCatalogRepositoryError;
+        private set
+        {
+            if (SetProperty(ref _modCatalogRepositoryError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasModCatalogRepositoryError));
+        }
+    }
+
+    public bool HasModCatalogRepositoryError => !string.IsNullOrEmpty(_modCatalogRepositoryError);
+
+    public string ModCatalogMirrorError
+    {
+        get => _modCatalogMirrorError;
+        private set
+        {
+            if (SetProperty(ref _modCatalogMirrorError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasModCatalogMirrorError));
+        }
+    }
+
+    public bool HasModCatalogMirrorError => !string.IsNullOrEmpty(_modCatalogMirrorError);
+
+    public string ModCatalogBranchError
+    {
+        get => _modCatalogBranchError;
+        private set
+        {
+            if (SetProperty(ref _modCatalogBranchError, value ?? string.Empty))
+                OnPropertyChanged(nameof(HasModCatalogBranchError));
+        }
+    }
+
+    public bool HasModCatalogBranchError => !string.IsNullOrEmpty(_modCatalogBranchError);
+
     public string DllHashText
     {
         get => _dllHashText;
@@ -328,6 +483,16 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     }
 
     public bool HasStatusMessage => !string.IsNullOrEmpty(_statusMessage);
+    public int UnsavedSettingsCount => CountUnsavedSettings();
+    public bool HasUnsavedSettings => UnsavedSettingsCount > 0;
+    public string UnsavedSettingsText
+    {
+        get
+        {
+            var count = UnsavedSettingsCount;
+            return count > 0 ? F("有 {0} 项未保存修改，点击“保存修改”后生效。", count) : string.Empty;
+        }
+    }
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool CanDisconnect => Context.IsRconAuthenticated;
     public string ConfigPath => Context.Paths.ConfigPath;
@@ -345,6 +510,7 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     public string UpdateRepositoryHint => T("优先访问 GitHub 正式 Release；GitHub 不可访问时再尝试 CNB 镜像。更新包含可执行文件，请只使用可信仓库。");
     public string MirrorHint => T("GitHub 不可访问时启用；留空可禁用回退。");
     public string AutoCheckLabel => T("启动时自动检查更新");
+    public string ForcedOfflineHint => T("启动游戏后强制自动离线，不提供关闭选项；禁止使用启动器进入官方服务器。所选 Tonga.dll 必须支持强制离线握手，否则启动器会拒绝启动或连接。");
     public string SectionEnvironment => T("环境与连接");
     public string BfvPathLabel => T("bfv.exe 路径");
     public string AutoFindLabel => T("自动查找");
@@ -364,6 +530,21 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             : F(_botBranchStatusSource, _botBranchStatusArgs);
     public bool HasBotBranchStatus => !string.IsNullOrEmpty(BotBranchStatus);
     public RuntimeStatusSeverity BotBranchStatusSeverity => _botBranchStatusSeverity;
+    public string SectionModCatalog => T("模组库");
+    public string ModCatalogRepositoryLabel => T("模组库 GitHub 仓库");
+    public string ModCatalogMirrorLabel => T("模组库 CNB 镜像仓库");
+    public string ModCatalogBranchLabel => T("模组库分支");
+    public string ModCatalogRepositoryHint => T("仅支持 GitHub 上的模组库仓库；目录固定读取仓库内的 catalog/index.json。");
+    public string ModCatalogMirrorHint => T("GitHub 不可访问时启用；仅支持 CNB 模组库仓库，留空可禁用回退。");
+    public string ModCatalogBranchHint => T("默认 main；从配置的模组库同步远端分支，GitHub 不可访问时自动使用 CNB 镜像；保存后刷新目录生效。");
+    public string RefreshModCatalogBranchesLabel => T("刷新分支");
+    public string ModCatalogBranchStatus => _modCatalogBranchStatusSource is null
+        ? string.Empty
+        : _modCatalogBranchStatusArgs.Length == 0
+            ? T(_modCatalogBranchStatusSource)
+            : F(_modCatalogBranchStatusSource, _modCatalogBranchStatusArgs);
+    public bool HasModCatalogBranchStatus => !string.IsNullOrEmpty(ModCatalogBranchStatus);
+    public RuntimeStatusSeverity ModCatalogBranchStatusSeverity => _modCatalogBranchStatusSeverity;
     public string ControlHostLabel => T("控制主机");
     public string ControlPortLabel => T("端口（0=自动）");
     public string RconTimeoutLabel => T("RCON 认证超时（秒）");
@@ -401,6 +582,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             UpdateBotBranchOptions(_remoteBotBranches, BotPluginBranch);
             LauncherUpdateRepositoryUrl = Context.Settings.LauncherUpdateRepositoryUrl;
             LauncherUpdateMirrorUrl = Context.Settings.LauncherUpdateMirrorUrl;
+            ModCatalogRepositoryUrl = Context.Settings.ModCatalogRepositoryUrl;
+            ModCatalogMirrorUrl = Context.Settings.ModCatalogMirrorUrl;
+            ModCatalogBranch = Context.Settings.ModCatalogBranch;
+            UpdateModCatalogBranchOptions(_remoteModCatalogBranches, ModCatalogBranch);
             AutoCheckLauncherUpdates = Context.Settings.AutoCheckLauncherUpdates;
             ControlHost = string.IsNullOrWhiteSpace(Context.Settings.ControlHost) ? "127.0.0.1" : Context.Settings.ControlHost;
             ControlPort = Context.Settings.ControlPort;
@@ -412,11 +597,14 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             _loading = false;
         }
         _ = RefreshDllHashAsync();
+        NotifyUnsavedSettingsChanged();
     }
 
     public override void OnActivated()
     {
         base.OnActivated();
+        if (FetchModCatalogBranchesAsync is not null)
+            _ = RefreshModCatalogBranchesAsync();
         if (!ShowBotBranch || FetchBotBranchesAsync is null)
             return;
         _ = RefreshBotBranchesAsync();
@@ -449,6 +637,139 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return false;
         }
         return true;
+    }
+
+    private bool TryValidateModCatalogSourceFields(
+        out ModCatalogRepository repository,
+        out ModCatalogRepository? mirror)
+    {
+        repository = ModCatalogRepository.Default;
+        mirror = null;
+        if (!ModCatalogRepository.TryParse(ModCatalogRepositoryUrl, out var parsed) || parsed is null)
+        {
+            ModCatalogRepositoryError = T("请输入有效的 GitHub 模组库仓库地址");
+            return false;
+        }
+        repository = parsed;
+        mirror = ModCatalogRepository.ResolveMirror(ModCatalogMirrorUrl);
+        if (!string.IsNullOrWhiteSpace(ModCatalogMirrorUrl) && mirror is null)
+        {
+            ModCatalogMirrorError = T("请输入有效的 CNB 模组库镜像仓库地址，或将镜像留空");
+            return false;
+        }
+        if (!repository.IsOfficial && mirror?.IsOfficialCnbMirror == true)
+        {
+            ModCatalogMirrorError = T("自定义模组库需要填写对应的 CNB 镜像，或将镜像留空");
+            return false;
+        }
+        return true;
+    }
+
+    private static bool TextEquals(string? left, string? right) =>
+        string.Equals((left ?? string.Empty).Trim(), (right ?? string.Empty).Trim(),
+            StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Counts form values that differ from the launcher settings applied by
+    /// the save command. The RCON password is saved separately and excluded.
+    /// </summary>
+    private int CountUnsavedSettings()
+    {
+        var saved = Context.Settings;
+        var count = 0;
+
+        if (!TextEquals(BfvPath, saved.BfvPath))
+            count++;
+        if (_dllExplicit != saved.TongaDllPathExplicit || !TextEquals(TongaDllPath, saved.TongaDllPath))
+            count++;
+
+        var savedBotRepository = BotPluginRepository.Resolve(saved.BotPluginRepositoryUrl).Url;
+        var botRepository = BotPluginRepository.TryParse(BotPluginRepositoryUrl, out var parsedBotRepository)
+            ? parsedBotRepository!.Url
+            : BotPluginRepositoryUrl.Trim();
+        if (!string.Equals(botRepository, savedBotRepository, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedBotMirror = BotPluginRepository.ResolveMirror(saved.BotPluginMirrorUrl)?.Url ?? string.Empty;
+        var botMirror = string.IsNullOrWhiteSpace(BotPluginMirrorUrl)
+            ? string.Empty
+            : BotPluginRepository.TryParseMirror(BotPluginMirrorUrl, out var parsedBotMirror)
+                ? parsedBotMirror!.Url
+                : BotPluginMirrorUrl.Trim();
+        if (!string.Equals(botMirror, savedBotMirror, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        if (ShowBotBranch)
+        {
+            var savedBranch = BotPluginBranchPolicy.Resolve(saved.BotPluginBranch);
+            var branch = BotPluginBranch.Trim();
+            if (BotPluginBranchPolicy.TryParse(branch, out var parsedBranch))
+                branch = parsedBranch!;
+            if (!string.Equals(branch, savedBranch, StringComparison.Ordinal))
+                count++;
+        }
+
+        var savedCatalogRepository = ModCatalogRepository.Resolve(saved.ModCatalogRepositoryUrl).Url;
+        var catalogRepository = ModCatalogRepository.TryParse(ModCatalogRepositoryUrl, out var parsedCatalogRepository)
+            ? parsedCatalogRepository!.Url
+            : ModCatalogRepositoryUrl.Trim();
+        if (!string.Equals(catalogRepository, savedCatalogRepository, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedCatalogMirror = ModCatalogRepository.ResolveMirror(saved.ModCatalogMirrorUrl)?.Url ?? string.Empty;
+        var catalogMirror = string.IsNullOrWhiteSpace(ModCatalogMirrorUrl)
+            ? string.Empty
+            : ModCatalogRepository.TryParseMirror(ModCatalogMirrorUrl, out var parsedCatalogMirror)
+                ? parsedCatalogMirror!.Url
+                : ModCatalogMirrorUrl.Trim();
+        if (!string.Equals(catalogMirror, savedCatalogMirror, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedCatalogBranch = ModCatalogBranchPolicy.Resolve(saved.ModCatalogBranch);
+        var catalogBranch = ModCatalogBranch.Trim();
+        if (ModCatalogBranchPolicy.TryParse(catalogBranch, out var parsedCatalogBranch))
+            catalogBranch = parsedCatalogBranch!;
+        if (!string.Equals(catalogBranch, savedCatalogBranch, StringComparison.Ordinal))
+            count++;
+
+        var savedUpdateRepository = LauncherUpdateRepository.Resolve(saved.LauncherUpdateRepositoryUrl).Url;
+        var updateRepository = LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var parsedUpdate)
+            ? parsedUpdate!.Url
+            : LauncherUpdateRepositoryUrl.Trim();
+        if (!string.Equals(updateRepository, savedUpdateRepository, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        var savedUpdateMirror = LauncherUpdateRepository.ResolveMirror(saved.LauncherUpdateMirrorUrl)?.Url ?? string.Empty;
+        var updateMirror = string.IsNullOrWhiteSpace(LauncherUpdateMirrorUrl)
+            ? string.Empty
+            : LauncherUpdateRepository.TryParseMirror(LauncherUpdateMirrorUrl, out var parsedUpdateMirror)
+                ? parsedUpdateMirror!.Url
+                : LauncherUpdateMirrorUrl.Trim();
+        if (!string.Equals(updateMirror, savedUpdateMirror, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        if (AutoCheckLauncherUpdates != saved.AutoCheckLauncherUpdates)
+            count++;
+
+        var savedHost = string.IsNullOrWhiteSpace(saved.ControlHost) ? "127.0.0.1" : saved.ControlHost.Trim();
+        var host = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
+        if (!string.Equals(host, savedHost, StringComparison.OrdinalIgnoreCase))
+            count++;
+
+        if ((int)Math.Round(ControlPort) != saved.ControlPort)
+            count++;
+        if ((int)Math.Round(RconAuthTimeoutSeconds) != Math.Clamp(saved.RconAuthTimeoutSeconds,
+                LauncherSettings.MinRconAuthTimeoutSeconds, LauncherSettings.MaxRconAuthTimeoutSeconds))
+            count++;
+
+        return count;
+    }
+
+    private void NotifyUnsavedSettingsChanged()
+    {
+        OnPropertyChanged(nameof(UnsavedSettingsCount));
+        OnPropertyChanged(nameof(HasUnsavedSettings));
+        OnPropertyChanged(nameof(UnsavedSettingsText));
     }
 
     private void InvalidateRemoteBotBranches()
@@ -551,6 +872,110 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         }
     }
 
+    private void InvalidateRemoteModCatalogBranches()
+    {
+        if (_updatingModCatalogBranches)
+            return;
+        _remoteModCatalogBranches = Array.Empty<string>();
+        UpdateModCatalogBranchOptions(_remoteModCatalogBranches, ModCatalogBranch);
+        SetModCatalogBranchStatus(null, null, RuntimeStatusSeverity.Neutral);
+    }
+
+    private void UpdateModCatalogBranchOptions(IReadOnlyList<string> remoteBranches, string? selected)
+    {
+        var desired = new List<string> { ModCatalogBranchPolicy.DefaultBranch };
+        var current = selected?.Trim();
+        var currentValid = !string.IsNullOrEmpty(current) &&
+                           ModCatalogBranchPolicy.TryParse(current, out var normalizedCurrent)
+            ? normalizedCurrent
+            : null;
+        if (!string.IsNullOrEmpty(currentValid) &&
+            !string.Equals(currentValid, ModCatalogBranchPolicy.DefaultBranch, StringComparison.Ordinal))
+            desired.Add(currentValid);
+        foreach (var branch in remoteBranches)
+        {
+            if (ModCatalogBranchPolicy.TryParse(branch, out var normalized) &&
+                !desired.Contains(normalized!, StringComparer.Ordinal))
+                desired.Add(normalized!);
+        }
+        _updatingModCatalogBranches = true;
+        try
+        {
+            _modCatalogBranchOptions.Clear();
+            foreach (var branch in desired)
+                _modCatalogBranchOptions.Add(branch);
+            ModCatalogBranch = desired.Contains(current ?? string.Empty, StringComparer.Ordinal)
+                ? current!
+                : desired[0];
+        }
+        finally
+        {
+            _updatingModCatalogBranches = false;
+        }
+    }
+
+    private void SetModCatalogBranchStatus(
+        string? source,
+        object?[]? args,
+        RuntimeStatusSeverity severity)
+    {
+        _modCatalogBranchStatusSource = source;
+        _modCatalogBranchStatusArgs = args ?? Array.Empty<object?>();
+        _modCatalogBranchStatusSeverity = severity;
+        OnPropertyChanged(nameof(ModCatalogBranchStatus));
+        OnPropertyChanged(nameof(HasModCatalogBranchStatus));
+        OnPropertyChanged(nameof(ModCatalogBranchStatusSeverity));
+    }
+
+    private async Task RefreshModCatalogBranchesAsync()
+    {
+        var fetch = FetchModCatalogBranchesAsync;
+        if (fetch is null)
+            return;
+        if (!TryValidateModCatalogSourceFields(out var repository, out var mirror))
+            return;
+        var version = Interlocked.Increment(ref _modCatalogBranchFetchVersion);
+        _modCatalogBranchFetchCts?.Cancel();
+        _modCatalogBranchFetchCts?.Dispose();
+        _modCatalogBranchFetchCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Lifetime);
+        _fetchingModCatalogBranches = true;
+        RefreshModCatalogBranchesCommand.RaiseCanExecuteChanged();
+        SetModCatalogBranchStatus("正在获取远端分支…", null, RuntimeStatusSeverity.Neutral);
+        try
+        {
+            var result = await fetch(repository.Url, mirror?.Url ?? string.Empty,
+                _modCatalogBranchFetchCts.Token).ConfigureAwait(true);
+            if (version != _modCatalogBranchFetchVersion)
+                return;
+            _remoteModCatalogBranches = result.Branches.ToArray();
+            UpdateModCatalogBranchOptions(_remoteModCatalogBranches, ModCatalogBranch);
+            var source = result.UsedMirror ? T("CNB 镜像") : result.Source;
+            SetModCatalogBranchStatus("已同步 {0} 个分支（{1}）",
+                new object?[] { result.Branches.Count, source }, RuntimeStatusSeverity.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            if (version == _modCatalogBranchFetchVersion)
+                SetModCatalogBranchStatus(null, null, RuntimeStatusSeverity.Neutral);
+        }
+        catch (Exception ex)
+        {
+            if (version != _modCatalogBranchFetchVersion)
+                return;
+            Context.Log.Warn("MOD catalog branch refresh failed: " + ex.Message);
+            SetModCatalogBranchStatus("获取远端分支失败，已保留现有列表", null,
+                RuntimeStatusSeverity.Warning);
+        }
+        finally
+        {
+            if (version == _modCatalogBranchFetchVersion)
+            {
+                _fetchingModCatalogBranches = false;
+                RefreshModCatalogBranchesCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+
     private void OnAccessChanged(object? sender, RuntimeAccessChangedEventArgs e)
     {
         OnPropertyChanged(nameof(CanDisconnect));
@@ -624,8 +1049,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 await Context.Dialogs.ShowMessageAsync(T("自动查找 BFV"), T("未找到 BFV 安装目录。"), UserMessageKind.Information).ConfigureAwait(true);
                 return;
             }
-            BfvPath = found;
             Context.Settings.BfvPath = found;
+            BfvPath = found;
+            NotifyUnsavedSettingsChanged();
             Context.Log.Info("BFV path found automatically: " + found);
         }
         catch (Exception ex)
@@ -645,8 +1071,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             await Context.Dialogs.ShowMessageAsync(T("BFV 路径"), T("选择的文件不是 bfv.exe，请重新选择。"), UserMessageKind.Warning).ConfigureAwait(true);
             return;
         }
-        BfvPath = normalized;
         Context.Settings.BfvPath = normalized;
+        BfvPath = normalized;
+        NotifyUnsavedSettingsChanged();
         Context.Log.Info("BFV path set by user: " + normalized);
     }
 
@@ -654,9 +1081,10 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
     {
         var path = Context.Paths.FindRuntimeDll() ?? string.Empty;
         _dllExplicit = false;
-        TongaDllPath = path;
         Context.Settings.TongaDllPath = path;
         Context.Settings.TongaDllPathExplicit = false;
+        TongaDllPath = path;
+        NotifyUnsavedSettingsChanged();
         Context.Log.Info("Tonga.dll path reset to the default location.");
         _ = RefreshDllHashAsync();
     }
@@ -668,10 +1096,11 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             return;
         if (!File.Exists(picked))
             return;
-        TongaDllPath = picked;
         _dllExplicit = true;
         Context.Settings.TongaDllPath = picked;
         Context.Settings.TongaDllPathExplicit = true;
+        TongaDllPath = picked;
+        NotifyUnsavedSettingsChanged();
         Context.Log.Info("Tonga.dll path set by user.");
         await RefreshDllHashAsync().ConfigureAwait(true);
     }
@@ -683,6 +1112,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         BotBranchError = string.Empty;
         LauncherUpdateRepositoryError = string.Empty;
         LauncherUpdateMirrorError = string.Empty;
+        ModCatalogRepositoryError = string.Empty;
+        ModCatalogMirrorError = string.Empty;
+        ModCatalogBranchError = string.Empty;
         if (!TryValidateBotSourceFields(out var botRepository, out var botMirror))
             return;
         var requestedBotBranch = Context.Settings.BotPluginBranch;
@@ -695,6 +1127,14 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             }
             requestedBotBranch = parsedBotBranch!;
         }
+        if (!TryValidateModCatalogSourceFields(out var catalogRepository, out var catalogMirror))
+            return;
+        if (!ModCatalogBranchPolicy.TryParse(ModCatalogBranch, out var parsedCatalogBranch))
+        {
+            ModCatalogBranchError = T("请输入有效的 Git 分支名（例如 main 或 dev/catalog）");
+            return;
+        }
+        var requestedCatalogBranch = parsedCatalogBranch!;
         if (!LauncherUpdateRepository.TryParse(LauncherUpdateRepositoryUrl, out var updateRepository) || updateRepository is null)
         {
             LauncherUpdateRepositoryError = T("请输入有效的 GitHub 仓库地址");
@@ -742,11 +1182,25 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 T("启动器更新操作进行中，请完成后再更换更新仓库。"), UserMessageKind.Information).ConfigureAwait(true);
             return;
         }
-
+        var settings = Context.Settings;
+        var previousBfvPathSetting = settings.BfvPath;
+        var previousTongaDllPathSetting = settings.TongaDllPath;
+        var previousTongaDllExplicitSetting = settings.TongaDllPathExplicit;
+        var previousBotRepositorySetting = settings.BotPluginRepositoryUrl;
+        var previousBotMirrorSetting = settings.BotPluginMirrorUrl;
+        var previousBotBranchSetting = settings.BotPluginBranch;
+        var previousUpdateRepositorySetting = settings.LauncherUpdateRepositoryUrl;
+        var previousUpdateMirrorSetting = settings.LauncherUpdateMirrorUrl;
+        var previousCatalogRepositorySetting = settings.ModCatalogRepositoryUrl;
+        var previousCatalogMirrorSetting = settings.ModCatalogMirrorUrl;
+        var previousCatalogBranchSetting = settings.ModCatalogBranch;
+        var previousAutoCheckSetting = settings.AutoCheckLauncherUpdates;
+        var previousControlHostSetting = settings.ControlHost;
+        var previousControlPortSetting = settings.ControlPort;
+        var previousRconTimeoutSetting = settings.RconAuthTimeoutSeconds;
+        var settingsSaved = false;
         try
         {
-            var previousAutoCheck = Context.Settings.AutoCheckLauncherUpdates;
-            var settings = Context.Settings;
             settings.BfvPath = BfvPath.Trim();
             settings.TongaDllPath = TongaDllPath.Trim();
             settings.TongaDllPathExplicit = _dllExplicit;
@@ -755,22 +1209,30 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             settings.BotPluginBranch = requestedBotBranch;
             settings.LauncherUpdateRepositoryUrl = updateRepository.Url;
             settings.LauncherUpdateMirrorUrl = updateMirror?.Url ?? string.Empty;
+            settings.ModCatalogRepositoryUrl = catalogRepository.Url;
+            settings.ModCatalogMirrorUrl = catalogMirror?.Url ?? string.Empty;
+            settings.ModCatalogBranch = requestedCatalogBranch;
             settings.AutoCheckLauncherUpdates = AutoCheckLauncherUpdates;
             settings.ControlHost = string.IsNullOrWhiteSpace(ControlHost) ? "127.0.0.1" : ControlHost.Trim();
             settings.ControlPort = (int)Math.Round(ControlPort);
             settings.RconAuthTimeoutSeconds = (int)Math.Round(RconAuthTimeoutSeconds);
             Context.SaveSettings();
+            settingsSaved = true;
             BotPluginRepositoryUrl = botRepository.Url;
             BotPluginMirrorUrl = settings.BotPluginMirrorUrl;
             if (BotPluginBranchPolicy.AllowSelection)
                 BotPluginBranch = requestedBotBranch;
             LauncherUpdateRepositoryUrl = updateRepository.Url;
             LauncherUpdateMirrorUrl = settings.LauncherUpdateMirrorUrl;
+            ModCatalogRepositoryUrl = catalogRepository.Url;
+            ModCatalogMirrorUrl = settings.ModCatalogMirrorUrl;
+            ModCatalogBranch = requestedCatalogBranch;
             ControlHost = settings.ControlHost;
             StatusMessage = T("设置已保存。");
             _statusSeverity = RuntimeStatusSeverity.Success;
             OnPropertyChanged(nameof(StatusSeverity));
             Context.Log.Info("Launcher settings saved.");
+            NotifyUnsavedSettingsChanged();
             _ = RefreshDllHashAsync();
 
             if (botChanged)
@@ -787,15 +1249,36 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
                 if (OnLauncherUpdateRepositoryChangedAsync is not null)
                     await OnLauncherUpdateRepositoryChangedAsync().ConfigureAwait(true);
             }
-            else if (AutoCheckLauncherUpdates && !previousAutoCheck && OnAutoCheckEnabledAsync is not null)
+            else if (AutoCheckLauncherUpdates && !previousAutoCheckSetting && OnAutoCheckEnabledAsync is not null)
             {
                 await OnAutoCheckEnabledAsync().ConfigureAwait(true);
             }
             if (BotPluginBranchPolicy.AllowSelection && botSourceChanged && FetchBotBranchesAsync is not null)
                 _ = RefreshBotBranchesAsync();
+            if (FetchModCatalogBranchesAsync is not null)
+                _ = RefreshModCatalogBranchesAsync();
         }
         catch (Exception ex)
         {
+            if (!settingsSaved)
+            {
+                settings.BfvPath = previousBfvPathSetting;
+                settings.TongaDllPath = previousTongaDllPathSetting;
+                settings.TongaDllPathExplicit = previousTongaDllExplicitSetting;
+                settings.BotPluginRepositoryUrl = previousBotRepositorySetting;
+                settings.BotPluginMirrorUrl = previousBotMirrorSetting;
+                settings.BotPluginBranch = previousBotBranchSetting;
+                settings.LauncherUpdateRepositoryUrl = previousUpdateRepositorySetting;
+                settings.LauncherUpdateMirrorUrl = previousUpdateMirrorSetting;
+                settings.ModCatalogRepositoryUrl = previousCatalogRepositorySetting;
+                settings.ModCatalogMirrorUrl = previousCatalogMirrorSetting;
+                settings.ModCatalogBranch = previousCatalogBranchSetting;
+                settings.AutoCheckLauncherUpdates = previousAutoCheckSetting;
+                settings.ControlHost = previousControlHostSetting;
+                settings.ControlPort = previousControlPortSetting;
+                settings.RconAuthTimeoutSeconds = previousRconTimeoutSetting;
+                NotifyUnsavedSettingsChanged();
+            }
             Context.Log.Warn("Could not save launcher settings: " + ex.Message);
             StatusMessage = T("无法保存设置，请检查文件权限后重试。");
             _statusSeverity = RuntimeStatusSeverity.Error;
@@ -934,7 +1417,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
             sb.AppendLine("Launcher update repository: " + LauncherUpdateRepository.Resolve(Context.Settings.LauncherUpdateRepositoryUrl).Url);
             sb.AppendLine("Launcher update CNB mirror: " +
                           (LauncherUpdateRepository.ResolveMirror(Context.Settings.LauncherUpdateMirrorUrl)?.Url ?? "(disabled)"));
+            sb.AppendLine("MOD catalog GitHub repository: " +
+                          ModCatalogRepository.Resolve(Context.Settings.ModCatalogRepositoryUrl).Url);
+            sb.AppendLine("MOD catalog branch: " +
+                          ModCatalogBranchPolicy.Resolve(Context.Settings.ModCatalogBranch));
+            sb.AppendLine("MOD catalog CNB mirror: " +
+                          (ModCatalogRepository.ResolveMirror(Context.Settings.ModCatalogMirrorUrl)?.Url ??
+                           "(disabled)"));
             sb.AppendLine("Auto check launcher updates: " + (Context.Settings.AutoCheckLauncherUpdates ? "yes" : "no"));
+            sb.AppendLine("Forced offline after launch: enabled (runtime handshake required)");
             sb.AppendLine("Running BFV: " + (running is null ? "no" :
                 $"PID {running.Pid}, Tonga.dll={running.TongaModuleState}, EAAC={BfvLocator.IsEaacActive()}"));
             sb.AppendLine("EAAC processes: " + string.Join(", ", BfvLocator.GetEaacProcessNames()));
@@ -1002,13 +1493,15 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
 
     private async Task ShowProtocolHelpAsync()
     {
-        const string source =
-            "Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
-            "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
-            "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
-            "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；支持同网段自动发现和单个目标的跨子网定向查询，不支持 IPv6、中继或绕过 EA/Steam 的完全离线模式。\r\n" +
-            "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。";
-        await Context.Dialogs.ShowMessageAsync(T("协议与边界说明"), T(source), UserMessageKind.Information).ConfigureAwait(true);
+        var source =
+            T("禁止使用启动器进入《战地 5》官方服务器和官方社区服务器；仅允许用于 TONGA 服务器与已授权的私有局域网服务器。") + "\r\n" +
+            T("启动游戏后强制自动离线，不提供关闭选项；所选 Tonga.dll 必须支持强制离线握手，否则启动器会拒绝启动或连接。") + "\r\n" +
+            T("Tonga-Pilot 需要本机已安装的 BFV、Tonga.dll 和 TONGA 服务。\r\n" +
+              "启动游戏时会临时调整 EAAC 文件，注入成功后恢复；返回启动页或退出时也会恢复。\r\n" +
+              "只有连接认证成功后，才会显示在线和局域网功能。\r\n" +
+              "局域网运行时模式需要双方使用支持该模式的 Tonga.dll；支持同网段自动发现和单个目标的跨子网定向查询，不支持 IPv6、中继或绕过 EA/Steam 的完全离线模式。\r\n" +
+              "关闭启动器时，如本次启动器跟踪的 BFV 仍在运行，会先确认并关闭游戏，再退出启动器。");
+        await Context.Dialogs.ShowMessageAsync(T("协议与边界说明"), source, UserMessageKind.Information).ConfigureAwait(true);
     }
 
     private async Task DisconnectAsync()
@@ -1038,6 +1531,9 @@ public sealed class SettingsViewModel : LocalizedViewModelBase
         _botBranchFetchCts?.Cancel();
         _botBranchFetchCts?.Dispose();
         _botBranchFetchCts = null;
+        _modCatalogBranchFetchCts?.Cancel();
+        _modCatalogBranchFetchCts?.Dispose();
+        _modCatalogBranchFetchCts = null;
         Context.Runtime.AccessChanged -= OnAccessChanged;
         Context.Runtime.StatusChanged -= OnRuntimeStatusChanged;
         base.Dispose();

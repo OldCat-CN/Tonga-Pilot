@@ -338,6 +338,50 @@ internal static partial class Program
         }
     }
 
+    private static async Task LauncherUpdateProgressThrottle()
+    {
+        const int chunkSize = 64 * 1024;
+        var payload = new byte[1024 * 1024];
+        for (var index = 0; index < payload.Length; index++)
+            payload[index] = (byte)((index * 31 + 17) & 0xFF);
+        var assetHash = Convert.ToHexString(SHA256.HashData(payload));
+        var repository = LauncherUpdateRepository.Default;
+        var manifest = LauncherReleaseManifest.Parse(BuildLauncherUpdateManifestJson(
+            "1.0.1", "v1.0.1", new string('C', 64), assetHash, "notes",
+            assetSize: payload.Length));
+        var asset = manifest.FindAsset("framework-dependent")!;
+        var root = Path.Combine(Path.GetTempPath(),
+            "TongaPilotUpdateProgress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var handler = new StubHandler(request =>
+            {
+                if (request.RequestUri!.AbsoluteUri != repository.AssetUrl(manifest.Tag, asset.FileName))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                var content = new StreamContent(new DelayedChunkStream(payload, chunkSize, 140));
+                content.Headers.ContentLength = payload.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
+            });
+            using var client = new HttpClient(handler);
+            var updateClient = new LauncherUpdateClient(client, repository);
+            var reports = new List<LauncherUpdateDownloadProgress>();
+            var destination = Path.Combine(root, asset.FileName);
+            await updateClient.DownloadAndVerifyAsync(
+                manifest, asset, destination, new ImmediateProgress<LauncherUpdateDownloadProgress>(reports.Add));
+            Check(reports.Count is >= 2 and <= 8 &&
+                  reports[0].BytesReceived == 0 &&
+                  reports[^1].BytesReceived == payload.Length &&
+                  File.Exists(destination),
+                "launcher update progress must be time-throttled instead of reporting every read chunk (" +
+                reports.Count + " reports for " + payload.Length / chunkSize + " chunks)");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
+    }
+
     private static async Task LauncherUpdateManifestCache()
     {
         var runtimeHash = new string('A', 64);
@@ -519,7 +563,14 @@ internal static partial class Program
         "runtime/app/Microsoft.WindowsAppRuntime.dll",
         "runtime/app/WinRT.Runtime.dll",
         "runtime/app/DWriteCore.dll",
-        "runtime/app/Assets/launcher-icon.ico"
+        "runtime/app/Assets/launcher-icon.ico",
+        "runtime/app/Frosty/TongaPilot.FrostyBuilder.exe",
+        "runtime/app/Frosty/TongaPilot.FrostyBuilder.exe.config",
+        "runtime/app/Frosty/FrostyCore.dll",
+        "runtime/app/Frosty/FrostyModSupport.dll",
+        "runtime/app/Frosty/FrostySdk.dll",
+        "runtime/app/Frosty/Profiles/BFVSDK.dll",
+        "runtime/app/Frosty/ThirdParty/CryptBase.dll"
     };
 
     private static Task LauncherUpdatePackageExtraction()
@@ -567,6 +618,17 @@ internal static partial class Program
             {
                 AddZipEntry(archive, "TongaPilotLauncher.exe", testExecutable);
                 AddZipEntry(archive, "Tonga.dll", runtime);
+                foreach (var path in new[]
+                         {
+                             "Frosty/TongaPilot.FrostyBuilder.exe",
+                             "Frosty/TongaPilot.FrostyBuilder.exe.config",
+                             "Frosty/FrostyCore.dll",
+                             "Frosty/FrostyModSupport.dll",
+                             "Frosty/FrostySdk.dll",
+                             "Frosty/Profiles/BFVSDK.dll",
+                             "Frosty/ThirdParty/CryptBase.dll"
+                         })
+                    AddZipEntry(archive, path, Encoding.UTF8.GetBytes("payload:" + path));
             }
             var fullManifest = manifest with
             {
@@ -576,7 +638,7 @@ internal static partial class Program
                 fullArchivePath, Path.Combine(root, "staging-full"), fullManifest, "self-contained");
             Check(extractedFull.Any(file => file.RelativePath == "Tonga.dll") &&
                   extractedFull.All(file => file.RelativePath != "runtime/Tonga.dll") &&
-                  extractedFull.Count == 2,
+                  extractedFull.Count == 9,
                 "self-contained package extraction should keep the flat Tonga.dll layout");
 
             var wrongVersion = manifest with
@@ -695,6 +757,20 @@ internal static partial class Program
             File.WriteAllText(Path.Combine(fullInstall, "obsolete-full-file.txt"), "old full payload");
             File.WriteAllText(Path.Combine(fullStaging, "TongaPilotLauncher.exe"), "new full executable");
             File.WriteAllText(Path.Combine(fullStaging, "Tonga.dll"), "new full runtime");
+            foreach (var path in new[]
+                     {
+                         "Frosty/TongaPilot.FrostyBuilder.exe",
+                         "Frosty/TongaPilot.FrostyBuilder.exe.config",
+                         "Frosty/FrostyCore.dll",
+                         "Frosty/FrostyModSupport.dll",
+                         "Frosty/FrostySdk.dll",
+                         "Frosty/Profiles/BFVSDK.dll",
+                         "Frosty/ThirdParty/CryptBase.dll"
+                     })
+            {
+                WriteTextFile(Path.Combine(fullStaging, path.Replace('/', Path.DirectorySeparatorChar)),
+                    "new:" + path);
+            }
             var fullPlan = BuildLauncherUpdatePlan(fullInstall, fullStaging, "self-contained");
             var fullOutcome = LauncherUpdateApplier.Apply(fullPlan);
             Check(fullOutcome.Success &&
@@ -806,7 +882,8 @@ internal static partial class Program
         string assetHash,
         string notes,
         int schemaVersion = 1,
-        string? notesI18nJson = null)
+        string? notesI18nJson = null,
+        long? assetSize = null)
     {
         var escapedNotes = notes
             .Replace("\\", "\\\\", StringComparison.Ordinal)
@@ -823,7 +900,7 @@ internal static partial class Program
                $"\"schemaVersion\":{schemaVersion},\"version\":\"{version}\",\"tag\":\"{tag}\"," +
                $"\"runtimeSha256\":\"{runtimeHash}\",{notesProperty}{notesI18nProperty}" +
                "\"assets\":[{\"flavor\":\"framework-dependent\",\"file\":\"update.zip\"," +
-               $"\"size\":{Encoding.UTF8.GetByteCount("verified update package")},\"sha256\":\"{assetHash}\"}}]}}";
+               $"\"size\":{assetSize ?? Encoding.UTF8.GetByteCount("verified update package")},\"sha256\":\"{assetHash}\"}}]}}";
     }
 
     private static string BuildGitRefAdvertisement(params (string Commit, string Ref)[] refs)

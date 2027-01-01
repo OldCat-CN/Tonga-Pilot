@@ -1,7 +1,9 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Text;
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -367,6 +369,10 @@ public sealed partial class MainWindow : Window
         ServerSettingsViewModel serverSettings => new ServerSettingsPage(serverSettings),
         BotBehaviorViewModel botBehavior => new BotBehaviorPage(botBehavior),
         ConsoleViewModel console => new ConsolePage(console),
+        ModsViewModel mods => new ModsPage(mods),
+        ModCatalogViewModel catalog => new ModCatalogPage(catalog),
+        AppliedModsViewModel appliedMods => new AppliedModsPage(appliedMods),
+        LanModListViewModel lanModList => new LanModListPage(lanModList),
         _ => throw new InvalidOperationException("No view is registered for page '" + page.PageId + "'.")
     };
 
@@ -508,7 +514,6 @@ public sealed partial class MainWindow : Window
         try { _context.Log.Info("Launcher is closing."); } catch { }
         try { _context.SaveSettings(); } catch (Exception ex) { _context.Log.Warn("Could not save settings on exit: " + ex.Message); }
         try { _context.ClearSessions(); } catch (Exception ex) { _context.Log.Warn("Could not clear sessions on exit: " + ex.Message); }
-        try { _context.Runtime.RestoreEaac("Launcher exit", showError: false); } catch (Exception ex) { _context.Log.Warn("EAAC restore on exit failed: " + ex.Message); }
         try { await _context.Runtime.DisposeAsync(); } catch (Exception ex) { _context.Log.Warn("Runtime cleanup failed on exit: " + ex.Message); }
         try { _context.LifetimeSource.Cancel(); } catch { }
         _closeApproved = true;
@@ -687,7 +692,7 @@ public sealed partial class MainWindow : Window
             }
             MarkPhase("styles");
 
-            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help };
+            var allowed = new[] { PageIds.Start, PageIds.Settings, PageIds.Help, PageIds.Mods, PageIds.ModCatalog };
             var validatedInputCount = 0;
             var requested = _launch.SmokePageIds.Count == 0
                 ? allowed
@@ -695,12 +700,12 @@ public sealed partial class MainWindow : Window
             foreach (var id in requested)
             {
                 if (!allowed.Contains(id))
-                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings or help.");
+                    throw new InvalidOperationException($"Unknown UI smoke page '{id}'. Use start, settings, help, mods or mod-catalog.");
             }
 
             // Settings and Help are available before RCON unlock. Their Back
             // action must return to the previous shell page in that state too.
-            foreach (var id in new[] { PageIds.Settings, PageIds.Help })
+            foreach (var id in new[] { PageIds.Settings, PageIds.Help, PageIds.Mods, PageIds.ModCatalog })
             {
                 if (!await ViewModel.NavigateAsync(id))
                     throw new InvalidOperationException($"UI smoke test could not enter locked page '{id}'.");
@@ -739,10 +744,408 @@ public sealed partial class MainWindow : Window
                 {
                     PageIds.Start => "StartPageRoot",
                     PageIds.Settings => "SettingsPageRoot",
+                    PageIds.Mods => "ModsPageRoot",
+                    PageIds.ModCatalog => "ModCatalogPageRoot",
                     _ => "HelpPageRoot"
                 };
                 if (view.FindName(rootName) is not Grid shellRoot)
                     throw new InvalidOperationException($"UI smoke test page '{id}' root is invalid.");
+                if (id == PageIds.Mods)
+                {
+                    if (shellRoot.FindName("ModsColumns") is not Grid modsColumns ||
+                        modsColumns.ColumnDefinitions.Count != 2 ||
+                        modsColumns.ColumnDefinitions.Any(column => column.Width.GridUnitType != GridUnitType.Star) ||
+                        shellRoot.FindName("CatalogCard") is not FrameworkElement catalogCard ||
+                        shellRoot.FindName("ManagementCard") is not FrameworkElement managementCard ||
+                        Grid.GetColumn(catalogCard) != 0 || Grid.GetColumn(managementCard) != 1 ||
+                        shellRoot.FindName("ImportModsButton") is not Button importMods ||
+                        !ReferenceEquals(importMods.Command, ViewModel.Mods.ImportCommand) ||
+                        !Equals(importMods.Content, ViewModel.Mods.ImportLabel) ||
+                        shellRoot.FindName("OpenModsFolderButton") is not Button openModsFolder ||
+                        !ReferenceEquals(openModsFolder.Command, ViewModel.Mods.OpenModsFolderCommand) ||
+                        shellRoot.FindName("RefreshModsButton") is not Button refreshMods ||
+                        !ReferenceEquals(refreshMods.Command, ViewModel.Mods.RefreshCommand) ||
+                        shellRoot.FindName("SaveChangesButton") is not Button saveMods ||
+                        !ReferenceEquals(saveMods.Command, ViewModel.Mods.SaveChangesCommand) ||
+                        !Equals(saveMods.Content, ViewModel.Mods.SaveChangesLabel) ||
+                        shellRoot.FindName("RebuildAfterUninstallButton") is not null ||
+                        shellRoot.FindName("InstallStateMessage") is not TextBlock installStateMessage ||
+                        !Equals(installStateMessage.Text, ViewModel.Mods.InstallStateText) ||
+                        installStateMessage.Visibility != Visibility.Collapsed ||
+                        FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton") is not null ||
+                        FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
+                        !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
+                        FindVisualDescendantByName<Button>(managementCard, "RebuildAfterUninstallButton") is not null ||
+                        shellRoot.FindName("OpenCatalogButton") is not Button openCatalog ||
+                        !ReferenceEquals(openCatalog.Command, ViewModel.Mods.OpenCatalogCommand) ||
+                        !Equals(openCatalog.Content, ViewModel.Mods.OpenCatalogLabel) ||
+                        shellRoot.FindName("ManagedModsList") is not ListView managedMods ||
+                        !managedMods.CanReorderItems || !managedMods.CanDragItems || !managedMods.AllowDrop ||
+                        shellRoot.FindName("CatalogSearchRow") is not Grid catalogSearchRow ||
+                        !ReferenceEquals(FindVisualDescendantByName<Grid>(catalogCard, "CatalogSearchRow"), catalogSearchRow) ||
+                        FindVisualDescendantByName<Grid>(managementCard, "CatalogSearchRow") is not null ||
+                        shellRoot.FindName("CatalogSearchBox") is not TextBox catalogSearch ||
+                        !Equals(catalogSearch.PlaceholderText, ViewModel.Mods.CatalogSearchPlaceholder) ||
+                        !Equals(AutomationProperties.GetName(catalogSearch), ViewModel.Mods.CatalogSearchPlaceholder) ||
+                        shellRoot.FindName("CatalogItemsList") is not ItemsControl catalogItems ||
+                        !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Mods.VisibleCatalogItems) ||
+                        shellRoot.FindName("CatalogNoSearchMatchesText") is not TextBlock catalogNoSearchMatches ||
+                        !Equals(catalogNoSearchMatches.Text, ViewModel.Mods.NoCatalogSearchMatchesText) ||
+                        shellRoot.FindName("QueueOrderHintText") is not TextBlock queueHint ||
+                        !Equals(queueHint.Text, ViewModel.Mods.QueueOrderHint) ||
+                        shellRoot.FindName("InstallCheckText") is not TextBlock installCheckText ||
+                        !Equals(installCheckText.Text, ViewModel.Mods.InstallCheckText) ||
+                        installCheckText.Visibility != Visibility.Collapsed)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management page must keep search inside the local catalog, show the unified installation order hint and pre-install check on the right, remove the standalone install and reinstall buttons, and keep only Save Changes with draggable ordering.");
+                    }
+                    if (shellRoot.FindName("ModsUsageNotice") is not TextBlock modsUsageNotice ||
+                        !Equals(modsUsageNotice.Text, ViewModel.Mods.UsageNotice) ||
+                        !Equals(modsUsageNotice.Text, LauncherLocalization.T("使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者")) ||
+                        modsUsageNotice.TextAlignment != Microsoft.UI.Xaml.TextAlignment.Right ||
+                        Grid.GetRow(modsUsageNotice) != 1 ||
+                        !ReferenceEquals(FindVisualDescendantByName<TextBlock>(managementCard, "ModsUsageNotice"), modsUsageNotice))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management page must show the localized, right-aligned usage notice in the footer row of the right-hand management card.");
+                    }
+                    if (shellRoot.FindName("ManagementEmptyState") is not StackPanel managementEmptyState ||
+                        shellRoot.FindName("ManagementEmptyGlyph") is not Viewbox managementEmptyGlyph ||
+                        managementEmptyGlyph.Child is not Canvas managementEmptyGeometry ||
+                        managementEmptyGeometry.Children.Count < 8 ||
+                        shellRoot.FindName("ManagementEmptyLabel") is not TextBlock managementEmptyLabel ||
+                        !Equals(managementEmptyLabel.Text, ViewModel.Mods.EmptyManagementText) ||
+                        !Equals(managementEmptyLabel.Text, LauncherLocalization.T("暂未安装插件")) ||
+                        managementEmptyState.Visibility != Visibility.Visible ||
+                        saveMods.Visibility != Visibility.Visible ||
+                        saveMods.IsEnabled)
+                    {
+                        throw new InvalidOperationException(
+                            "The empty MOD management list must show the vector empty-state emblem and caption while keeping Save Changes visible and disabled.");
+                    }
+                    var iconHash = ModIconCache.TryStore(
+                        _context.Paths.ModIconsDirectory,
+                        Convert.FromBase64String(
+                            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="));
+                    if (iconHash is null ||
+                        await ModIconImageCache.GetAsync(_context.Paths.ModIconsDirectory, iconHash) is null)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management page icon cache must decode an embedded PNG icon.");
+                    }
+                    var searchBox = shellRoot.FindName("CatalogSearchBox") as TextBox ??
+                        throw new InvalidOperationException("The local catalog search box is missing.");
+                    searchBox.Text = "Vehicles";
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.CatalogQuery == "Vehicles" && ViewModel.Mods.HasCatalogQuery))
+                    {
+                        throw new InvalidOperationException(
+                            "The local catalog search query must update as the user types.");
+                    }
+                    searchBox.Text = string.Empty;
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.CatalogQuery.Length == 0 && !ViewModel.Mods.HasCatalogQuery))
+                    {
+                        throw new InvalidOperationException(
+                            "Clearing the local catalog search must restore the unfiltered view.");
+                    }
+                    var smokePendingPath = Path.Combine(
+                        _context.Paths.ModsDirectory, "ui-smoke-pending.fbmod");
+                    var smokePendingPathTwo = Path.Combine(
+                        _context.Paths.ModsDirectory, "ui-smoke-pending-two.fbmod");
+                    WriteSmokeFbmod(
+                        smokePendingPath, "UI Smoke Pending", "Smoke Author",
+                        "Gameplay", "1.0.0");
+                    WriteSmokeFbmod(
+                        smokePendingPathTwo, "UI Smoke Pending Two", "Smoke Author",
+                        "Gameplay", "1.0.0");
+                    if (_context.Mods.Import(new[] { smokePendingPath, smokePendingPathTwo }).Added != 2 ||
+                        !await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.CatalogItems.Count(item =>
+                                item.Title.StartsWith("UI Smoke Pending", StringComparison.Ordinal)) == 2))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Management smoke fixture could not enter the local catalog.");
+                    }
+                    var smokePending = ViewModel.Mods.CatalogItems.Single(item =>
+                        string.Equals(item.Title, "UI Smoke Pending", StringComparison.Ordinal));
+                    var smokePendingTwo = ViewModel.Mods.CatalogItems.Single(item =>
+                        string.Equals(item.Title, "UI Smoke Pending Two", StringComparison.Ordinal));
+                    smokePending.IsSelected = true;
+                    smokePendingTwo.IsSelected = true;
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.ManagedItems.Count == 2 &&
+                            ViewModel.Mods.ManagedItems.All(item =>
+                                Equals(item.StateText, LauncherLocalization.T("等待安装"))) &&
+                            ViewModel.Mods.SaveChangesCommand.CanExecute(null) &&
+                            saveMods.IsEnabled &&
+                            managementEmptyState.Visibility != Visibility.Visible &&
+                            !ViewModel.Mods.RequiresLeavePrompt &&
+                            Equals(ViewModel.Mods.InstallStateText,
+                                LauncherLocalization.F("有 {0} 项改动，确认后点击“保存修改”。", 2)) &&
+                            ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning))
+                    {
+                        throw new InvalidOperationException(
+                            "Checking local MODs must append waiting entries to the unified right-hand list and enable Save Changes without blocking metadata-free plugins.");
+                    }
+                    if (ViewModel.Mods.ManagedItems[0].Title != "UI Smoke Pending" ||
+                        ViewModel.Mods.ManagedItems[1].Title != "UI Smoke Pending Two" ||
+                        !ViewModel.Mods.HasInstallCheckText ||
+                        string.IsNullOrWhiteSpace(ViewModel.Mods.InstallCheckText) ||
+                        !Equals(ViewModel.Mods.ManagedItems[0].UninstallLabel,
+                            LauncherLocalization.T("移除")))
+                    {
+                        throw new InvalidOperationException(
+                            "Pending entries must append in selection order with the waiting state and queue removal action.");
+                    }
+                    if (smokePending.CanShowDetails || smokePendingTwo.CanShowDetails ||
+                        smokePending.ShowDetailsCommand.CanExecute(null) ||
+                        smokePendingTwo.ShowDetailsCommand.CanExecute(null))
+                    {
+                        throw new InvalidOperationException(
+                            "Manually imported MODs must keep the Details command disabled.");
+                    }
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            FindVisualDescendantByName<Button>(catalogItems, "CatalogDetailsButton") is
+                                { IsEnabled: false, Visibility: Visibility.Visible } catalogDetails &&
+                            Equals(catalogDetails.Content, LauncherLocalization.T("详情")) &&
+                            FindVisualDescendantByName<Button>(managedMods, "ManagedDetailsButton") is
+                                { IsEnabled: false, Visibility: Visibility.Visible } managedDetails &&
+                            Equals(managedDetails.Content, LauncherLocalization.T("详情"))))
+                    {
+                        throw new InvalidOperationException(
+                            "Manually imported MODs must show disabled Details buttons in both lists.");
+                    }
+                    if (FindVisualDescendantByName<Button>(catalogItems, "CatalogDetailsButton") is not { } catalogDetailsButton ||
+                        FindVisualDescendantByName<Button>(catalogItems, "CatalogDeleteButton") is not { } catalogDeleteButton ||
+                        VisualTreeHelper.GetParent(catalogDetailsButton) is not StackPanel catalogActionPanel ||
+                        !ReferenceEquals(VisualTreeHelper.GetParent(catalogDeleteButton), catalogActionPanel) ||
+                        FindVisualDescendantByName<Button>(managedMods, "ManagedDetailsButton") is not { } managedDetailsButton ||
+                        FindVisualDescendantByName<Button>(managedMods, "ManagedUninstallButton") is not { } managedUninstallButton ||
+                        VisualTreeHelper.GetParent(managedDetailsButton) is not StackPanel managedActionPanel ||
+                        !ReferenceEquals(VisualTreeHelper.GetParent(managedUninstallButton), managedActionPanel))
+                    {
+                        throw new InvalidOperationException(
+                            "MOD Details buttons must share the action column with the red Delete / Uninstall buttons.");
+                    }
+                    var catalogActionChildren = catalogActionPanel.Children.OfType<FrameworkElement>().ToList();
+                    var managedActionChildren = managedActionPanel.Children.OfType<FrameworkElement>().ToList();
+                    if (catalogActionChildren.IndexOf(catalogDetailsButton) >= catalogActionChildren.IndexOf(catalogDeleteButton) ||
+                        managedActionChildren.IndexOf(managedDetailsButton) >= managedActionChildren.IndexOf(managedUninstallButton))
+                    {
+                        throw new InvalidOperationException(
+                            "MOD Details buttons must be placed above the red Delete / Uninstall buttons.");
+                    }
+                    var managedItemsBeforeMove = ViewModel.Mods.ManagedItems.ToArray();
+                    var managedMoveActions = new List<NotifyCollectionChangedAction>();
+                    void TrackManagedMove(object? sender, NotifyCollectionChangedEventArgs args) =>
+                        managedMoveActions.Add(args.Action);
+                    ViewModel.Mods.ManagedItems.CollectionChanged += TrackManagedMove;
+                    try
+                    {
+                        ViewModel.Mods.ManagedItems[1].MoveUpCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                ViewModel.Mods.ManagedItems.Count == 2 &&
+                                ViewModel.Mods.ManagedItems[0].Title == "UI Smoke Pending Two" &&
+                                ViewModel.Mods.ManagedItems[1].Title == "UI Smoke Pending"))
+                        {
+                            throw new InvalidOperationException(
+                                "Reordering the unified right-hand list must move a pending entry to another position.");
+                        }
+                    }
+                    finally
+                    {
+                        ViewModel.Mods.ManagedItems.CollectionChanged -= TrackManagedMove;
+                    }
+                    if (managedMoveActions.Count != 1 ||
+                        managedMoveActions[0] != NotifyCollectionChangedAction.Move ||
+                        !ReferenceEquals(ViewModel.Mods.ManagedItems[0], managedItemsBeforeMove[1]) ||
+                        !ReferenceEquals(ViewModel.Mods.ManagedItems[1], managedItemsBeforeMove[0]))
+                    {
+                        throw new InvalidOperationException(
+                            "Reordering MOD rows must emit one Move notification and reuse the existing row objects.");
+                    }
+                    smokePending.IsSelected = false;
+                    smokePendingTwo.IsSelected = false;
+                    if (!await WaitForSmokeConditionAsync(() =>
+                            ViewModel.Mods.ManagedItems.Count == 0 &&
+                            !ViewModel.Mods.HasManagedItems &&
+                            !ViewModel.Mods.HasInstallCheckText &&
+                            saveMods.Visibility == Visibility.Visible &&
+                            !saveMods.IsEnabled &&
+                            managementEmptyState.Visibility == Visibility.Visible))
+                    {
+                        throw new InvalidOperationException(
+                            "Unchecking local MODs must remove their pending entries and restore the empty state with Save Changes disabled but still visible.");
+                    }
+                    var detailsProbe = new Controls.PluginDetailsCard();
+                    detailsProbe.Show(new PluginDetailsPresentation(
+                        "Probe Plugin",
+                        "Probe summary",
+                        "Probe description",
+                        "Probe meta",
+                        LauncherLocalization.T("尚未安装"),
+                        UserMessageKind.Information,
+                        LauncherLocalization.T("版本 1.2.3"),
+                        new[] { new PluginDetailBadge(LauncherLocalization.T("插件库")) },
+                        new[] { "probe" },
+                        new[]
+                        {
+                            new PluginDetailDependency(
+                                LauncherLocalization.T("不兼容"), "Another Mod · =1.0.0", "Probe reason"),
+                            new PluginDetailDependency(
+                                LauncherLocalization.T("不兼容"), "Third Mod · =2.0.0", "Probe reason")
+                        },
+                        LauncherLocalization.T("仅安装时检查；下载不会自动带入依赖。"),
+                        LauncherLocalization.T("插件库快照"),
+                        "1.2.3",
+                        LauncherLocalization.T("与当前制品一致"),
+                        new[]
+                        {
+                            new PluginDetailFact(LauncherLocalization.T("版本"), "1.2.3"),
+                            new PluginDetailFact(LauncherLocalization.T("大小"), "1.5 MB"),
+                            new PluginDetailFact(LauncherLocalization.T("文件"), "probe.fbmod", Monospace: true),
+                            new PluginDetailFact("SHA-256", "abc123", Monospace: true)
+                        },
+                        string.Empty,
+                        null,
+                        "2027-01-01"),
+                        null,
+                        _ => { });
+                    if (detailsProbe.FindName("VersionTileValue") is not TextBlock versionTile ||
+                        !Equals(versionTile.Text, "1.2.3") ||
+                        detailsProbe.FindName("SizeTileValue") is not TextBlock sizeTile ||
+                        !Equals(sizeTile.Text, "1.5 MB") ||
+                        detailsProbe.FindName("UpdatedTileValue") is not TextBlock updatedTile ||
+                        !Equals(updatedTile.Text, "2027-01-01") ||
+                        detailsProbe.FindName("StateTileValue") is not TextBlock stateTile ||
+                        !Equals(stateTile.Text, LauncherLocalization.T("尚未安装")) ||
+                        detailsProbe.FindName("DependencyCountText") is not TextBlock dependencyCount ||
+                        !Equals(dependencyCount.Text, "2") ||
+                        detailsProbe.FindName("DependencyCountCaption") is not TextBlock dependencyCaption ||
+                        !Equals(dependencyCaption.Text, LauncherLocalization.T("项不兼容")) ||
+                        detailsProbe.FindName("DependencyCountBadgeText") is not TextBlock dependencyBadge ||
+                        !Equals(dependencyBadge.Text, LauncherLocalization.F("{0} 项不兼容", 2)) ||
+                        detailsProbe.FindName("DependencyTitle") is not TextBlock dependencyTitle ||
+                        !Equals(dependencyTitle.Text, LauncherLocalization.T("依赖与兼容")) ||
+                        detailsProbe.FindName("TechnicalPanel") is not StackPanel technicalPanel ||
+                        technicalPanel.Visibility != Visibility.Visible ||
+                        detailsProbe.FindName("TechnicalButton") is not Button technicalButton ||
+                        technicalButton.Content is not Grid technicalHeader ||
+                        technicalHeader.Margin.Left != technicalPanel.Padding.Left ||
+                        technicalHeader.Margin.Right != technicalPanel.Padding.Right)
+                    {
+                        throw new InvalidOperationException(
+                            "The plugin details card must show metric tiles, the dependency risk counter and an expanded technical panel aligned with the facts inset.");
+                    }
+                }
+                if (id == PageIds.ModCatalog)
+                {
+                    if (shellRoot.FindName("OpenQueueButton") is not Button openQueue ||
+                        !ReferenceEquals(openQueue.Command, ViewModel.Catalog.OpenQueueCommand) ||
+                        !Equals(openQueue.Content, ViewModel.Catalog.QueueButtonLabel) ||
+                        !Equals(AutomationProperties.GetName(openQueue),
+                            ViewModel.Catalog.QueueButtonAccessibleName) ||
+                        shellRoot.FindName("QueueButtonHost") is not Grid queueButtonHost ||
+                        shellRoot.FindName("QueueBadge") is not Border queueBadge ||
+                        queueBadge.Visibility != Visibility.Collapsed ||
+                        shellRoot.FindName("QueueHitRing") is not Border queueHitRing ||
+                        queueHitRing.Visibility != Visibility.Collapsed ||
+                        ViewModel.Catalog.HasQueueBadge ||
+                        shellRoot.FindName("DownloadFlightLayer") is not Canvas downloadFlightLayer ||
+                        downloadFlightLayer.IsHitTestVisible ||
+                        shellRoot.FindName("QueuePopupOverlay") is not Grid queueOverlay ||
+                        shellRoot.FindName("RefreshCatalogButton") is not Button refreshCatalog ||
+                        !ReferenceEquals(refreshCatalog.Command, ViewModel.Catalog.RefreshCommand) ||
+                        !Equals(refreshCatalog.Content, ViewModel.Catalog.RefreshLabel) ||
+                        shellRoot.FindName("DownloadSelectedButton") is not Button downloadSelected ||
+                        !ReferenceEquals(downloadSelected.Command, ViewModel.Catalog.BatchActionCommand) ||
+                        shellRoot.FindName("CategoryItems") is not ItemsControl categoryItems ||
+                        !ReferenceEquals(categoryItems.ItemsSource, ViewModel.Catalog.Categories) ||
+                        shellRoot.FindName("CatalogItems") is not ItemsControl catalogItems ||
+                        !ReferenceEquals(catalogItems.ItemsSource, ViewModel.Catalog.Items) ||
+                        shellRoot.FindName("CatalogStatusArea") is not Grid catalogStatusArea ||
+                        catalogStatusArea.Visibility != Visibility.Collapsed ||
+                        ViewModel.Catalog.HasStatusArea ||
+                        shellRoot.FindName("FirstPageButton") is not Button firstPage ||
+                        !ReferenceEquals(firstPage.Command, ViewModel.Catalog.FirstPageCommand) ||
+                        shellRoot.FindName("PreviousPageButton") is not Button previousPage ||
+                        !ReferenceEquals(previousPage.Command, ViewModel.Catalog.PreviousPageCommand) ||
+                        shellRoot.FindName("NextPageButton") is not Button nextPage ||
+                        !ReferenceEquals(nextPage.Command, ViewModel.Catalog.NextPageCommand) ||
+                        shellRoot.FindName("LastPageButton") is not Button lastPage ||
+                        !ReferenceEquals(lastPage.Command, ViewModel.Catalog.LastPageCommand) ||
+                        shellRoot.FindName("CatalogPageText") is not TextBlock catalogPageText ||
+                        !Equals(catalogPageText.Text, ViewModel.Catalog.PageText) ||
+                        ViewModel.Catalog.PageIndex != 0 || ViewModel.Catalog.PageCount != 1)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog page must expose queue, refresh, batch download, pagination and dynamic category/list bindings, and keep its footer status row collapsed while idle.");
+                    }
+                    if (ModCatalogViewModel.FormatBytes(256) != "256 B" ||
+                        ModCatalogViewModel.FormatBytes(512 * 1024) != "512 KB" ||
+                        ModCatalogViewModel.FormatBytes(1536 * 1024) != "1.5 MB" ||
+                        ModCatalogViewModel.FormatBytes(2 * 1024 * 1024) != "2.0 MB")
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog must render sizes below 1 MB in KB and keep larger sizes in MB.");
+                    }
+                    if (ViewModel.Catalog.SortOptions.Count < 2 ||
+                        !string.Equals(ViewModel.Catalog.SortOptions[0].Key, "release", StringComparison.Ordinal) ||
+                        !string.Equals(ViewModel.Catalog.SelectedSort.Key, "release", StringComparison.Ordinal))
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog must offer release-package sorting and select it by default.");
+                    }
+                    ViewModel.Catalog.OpenQueueCommand.Execute(null);
+                    if (queueOverlay.Visibility != Visibility.Visible)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog queue popup must open from the header command even when the queue is empty.");
+                    }
+                    ViewModel.Catalog.CloseQueuePopup();
+                    if (queueOverlay.Visibility == Visibility.Visible)
+                    {
+                        throw new InvalidOperationException(
+                            "The MOD Catalog queue popup must close when requested.");
+                    }
+                }
+                if (id == PageIds.Settings)
+                {
+                    var settings = ViewModel.Settings;
+                    if (shellRoot.FindName("UnsavedSettingsBanner") is not FrameworkElement unsavedBanner ||
+                        typeof(SettingsViewModel).GetProperty("AutoOfflineAfterLaunch") is not null)
+                    {
+                        throw new InvalidOperationException(
+                            "The Settings page must show an unsaved-changes banner and must not expose an auto-offline switch.");
+                    }
+                    var originalHost = settings.ControlHost;
+                    try
+                    {
+                        settings.ControlHost = originalHost + ".invalid";
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                settings.HasUnsavedSettings &&
+                                settings.UnsavedSettingsCount > 0 &&
+                                !string.IsNullOrEmpty(settings.UnsavedSettingsText) &&
+                                unsavedBanner.Visibility == Visibility.Visible))
+                        {
+                            throw new InvalidOperationException(
+                                "Editing a Settings field must show the unsaved-changes banner with a non-zero count.");
+                        }
+                        settings.ControlHost = originalHost;
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                !settings.HasUnsavedSettings && unsavedBanner.Visibility == Visibility.Collapsed))
+                        {
+                            throw new InvalidOperationException(
+                                "Restoring a Settings field must clear the unsaved-changes banner.");
+                        }
+                    }
+                    finally
+                    {
+                        settings.ControlHost = originalHost;
+                    }
+                }
                 if (WantsDetail("styles") && (shellRoot.Padding.Left < 28 || shellRoot.Padding.Right < 28))
                     throw new InvalidOperationException($"UI smoke test page '{id}' root or page inset is invalid.");
                 if (WantsDetail("styles"))
@@ -755,6 +1158,27 @@ public sealed partial class MainWindow : Window
                         headerSave.HorizontalAlignment != HorizontalAlignment.Right)
                         throw new InvalidOperationException(
                             "The Settings header must keep one right-aligned Save Changes action bound to the shared save command.");
+                    if (shellRoot.FindName("ModCatalogRepositoryBox") is not TextBox catalogRepositoryBox ||
+                        !Equals(catalogRepositoryBox.Text, ViewModel.Settings.ModCatalogRepositoryUrl) ||
+                        shellRoot.FindName("ModCatalogMirrorBox") is not TextBox catalogMirrorBox ||
+                        !Equals(catalogMirrorBox.Text, ViewModel.Settings.ModCatalogMirrorUrl) ||
+                        shellRoot.FindName("ResetModCatalogRepositoryButton") is not Button resetCatalogRepository ||
+                        !ReferenceEquals(resetCatalogRepository.Command,
+                            ViewModel.Settings.ResetModCatalogRepositoryCommand) ||
+                        shellRoot.FindName("ResetModCatalogMirrorButton") is not Button resetCatalogMirror ||
+                        !ReferenceEquals(resetCatalogMirror.Command,
+                            ViewModel.Settings.ResetModCatalogMirrorCommand) ||
+                        shellRoot.FindName("ModCatalogBranchCombo") is not TongaPilot.Controls.HudComboBox catalogBranch ||
+                        !ReferenceEquals(catalogBranch.ItemsSource, ViewModel.Settings.ModCatalogBranchOptions) ||
+                        !Equals(catalogBranch.SelectedItem, ViewModel.Settings.ModCatalogBranch) ||
+                        shellRoot.FindName("RefreshModCatalogBranchesButton") is not Button refreshCatalogBranches ||
+                        !ReferenceEquals(refreshCatalogBranches.Command,
+                            ViewModel.Settings.RefreshModCatalogBranchesCommand) ||
+                        shellRoot.FindName("ResetModCatalogBranchButton") is not Button resetCatalogBranch ||
+                        !ReferenceEquals(resetCatalogBranch.Command,
+                            ViewModel.Settings.ResetModCatalogBranchCommand))
+                        throw new InvalidOperationException(
+                            "The Settings page must expose MOD catalog GitHub/CNB repository fields, a synced branch selector and their reset/refresh actions.");
                     if (shellRoot.FindName("OperationsGrid") is not Grid operationsGrid ||
                         operationsGrid.ColumnDefinitions.Count != 4 ||
                         operationsGrid.RowDefinitions.Count != 2 ||
@@ -975,6 +1399,24 @@ public sealed partial class MainWindow : Window
                             !string.Equals(copyAction.Label, copyLabel, StringComparison.Ordinal))
                             throw new InvalidOperationException(
                                 $"LAN page '{page.PageId}' must use the shared copy-icon share-code action.");
+                        var disabledBrush =
+                            Microsoft.UI.Xaml.Application.Current.Resources["TongaDisabledTextBrush"] as SolidColorBrush;
+                        if (copyCommand is not null && !copyCommand.CanExecute(null))
+                        {
+                            if (disabledBrush is null ||
+                                !await WaitForSmokeConditionAsync(() =>
+                                    !copyAction.CopyButtonEnabled &&
+                                    copyAction.CopyIconBrush is SolidColorBrush iconBrush &&
+                                    iconBrush.Color == disabledBrush.Color &&
+                                    copyAction.CopyLabelBrush is SolidColorBrush labelBrush &&
+                                    labelBrush.Color == disabledBrush.Color))
+                            {
+                                var iconColor = (copyAction.CopyIconBrush as SolidColorBrush)?.Color;
+                                var labelColor = (copyAction.CopyLabelBrush as SolidColorBrush)?.Color;
+                                throw new InvalidOperationException(
+                                    $"Disabled LAN page '{page.PageId}' share-code action must use the same muted gray as the adjacent disabled action buttons (enabled={copyAction.CopyButtonEnabled}, icon={iconColor?.ToString() ?? "null"}, label={labelColor?.ToString() ?? "null"}, expected={disabledBrush?.Color.ToString() ?? "null"}).");
+                            }
+                        }
                     }
                 }
                 if (WantsDetail("styles") && (featureRoot.Padding.Left < 28 || featureRoot.Padding.Right < 28))
@@ -1034,6 +1476,18 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             $"The {page.PageId} detail page must pin its page header, stretch both left cards " +
                             "to the shared bottom edge, and keep only the rule list in the right card's scroller.");
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.LanRoomDetail)
+                {
+                    if (featureRoot.FindName("ModCheckStrip") is not Border modCheckStrip ||
+                        featureRoot.FindName("ModCheckActionButton") is not Button modCheckAction ||
+                        modCheckStrip.Visibility != Visibility.Visible ||
+                        modCheckAction.Content is null ||
+                        featureRoot.FindName("ModDiffOverlay") is not null)
+                    {
+                        throw new InvalidOperationException(
+                            "The LAN room detail page must host the single MOD list action without the legacy overlay.");
+                    }
                 }
                 if (WantsDetail("styles"))
                     validatedInputCount += ValidateInputTextCentering(featureView, "feature page '" + page.PageId + "'");
@@ -1163,6 +1617,8 @@ public sealed partial class MainWindow : Window
                         featureRoot.FindName("ServerSettingsToolButton") is not Button serverSettingsToolButton ||
                         featureRoot.FindName("BotBehaviorToolButton") is not Button botBehaviorToolButton ||
                         featureRoot.FindName("ConsoleToolButton") is not Button consoleToolButton ||
+                        featureRoot.FindName("AppliedModsButton") is not Button appliedModsButton ||
+                        appliedModsButton.Content is null ||
                         featureRoot.FindName("ServerSettingsHintText") is not TextBlock serverSettingsHintText ||
                         featureRoot.FindName("BotBehaviorHintText") is not TextBlock botBehaviorHintText ||
                         featureRoot.FindName("ConsoleHintText") is not TextBlock consoleHintText ||
@@ -1189,6 +1645,29 @@ public sealed partial class MainWindow : Window
                         Grid.GetColumn(startNextRoundButton) != 2)
                         throw new InvalidOperationException(
                             $"The {page.PageId} room control page must keep three equal-width compact tool tiles, embed the rotation queue in the parameter card, stretch the three left-aligned round actions across equal columns, and keep Game Mode and Maps between the last two actions.");
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.AppliedMods)
+                {
+                    if (featureRoot.FindName("SourceCard") is not Controls.HudFrame ||
+                        featureRoot.FindName("ModList") is not ItemsControl ||
+                        featureRoot.FindName("DetailsOverlay") is not Grid ||
+                        featureRoot.FindName("DetailsCard") is not Controls.PluginDetailsCard)
+                    {
+                        throw new InvalidOperationException(
+                            "The applied MOD page must provide its source card, list, and read-only detail overlay.");
+                    }
+                }
+                if (WantsDetail("styles") && page.PageId == PageIds.LanModList)
+                {
+                    if (featureRoot.FindName("ModListStatusStrip") is not Border ||
+                        featureRoot.FindName("ModListTableCard") is not Controls.HudFrame ||
+                        featureRoot.FindName("RecheckModListButton") is not Button ||
+                        featureRoot.FindName("DetailsOverlay") is not Grid ||
+                        featureRoot.FindName("DetailsCard") is not Controls.PluginDetailsCard)
+                    {
+                        throw new InvalidOperationException(
+                            "The LAN MOD list page must provide its status strip, comparison table, and read-only detail overlay.");
+                    }
                 }
                 if (WantsDetail("styles") && page.PageId == PageIds.Rotation)
                 {
@@ -1778,6 +2257,25 @@ public sealed partial class MainWindow : Window
                 }
                 if (WantsDetail("main-menu") && page.PageId == PageIds.MainMenu)
                 {
+                    if (featureRoot.FindName("BotBehaviorButton") is not Button botBehaviorButton ||
+                        featureRoot.FindName("ModListButton") is not Button modListButton ||
+                        modListButton.Parent is not StackPanel toolsPanel)
+                    {
+                        throw new InvalidOperationException(
+                            "The main-menu MOD list button must be present beside Bot Behavior.");
+                    }
+                    var toolButtons = toolsPanel.Children.OfType<Button>().ToList();
+                    if (toolButtons.Count != 4 ||
+                        !ReferenceEquals(toolButtons[0], botBehaviorButton) ||
+                        !ReferenceEquals(toolButtons[1], modListButton) ||
+                        modListButton.Height != botBehaviorButton.Height ||
+                        modListButton.Padding != botBehaviorButton.Padding ||
+                        modListButton.FontSize != botBehaviorButton.FontSize ||
+                        modListButton.HorizontalAlignment != botBehaviorButton.HorizontalAlignment)
+                    {
+                        throw new InvalidOperationException(
+                            "The main-menu MOD list button must follow Bot Behavior with the same tool-button style.");
+                    }
                     if (featureRoot.FindName("OnlineTheaterFrame") is not Controls.HudFrame ||
                         featureRoot.FindName("LanTheaterFrame") is not Controls.HudFrame ||
                         featureRoot.FindName("OnlineCreateButton") is not Controls.TheaterActionButton onlineCreate ||
@@ -1900,6 +2398,7 @@ public sealed partial class MainWindow : Window
                 PageHost.Children.Remove(featureView);
                 featurePageCount++;
             }
+            AssertPageCallbackWiring();
             _context.Log.Info($"UI smoke test constructed {featurePageCount} feature page views without unlocking or navigating to them.");
             if (WantsDetail("styles") && validatedInputCount == 0)
                 throw new InvalidOperationException("The UI smoke input alignment check did not find any realized input controls.");
@@ -1947,6 +2446,9 @@ public sealed partial class MainWindow : Window
                 MarkPhase("dpi");
             }
 
+            if (!string.IsNullOrWhiteSpace(_launch.SmokeReviewDirectory))
+                await CaptureModReviewAsync(_launch.SmokeReviewDirectory);
+
             var detailLabel = fullProfile
                 ? "all"
                 : detailGroups.Count == 0 ? "none" : string.Join("+", detailGroups.OrderBy(group => group, StringComparer.Ordinal));
@@ -1967,6 +2469,27 @@ public sealed partial class MainWindow : Window
         {
             CloseFromSmoke();
         }
+    }
+
+    private void AssertPageCallbackWiring()
+    {
+        var navigateProperties = 0;
+        foreach (var page in ViewModel.Pages)
+        {
+            if (page is LocalizedViewModelBase localized && localized.OpenConsoleRequested is null)
+                throw new InvalidOperationException(
+                    $"UI smoke test page '{page.PageId}' has no console navigation callback wired.");
+            var navigation = page.GetType().GetProperty("NavigateRequested");
+            if (navigation is null)
+                continue;
+            navigateProperties++;
+            if (navigation.PropertyType != typeof(Func<string, Task>) || navigation.GetValue(page) is null)
+                throw new InvalidOperationException(
+                    $"UI smoke test page '{page.PageId}' has no navigation callback wired.");
+        }
+        if (navigateProperties == 0)
+            throw new InvalidOperationException(
+                "The UI smoke test did not find any page navigation callbacks to verify.");
     }
 
     private async Task ValidateLaunchHoverAsync(Grid startRoot)
@@ -2214,6 +2737,38 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private static void WriteSmokeFbmod(
+        string path,
+        string title,
+        string author,
+        string category,
+        string version)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var writer = new BinaryWriter(stream, new UTF8Encoding(false), leaveOpen: false);
+        writer.Write(0x01005954534F5246UL);
+        writer.Write(6u);
+        writer.Write(0L);
+        writer.Write(0);
+        WriteSmokeString(writer, "bfv");
+        writer.Write(0u);
+        foreach (var value in new[]
+                 {
+                     title, author, category, version, "smoke", string.Empty
+                 })
+        {
+            WriteSmokeString(writer, value);
+        }
+        writer.Write(Encoding.UTF8.GetBytes("smoke-payload"));
+    }
+
+    private static void WriteSmokeString(BinaryWriter writer, string value)
+    {
+        writer.Write(Encoding.UTF8.GetBytes(value));
+        writer.Write((byte)0);
+    }
+
     private static string GetSmokeRootName(string pageId) => pageId switch
     {
         PageIds.MainMenu => "MainMenuPageRoot",
@@ -2229,6 +2784,10 @@ public sealed partial class MainWindow : Window
         PageIds.ServerSettings => "ServerSettingsPageRoot",
         PageIds.BotBehavior => "BotBehaviorPageRoot",
         PageIds.Console => "ConsolePageRoot",
+        PageIds.Mods => "ModsPageRoot",
+        PageIds.ModCatalog => "ModCatalogPageRoot",
+        PageIds.AppliedMods => "AppliedModsPageRoot",
+        PageIds.LanModList => "LanModListPageRoot",
         _ => string.Empty
     };
 

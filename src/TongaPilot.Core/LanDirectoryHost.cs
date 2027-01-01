@@ -40,6 +40,7 @@ public sealed class LanDirectoryHost : IDisposable
     private readonly LanNetworkAdapter _adapter;
     private readonly LanRoom _room;
     private readonly Func<LanRoomPresence>? _presenceProvider;
+    private readonly Func<ModManifest?>? _modManifestProvider;
     private readonly bool _acceptRoutedQueries;
     private readonly Socket _socket;
     private readonly Thread _thread;
@@ -50,6 +51,8 @@ public sealed class LanDirectoryHost : IDisposable
     private readonly string _roomId;
     private long _budgetResetAt;
     private int _requestBudget = RequestBudgetPerSecond;
+    private long _modBudgetResetAt;
+    private int _modRequestBudget = RequestBudgetPerSecond;
     private volatile string _lastError = string.Empty;
     private volatile bool _disposed;
 
@@ -71,10 +74,12 @@ public sealed class LanDirectoryHost : IDisposable
         int gamePort = LanWire.GamePort,
         int directoryPort = LanWire.DirectoryPort,
         Func<LanRoomPresence>? presenceProvider = null,
-        bool allowCrossSubnetQueries = false)
+        bool allowCrossSubnetQueries = false,
+        Func<ModManifest?>? modManifestProvider = null)
     {
         _adapter = adapter ?? throw new ArgumentNullException(nameof(adapter));
         _presenceProvider = presenceProvider;
+        _modManifestProvider = modManifestProvider;
         // A /32 point-to-point adapter has no subnet peers, so every reachable
         // peer is a routed/overlay peer. Treat its queries like the explicit
         // cross-subnet case, including the routable reply TTL.
@@ -154,7 +159,9 @@ public sealed class LanDirectoryHost : IDisposable
 
     private void Run()
     {
-        var buffer = new byte[512];
+        // LL1 packets remain bounded by LanWire.MaxPacketBytes. The larger
+        // buffer is only used by the independent versioned MOD exchange.
+        var buffer = new byte[LanModWire.MaxPacketBytes];
         while (!_stop.IsSet)
         {
             try
@@ -174,6 +181,12 @@ public sealed class LanDirectoryHost : IDisposable
                     continue;
                 if (!_adapter.AcceptsLookupFrom(peer.Address, _acceptRoutedQueries))
                     continue;
+                if (LanModWire.LooksLikeMessage(buffer, count))
+                {
+                    if (LanModWire.TryParseRequest(buffer, count, out var modRequest) && modRequest is not null)
+                        HandleModRequest(peer, modRequest);
+                    continue;
+                }
                 if (!LanWire.TryParse(buffer, count, out var packet) || packet is null)
                     continue;
 
@@ -268,6 +281,55 @@ public sealed class LanDirectoryHost : IDisposable
             Send(peer, reply);
     }
 
+    private void HandleModRequest(IPEndPoint peer, LanModRequest request)
+    {
+        if (!string.Equals(request.RoomId, _roomId, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        lock (_sync)
+        {
+            if (_disposed)
+                return;
+            var now = Environment.TickCount64;
+            if (now >= _modBudgetResetAt)
+            {
+                _modBudgetResetAt = now + 1000;
+                _modRequestBudget = RequestBudgetPerSecond;
+            }
+
+            if (_modRequestBudget <= 0)
+                return;
+            _modRequestBudget--;
+        }
+
+        var manifest = GetModManifest();
+        var policy = LanModWire.DefaultPolicy;
+        string? reply;
+        if (manifest is null)
+        {
+            reply = LanModWire.UnavailableResponse(request.Nonce, _roomId);
+        }
+        else if (request.Kind == LanModRequestKind.Manifest)
+        {
+            reply = LanModWire.TryCreateManifestResponse(
+                request.Nonce, _roomId, policy, manifest, out var response)
+                ? response
+                : LanModWire.UnavailableResponse(request.Nonce, _roomId);
+        }
+        else
+        {
+            var accepted = request.Manifest is not null &&
+                           request.Policy == policy &&
+                           ModManifestComparer.Compare(manifest, request.Manifest, policy).IsMatch;
+            reply = accepted
+                ? LanModWire.AcceptedResponse(request.Nonce, _roomId)
+                : LanModWire.RejectedResponse(request.Nonce, _roomId);
+        }
+
+        if (reply is not null)
+            Send(peer, reply);
+    }
+
     private LanRoomPresence GetPresence()
     {
         try
@@ -277,6 +339,18 @@ public sealed class LanDirectoryHost : IDisposable
         catch
         {
             return LanRoomPresence.Unknown;
+        }
+    }
+
+    private ModManifest? GetModManifest()
+    {
+        try
+        {
+            return _modManifestProvider?.Invoke();
+        }
+        catch
+        {
+            return null;
         }
     }
 

@@ -298,7 +298,8 @@ public sealed class LanHostViewModel : LocalizedViewModelBase
                     broadcastRules = Context.ServerSettingsProfile.Clone();
                     directoryHost = LanHostFlow.CreateDirectoryHost(Context.Paths, adapter, host.ServerName,
                         () => BuildPresence(host, broadcastRules),
-                        allowCrossSubnetQueries: AllowCrossSubnetQueries);
+                        allowCrossSubnetQueries: AllowCrossSubnetQueries,
+                        modManifestProvider: () => Context.ModLaunch.IsKnown ? Context.ModLaunch.Current : null);
                     _directoryHost = directoryHost;
                     _activeRoomId = directoryHost.Room.Id;
                     _activeAdapter = adapter;

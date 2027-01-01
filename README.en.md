@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.3-blue?style=flat" alt="version 1.5.3"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.6.0-blue?style=flat" alt="version 1.6.0"></a>
   <a href="https://dotnet.microsoft.com/en-us/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **Start Game** entry handles launch, runtime loading, and connection. You can then browse and join online servers, create and manage online or LAN rooms, adjust server settings, and use administrative tools. Online features are compatible with the original `Tonga.dll` and the official TONGA public directory. The frontend has been rewritten in WinUI 3 and supports Simplified Chinese and English.
 
 > [!NOTE]
-> **Version status**: latest release version [`1.5.3`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.3) (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
+> **Version status**: latest release version [`1.6.0`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.6.0) (see [Version history](docs/releases/版本更新说明.md); the linked document is in Simplified Chinese).
 >
 > This project is only a launcher shell. Running it still requires *Battlefield V* and the Steam / EA launch environment installed on the same PC, and is subject to their original licenses.
 
@@ -49,8 +49,11 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **Room and server settings**: Supports online and LAN hosting with 49 Community Games settings, an editable primary map with a follow-up rotation queue, and room defaults.
 - **LAN play**: Supports automatic discovery within the same private IPv4 or virtual LAN subnet, as well as targeted lookup and joining through a single host IP (which may be on another subnet) or a Share Code; point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only.
 - **Bot plugin adaptation**: Adapted from [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots), supporting 20 in-match bot behavior controls, server equipment rule compliance, and [Pro plugin](https://space.bilibili.com/435139199) adaptation (flares, smoke, vehicle repairs, vehicle follow, Iwo Jima routes, and more). See [Bot Plugin Adaptation](docs/人机插件适配.md).
-- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror.
+- **Bot plugin status and updates**: Supports one-click updates to the latest bot plugin, custom code repositories and a configurable CNB mirror; progress stays smooth and the interface remains responsive while downloading and installing.
 - **Tonga launcher fixes**: Compared with the original launcher, adds LAN play, local persistent configuration storage, and other features; fixes broken room-setting changes, leftover Battlefield 1 settings, broken weapon list loading, broken team switching, and crashes when kicking bots.
+- **MOD support**: Implements MOD-related features based on [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite), supporting importing, installing, uninstalling, enabling, and disabling MODs within the launcher.
+- **MOD catalog service**: Provides online MOD browsing and downloading, with the companion catalog repository [Tonga-Pilot-Mod](https://github.com/OldCat-CN/Tonga-Pilot-Mod); contributions are welcome.
+- **MOD verification and checks**: Checks conflicts and dependencies for MODs installed from the catalog, and verifies MOD consistency in LAN rooms.
 - **Language support**: Supports Simplified Chinese and English.
 
 
@@ -99,6 +102,26 @@ The screenshots below show the English interface; click an image to view it at f
       <sub>Bot Behavior</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-management.png"><img src="docs/assets/screenshots/en/mod-management.png" alt="MOD Management" width="100%"></a><br>
+      <sub>MOD Management</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-details.png"><img src="docs/assets/screenshots/en/mod-details.png" alt="MOD Details" width="100%"></a><br>
+      <sub>MOD Details</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-installation.png"><img src="docs/assets/screenshots/en/mod-installation.png" alt="MOD Installation" width="100%"></a><br>
+      <sub>MOD Installation</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/en/mod-catalog.png"><img src="docs/assets/screenshots/en/mod-catalog.png" alt="MOD Catalog" width="100%"></a><br>
+      <sub>MOD Catalog</sub>
+    </td>
+  </tr>
 </table>
 
 
@@ -110,14 +133,14 @@ The screenshots below show the English interface; click an image to view it at f
 - **Game**: *Battlefield V* installed (the launcher detects it automatically; you can also select `bfv.exe` manually in “Settings and Diagnostics”)
 - **Runtime environment**: Both editions ship the managed and native components required by Windows App SDK 1.8 / WinUI 3, so Windows App Runtime does not need to be installed separately.
   - **lite** (Release ZIP file name ends in `-win-x64-lite.zip`): requires the x64 **.NET Runtime 8 or later** (the highest installed major version is used). The native launcher in the root starts the WinUI payload under `runtime\app\`; copying only the root exe is not sufficient. If .NET is missing at startup, a system dialog offers the official .NET download page and the full release page; after installing it, select Check again.
-  - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll` and `bots` beside it.
+  - **full** (Release ZIP file name ends in `-win-x64-full.zip`): the single-file exe embeds .NET 8 and the WinUI 3 / Windows App SDK payload and works out of the box; keep `Tonga.dll`, `bots`, and `Frosty` beside it.
 - **Permissions**: Before launch, the launcher temporarily renames `EAAntiCheat.GameServiceLauncher.exe` in the BFV folder; if the folder is not writable, run the launcher as administrator.
 
 ### Steps
 
 1. **Fully exit the game processes**: Make sure no `bfv.exe` or EAAC process is running.
 2. **Check paths (recommended for first use)**: Open `TongaPilotLauncher.exe`, click “Settings and Diagnostics” on the Start page, and confirm that the `bfv.exe` and `Tonga.dll` paths are correct. Language can be switched immediately from the drop-down at the right of the bottom status bar; the current value stays visible and you can select languages repeatedly. If you are unsure, click “Help” in the bottom status bar to see the buttons and functions of each module.
-3. **Start the game**: Click “Start Game” on the Start page to launch the game. The launcher automatically performs pre-launch preparation, starts the launch chain, loads `Tonga.dll`, and connects to the control port. After a successful launch, room, console, settings, and administration features unlock; they lock again when the connection is lost. When the running game exits or the control connection is lost unexpectedly, the launcher shows a corresponding confirmation notice, updates its status, and returns to the Start page. If launch makes no progress for a long time or fails repeatedly, the status card can show “Clean Up Background Processes” as needed; confirm the cleanup and click “Start Game” again.
+3. **Start the game**: Click “Start Game” on the Start page to launch the game. The launcher automatically completes pre-launch preparation, starts the launch chain, loads `Tonga.dll`, and connects to the control port. After a successful launch, room, console, settings, and administration features unlock and lock again when the connection drops. If the running game exits or the control connection drops unexpectedly, the launcher shows the corresponding confirmation prompt, updates its state, and returns to the Start page. If launch makes no progress for a long time or fails repeatedly, the status card shows “Clean Up Background Processes” as needed; after confirming the cleanup, click “Start Game” again.
 4. **Use the feature pages**: After connecting you enter the Main Menu; use the Online and LAN theaters on the left and the “More tools” card on the right to access each feature page:
    - The dual-theater deck groups actions by connection mode: the Online theater opens “Create Online Match” and “Join Online Match”, while the LAN theater opens “Create LAN Match” and “Browse LAN Matches”;
    - The server rules appear directly on the right side of the online and LAN room setup pages, so you can adjust them before creating a room. The map queue can be edited on the “Game Mode and Maps” page.
@@ -125,7 +148,8 @@ The screenshots below show the English interface; click an image to view it at f
    - In the LAN room list, select a room to open its details and confirm joining.
    - When using a broadcast-capable virtual LAN such as Radmin VPN, finish joining that network first and select the matching adapter under “LAN Adapter”; automatic discovery is supported. Point-to-point `/32` virtual adapters such as Tailscale support targeted lookup only. On larger physical subnets (such as campus networks) or point-to-point virtual adapters, enter the host IP or a full Share Code for a targeted lookup, and the full Share Code is recommended first.
    - To adjust bots, open the shared “Bot behavior” page from the Main Menu or the online or LAN room control page.
-5. **Update the launcher**: By default, the launcher automatically checks for the latest Release on startup; when a new version is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. The “Launcher Update” section of the settings page lets you change the GitHub update repository and the CNB mirror repository; the mirror is tried only when GitHub is unreachable.
+   - To use MODs, open the MOD Management page from the Start page.
+5. **Update the launcher**: By default, the launcher automatically checks for the latest Release on startup; when a new version is available, click “Update now”. Fully exit Battlefield V before updating. The launcher downloads and verifies the update, then installs it and restarts automatically. Progress stays smooth and the interface remains responsive during download and verification. The “Launcher Update” section of the settings page lets you change the GitHub update repository and the CNB mirror repository; the mirror is tried only when GitHub is unreachable.
 6. **Finishing and exiting**: Click “Launch Page” at the top of the Main Menu to open a confirmation. After you choose “Close Game and Return”, the launcher closes the Battlefield V instance launched by this launcher and returns to the launch page once it exits, without ending Steam or EAAC services. When closing the launcher while the Battlefield V process tracked by this launcher is still running, a confirmation offers “Close Game and Exit” and “Cancel”. Confirming closes the game (force-ending it if it does not respond), waits for it to exit, and then closes the launcher; Cancel keeps the launcher open. Games not tracked by this launcher are not closed.
 
 > [!TIP]
@@ -136,6 +160,7 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] TONGA public server directory loading, search, and joining
 - [x] LAN room creation and direct LAN play
 - [x] Virtual LAN play support
+- [x] Supports Frosty `.fbmod` management, installs and enables MOD data in enabled order on the MOD Management page, and integrates with the existing launch chain
 - [x] Fixed room-setting changes not taking effect
 - [x] Fixed weapon list loading
 - [x] Fixed vehicle list loading
@@ -152,6 +177,9 @@ The screenshots below show the English interface; click an image to view it at f
 - [x] Added Weekly Experience maps
 - [x] Fixed bots getting stuck in the Happy Hole on Iwo Jima
 - [x] Fixed bots abandoning vehicles during the retreat phase
+- [x] MOD support
+- [x] Online MOD catalog
+- [x] LAN MOD consistency check
 - [ ] Close room feature integration
 - [ ] Map rotation integration with in-game rotation
 - [ ] In-game room details page integration
@@ -160,7 +188,6 @@ The screenshots below show the English interface; click an image to view it at f
 - [ ] Restrict specific individual weapons/vehicles
 - [ ] Weather control
 - [ ] Bot vehicle yielding
-- [ ] Mod support
 
 ## File Layout and Data Locations
 
@@ -171,17 +198,19 @@ lite (framework-dependent)/
 ├── TongaPilotLauncher.exe   # Native bootstrap (checks .NET, then starts the managed payload)
 └── runtime\
     ├── Tonga.dll            # Bundled TONGA runtime (Tonga-Admin-V9 + LAN patch + specialization reset fix)
-    └── app\                 # Managed WinUI 3 payload, Windows App SDK local files and XAML resources
+    └── app\                 # Managed WinUI 3 payload, Windows App SDK local files, XAML resources and Frosty components
 
 full (self-contained)/
 ├── TongaPilotLauncher.exe   # Self-contained single-file launcher
-└── Tonga.dll                # Bundled TONGA runtime
+├── Tonga.dll                # Bundled TONGA runtime
+└── Frosty\                   # MOD installation component and Frosty runtime
 
 ```
 
 - The bundled `Tonga.dll` saves soldier loadouts and vehicle appearance choices in separate files under `%LOCALAPPDATA%\TongaPilot`. Existing vehicle appearance selections in a room take priority.
 - When the game first loads soldier gear, it automatically imports valid `LoadoutV6-A.bin` and `LoadoutV6-B.bin` files from `%APPDATA%\TONGA\Profiles` if neither local save exists. The originals stay in place. Future changes are saved only in the new directory. Older versions continue to use the original directory.
 - On first launch, the launcher imports missing launcher data from the old program directory and the previous `%LOCALAPPDATA%\TongaLan`, keeping the originals. It migrates map, mode and proxy options to room defaults. Other TONGA runtime files are not copied automatically. Import `Tonga.cfg` host defaults and `ServerSettings.txt` explicitly in the UI. Join and RCON passwords are excluded.
+- MOD files are stored flat in `%LOCALAPPDATA%\TongaPilot\mods` with their original `.fbmod` file names; local plugins, plugin-management membership, and the saved enabled state and order are stored in `%LOCALAPPDATA%\TongaPilot\profiles\mods.json`; generated game data is in `<BFV>\ModData\TongaPilot-<installation-id>`.
 - **`Tonga.dll` load priority**: `user-selected path` > the bundled `Tonga.dll` shipped with the launcher > `%APPDATA%\TONGA\Tonga.dll`. The lite copy lives at `runtime\Tonga.dll`; the full copy sits beside the main executable. The current bundled copy is based on Tonga-Admin-V9 with the [TongaLanPatch](tools/TongaLanPatch/README.md) LAN patch and specialization reset fix applied. See [runtime/README.md](runtime/README.md) for the source, size, and SHA-256 checksum. Normal startup does not modify runtime files; launcher automatic updates replace only the release payload in the installation directory after Battlefield V has exited and the complete package has been verified, never the user-selected copy, `%APPDATA%\TONGA`, or files in the game directory.
 - **Automatic updates and file cleanup**: After fully verifying a new lite package, the updater prepares a candidate installation directory and switches the bootstrap and `runtime\` trees as a unit. Bot plugin sources are downloaded by the user into `%LOCALAPPDATA%\TongaPilot\bot-plugin` and are never included in launcher releases or overwritten by launcher updates. User settings, logs, update caches and Bot data remain outside the installation directory.
 
@@ -203,6 +232,7 @@ TongaPilot.sln
 ├── scripts/                      # PowerShell scripts for build, test, publish, and more
 ├── tests/TongaPilot.Tests/       # Offline automated tests
 ├── tools/TongaLanPatch/          # LAN runtime patch source and build tools
+├── tools/TongaPilot.FrostyBuilder/ # MOD installation component and Frosty auto-launch/game-folder write guards
 └── docs/                          # Design documents and development records
 ```
 
@@ -256,8 +286,10 @@ The design and development documents below are written in Simplified Chinese.
 - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — a version adapted for this launcher based on the original repository
 - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga runtime and server API documentation
 - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 runtime baseline and Longa background reference
-- [丶Open丶](https://space.bilibili.com/415556963) — Battlefield V multiplayer integration pack V4, virtual LAN play reference
+- [丶Open丶](https://space.bilibili.com/415556963) — Battlefield V multiplayer integration pack V4, virtual LAN play reference; support for MOD-related feature implementation
 - [坤儿是萌新](https://space.bilibili.com/435139199) — author of BFV 人机整合包 Pro 版; reference for bot behavior logic improvements and source of the Iwo Jima routes
+- [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite) — tool used to implement MOD-related features
+- [bfv-mods](https://cnb.cool/gjrxl-bfv/bfv-mods/-/releases) — MOD catalog source; repository author: [工具人小鲁](https://space.bilibili.com/476272805)
 
 ## License
 

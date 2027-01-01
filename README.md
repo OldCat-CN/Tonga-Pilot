@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.5.3-blue?style=flat" alt="version 1.5.3"></a>
+  <a href="https://github.com/OldCat-CN/Tonga-Pilot/releases"><img src="https://img.shields.io/badge/version-1.6.0-blue?style=flat" alt="version 1.6.0"></a>
   <a href="https://dotnet.microsoft.com/zh-cn/download"><img src="https://img.shields.io/badge/.NET-%E2%89%A58.0-f97316?style=flat" alt=".NET ≥8.0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-green?style=flat" alt="license GPL-3.0"></a>
   <a href="https://github.com/OldCat-CN/Tonga-Pilot/stargazers"><img src="https://img.shields.io/github/stars/OldCat-CN/Tonga-Pilot?label=stars&amp;style=flat&amp;color=dfb317" alt="GitHub stars"></a>
@@ -21,7 +21,7 @@
 Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」入口完成启动、加载运行时并连接，随后即可浏览和加入在线服务器、创建并管理在线或局域网房间、调整服务器设置和使用管理工具。在线功能兼容原版 `Tonga.dll` 与 TONGA 官方公共目录。前端以 WinUI 3 重写，并支持简体中文与 English。
 
 > [!NOTE]
-> **版本状态**：最新 release 版本 [`1.5.3`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.5.3)（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
+> **版本状态**：最新 release 版本 [`1.6.0`](https://github.com/OldCat-CN/Tonga-Pilot/releases/tag/v1.6.0)（详见 [版本更新说明](docs/releases/版本更新说明.md)）。
 >
 > 本项目仅为启动器外壳。运行仍需本机已安装《战地 5》及 Steam / EA 启动环境，并遵守各自原有许可。
 
@@ -49,8 +49,11 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **房间与服务器设置**：支持在线和局域网开房，提供 49 项社区游戏设置、可编辑的主地图与后续轮换队列，以及房间默认设置。
 - **局域网联机**：支持在同一私有 IPv4 子网或虚拟局域网子网内自动发现，也支持输入单个房主 IP（可跨子网）或查房码定向查询并加入局域网房间；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。
 - **人机插件适配**：基于 [MarneBF/Tonga-Bots](https://github.com/MarneBF/Tonga-Bots) 适配，支持 20 项局内 Bot 行为控制、Bot 服从房间服务器设置和[Pro 版插件](https://space.bilibili.com/435139199)适配（信号弹、烟雾、修车、载具跟随与硫磺岛路线等），详见 [人机插件适配](docs/人机插件适配.md)。
-- **Bot 插件状态与更新**：支持一键更新最新人机插件，支持自定义代码仓库和可配置的 CNB 镜像。
+- **Bot 插件状态与更新**：支持一键更新最新人机插件，支持自定义代码仓库和可配置的 CNB 镜像；下载与安装期间进度平滑更新，界面保持可响应。
 - **Tonga启动器修复**：在原版启动器基础上，新增局域网联机、配置本地持久化存储等功能，修复房间设置修改失效、移除战地一遗留设置项、武器列表加载失效、换边失效、踢除人机闪退等问题。
+- **MOD 支持**：基于 [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite) 实现 Mod 相关功能，支持启动器内导入、安装、卸载、启用和禁用 MOD 等相关操作。
+- **模组库服务**：提供在线 MOD 资源浏览和下载服务，配套模组库仓库为 [Tonga-Pilot-Mod](https://github.com/OldCat-CN/Tonga-Pilot-Mod) 欢迎参与共建。
+- **MOD 校验与检查**：支持模组库安装的 MOD 进行冲突项和依赖项检查，支持局域网联机房间 MOD 一致性校验。
 - **语言支持**：支持简体中文与 English。
 
 
@@ -99,6 +102,26 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
       <sub>Bot 行为控制</sub>
     </td>
   </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-management.png"><img src="docs/assets/screenshots/mod-management.png" alt="MOD 管理" width="100%"></a><br>
+      <sub>MOD 管理</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-details.png"><img src="docs/assets/screenshots/mod-details.png" alt="MOD 详情" width="100%"></a><br>
+      <sub>MOD 详情</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-installation.png"><img src="docs/assets/screenshots/mod-installation.png" alt="MOD 安装" width="100%"></a><br>
+      <sub>MOD 安装</sub>
+    </td>
+    <td align="center" width="50%">
+      <a href="docs/assets/screenshots/mod-catalog.png"><img src="docs/assets/screenshots/mod-catalog.png" alt="模组库" width="100%"></a><br>
+      <sub>模组库</sub>
+    </td>
+  </tr>
 </table>
 
 
@@ -110,7 +133,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **游戏本体**：已安装《战地 5》（启动器会自动探测，也可在「设置与诊断」中手动指定 `bfv.exe`）
 - **运行时环境**：两个发行版都随包携带 Windows App SDK 1.8 / WinUI 3 所需的原生与托管组件，无需另装 Windows App Runtime。
   - **lite 版**（Release ZIP 文件名以 `-win-x64-lite.zip` 结尾）：需安装 x64 的 **.NET Runtime 8 或更高版本**（会使用本机已安装的最高主版本）；根目录的原生引导器会启动 `runtime\app\` 中的 WinUI 主体，不能只复制根 exe。启动时若未找到可用的 .NET，系统对话框会提供官方 .NET 下载页和 full 版发布页；安装后可直接重新检测。
-  - **full 版**（Release ZIP 文件名以 `-win-x64-full.zip` 结尾）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll` 与 `bots`。
+  - **full 版**（Release ZIP 文件名以 `-win-x64-full.zip` 结尾）：单文件 exe 已内置 .NET 8 与 WinUI 3 / Windows App SDK 载荷，开箱即用；同目录仍需保留 `Tonga.dll`、`bots` 与 `Frosty`。
 - **权限说明**：启动前需要对 BFV 目录中的 `EAAntiCheat.GameServiceLauncher.exe` 做临时重命名；若目录权限不足，请以管理员身份运行启动器
 
 ### 使用步骤
@@ -125,7 +148,8 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
    - 局域网房间列表中选中房间后可打开详情并确认加入。
    - 使用 Radmin VPN 等可转发广播的虚拟局域网时，先完成组网并在「局域网网卡」选择对应虚拟网卡，支持自动发现；Tailscale 等 `/32` 点对点虚拟网卡仅支持定向查询。普通物理大网段（比如校园网）或点对点虚拟网卡可输入房主 IP 或完整查房码定向查询，推荐首选查房码搜索。
    - 如需调整 Bot，从主菜单或在线、局域网房间控制页进入共用同一页面的“Bot 行为”。
-5. **更新启动器**：打开启动器默认自动检查最新 Release；有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后自动安装并重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库、 CNB 镜像仓库；GitHub 不可访问时才尝试镜像。
+   - 如需使用 MOD，从启动页进入 MOD 管理页进行 MOD 相关操作。
+5. **更新启动器**：打开启动器默认自动检查最新 Release；有新版本时点「立即更新」。更新前必须完全退出 Battlefield V。启动器会下载并校验更新，然后自动安装并重新启动。设置页的「启动器更新」可更换 GitHub 更新仓库、 CNB 镜像仓库；GitHub 不可访问时才尝试镜像。下载和校验期间进度平滑更新，界面保持可操作。
 6. **结束与退出**：点击主菜单顶部的「启动页」会先弹出确认框；选择「关闭游戏并返回」后，启动器会关闭由本次启动器启动的 Battlefield V，成功退出后返回启动页，不结束 Steam 或 EAAC 服务。关闭启动器时，如果本次启动器跟踪的 Battlefield V 仍在运行，会弹出确认框；选择「确认关闭」后先关闭游戏（无响应时会被强制结束）并等待退出，再关闭启动器；选择「取消」则留在启动器。未由本次启动器跟踪的游戏不会被关闭。
 
 > [!TIP]
@@ -136,6 +160,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] TONGA 公共服务器目录加载、搜索与连接
 - [x] 局域网房间创建与直连联机 
 - [x] 支持虚拟局域网联机
+- [x] 支持 Frosty `.fbmod` 管理、在 MOD 管理页按启用顺序安装并启用 MOD 数据，并整合现有启动链
 - [x] 房间设置修改失效修复
 - [x] 武器列表加载失效修复
 - [x] 载具列表加载失效修复
@@ -152,6 +177,9 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [x] 新增“每周体验”地图
 - [x] 人机硫磺岛卡快乐洞修复
 - [x] 人机撤离阶段弃车修复
+- [x] Mod 支持
+- [x] 在线 Mod 库
+- [x] 局域网 MOD 一致性校验
 - [ ] 关闭房间功能对接
 - [ ] 地图轮转与游戏内轮转对接
 - [ ] 游戏内房间详情页面对接
@@ -160,7 +188,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - [ ] 禁用指定单个武器/载具
 - [ ] 天气控制
 - [ ] 人机载具让位
-- [ ] Mod 支持
+
 
 ## 文件布局与数据位置
 
@@ -171,17 +199,19 @@ lite（框架依赖）/
 ├── TongaPilotLauncher.exe   # 原生引导器（检查 .NET 后启动托管主体）
 └── runtime\
     ├── Tonga.dll            # 随附 TONGA 运行时（Tonga-Admin-V9 + LAN 补丁 + 专长重置修复）
-    └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷与 XAML 资源
+    └── app\                 # 托管 WinUI 3 主体、Windows App SDK 本地载荷、XAML 资源与 Frosty 组件
 
 full（自包含）/
 ├── TongaPilotLauncher.exe   # 自包含单文件主程序
-└── Tonga.dll                # 随附 TONGA 运行时
+├── Tonga.dll                # 随附 TONGA 运行时
+└── Frosty\                   # MOD 安装组件与 Frosty 运行时
 
 ```
 
 - 使用随附的 `Tonga.dll` 时，士兵配装和载具外观分别保存在 `%LOCALAPPDATA%\TongaPilot`。房间中已有的载具外观选择优先。
 - 首次读取士兵配装时，如果本地没有士兵存档，游戏会从 `%APPDATA%\TONGA\Profiles` 自动导入有效的 `LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`，原文件保留。此后的更改只保存在新目录。旧版仍使用旧目录中的配装。
 - 启动器首次启动时会从旧程序目录和前代 `%LOCALAPPDATA%\TongaLan` 导入缺失的启动器数据，保留旧文件，并将旧版设置中的地图、模式、代理选项迁移到房间默认值。其他 TONGA 运行时数据不会自动复制。`Tonga.cfg` 主机默认值和 `ServerSettings.txt` 需在界面中显式导入，不导入加入密码或 RCON 密码。
+- MOD 文件以原始 `.fbmod` 文件名平铺保存在 `%LOCALAPPDATA%\TongaPilot\mods`；本地插件、已加入插件管理状态以及已保存的启用状态和顺序保存在 `%LOCALAPPDATA%\TongaPilot\profiles\mods.json`；生成的游戏数据位于 `<BFV>\ModData\TongaPilot-<安装标识>`。
 - **`Tonga.dll` 加载优先级**：`用户手动指定路径` > 随启动器分发的 `Tonga.dll` > `%APPDATA%\TONGA\Tonga.dll`。lite 的随附副本位于 `runtime\Tonga.dll`，full 位于主程序同目录。当前随附副本基于 Tonga-Admin-V9 并加入 [TongaLanPatch](tools/TongaLanPatch/README.md) 局域网补丁与专长重置修复，来源、大小与 SHA-256 校验值见 [runtime/README.md](runtime/README.md)。普通启动不会修改运行时文件；启动器自动更新只在 BFV 未运行且完整包校验通过后替换安装目录中的发布载荷，不会替换手动选择、`%APPDATA%\TONGA` 或游戏目录中的副本。
 - **自动更新与文件清理**：lite 更新会在新包完整校验后准备候选安装目录，再整体切换并替换引导器与 `runtime\`。Bot 插件源码由用户在启动器中下载到 `%LOCALAPPDATA%\TongaPilot\bot-plugin`，不会随启动器发布包或自动更新被覆盖。用户设置、日志、更新缓存和 Bot 数据不随安装目录替换。
 
@@ -204,6 +234,7 @@ TongaPilot.sln
 ├── scripts/                      # 构建、测试、发布等 PowerShell 脚本
 ├── tests/TongaPilot.Tests/       # 离线自动化测试
 ├── tools/TongaLanPatch/          # 局域网运行时补丁源码与构建工具
+├── tools/TongaPilot.FrostyBuilder/ # MOD 安装组件与 Frosty 自动启动/游戏目录写入防护
 └── docs/                          # 设计文档与开发记录
 ```
 
@@ -256,8 +287,10 @@ TongaPilot.sln
   - [mkswel/Tonga-Bots](https://github.com/mkswel/Tonga-Bots) — 在原版基础上针对本启动器完成适配的版本
   - [MARNE / TONGA Launcher API Wiki](https://marne.io/wiki/launcher-api) — Tonga 运行时及服务器接口说明
   - [BFV-Tonga-Toolkit](https://github.com/mkswel/BFV-Tonga-Toolkit) — Tonga-Admin-V9 运行时基线与 Longa 背景参考
-  - [丶Open丶](https://space.bilibili.com/415556963) — 战地5 多人联机整合包 V4 虚拟局域网联机参考
+  - [丶Open丶](https://space.bilibili.com/415556963) — 战地5 多人联机整合包 V4 虚拟局域网联机参考，Mod 相关功能实现支持
   - [坤儿是萌新](https://space.bilibili.com/435139199) — BFV 人机整合包 Pro 版作者，人机行为逻辑优化参考，硫磺岛路线来源
+  - [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite) — Mod 相关功能实现工具
+  - [bfv-mods](https://cnb.cool/gjrxl-bfv/bfv-mods/-/releases) — Mod 库来源，仓库作者为[工具人小鲁](https://space.bilibili.com/476272805)
 
 
 ## 开源许可

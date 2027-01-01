@@ -44,6 +44,10 @@ public abstract class LocalizedViewModelBase : ObservableObject, IPageViewModel
         PageIds.LanRoom => "// LAN ROOM CONTROL",
         PageIds.Rotation => "// MAP ROTATION",
         PageIds.Help => "// PLAYER GUIDE",
+        PageIds.Mods => "// MOD MANAGER",
+        PageIds.ModCatalog => "// MOD CATALOG",
+        PageIds.AppliedMods => "// APPLIED MODS",
+        PageIds.LanModList => "// LAN MOD LIST",
         _ => string.Empty
     };
     public bool IsFeaturePage { get; }
@@ -67,6 +71,8 @@ public abstract class LocalizedViewModelBase : ObservableObject, IPageViewModel
     public virtual void OnFeatureAccessChanged(bool granted)
     {
     }
+
+    public virtual Task<bool> ConfirmLeaveAsync() => Task.FromResult(true);
 
     public virtual Task<bool> ConfirmCloseAsync() => Task.FromResult(true);
 

@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读、装备禁用部署修复、房主规则和运行时阵营读取的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定，后续阶段增加玩家队伍同步和运行时阵营读取。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读、装备禁用部署修复、房主规则、运行时阵营读取和启动后自动离线握手的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定，后续阶段增加玩家队伍同步、运行时阵营读取和自动离线握手。
 
 ## 基线
 
@@ -249,3 +249,25 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 - 新位置为 `%LOCALAPPDATA%\TongaPilot\LoadoutV6-A.bin` 和 `LoadoutV6-B.bin`。两份文件视为一组。任一文件存在时使用本地历史，避免混入旧目录中代次更高的副本。
 - 两份都缺失时用原有 V6 读取器校验 `%APPDATA%\TONGA\Profiles` 中的同名文件，先导入最新有效副本。每份先写新目录内的临时文件并回读校验，再以不覆盖目标的方式改名。旧文件始终只读。两份都缺失时可从空配装开始，读取受阻或没有有效的现存旧档时保留原件并停止本次导入。
 - [离线测试](test_vehicle_appearance.py) 使用 Unicorn 2.1.4 和与 [原生限制测试](test_restrictions_native.py) 相同的已校验 BFV 快照。15 项载具及配装回放覆盖列表筛选、换房、模拟重启、坏档回退和两类存档隔离。9 项迁移回放覆盖首次读取、先修改后读取、本地优先、损坏或不可读的文件、中断重试、备用副本失败和目标文件并发创建。旧版读取器也已在离线回放中成功读取新版写出的 V6 存档。
+
+## 启动后自动离线
+
+第十阶段 [build_auto_offline.py](build_auto_offline.py) 接受上述第九阶段的输出（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。它在 `.tglan` 追加 [auto_offline.c](auto_offline.c)，并只把 RCON 命令处理入口包装函数 `0xFC2A4` 处对 `0x1AD80` 的调用改接到注入代码。该命令处理入口按 `(response, request)` 接收参数，其中第二个参数是原始 JSON 请求文本；包装器在调用原命令处理函数**之前**扫描该文本中的 `"command":"keepalive"` 和 `"m_TPAutoOffline":"1"`（启动器紧凑序列化会保持该字段顺序和拼写），因为原处理函数会消费请求文本；记录是否命中后仍调用原命令处理函数，命中时才调用 TONGA 开房/进房路径原本使用的切离线函数 `0x257800`。触发线程与 `server`/`client` 命令相同，不改变 RCON 命令分发链，也不影响普通 `keepalive`。注入代码包含 ASCII 运行时标记 `TongaPilot-AutoOffline-v1`；启动器在启动或连接前用它校验所选运行时，不支持强制离线握手的旧版运行时会被拒绝继续，支持时每次连接成功后都会请求离线且不提供关闭选项。
+
+构建（本次使用 w64devkit GCC 14.2.0）：
+
+```powershell
+python -B tools\TongaLanPatch\build_auto_offline.py `
+  --base <verified-loadout-storage-Tonga.dll> `
+  --output runtime\Tonga.dll --compiler <path-to-gcc.exe>
+```
+
+离线逻辑测试：
+
+```powershell
+gcc -O2 -Wall -Werror -o <temporary-exe> `
+  tools\TongaLanPatch\test_auto_offline.c tools\TongaLanPatch\auto_offline.c
+<temporary-exe>
+```
+
+预期输出 `auto offline hook tests passed`。构建脚本校验输入哈希、RCON 命令调用点、输出 PE 布局、注入标记和只允许变化的字节；两次构建结果逐字节一致。启动器 `RconCommands.KeepAlive(requestAutoOffline: true)` 发送带字符串 `"1"` 的 `m_TPAutoOffline` 字段；运行时只在启动器发送该标记时调用 `goOffline`，不会自行改变其他 RCON 会话。生成产物大小为 9,451,520 字节，SHA-256 为 `E99C77BD88B72E2395795539DA62BC819920AFC2EBFFE16058DDF456C4770CAC`。

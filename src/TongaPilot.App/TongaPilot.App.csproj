@@ -18,7 +18,7 @@
     <RootNamespace>TongaPilot</RootNamespace>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\launcher-icon.ico</ApplicationIcon>
-    <Version>1.5.3</Version>
+    <Version>1.6.0</Version>
     <Authors>Tonga-Pilot</Authors>
     <Product>Tonga-Pilot</Product>
     <AssemblyTitle>Tonga-Pilot</AssemblyTitle>

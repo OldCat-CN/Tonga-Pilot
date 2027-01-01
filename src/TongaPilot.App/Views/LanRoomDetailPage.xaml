@@ -140,29 +140,59 @@
                                 </Grid>
                             </StackPanel>
                             <Border Grid.Row="2" Margin="0,1,0,0" Padding="0,8,0,0" BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="0,1,0,0">
-                                <Grid ColumnSpacing="12">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="Auto" />
-                                    </Grid.ColumnDefinitions>
-                                    <StackPanel Spacing="2">
-                                        <StackPanel Orientation="Horizontal" Spacing="8">
-                                            <TextBlock Text="{x:Bind ViewModel.ActionTitle, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                                       FontSize="13" FontWeight="SemiBold" />
-                                            <TextBlock Text="{x:Bind ViewModel.JoinStateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}"
-                                                       FontSize="12" FontWeight="SemiBold"
-                                                       Visibility="{x:Bind ViewModel.ShowJoinStateBadge, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                <StackPanel Spacing="8">
+                                    <Border x:Name="ModCheckStrip" Padding="9,6" Background="{StaticResource TongaPanelSurfaceBrush}"
+                                            BorderBrush="{StaticResource TongaSeparatorBrush}" BorderThickness="1">
+                                        <Grid ColumnSpacing="10">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Border Background="{x:Bind ViewModel.ModCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                                    <TextBlock Text="{x:Bind ViewModel.ModCheckTitle, Mode=OneWay}" Style="{StaticResource TongaTechLabel}"
+                                                               FontSize="11" VerticalAlignment="Center" />
+                                                    <TextBlock Text="·" Style="{StaticResource TongaSecondary}" FontSize="12" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{x:Bind ViewModel.ModCheckStatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                               FontSize="13" FontWeight="SemiBold"
+                                                               Foreground="{x:Bind ViewModel.ModCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}" />
+                                                </StackPanel>
+                                                <TextBlock Text="{x:Bind ViewModel.ModCheckDetailText, Mode=OneWay}" Style="{StaticResource TongaCompactHint}"
+                                                           FontSize="11.5" TextWrapping="Wrap" />
+                                            </StackPanel>
+                                            <Button x:Name="ModCheckActionButton" Grid.Column="2"
+                                                    Content="{x:Bind ViewModel.ModCheckActionText, Mode=OneWay}"
+                                                    Command="{x:Bind ViewModel.ModCheckActionCommand}"
+                                                    Style="{StaticResource TongaPageHeaderActionButton}" Height="30" MinHeight="30"
+                                                    FontSize="12" Padding="11,3,12,3" VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                    <Grid ColumnSpacing="12">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Spacing="2">
+                                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                                <TextBlock Text="{x:Bind ViewModel.ActionTitle, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                           FontSize="13" FontWeight="SemiBold" />
+                                                <TextBlock Text="{x:Bind ViewModel.JoinStateBadgeText, Mode=OneWay}" Style="{StaticResource TongaBody}"
+                                                           FontSize="12" FontWeight="SemiBold"
+                                                           Visibility="{x:Bind ViewModel.ShowJoinStateBadge, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                            </StackPanel>
+                                            <TextBlock Text="{x:Bind ViewModel.ActionHint, Mode=OneWay}" Style="{StaticResource TongaCompactHint}" />
                                         </StackPanel>
-                                        <TextBlock Text="{x:Bind ViewModel.ActionHint, Mode=OneWay}" Style="{StaticResource TongaCompactHint}" />
-                                    </StackPanel>
-                                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                                        <Button Content="{x:Bind ViewModel.JoinLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinRoomCommand}"
-                                                Style="{StaticResource AccentButtonStyle}"
-                                                Visibility="{x:Bind ViewModel.ShowJoinButton, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                        <Button Content="{x:Bind ViewModel.ExitLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ExitRoomCommand}"
-                                                Visibility="{x:Bind ViewModel.IsJoinedCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                                    </StackPanel>
-                                </Grid>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                                            <Button Content="{x:Bind ViewModel.JoinLabel, Mode=OneWay}" Command="{x:Bind ViewModel.JoinRoomCommand}"
+                                                    Style="{StaticResource AccentButtonStyle}"
+                                                    Visibility="{x:Bind ViewModel.ShowJoinButton, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                            <Button Content="{x:Bind ViewModel.ExitLabel, Mode=OneWay}" Command="{x:Bind ViewModel.ExitRoomCommand}"
+                                                    Visibility="{x:Bind ViewModel.IsJoinedCurrent, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
                             </Border>
                         </Grid>
                     </controls:HudFrame>
@@ -216,5 +246,6 @@
                                         RightGroups="{x:Bind ViewModel.RightRuleGroups, Mode=OneWay}" />
             </controls:HudFrame>
         </Grid>
+
     </Grid>
 </UserControl>

@@ -3,6 +3,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
 using TongaPilot.Application.Services;
 using TongaPilot.Core;
 using Windows.ApplicationModel.DataTransfer;
@@ -74,8 +76,8 @@ internal sealed class WinUiDialogService : IUserDialogService
         });
 
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
-        bool dangerous = false) =>
-        WithHostAsync(host => host.ConfirmAsync(title, message, confirmText, cancelText, dangerous));
+        bool dangerous = false, bool defaultCancel = false) =>
+        WithHostAsync(host => host.ConfirmAsync(title, message, confirmText, cancelText, dangerous, defaultCancel));
 
     public Task<int> ChooseAsync(string title, string message, IReadOnlyList<string> options) =>
         WithHostAsync(host =>
@@ -116,10 +118,35 @@ internal sealed class WinUiDialogService : IUserDialogService
                     ViewMode = PickerViewMode.List
                 };
                 picker.FileTypeFilter.Add(extension.StartsWith('.') ? extension : "." + extension);
-                picker.FileTypeFilter.Add("*");
                 InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
                 var file = await picker.PickSingleFileAsync();
                 return file?.Path;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        });
+
+    public Task<IReadOnlyList<string>> PickFilesAsync(
+        string title,
+        string filterName,
+        string extension,
+        string? initialPath = null) =>
+        OnUiAsync<IReadOnlyList<string>>(async () =>
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                var picker = new FileOpenPicker
+                {
+                    SuggestedStartLocation = PickerLocationId.ComputerFolder,
+                    ViewMode = PickerViewMode.List
+                };
+                picker.FileTypeFilter.Add(extension.StartsWith('.') ? extension : "." + extension);
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
+                var files = await picker.PickMultipleFilesAsync();
+                return files?.Select(file => file.Path).ToArray() ?? Array.Empty<string>();
             }
             finally
             {
@@ -149,6 +176,46 @@ internal sealed class WinUiDialogService : IUserDialogService
             }
         });
 
+    public Task<string?> PickSaveFileAsync(string title, string suggestedFileName) =>
+        OnUiAsync<string?>(async () =>
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                var extension = Path.GetExtension(suggestedFileName);
+                if (string.IsNullOrWhiteSpace(extension))
+                {
+                    var folderPicker = new FolderPicker
+                    {
+                        SuggestedStartLocation = PickerLocationId.Downloads,
+                        ViewMode = PickerViewMode.List
+                    };
+                    folderPicker.FileTypeFilter.Add("*");
+                    InitializeWithWindow.Initialize(
+                        folderPicker, WindowNative.GetWindowHandle(_window));
+                    var folder = await folderPicker.PickSingleFolderAsync();
+                    return folder is null ? null : Path.Combine(folder.Path, suggestedFileName);
+                }
+
+                var picker = new FileSavePicker
+                {
+                    SuggestedStartLocation = PickerLocationId.Downloads,
+                    SuggestedFileName = Path.GetFileNameWithoutExtension(suggestedFileName),
+                    DefaultFileExtension = extension
+                };
+                picker.FileTypeChoices.Add(
+                    extension.TrimStart('.').ToUpperInvariant(),
+                    new List<string> { extension });
+                InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(_window));
+                var file = await picker.PickSaveFileAsync();
+                return file?.Path;
+            }
+            finally
+            {
+                _gate.Release();
+            }
+        });
+
     public Task<bool> CopyTextAsync(string text) =>
         OnUiAsync(() =>
         {
@@ -162,8 +229,21 @@ internal sealed class WinUiDialogService : IUserDialogService
     public Task OpenUrlAsync(string url) =>
         OnUiAsync(() =>
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            OpenUrlCore(url);
             return Task.FromResult(true);
+        });
+
+    public Task ShowPluginDetailsAsync(PluginDetailsPresentation details) =>
+        WithHostAsync(async host =>
+        {
+            ArgumentNullException.ThrowIfNull(details);
+            var icon = await LoadPluginIconAsync(details.IconPath).ConfigureAwait(true);
+            await host.ShowPluginDetailsAsync(details, icon, url =>
+            {
+                try { OpenUrlCore(url); }
+                catch { }
+            }).ConfigureAwait(true);
+            return true;
         });
 
     public Task OpenPathAsync(string path) =>
@@ -173,6 +253,50 @@ internal sealed class WinUiDialogService : IUserDialogService
             return Task.FromResult(true);
         });
 
+    private static void OpenUrlCore(string url)
+    {
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("https" or "http") ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            throw new InvalidOperationException("Unsupported URL.");
+        }
+
+        Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
+    }
+
+    private static async Task<ImageSource?> LoadPluginIconAsync(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return null;
+        try
+        {
+            var bytes = await File.ReadAllBytesAsync(path).ConfigureAwait(true);
+            using var stream = new MemoryStream(bytes, writable: false);
+            using var randomAccess = stream.AsRandomAccessStream();
+            var bitmap = new BitmapImage { DecodePixelWidth = 96 };
+            await bitmap.SetSourceAsync(randomAccess).AsTask().ConfigureAwait(true);
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work) =>
         WithHostAsync(host => host.RunProgressAsync(title, message, work));
+
+    public Task<T> RunBlockingProgressAsync<T>(
+        string title,
+        string message,
+        Func<IProgress<OperationProgressUpdate>, Task<T>> work) =>
+        WithHostAsync(host => host.RunProgressAsync(title, message, work));
+
+    public Task<T> RunCancellableProgressAsync<T>(
+        string title,
+        string message,
+        IReadOnlyList<OperationStepDefinition> steps,
+        Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work) =>
+        WithHostAsync(host => host.RunStepProgressAsync(title, message, steps, work));
 }

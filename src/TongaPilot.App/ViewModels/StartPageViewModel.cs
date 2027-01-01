@@ -12,6 +12,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     private bool _starting;
     private bool _cleaning;
     private readonly PropertyChangedEventHandler _serviceChangedHandler;
+    private readonly EventHandler _modChangedHandler;
 
     public StartPageViewModel(LauncherContext context)
         : base(context, PageIds.Start, "启动", isFeaturePage: false)
@@ -19,16 +20,27 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         Bot = new BotPluginService(context);
         Update = new LauncherUpdateService(context)
         {
-            ExternalBusyCheck = () => Bot.IsOperationRunning || Context.Runtime.IsRuntimeBusy || Context.Runtime.IsWaitingForLaunch
+            ExternalBusyCheck = () =>
+                Bot.IsOperationRunning || Context.Runtime.IsRuntimeBusy ||
+                Context.Runtime.IsWaitingForLaunch || Context.ModBuilder.IsBuilding
         };
         _customLaunchUriDraft = context.Settings.CustomLaunchUri;
-        _serviceChangedHandler = (_, _) =>
+        _serviceChangedHandler = (_, e) =>
         {
+            if (UpdateProgressProperties.IsProgressFeedback(e.PropertyName))
+                return;
             RaiseAllPropertiesChanged();
             RaiseCommandStates();
         };
+        _modChangedHandler = (_, _) => Context.Dispatcher.Post(() =>
+        {
+            RaiseAllPropertiesChanged();
+            RaiseCommandStates();
+        });
         Bot.PropertyChanged += _serviceChangedHandler;
         Update.PropertyChanged += _serviceChangedHandler;
+        Context.Mods.Changed += _modChangedHandler;
+        Context.ModBuilder.Changed += _modChangedHandler;
         Context.Runtime.StatusChanged += OnRuntimeChanged;
         Context.Runtime.AccessChanged += OnAccessChanged;
         Context.Runtime.CleanupSuggestedChanged += OnRuntimeChanged;
@@ -41,6 +53,10 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         SelectCustomCommand = new AsyncRelayCommand(() => SelectLaunchMethodAsync(BfvLaunchMethod.Custom), () => !IsWaitingForLaunch, HandleCommandError);
         SaveCustomUriCommand = new AsyncRelayCommand(SaveCustomUriAsync, () => !IsWaitingForLaunch, HandleCommandError);
         OpenSettingsCommand = new AsyncRelayCommand(OpenSettingsAsync, () => true, HandleCommandError);
+        OpenModsCommand = new AsyncRelayCommand(
+            OpenModsAsync,
+            () => !IsWaitingForLaunch && !_starting && !Context.ModBuilder.IsBuilding,
+            HandleCommandError);
         InstallBotsCommand = new AsyncRelayCommand(InstallBotsAsync, () => !IsWaitingForLaunch && !Bot.IsOperationRunning && !Update.IsOperationRunning, HandleCommandError);
         BotPrimaryCommand = new AsyncRelayCommand(() => Bot.RunPrimaryActionAsync(), () => !IsWaitingForLaunch && !Bot.IsBusy && !Update.IsOperationRunning, HandleCommandError);
         BotUninstallCommand = new AsyncRelayCommand(() => Bot.UninstallAsync(), () => !IsWaitingForLaunch && Bot.CanRunUninstall, HandleCommandError);
@@ -61,6 +77,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public AsyncRelayCommand SelectCustomCommand { get; }
     public AsyncRelayCommand SaveCustomUriCommand { get; }
     public AsyncRelayCommand OpenSettingsCommand { get; }
+    public AsyncRelayCommand OpenModsCommand { get; }
     public AsyncRelayCommand InstallBotsCommand { get; }
     public AsyncRelayCommand BotPrimaryCommand { get; }
     public AsyncRelayCommand BotUninstallCommand { get; }
@@ -79,7 +96,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public bool IsRuntimeAuthenticated => Context.Runtime.IsRconAuthenticated;
     public bool CanStartGame =>
         !IsWaitingForLaunch && !_starting && !_cleaning && !Context.Runtime.IsRuntimeBusy &&
-        !Bot.IsOperationRunning && !Update.IsOperationRunning;
+        !Bot.IsOperationRunning && !Update.IsOperationRunning && !Context.ModBuilder.IsBuilding;
     public bool CanCancelWait => IsWaitingForLaunch;
     public bool CanCleanup => Context.Runtime.IsStartupCleanupSuggested && !Context.Runtime.IsRconAuthenticated &&
                               !Bot.IsOperationRunning && !Update.IsOperationRunning && !_cleaning;
@@ -135,6 +152,61 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     public string StartPageHeroSubtitle => T("Battlefield V 私有服务器启动器");
     public string StartPageHeroHint => T("先启动游戏，再进入在线或局域网模式。");
     public string UpdateSafetyHint => T("更新前请完全退出 Battlefield V；更新完成后启动器会自动重启。");
+    public string ModSectionLabel => T("MOD 状态");
+    public string ModCountText
+    {
+        get
+        {
+            var summary = Context.Mods.GetSummary();
+            return F("已启用 Mod：{0}", summary.Enabled);
+        }
+    }
+    public bool HasModNotice
+    {
+        get
+        {
+            var summary = Context.Mods.GetSummary();
+            return (Context.ModBuilder.HasActiveBuild && Context.ModBuilder.GetActiveBuildInfo() is null) ||
+                   (!Context.ModBuilder.HasActiveBuild && summary.Enabled > 0) ||
+                   HasPendingBuildChanges() ||
+                   summary.UpdatesAvailable > 0;
+        }
+    }
+    public string ModUpdateText
+    {
+        get
+        {
+            var summary = Context.Mods.GetSummary();
+            if (Context.ModBuilder.HasActiveBuild && Context.ModBuilder.GetActiveBuildInfo() is null)
+                return T("已安装记录异常，请前往 MOD 管理页重新安装");
+            if (!Context.ModBuilder.HasActiveBuild && summary.Enabled > 0)
+                return T("已启用的插件尚未安装");
+            if (HasPendingBuildChanges())
+                return T("启用列表有尚未安装的更改");
+            return summary.UpdatesAvailable > 0
+                ? F("有 {0} 个已导入的新版本", summary.UpdatesAvailable)
+                : string.Empty;
+        }
+    }
+    public RuntimeStatusSeverity ModUpdateSeverity => HasModNotice ? RuntimeStatusSeverity.Warning : RuntimeStatusSeverity.Success;
+    public string OpenModsLabel => T("MOD 管理");
+
+    private bool HasPendingBuildChanges()
+    {
+        var active = Context.ModBuilder.GetActiveBuildInfo();
+        if (active is null)
+            return false;
+        var selected = Context.Mods.Mods.Where(mod => mod.Enabled).ToArray();
+        if (selected.Length != active.Mods.Count)
+            return true;
+        for (var index = 0; index < selected.Length; index++)
+        {
+            if (!string.Equals(selected[index].Id, active.Mods[index].Id, StringComparison.Ordinal) ||
+                !string.Equals(selected[index].Sha256, active.Mods[index].Sha256, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
 
     public async Task InitializeAsync()
     {
@@ -168,6 +240,7 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         StartUpdateCommand.RaiseCanExecuteChanged();
         CancelUpdateCommand.RaiseCanExecuteChanged();
         OpenReleaseCommand.RaiseCanExecuteChanged();
+        OpenModsCommand.RaiseCanExecuteChanged();
     }
 
     private async Task DiscoverGamePathAsync()
@@ -193,6 +266,9 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     {
         if (!CanStartGame)
             return;
+        var wasRunningAtStart = BfvLocator.FindRunning() is not null;
+        var candidateMods = ModManifest.Empty;
+        var candidateKnown = true;
         if (BfvLaunchOptions.Normalize(Context.Settings.LaunchMethod) == BfvLaunchMethod.Custom &&
             !BfvLaunchOptions.IsValidCustomUri(Context.Settings.CustomLaunchUri))
         {
@@ -204,7 +280,114 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
         RaiseAllPropertiesChanged();
         try
         {
-            await Context.Runtime.EnsureRuntimeAsync().ConfigureAwait(true);
+            if (HasPendingBuildChanges())
+            {
+                var modChoice = await Context.Dialogs.ChooseAsync(T("MOD 有尚未保存的更改"),
+                    T("MOD 启用列表有尚未安装的更改。前往 MOD 管理页保存后将按新列表启动；舍弃更改将恢复为当前已安装的 MOD 配置并直接启动。"),
+                    new[] { T("前往保存"), T("舍弃更改并启动"), T("取消") }).ConfigureAwait(true);
+                if (modChoice == 0)
+                {
+                    await OpenModsAsync().ConfigureAwait(true);
+                    return;
+                }
+                if (modChoice != 1)
+                    return;
+                var activeBuild = Context.ModBuilder.GetActiveBuildInfo();
+                if (activeBuild is not null)
+                {
+                    Context.Mods.RestoreFromActiveBuild(activeBuild.Mods.Select(mod => mod.Id).ToArray());
+                    Context.Log.Info("Pending MOD changes were discarded before launch.");
+                }
+            }
+            string? launchArguments = null;
+            if (Context.ModBuilder.HasActiveBuild)
+            {
+                var gamePath = BfvLocator.FindInstalled(Context.Settings.BfvPath);
+                if (gamePath is null)
+                {
+                    await Context.Dialogs.ShowMessageAsync(T("MOD 启动"),
+                        T("找不到 BFV 游戏目录。请先在“设置与诊断”中选择 bfv.exe。"),
+                        UserMessageKind.Warning).ConfigureAwait(true);
+                    return;
+                }
+
+                var launchMethod = BfvLaunchOptions.ResolveForSettings(
+                    BfvLaunchOptions.Normalize(Context.Settings.LaunchMethod),
+                    BfvLocator.DetectInstallKind(gamePath),
+                    Context.Settings.CustomLaunchUri);
+                if (!BfvLaunchOptions.SupportsLaunchArguments(launchMethod, Context.Settings.CustomLaunchUri))
+                {
+                    await Context.Dialogs.ShowMessageAsync(T("MOD 启动"),
+                        T("带 MOD 启动时，自定义 URI 需使用 Steam 或 EA 游戏启动协议。"),
+                        UserMessageKind.Warning).ConfigureAwait(true);
+                    return;
+                }
+
+                if (BfvLocator.FindRunning() is not null)
+                {
+                    await Context.Dialogs.ShowMessageAsync(T("MOD 启动"),
+                        T("请先完全退出 BFV，再使用已启用的 MOD 启动。"), UserMessageKind.Warning)
+                        .ConfigureAwait(true);
+                    return;
+                }
+
+                Context.Settings.BfvPath = gamePath;
+                Context.SaveSettings();
+                Context.Runtime.SetStartStatus("正在加载已安装的 MOD 数据…", RuntimeStatusSeverity.Info);
+                var activeBuildInfo = Context.ModBuilder.GetActiveBuildInfo();
+                var loadedMods = ModLaunchSession.TryFromBuiltMods(activeBuildInfo?.Mods);
+                if (loadedMods is null)
+                {
+                    candidateKnown = false;
+                }
+                else
+                {
+                    candidateMods = loadedMods;
+                }
+                var modDataPath = await Context.ModBuilder.GetActiveModDataPathAsync(
+                    gamePath, Context.Lifetime).ConfigureAwait(true)
+                    ?? throw new InvalidOperationException("已安装的 MOD 数据不存在，请前往 MOD 管理页重新安装。");
+                var launchPath = await Context.ModBuilder.PrepareLaunchPathAsync(
+                    modDataPath, Context.Lifetime).ConfigureAwait(true);
+                launchArguments = BfvLaunchOptions.GetModDataLaunchArguments(launchPath);
+            }
+            else if (Context.Mods.GetSummary().Enabled > 0)
+            {
+                var proceed = await Context.Dialogs.ConfirmAsync(T("MOD 尚未安装"),
+                    T("已启用的插件尚未安装。继续启动将不加载 MOD；请先在 MOD 管理页点击“保存修改”应用。"),
+                    T("继续启动"), T("取消"), defaultCancel: true).ConfigureAwait(true);
+                if (!proceed)
+                    return;
+            }
+
+            var started = await Context.Runtime.EnsureRuntimeAsync(launchArguments).ConfigureAwait(true);
+            if (started)
+            {
+                if (!wasRunningAtStart)
+                {
+                    if (candidateKnown)
+                        Context.ModLaunch.SetKnown(candidateMods);
+                    else
+                        Context.ModLaunch.SetUnknown();
+                }
+                else if (!Context.ModLaunch.IsKnown)
+                {
+                    // BFV was already running before this launcher attached. Its
+                    // loaded data path cannot be proven, so do not claim a match.
+                    Context.ModLaunch.SetUnknown();
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Closing the launcher cancels the surrounding page lifetime.
+        }
+        catch (Exception ex)
+        {
+            Context.Log.Error("MOD launch failed: " + ex.GetType().Name);
+            Context.Runtime.SetStartStatus(ex.Message, RuntimeStatusSeverity.Error);
+            await Context.Dialogs.ShowMessageAsync(T("MOD 启动"), ex.Message, UserMessageKind.Error)
+                .ConfigureAwait(true);
         }
         finally
         {
@@ -295,6 +478,12 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
             await NavigateRequested(PageIds.Settings).ConfigureAwait(true);
     }
 
+    private async Task OpenModsAsync()
+    {
+        if (NavigateRequested is not null)
+            await NavigateRequested(PageIds.Mods).ConfigureAwait(true);
+    }
+
     private async Task InstallBotsAsync()
     {
         if (!CanStartGame && !IsWaitingForLaunch)
@@ -335,6 +524,8 @@ public sealed class StartPageViewModel : LocalizedViewModelBase
     {
         Bot.PropertyChanged -= _serviceChangedHandler;
         Update.PropertyChanged -= _serviceChangedHandler;
+        Context.Mods.Changed -= _modChangedHandler;
+        Context.ModBuilder.Changed -= _modChangedHandler;
         Context.Runtime.StatusChanged -= OnRuntimeChanged;
         Context.Runtime.AccessChanged -= OnAccessChanged;
         Context.Runtime.CleanupSuggestedChanged -= OnRuntimeChanged;

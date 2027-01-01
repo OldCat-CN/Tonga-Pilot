@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Launcher;
@@ -12,6 +13,33 @@ namespace TongaPilot.Tests;
 
 internal static partial class Program
 {
+    private static Task ApplicationProgressCoalescing()
+    {
+        var dispatcher = new QueuedUiDispatcher();
+        var applied = new List<int>();
+        var progress = new CoalescingUiProgress<int>(dispatcher, applied.Add);
+        for (var value = 1; value <= 50; value++)
+            progress.Report(value);
+        var onePending = dispatcher.Pending.Count == 1 && applied.Count == 0;
+        dispatcher.Drain();
+        var latestOnly = applied.SequenceEqual(new[] { 50 });
+        progress.Report(60);
+        progress.Report(70);
+        var queuedAgain = dispatcher.Pending.Count == 1;
+        dispatcher.Drain();
+        Check(onePending &&
+              latestOnly &&
+              queuedAgain &&
+              applied.SequenceEqual(new[] { 50, 70 }) &&
+              dispatcher.Pending.Count == 0 &&
+              UpdateProgressProperties.IsProgressFeedback("ProgressPercent") &&
+              UpdateProgressProperties.IsProgressFeedback("StatusText") &&
+              !UpdateProgressProperties.IsProgressFeedback("IsBusy") &&
+              !UpdateProgressProperties.IsProgressFeedback(string.Empty),
+            "progress reports must coalesce into one pending UI callback and deliver only the newest value");
+        return Task.CompletedTask;
+    }
+
     private sealed class FakeDialogs : IUserDialogService
     {
         public sealed record ConfirmRequest(string Title, string Message, string ConfirmText, string CancelText, bool Dangerous);
@@ -22,19 +50,24 @@ internal static partial class Program
         public int ChoiceResult { get; set; } = 0;
         public int DetailsChoiceResult { get; set; } = 0;
         public string? PromptResult { get; set; } = string.Empty;
+        public string? SaveFileResult { get; set; }
         public List<ConfirmRequest> ConfirmCalls { get; } = new();
         public List<DetailsRequest> DetailsCalls { get; } = new();
         public Queue<int> DetailsChoices { get; } = new();
         public List<string> ProgressCalls { get; } = new();
+        public List<string> ProgressMessages { get; } = new();
         public List<string> Messages { get; } = new();
         public List<string> OpenedUrls { get; } = new();
         public List<string> OpenedPaths { get; } = new();
+        public List<PluginDetailsPresentation> PluginDetailCalls { get; } = new();
+        public List<string> SaveFileSuggestions { get; } = new();
         public Task ShowMessageAsync(string title, string message, UserMessageKind kind = UserMessageKind.Information)
         {
             Messages.Add(title + ": " + message);
             return Task.CompletedTask;
         }
-        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText, bool dangerous = false)
+        public Task<bool> ConfirmAsync(string title, string message, string confirmText, string cancelText,
+            bool dangerous = false, bool defaultCancel = false)
         {
             ConfirmCalls.Add(new ConfirmRequest(title, message, confirmText, cancelText, dangerous));
             return Task.FromResult(ConfirmResult);
@@ -55,7 +88,18 @@ internal static partial class Program
             Task.FromResult<BotActionSelection?>(new BotActionSelection(1, ChoiceResult));
         public Task<string?> PickFileAsync(string title, string filterName, string extension, string? initialPath = null) =>
             Task.FromResult<string?>(null);
+        public Task<IReadOnlyList<string>> PickFilesAsync(
+            string title,
+            string filterName,
+            string extension,
+            string? initialPath = null) =>
+            Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());
         public Task<string?> PickFolderAsync(string title, string? initialPath = null) => Task.FromResult<string?>(null);
+        public Task<string?> PickSaveFileAsync(string title, string suggestedFileName)
+        {
+            SaveFileSuggestions.Add(suggestedFileName);
+            return Task.FromResult(SaveFileResult);
+        }
         public Task<bool> CopyTextAsync(string text) => Task.FromResult(true);
         public Task OpenUrlAsync(string url)
         {
@@ -67,10 +111,35 @@ internal static partial class Program
             OpenedPaths.Add(path);
             return Task.CompletedTask;
         }
+        public Task ShowPluginDetailsAsync(PluginDetailsPresentation details)
+        {
+            PluginDetailCalls.Add(details);
+            return Task.CompletedTask;
+        }
         public Task<T> RunBlockingProgressAsync<T>(string title, string message, Func<Task<T>> work)
         {
             ProgressCalls.Add(title);
+            ProgressMessages.Add(message);
             return work();
+        }
+        public Task<T> RunBlockingProgressAsync<T>(
+            string title,
+            string message,
+            Func<IProgress<OperationProgressUpdate>, Task<T>> work)
+        {
+            ProgressCalls.Add(title);
+            ProgressMessages.Add(message);
+            return work(new Progress<OperationProgressUpdate>());
+        }
+        public Task<T> RunCancellableProgressAsync<T>(
+            string title,
+            string message,
+            IReadOnlyList<OperationStepDefinition> steps,
+            Func<IProgress<OperationProgressUpdate>, CancellationToken, Task<T>> work)
+        {
+            ProgressCalls.Add(title);
+            ProgressMessages.Add(message);
+            return work(new Progress<OperationProgressUpdate>(), CancellationToken.None);
         }
     }
 
@@ -145,6 +214,13 @@ internal static partial class Program
             "Settings opened from the Main Menu must keep the Main Menu as its back target");
         shellHistory.Navigate(PageIds.MainMenu, recordCurrent: true, clearOnArrival: true);
         Check(!shellHistory.CanGoBack(), "arriving at the Main Menu must clear navigation history");
+
+        Check(!PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Mods, PageIds.ModCatalog),
+            "opening the MOD catalog must preserve the MOD Management session draft without a leave prompt");
+        Check(PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Mods, PageIds.Start) &&
+              PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Mods, PageIds.Settings) &&
+              PageNavigationPolicy.RequiresLeaveConfirmation(PageIds.Start, PageIds.ModCatalog),
+            "other MOD Management exits and unrelated MOD catalog entries must retain leave confirmation");
         await Task.CompletedTask;
     }
 
@@ -158,6 +234,12 @@ internal static partial class Program
         Check(PageAllowed(context, PageIds.Start, false, false), "start page is always available");
         Check(PageAllowed(context, PageIds.Settings, false, false), "settings page is always available");
         Check(PageAllowed(context, PageIds.Help, false, false), "help page is always available");
+        Check(PageAllowed(context, PageIds.Mods, false, false), "MOD management must be available before runtime unlock");
+        Check(!PageAllowed(context, PageIds.AppliedMods, false, false) &&
+              PageAllowed(context, PageIds.AppliedMods, true, true),
+            "the applied MOD list must remain a feature page behind the runtime gate");
+        Check(!PageAllowed(context, PageIds.LanModList, true, true),
+            "the LAN MOD list requires a selected LAN room detail");
         Check(!PageAllowed(context, PageIds.ServerSettings, true, true), "server settings requires a host session");
         Check(!PageAllowed(context, PageIds.RoomConsole, true, true), "room console requires an online host session");
         Check(!PageAllowed(context, PageIds.LanRoom, true, true), "LAN room control requires a LAN host session");
@@ -179,6 +261,32 @@ internal static partial class Program
         try { await context.Runtime.StartHostAsync(new HostSettings(), ServerSettingsProfile.CreateDefault()); }
         catch (InvalidOperationException) { threw = true; }
         Check(threw, "StartHostAsync must reject an unauthenticated host action");
+    }
+
+    private static async Task ApplicationForcedOfflineRuntimeGate()
+    {
+        await using var app = new TempApplication();
+        var unsupported = Path.Combine(app.Root, "plain-Tonga.dll");
+        File.WriteAllText(unsupported, "plain runtime without the offline hook");
+        app.Context.Settings.TongaDllPath = unsupported;
+        app.Context.Settings.TongaDllPathExplicit = true;
+
+        var connected = await app.Context.Runtime.EnsureRuntimeAsync();
+
+        Check(!connected, "a runtime without the forced-offline marker must not launch or connect");
+        Check(!app.Context.Runtime.IsRconAuthenticated && !app.Context.Runtime.IsFeatureUiShown,
+            "a rejected forced-offline runtime must keep the runtime and feature pages locked");
+        Check(app.Dialogs.Messages.Any(message => message.Contains("不支持启动后强制离线", StringComparison.Ordinal)),
+            "a rejected forced-offline runtime must explain why the game was not started");
+
+        app.Context.Settings.TongaDllPath = string.Empty;
+        app.Context.Settings.TongaDllPathExplicit = false;
+        var bundledRuntime = app.Context.Paths.LauncherRuntimeDllPath;
+        Directory.CreateDirectory(Path.GetDirectoryName(bundledRuntime)!);
+        File.WriteAllText(bundledRuntime, "bundled runtime without the offline hook");
+        var connectedDefault = await app.Context.Runtime.EnsureRuntimeAsync();
+        Check(!connectedDefault,
+            "the bundled runtime fallback must also pass the forced-offline check before connecting");
     }
 
     private static async Task ApplicationPlayerActionGate()
@@ -602,6 +710,110 @@ internal static partial class Program
         }
     }
 
+    private static async Task ApplicationModManagementWaitsForGameExit()
+    {
+        const string confirmTitle = "前往 MOD 管理";
+        const string confirmMessage =
+            "需要关闭本次启动器跟踪的 Battlefield V 并返回启动页。未保存的游戏进度可能丢失。关闭后请在 MOD 管理页安装与房主一致的内容，并重新启动游戏。";
+        const string confirmAction = "关闭游戏并继续";
+        const string progressTitle = "正在关闭游戏…";
+        const string progressMessage = "正在等待 Battlefield V 退出，请稍候。";
+        const string closeFailure = "无法关闭本次启动器跟踪的 Battlefield V。请手动退出游戏后重试。";
+        const string stillRunning = "游戏仍在运行。请完全退出 Battlefield V 后再重试。";
+        var previousLanguage = LauncherLocalization.CurrentLanguage;
+        try
+        {
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+
+            var cancelledDialogs = new FakeDialogs { ConfirmResult = false };
+            var shutdownCalls = 0;
+            var waitCalls = 0;
+            var cancelled = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                cancelledDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.ClosedGracefully));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(true);
+                });
+            Check(!cancelled && shutdownCalls == 0 && waitCalls == 0 &&
+                  cancelledDialogs.ProgressCalls.Count == 0 && cancelledDialogs.ConfirmCalls.Count == 1 &&
+                  cancelledDialogs.ConfirmCalls[0] == new FakeDialogs.ConfirmRequest(
+                      confirmTitle, confirmMessage, confirmAction, "取消", true),
+                "cancelling the MOD management confirmation must not close the game or show progress");
+
+            var failedDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            waitCalls = 0;
+            var failed = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                failedDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.Failed, "denied"));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(true);
+                });
+            Check(!failed && shutdownCalls == 1 && waitCalls == 0 &&
+                  failedDialogs.ProgressCalls.SequenceEqual(new[] { progressTitle }) &&
+                  failedDialogs.ProgressMessages.SequenceEqual(new[] { progressMessage }) &&
+                  failedDialogs.Messages.SequenceEqual(new[] { confirmTitle + ": " + closeFailure }),
+                "a failed game close must stay on the LAN MOD list and show the close warning");
+
+            var runningDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            waitCalls = 0;
+            var stillRunningResult = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                runningDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.Terminated));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(false);
+                });
+            Check(!stillRunningResult && shutdownCalls == 1 && waitCalls == 1 &&
+                  runningDialogs.ProgressCalls.SequenceEqual(new[] { progressTitle }) &&
+                  runningDialogs.Messages.SequenceEqual(new[] { confirmTitle + ": " + stillRunning }),
+                "the MOD management transition must not continue while a BFV process is still running");
+
+            var successDialogs = new FakeDialogs();
+            shutdownCalls = 0;
+            waitCalls = 0;
+            var success = await ReturnToModManagementFlow.ConfirmCloseAndWaitForExitAsync(
+                successDialogs,
+                () =>
+                {
+                    shutdownCalls++;
+                    return Task.FromResult(new BfvShutdownResult(BfvShutdownOutcome.ClosedGracefully));
+                },
+                () =>
+                {
+                    waitCalls++;
+                    return Task.FromResult(true);
+                });
+            Check(success && shutdownCalls == 1 && waitCalls == 1 &&
+                  successDialogs.ProgressCalls.SequenceEqual(new[] { progressTitle }) &&
+                  successDialogs.ProgressMessages.SequenceEqual(new[] { progressMessage }) &&
+                  successDialogs.Messages.Count == 0,
+                "the MOD management transition must wait for the game process to exit behind the close progress dialog");
+        }
+        finally
+        {
+            LauncherLocalization.SetLanguage(previousLanguage);
+        }
+    }
+
     private static async Task ApplicationBotInstallActionLabel()
     {
         await using var app = new TempApplication();
@@ -826,5 +1038,378 @@ internal static partial class Program
               !gate.IsCurrent(currentRequest, 1),
             "a late response from a previously selected room must not replace the current room");
         return Task.CompletedTask;
+    }
+
+    private static async Task ApplicationModCatalogDetailLifecycle()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModDetails-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
+            var snapshot = ModCatalogReader.Parse(
+                await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json")));
+            var catalogMod = snapshot.Mods.Single(mod => mod.Id == "uv-vehicles");
+            var catalogArtifact = catalogMod.Artifacts.Single();
+            var detail = ModCatalogDetailSnapshot.Create(snapshot, catalogMod, catalogArtifact);
+            Check(detail.Name.Chinese == "01 UV Vehicles and Equipment V3" &&
+                  detail.Category.Chinese == "载具" &&
+                  detail.Dependencies.Any(item =>
+                      item.Kind == "recommends" && item.Name.Chinese == "02 UV Appearance and Ammo HUD V3") &&
+                  detail.ArtifactId == catalogArtifact.Id &&
+                  detail.Sha256 == catalogArtifact.Sha256 &&
+                  detail.Revision == snapshot.Revision,
+                "the catalog detail snapshot must preserve localized display fields and artifact identity");
+
+            var sourceDirectory = Path.Combine(root, "source");
+            Directory.CreateDirectory(sourceDirectory);
+            var packagePath = Path.Combine(sourceDirectory, "vehicles-v3.fbmod");
+            WriteModPackage(packagePath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "v3",
+                "descriptor-v3", string.Empty, "payload-v3");
+            var packageBytes = await File.ReadAllBytesAsync(packagePath);
+            var packageHash = Convert.ToHexString(SHA256.HashData(packageBytes)).ToLowerInvariant();
+            var packageSize = packageBytes.LongLength;
+            var exactDetail = detail with
+            {
+                Sha256 = packageHash,
+                Size = packageSize,
+                FileName = Path.GetFileName(packagePath)
+            };
+            Check(ModCatalogDetailStore.TrySave(paths.ModCatalogDetailsDirectory, exactDetail) &&
+                  ModCatalogDetailStore.TryLoad(paths.ModCatalogDetailsDirectory, packageHash) is { } stored &&
+                  stored.ModId == detail.ModId &&
+                  stored.Summary.Chinese == detail.Summary.Chinese &&
+                  stored.Dependencies.Count == detail.Dependencies.Count &&
+                  stored.CompatibilityVersion == ModCatalogDetailSnapshot.CurrentCompatibilityVersion &&
+                  stored.Relations.Count == detail.Relations.Count &&
+                  stored.Relations.Any(relation => relation.Kind == "recommends"),
+                "the exact-version detail snapshot must round-trip through its content-addressed store");
+
+            var mods = new ModManagerService(paths);
+            var imported = mods.ImportVerified(packagePath, packageHash, packageSize, exactDetail);
+            Check(imported.Outcome == ModCatalogImportOutcome.Imported &&
+                  imported.Mod.Version == "3.0.0" &&
+                  imported.Mod.CatalogOrigin is
+                  {
+                        ModId: "uv-vehicles",
+                        ArtifactId: "vehicles",
+                        Version: "3.0.0",
+                        SnapshotRevision: var revision
+                  } &&
+                  revision == snapshot.Revision &&
+                  imported.Mod.CatalogOrigin.ArtifactSha256 == packageHash,
+                "a verified catalog package must keep its catalog origin and normalized catalog version in the local plugin record");
+
+            var detailService = new ModCatalogDetailService(paths);
+            Check(detailService.Find(imported.Mod)?.Sha256 == packageHash &&
+                  detailService.CreatePresentation(imported.Mod) is
+                  {
+                        Title: "01 UV Vehicles and Equipment V3",
+                        StateText: "尚未安装"
+                  } details &&
+                  details.Badges.Any(item => item.Text == "插件库") &&
+                  details.Dependencies.Any(item => item.Label == "建议搭配") &&
+                  details.TechnicalFacts.Any(item => item.Label == "SHA-256") &&
+                  details.SourceUrl == catalogMod.SourceUrl,
+                "catalog-origin details must render from the matching snapshot without network access");
+
+            var previousLanguage = LauncherLocalization.CurrentLanguage;
+            var resolvedDetail = detailService.Find(imported.Mod);
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(ModTitleResolver.Resolve(imported.Mod, resolvedDetail) == catalogMod.Name.Chinese,
+                "MOD management must prefer the verified catalog title in the current language");
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(ModTitleResolver.Resolve(imported.Mod, resolvedDetail) == catalogMod.Name.English,
+                "the verified catalog title must follow an immediate language switch");
+            LauncherLocalization.SetLanguage(previousLanguage);
+            var packageTitleOnly = new InstalledMod
+            {
+                Name = "package-title-only.fbmod",
+                Title = "Package title"
+            };
+            Check(ModTitleResolver.Resolve(packageTitleOnly, null) == "Package title" &&
+                  ModTitleResolver.Resolve(new InstalledMod { Name = "package-title-only.fbmod" }, null) ==
+                      "package-title-only.fbmod",
+                "MOD management must fall back to the package title and then the file name without catalog metadata");
+
+            var launch = new ModLaunchSession();
+            launch.SetKnown(ModManifest.Create(new[]
+            {
+                ModManifestEntry.Create("Raw Snapshot Title", "Tester", "3.0.0", packageHash)
+            }));
+            var views = new ModReadOnlyViewService(
+                paths,
+                mods,
+                new ModBuildService(paths, new LauncherLog(paths.LauncherLogPath)),
+                launch);
+            LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+            Check(views.GetAppliedMods(allowActiveBuildFallback: false).Entries.Single().Title ==
+                      catalogMod.Name.Chinese &&
+                  views.DescribeEntry(
+                      launch.Current!.Entries.Single(), 1, AppliedModEntryOrigin.HostManifest).Title ==
+                      catalogMod.Name.Chinese &&
+                  views.ResolveListTitle(packageHash, "Raw Host Title") == catalogMod.Name.Chinese,
+                "Current MODs and LAN MOD lists must prefer the verified catalog title over raw snapshot or host titles");
+            LauncherLocalization.SetLanguage(LauncherLocalization.English);
+            Check(views.GetAppliedMods(allowActiveBuildFallback: false).Entries.Single().Title ==
+                      catalogMod.Name.English &&
+                  views.ResolveListTitle(packageHash, "Raw Host Title") == catalogMod.Name.English &&
+                  views.ResolveListTitle(new string('0', 64), "Raw Package Title") == "Raw Package Title",
+                "read-only MOD lists must follow the interface language and fall back when no exact catalog metadata matches");
+            LauncherLocalization.SetLanguage(previousLanguage);
+
+            Check(ModCatalogDetailStore.TrySave(
+                      paths.ModCatalogDetailsDirectory,
+                      exactDetail with { Version = "9.9.9" }) &&
+                  detailService.Find(imported.Mod) is null &&
+                  ModTitleResolver.Resolve(imported.Mod, null) == imported.Mod.Title,
+                "a detail snapshot that does not match the recorded catalog version must not be shown or supply a list title");
+            ModCatalogDetailStore.TrySave(paths.ModCatalogDetailsDirectory, exactDetail);
+
+            var reloaded = new ModManagerService(paths).Mods.Single(mod => mod.Id == imported.Mod.Id);
+            Check(reloaded.CatalogOrigin is not null &&
+                  new ModCatalogDetailService(paths).Find(reloaded) is not null,
+                "catalog origin and exact-version details must survive a profile reload");
+
+            var newerPath = Path.Combine(sourceDirectory, "vehicles-v31.fbmod");
+            WriteModPackage(newerPath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "v3.1",
+                "descriptor-v31", string.Empty, "payload-v31");
+            var newerBytes = await File.ReadAllBytesAsync(newerPath);
+            var newerHash = Convert.ToHexString(SHA256.HashData(newerBytes)).ToLowerInvariant();
+            var newerSize = newerBytes.LongLength;
+            var newerDetail = exactDetail with
+            {
+                Version = "3.1.0",
+                Revision = new string('b', 64),
+                Sha256 = newerHash,
+                Size = newerSize,
+                FileName = Path.GetFileName(newerPath)
+            };
+            var newer = mods.ImportVerified(newerPath, newerHash, newerSize, newerDetail).Mod;
+            mods.ApplyUpdate(imported.Mod.Id, newer.Id);
+            var updated = new ModManagerService(paths).Mods.Single(mod => mod.Id == imported.Mod.Id);
+            Check(updated.CatalogOrigin?.Version == "3.1.0" &&
+                  updated.Version == "3.1.0" &&
+                  updated.CatalogOrigin.ArtifactSha256 == newerHash &&
+                  new ModCatalogDetailService(paths).Find(updated)?.Version == "3.1.0",
+                "applying a catalog update must carry the newer artifact's origin and detail snapshot");
+
+            var manualPath = Path.Combine(sourceDirectory, "manual.fbmod");
+            WriteModPackage(manualPath, 5, "Manual Local Plugin", "Tester", "Gameplay", "1.0.0",
+                "manual", string.Empty, "manual-payload");
+            var manual = mods.Import(new[] { manualPath });
+            var manualMod = mods.Mods.Single(mod => mod.Title == "Manual Local Plugin");
+            Check(manual.Added == 1 &&
+                  manualMod.CatalogOrigin is null &&
+                  new ModCatalogDetailService(paths).Find(manualMod) is null,
+                "a manually imported FBMod must never receive catalog details");
+
+            WriteModPackage(updated.FilePath, 5, catalogMod.Name.Chinese, "Tester", "Vehicles", "3.2.0",
+                "manually-replaced", string.Empty, "replacement-payload");
+            mods.RefreshFromDirectory();
+            var replaced = mods.Mods.Single(mod => mod.Id == imported.Mod.Id);
+            Check(replaced.Version == "3.2.0" &&
+                  replaced.CatalogOrigin is null &&
+                  new ModCatalogDetailService(paths).Find(replaced) is null,
+                "replacing a catalog-downloaded file outside the catalog flow must clear its catalog details");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task ApplicationAppliedModReadOnlyProjection()
+    {
+        LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        await using var app = new TempApplication();
+        var context = app.Context;
+        var unknown = context.ModViews.GetAppliedMods(allowActiveBuildFallback: false);
+        Check(!unknown.IsKnown && unknown.SourceKind == AppliedModSourceKind.Unknown &&
+              unknown.Entries.Count == 0,
+            "an unknown launch state must not be reported as an empty MOD list");
+
+        context.ModLaunch.SetKnown(ModManifest.Empty);
+        var confirmedEmpty = context.ModViews.GetAppliedMods(allowActiveBuildFallback: false);
+        Check(confirmedEmpty.IsKnown && confirmedEmpty.SourceKind == AppliedModSourceKind.LoadedThisSession &&
+              confirmedEmpty.Entries.Count == 0,
+            "a confirmed empty launch snapshot must remain distinct from an unknown state");
+
+        var firstHash = new string('a', 64);
+        var secondHash = new string('b', 64);
+        var manifest = ModManifest.Create(new[]
+        {
+            ModManifestEntry.Create("夜战扩展", "NightShift Studio", "1.4.0", firstHash),
+            ModManifestEntry.Create("高清贴图包", "Atlas Works", "1.3.0", secondHash)
+        });
+        context.ModLaunch.SetKnown(manifest);
+        var snapshot = context.ModViews.GetAppliedMods(allowActiveBuildFallback: false);
+        Check(snapshot.IsKnown && snapshot.SourceKind == AppliedModSourceKind.LoadedThisSession &&
+              snapshot.Entries.Count == 2 &&
+              snapshot.Entries[0].Order == 1 && snapshot.Entries[0].Title == "夜战扩展" &&
+              snapshot.Entries[1].Order == 2 && snapshot.Entries[1].Sha256 == secondHash &&
+              snapshot.Entries.All(entry => entry.Origin == AppliedModEntryOrigin.LocalApplied),
+            "applied MOD rows must preserve the launch snapshot order and identity");
+
+        var localDetails = context.ModViews.CreateDetails(snapshot.Entries[0]);
+        Check(localDetails.Title == "夜战扩展" && localDetails.StateText == "已加载" &&
+              localDetails.Description.Contains("基础信息", StringComparison.Ordinal) &&
+              localDetails.Badges.Any(badge => badge.Text == "仅基础信息") &&
+              localDetails.TechnicalFacts.Any(fact => fact.Label == "SHA-256" && fact.Value == firstHash) &&
+              localDetails.Dependencies.Count == 0,
+            "a local entry without a verified catalog snapshot must expose basic read-only details");
+
+        var hostEntry = context.ModViews.DescribeEntry(manifest.Entries[0], 1, AppliedModEntryOrigin.HostManifest);
+        var hostDetails = context.ModViews.CreateDetails(hostEntry);
+        Check(hostEntry.Origin == AppliedModEntryOrigin.HostManifest &&
+              hostDetails.StateText == "房主清单" &&
+              hostDetails.SourceName == "房主 MOD 清单" &&
+              hostDetails.Description.Contains("房主", StringComparison.Ordinal) &&
+              hostDetails.TechnicalFacts.Any(fact => fact.Value == firstHash),
+            "a host manifest entry must be clearly labelled and expose only manifest identity data without local details");
+
+        var localManifest = ModManifest.Create(new[]
+        {
+            ModManifestEntry.Create("高清贴图包", "Atlas Works", "1.3.0", secondHash),
+            ModManifestEntry.Create("真实天气", "Cloudline", "2.0.1", new string('c', 64))
+        });
+        var comparison = ModManifestComparer.Compare(manifest, localManifest, ModOrderPolicy.RequireSameOrder);
+        var request = new LanModListRequest(
+            "room-1", "Test room", LanModCheckStatus.Incompatible, comparison,
+            ModOrderPolicy.RequireSameOrder, DateTimeOffset.UtcNow);
+        context.ModViewNavigation.SetLanModList(request);
+        Check(ReferenceEquals(context.ModViewNavigation.CurrentLanModList, request),
+            "the standalone LAN MOD list must read the latest immutable comparison snapshot");
+        context.ModViewNavigation.ClearLanModList("another-room");
+        Check(ReferenceEquals(context.ModViewNavigation.CurrentLanModList, request),
+            "clearing a stale room must not discard the current room's MOD list");
+        context.ModViewNavigation.ClearLanModList("room-1");
+        Check(context.ModViewNavigation.CurrentLanModList is null,
+            "clearing the matching room must remove the in-memory LAN MOD list");
+
+        Check(!File.Exists(context.Paths.ModProfilePath) &&
+              !File.Exists(context.Paths.ModActiveBuildPath),
+            "read-only projections and details must not create MOD profile or active build files");
+        LauncherLocalization.SetLanguage(LauncherLocalization.English);
+        Check(LauncherLocalization.T("已应用 MOD · {0}") == "Applied MODs · {0}" &&
+              LauncherLocalization.T("本机清单") == "Local list" &&
+              LauncherLocalization.T("仅基础信息") == "Basic info only" &&
+              LauncherLocalization.T("房主清单") == "Host list",
+            "the new read-only MOD page strings must load from the English overlay");
+        LauncherLocalization.SetLanguage(LauncherLocalization.SimplifiedChinese);
+        await Task.CompletedTask;
+    }
+
+    private static async Task ApplicationLauncherLogNoiseFiltering()
+    {
+        static RconMessage Routine(string command, JsonObject values)
+        {
+            var payload = new JsonObject { ["command"] = command };
+            foreach (var pair in values)
+                payload[pair.Key] = pair.Value?.DeepClone();
+            return new RconMessage(payload);
+        }
+
+        var routineLogs = new RconRoutineLogState();
+        var firstState = routineLogs.Observe(Routine("clientstate", new JsonObject
+        {
+            ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Arras/MP_Arras",
+            ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 10
+        }));
+        var unchangedState = routineLogs.Observe(Routine("clientstate", new JsonObject
+        {
+            ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Arras/MP_Arras",
+            ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 20
+        }));
+        var changedState = routineLogs.Observe(Routine("clientstate", new JsonObject
+        {
+            ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Devastation/MP_Devastation",
+            ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 30
+        }));
+        Check(firstState is { ShouldLog: true, Changed: false, Suppressed: 0 } &&
+              unchangedState.ShouldLog == false &&
+              changedState is { ShouldLog: true, Changed: true, Suppressed: 1 },
+            "routine clientstate logging must record the first sample and only meaningful state changes");
+
+        var firstPlayers = routineLogs.Observe(Routine("playerstats", new JsonObject { ["m_Name"] = "A", ["m_Kills"] = 1 }));
+        var repeatedPlayers = routineLogs.Observe(Routine("playerstats", new JsonObject { ["m_Name"] = "B", ["m_Kills"] = 9 }));
+        var reshapedPlayers = routineLogs.Observe(Routine("playerstats", new JsonObject
+        {
+            ["m_Name"] = "B", ["m_Kills"] = 9, ["m_Deaths"] = 2
+        }));
+        var firstSwitch = routineLogs.Observe(Routine("switchteam", new JsonObject { ["m_Name"] = "A", ["m_TeamId"] = 1 }));
+        var anotherSwitch = routineLogs.Observe(Routine("switchteam", new JsonObject { ["m_Name"] = "B", ["m_TeamId"] = 2 }));
+        Check(firstPlayers.ShouldLog && !repeatedPlayers.ShouldLog &&
+              reshapedPlayers is { ShouldLog: true, Changed: true } &&
+              firstSwitch.ShouldLog && !anotherSwitch.ShouldLog,
+            "player statistics and team switches must not flood the persisted log; payload-shape changes still record");
+
+        var reply = new RconMessage(new JsonObject { ["command"] = "error", ["m_Value"] = "first" });
+        Check(routineLogs.Observe(reply).ShouldLog && routineLogs.Observe(reply).ShouldLog,
+            "non-routine RCON messages must always remain in the log");
+        routineLogs.Reset();
+        Check(routineLogs.Observe(Routine("clientstate", new JsonObject
+              {
+                  ["m_ClientState"] = 3, ["m_Level"] = "Levels/MP/MP_Arras/MP_Arras",
+                  ["m_Mode"] = "Conquest0", ["m_RoundTime"] = 10
+              })) is { ShouldLog: true, Changed: false },
+            "a new runtime session must record its first routine push again");
+
+        await using var app = new TempApplication();
+        var logLines = new List<string>();
+        app.Context.Log.LineWritten += logLines.Add;
+        var gameDirectory = Path.Combine(app.Root, "game");
+        Directory.CreateDirectory(gameDirectory);
+        var gamePath = Path.Combine(gameDirectory, "bfv.exe");
+        File.WriteAllText(gamePath, "placeholder");
+        app.Context.Settings.BfvPath = gamePath;
+        var eaacActive = Path.Combine(gameDirectory, EaacBypass.ActiveFileName);
+        var eaacBackup = Path.Combine(gameDirectory, EaacBypass.BackupFileName);
+
+        File.WriteAllText(eaacActive, "active");
+        app.Context.Runtime.RestoreEaac("noop");
+        Check(!logLines.Any(line => line.Contains("EAAC restore", StringComparison.Ordinal)),
+            "an already-normal EAAC restore must not write a log line");
+
+        File.Delete(eaacActive);
+        File.WriteAllText(eaacBackup, "backup");
+        app.Context.Runtime.RestoreEaac("transition");
+        app.Context.Runtime.RestoreEaac("repeated no-op");
+        var restoreLines = logLines.Where(line => line.Contains("EAAC restore", StringComparison.Ordinal)).ToArray();
+        Check(restoreLines.Length == 1 &&
+              restoreLines[0].Contains("EAAC restore (transition): Restored.", StringComparison.Ordinal),
+            "only the EAAC restore that changes state should be logged");
+
+        File.WriteAllText(eaacActive, "conflict-active");
+        File.WriteAllText(eaacBackup, "conflict-backup");
+        app.Context.Runtime.RestoreEaac("conflict");
+        Check(logLines.Count(line => line.Contains("Could not restore EAAC (conflict):", StringComparison.Ordinal)) == 1,
+            "a failed EAAC restore must still be logged as a warning");
+        File.Delete(eaacBackup);
+
+        var updateManifestJson = BuildLauncherUpdateManifestJson(
+            "1.4.0", "v1.4.0", new string('A', 64), new string('B', 64), "log filter notes");
+        var updateManifest = LauncherReleaseManifest.Parse(updateManifestJson);
+        var repository = LauncherUpdateRepository.Default;
+        var cacheEntry = new LauncherUpdateCacheEntry(
+            repository.Url, updateManifest, updateManifestJson,
+            new DateTimeOffset(2027, 1, 1, 0, 0, 0, TimeSpan.Zero), "\"log-filter\"", DateTimeOffset.UtcNow);
+        Directory.CreateDirectory(Path.GetDirectoryName(app.Context.Paths.LauncherUpdateCachePath)!);
+        Check(LauncherUpdateCache.TrySave(app.Context.Paths.LauncherUpdateCachePath, cacheEntry),
+            "the log filter test needs a cached launcher manifest");
+        using var http = new HttpClient(new StubHandler(_ => JsonResponse(updateManifestJson)));
+        using var update = new LauncherUpdateService(app.Context, http);
+        await update.CheckAsync(manual: false);
+        await update.CheckAsync(manual: false);
+        Check(!logLines.Any(line => line.Contains("Launcher update check:", StringComparison.Ordinal)),
+            "automatic launcher update checks with no change must not write an INFO line");
+        await update.CheckAsync(manual: true);
+        Check(logLines.Count(line => line.Contains("Launcher update check:", StringComparison.Ordinal)) == 1,
+            "a manual launcher update check must still write one concise result line");
     }
 }

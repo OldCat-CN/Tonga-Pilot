@@ -28,6 +28,8 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         OpenServerSettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.ServerSettings));
         OpenConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
         OpenBotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior));
+        OpenAppliedModsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.AppliedMods));
+        Context.ModLaunch.Changed += OnModLaunchChanged;
         CopyShareCodeCommand = new AsyncRelayCommand(CopyShareCodeAsync, () => HasSession, HandleError);
     }
 
@@ -41,6 +43,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public AsyncRelayCommand OpenServerSettingsCommand { get; }
     public AsyncRelayCommand OpenConsoleCommand { get; }
     public AsyncRelayCommand OpenBotBehaviorCommand { get; }
+    public AsyncRelayCommand OpenAppliedModsCommand { get; }
     public AsyncRelayCommand CopyShareCodeCommand { get; }
     public Func<string, Task>? NavigateRequested { get; set; }
     public bool HasSession => Context.LanSession.Current is not null;
@@ -50,6 +53,9 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
     public string HostBadge => T("本机主持");
     public string ApplyNextRoundNote => T("房间参数和规则将在“开始下一回合”时应用。");
     public string RoomToolsTitle => T("房间工具");
+    public string AppliedModsLabel => Context.ModLaunch.IsKnown
+        ? F("已应用 MOD · {0}", Context.ModLaunch.Current?.Count ?? 0)
+        : T("已应用 MOD");
     public string RoundActionsTitle => T("回合操作");
     public string ServerSettingsHint => T("规则、兵力与回合");
     public string BotBehaviorHint => T("行为参数与预设");
@@ -336,7 +342,11 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(ShareCodeCaption));
         OnPropertyChanged(nameof(CopyShareCodeLabel));
         OnPropertyChanged(nameof(CrossSubnetQueryText));
+        OnPropertyChanged(nameof(AppliedModsLabel));
     }
+
+    private void OnModLaunchChanged(object? sender, EventArgs e) =>
+        Context.Dispatcher.Post(() => OnPropertyChanged(nameof(AppliedModsLabel)));
 
     private void HandleError(Exception ex)
     {
@@ -346,6 +356,7 @@ public sealed class LanRoomViewModel : LocalizedViewModelBase
 
     public override void Dispose()
     {
+        Context.ModLaunch.Changed -= OnModLaunchChanged;
         Parameters.Dispose();
         RotationQueue.Dispose();
         Roster.Dispose();

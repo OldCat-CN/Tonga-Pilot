@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "revision": "438e616b25ff86ebd78a5fa6860f75bddd90eafd1ef535d6638b7d18545f8287",
+  "categories": [
+    {
+      "id": "future-category",
+      "order": 90,
+      "name": {
+        "zh-CN": "Future Category",
+        "en": "Future Category"
+      },
+      "description": {
+        "zh-CN": "Added after the launcher shipped",
+        "en": "Added after the launcher shipped"
+      }
+    }
+  ],
+  "mods": [
+    {
+      "schemaVersion": 1,
+      "id": "future-known",
+      "version": "1.0.0",
+      "name": {
+        "zh-CN": "Known new category",
+        "en": "Known new category"
+      },
+      "summary": {
+        "zh-CN": "Known new category summary",
+        "en": "Known new category summary"
+      },
+      "category": "future-category",
+      "tags": [
+        "new"
+      ],
+      "authors": [
+        "Tester"
+      ],
+      "license": {
+        "name": "Test",
+        "url": "https://example.test/license"
+      },
+      "source": {
+        "url": "https://example.test/source"
+      },
+      "updatedAt": "2026-01-01T00:00:00Z",
+      "channel": "preview",
+      "maturity": "future",
+      "artifacts": [
+        {
+          "id": "main",
+          "kind": "fbmod",
+          "target": "client",
+          "fileName": "known.fbmod",
+          "url": "https://example.test/known.fbmod",
+          "size": 123,
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "install": {
+            "strategy": "frosty-pack"
+          },
+          "requires": [],
+          "recommends": [],
+          "incompatible": [],
+          "loadAfter": [],
+          "loadBefore": [],
+          "defaultOrder": 100
+        }
+      ]
+    },
+    {
+      "schemaVersion": 1,
+      "id": "future-unknown",
+      "version": "1.0.0",
+      "name": {
+        "zh-CN": "Unannounced category",
+        "en": "Unannounced category"
+      },
+      "summary": {
+        "zh-CN": "Unannounced category summary",
+        "en": "Unannounced category summary"
+      },
+      "category": "unannounced-category",
+      "tags": [
+        "new"
+      ],
+      "authors": [
+        "Tester"
+      ],
+      "license": {
+        "name": "Test",
+        "url": "https://example.test/license"
+      },
+      "source": {
+        "url": "https://example.test/source"
+      },
+      "updatedAt": "2026-01-01T00:00:00Z",
+      "channel": "preview",
+      "maturity": "future",
+      "artifacts": [
+        {
+          "id": "main",
+          "kind": "future-package",
+          "target": "client",
+          "fileName": "unknown.future",
+          "url": "https://example.test/unknown.future",
+          "size": 123,
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "install": {
+            "strategy": "future-strategy"
+          },
+          "requires": [],
+          "recommends": [],
+          "incompatible": [],
+          "loadAfter": [],
+          "loadBefore": [],
+          "defaultOrder": 100
+        }
+      ]
+    }
+  ],
+  "collections": []
+}

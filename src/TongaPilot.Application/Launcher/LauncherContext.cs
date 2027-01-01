@@ -41,6 +41,24 @@ public sealed class LauncherContext : IAsyncDisposable
         }
 
         Log = new LauncherLog(paths.LauncherLogPath);
+        Mods = new ModManagerService(paths);
+        ModBuilder = new ModBuildService(paths, Log);
+        ModLaunch = new ModLaunchSession();
+        ModViews = new ModReadOnlyViewService(paths, Mods, ModBuilder, ModLaunch);
+        LanModVerification = new LanModVerificationService(ModLaunch);
+        if (!ModBuilder.HasActiveBuild)
+        {
+            Mods.SyncFromActiveBuild(Array.Empty<string>());
+        }
+        else
+        {
+            var activeBuild = ModBuilder.GetActiveBuildInfo();
+            if (activeBuild is not null)
+                Mods.SyncFromActiveBuild(activeBuild.Mods.Select(mod => mod.Id).ToArray());
+            // If the active record exists but cannot be read, keep the legacy
+            // profile membership and enabled flags untouched so a temporarily
+            // unavailable game drive does not permanently discard the set.
+        }
         var normalizedGamePath = BfvLocator.NormalizeGamePath(settings.BfvPath);
         if (normalizedGamePath is not null)
             settings.BfvPath = normalizedGamePath;
@@ -59,6 +77,10 @@ public sealed class LauncherContext : IAsyncDisposable
             new PresenceClient(_http, version.Number),
             dispatcher,
             LifetimeSource.Token);
+        CatalogDownloads = new ModCatalogDownloadService(
+            paths, Mods, ModBuilder, _http, Log, LifetimeSource.Token);
+        CatalogAttachmentDownloads = new ModCatalogAttachmentDownloadService(
+            paths, dialogs, _http, Log, LifetimeSource.Token, () => Settings.BfvPath);
         Runtime = new LauncherRuntimeService(this, dialogs, startRuntimeMonitoring);
     }
 
@@ -71,9 +93,37 @@ public sealed class LauncherContext : IAsyncDisposable
     public TongaConfig Config { get; private set; }
     public List<string> ConfigLoadErrors { get; } = new();
     public LauncherLog Log { get; }
+    public ModManagerService Mods { get; }
+    public ModBuildService ModBuilder { get; }
+    public ModLaunchSession ModLaunch { get; }
+    public ModReadOnlyViewService ModViews { get; }
+    public ModViewNavigationState ModViewNavigation { get; } = new();
+    public LanModVerificationService LanModVerification { get; }
     public HttpClient Http => _http;
     public TongaApiClient Api { get; }
     public PresenceService Presence { get; }
+    public ModCatalogClient CreateCatalogClient()
+    {
+        var repository = ModCatalogRepository.Resolve(Settings.ModCatalogRepositoryUrl);
+        var mirror = ModCatalogRepository.ResolveMirror(Settings.ModCatalogMirrorUrl);
+        var branch = ModCatalogBranchPolicy.Resolve(Settings.ModCatalogBranch);
+        return new ModCatalogClient(
+            _http,
+            repository.IndexUrl(branch),
+            mirror?.IndexUrl(branch));
+    }
+
+    public Task<ModCatalogBranchList> FetchModCatalogBranchesAsync(
+        string repositoryUrl,
+        string? mirrorUrl,
+        CancellationToken cancellationToken = default)
+    {
+        var repository = ModCatalogRepository.Resolve(repositoryUrl);
+        var mirror = ModCatalogRepository.ResolveMirror(mirrorUrl ?? string.Empty);
+        return new ModCatalogBranchClient(_http).ListBranchesAsync(repository, mirror, cancellationToken);
+    }
+    public ModCatalogDownloadService CatalogDownloads { get; }
+    public ModCatalogAttachmentDownloadService CatalogAttachmentDownloads { get; }
     public CancellationTokenSource LifetimeSource { get; } = new();
     public CancellationToken Lifetime => LifetimeSource.Token;
     public DirectoryStatus DirectoryStatus { get; } = new();
@@ -237,6 +287,7 @@ public sealed class LauncherContext : IAsyncDisposable
         LanJoinedRoom.Clear();
         if (LanSession.Current is not null)
             LanSession.RequestClose();
+        ModLaunch.Clear();
         ResetMapRotationToDefault();
         RoomRoster.Clear();
     }
@@ -286,6 +337,8 @@ public sealed class LauncherContext : IAsyncDisposable
             return;
         _disposed = true;
         try { LifetimeSource.Cancel(); } catch { }
+        try { await CatalogAttachmentDownloads.DisposeAsync(); } catch { }
+        try { await CatalogDownloads.DisposeAsync(); } catch { }
         try { await Presence.DisposeAsync(); } catch { }
         await Runtime.DisposeAsync();
         _http.Dispose();

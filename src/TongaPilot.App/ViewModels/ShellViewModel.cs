@@ -52,6 +52,13 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         ServerSettings = new ServerSettingsViewModel(context);
         BotBehavior = new BotBehaviorViewModel(context);
         Console = new ConsoleViewModel(context);
+        Mods = new ModsViewModel(context);
+        Catalog = new ModCatalogViewModel(context)
+        {
+            AutoRefreshOnActivate = !_launch.IsSmokeTest
+        };
+        AppliedMods = new AppliedModsViewModel(context);
+        LanModList = new LanModListViewModel(context);
         Register(Start);
         Register(Settings);
         Register(Help);
@@ -68,14 +75,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         Register(ServerSettings);
         Register(BotBehavior);
         Register(Console);
-        WireNavigation(Start);
-        WireNavigation(MainMenu);
-        WireNavigation(OnlineHost);
-        WireNavigation(OnlineRoom);
-        WireNavigation(OnlineServers);
-        WireNavigation(LanHost);
-        WireNavigation(LanRoom);
-        WireNavigation(LanBrowse);
+        Register(Mods);
+        Register(Catalog);
+        Register(AppliedMods);
+        Register(LanModList);
         Settings.IsBotOperationRunning = () => Start.Bot.IsOperationRunning;
         MainMenu.SetBotBehaviorAvailability(() => Start.Bot.BehaviorSlidersInstalled);
         Start.Bot.PropertyChanged += OnBotPluginChanged;
@@ -85,6 +88,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         {
             Settings.FetchBotBranchesAsync = (repositoryUrl, mirrorUrl, cancellationToken) =>
                 Start.Bot.FetchBranchesAsync(repositoryUrl, mirrorUrl, cancellationToken);
+            Settings.FetchModCatalogBranchesAsync = (repositoryUrl, mirrorUrl, cancellationToken) =>
+                context.FetchModCatalogBranchesAsync(repositoryUrl, mirrorUrl, cancellationToken);
         }
         Settings.OnLauncherUpdateRepositoryChangedAsync = async () =>
         {
@@ -127,6 +132,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
     public ServerSettingsViewModel ServerSettings { get; }
     public BotBehaviorViewModel BotBehavior { get; }
     public ConsoleViewModel Console { get; }
+    public ModsViewModel Mods { get; }
+    public ModCatalogViewModel Catalog { get; }
+    public AppliedModsViewModel AppliedMods { get; }
+    public LanModListViewModel LanModList { get; }
 
     public event EventHandler? PageChanged;
     public event EventHandler? NavigationStateChanged;
@@ -149,7 +158,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         CurrentPageId is PageIds.Console or PageIds.Rotation or PageIds.ServerSettings or PageIds.BotBehavior;
     public bool ShowReturnToStart => _featureUnlocked && CurrentPageId == PageIds.MainMenu;
     public bool ShowReturnToMain => _featureUnlocked && CurrentPageId != PageIds.MainMenu &&
-        !ShowCloseRoom && !ShowReturnRoomConsole && _history.PeekBack() != PageIds.MainMenu;
+        (CurrentPageId == PageIds.LanModList ||
+         (!ShowCloseRoom && !ShowReturnRoomConsole && _history.PeekBack() != PageIds.MainMenu));
     // Settings and Help are reachable before the runtime unlocks. Keep Back
     // available on every recordable page except the Main Menu and room-control
     // pages, matching the old WinForms navigation chrome.
@@ -224,6 +234,7 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             throw new InvalidOperationException($"Duplicate page id: {page.PageId}");
         if (page is LocalizedViewModelBase localizedPage)
             localizedPage.OpenConsoleRequested = OpenConsoleAsync;
+        WireNavigation(page);
     }
 
     private void WireNavigation(object page)
@@ -239,6 +250,11 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
             case LanHostViewModel lanHost: lanHost.NavigateRequested = navigate; break;
             case LanRoomViewModel lanRoom: lanRoom.NavigateRequested = navigate; break;
             case LanBrowseViewModel lanBrowse: lanBrowse.NavigateRequested = navigate; break;
+            case LanRoomDetailViewModel lanDetail: lanDetail.NavigateRequested = navigate; break;
+            case ModsViewModel mods: mods.NavigateRequested = navigate; break;
+            case ModCatalogViewModel catalog: catalog.NavigateRequested = navigate; break;
+            case AppliedModsViewModel appliedMods: appliedMods.NavigateRequested = navigate; break;
+            case LanModListViewModel lanModList: lanModList.NavigateRequested = navigate; break;
         }
     }
 
@@ -302,6 +318,10 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         }
         if (ReferenceEquals(target, _currentPage))
             return true;
+        if (_currentPage is not null &&
+            PageNavigationPolicy.RequiresLeaveConfirmation(_currentPage.PageId, pageId) &&
+            !await _currentPage.ConfirmLeaveAsync().ConfigureAwait(true))
+            return false;
         if (!await ConfirmLeavingJoinedRoomAsync(pageId).ConfigureAwait(true))
             return false;
 
@@ -354,6 +374,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
         var staysInDetail = joinedOnline is not null && targetPageId == PageIds.OnlineRoomDetail;
         if (!staysInDetail)
             staysInDetail = joinedLan is not null && targetPageId == PageIds.LanRoomDetail;
+        if (!staysInDetail)
+            staysInDetail = joinedLan is not null && targetPageId == PageIds.LanModList;
         if (staysInDetail)
             return true;
         if (!await _context.Dialogs.ConfirmAsync(T("退出房间"),
@@ -383,6 +405,9 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
                 _history.DiscardBack();
                 continue;
             }
+            if (_currentPage is not null &&
+                !await _currentPage.ConfirmLeaveAsync().ConfigureAwait(true))
+                return false;
             if (!await ConfirmLeavingJoinedRoomAsync(candidateId).ConfigureAwait(true))
                 return false;
             _navigating = true;
@@ -557,6 +582,8 @@ public sealed class ShellViewModel : ObservableObject, IDisposable
 
     private void OnBotPluginChanged(object? sender, PropertyChangedEventArgs e)
     {
+        if (UpdateProgressProperties.IsProgressFeedback(e.PropertyName))
+            return;
         MainMenu.RefreshBotBehaviorAvailability();
     }
 

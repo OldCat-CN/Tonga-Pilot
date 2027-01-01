@@ -96,6 +96,7 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
     private bool _needsRefresh = true;
     private int _refreshInFlight;
     private bool _autoRefresh;
+    private string _lastDirectoryLogSignature = string.Empty;
     private CancellationTokenSource? _autoRefreshCts;
     private CancellationTokenSource? _latencyCts;
     private string _searchText = string.Empty;
@@ -334,12 +335,17 @@ public sealed class OnlineServersViewModel : LocalizedViewModelBase
             Context.DirectoryStatus.RoomCount = _totalAvailable;
             Context.DirectoryStatus.Set(partial ? "目录: {0} 个房间 / {1} 页（部分）" : "目录: {0} 个房间 / {1} 页",
                 _totalAvailable, Math.Max(1, _loadedPages));
-            Context.Log.Info($"Online directory loaded: rooms={_servers.Count}, total={_totalAvailable}, pages={_loadedPages}/{_totalPages}, partial={partial}.");
+            var directoryLogSignature = $"{_servers.Count}|{_totalAvailable}|{_loadedPages}|{_totalPages}";
+            if (userInitiated || partial ||
+                !string.Equals(_lastDirectoryLogSignature, directoryLogSignature, StringComparison.Ordinal))
+            {
+                _lastDirectoryLogSignature = directoryLogSignature;
+                Context.Log.Info($"Online directory loaded: rooms={_servers.Count}, total={_totalAvailable}, " +
+                                 $"pages={_loadedPages}/{_totalPages}, partial={partial}.");
+            }
             _needsRefresh = !_active;
             if (backgroundError is not null)
                 Context.Log.Warn($"Online directory background page failed after {_loadedPages} page(s): {backgroundError}");
-            else if (partial)
-                Context.Log.Info($"Online directory stopped after {_loadedPages} of {_totalPages} page(s).");
             OnPropertyChanged(nameof(DirectoryStatusText));
             if (partial && userInitiated)
                 await Context.Dialogs.ShowMessageAsync(T("在线房间列表"),

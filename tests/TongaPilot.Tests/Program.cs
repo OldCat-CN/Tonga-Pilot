@@ -5,9 +5,12 @@ using System.Collections.Specialized;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using TongaPilot.Application.Mvvm;
@@ -34,6 +37,7 @@ internal static partial class Program
         await RunAsync("URI form", UriForm);
         await RunAsync("password hash test vector", PasswordHashVector);
         await RunAsync("command payload shapes", CommandPayloads);
+        await RunAsync("auto offline runtime contract and frontend level", AutoOfflineRuntimeContract);
         await RunAsync("frame encoding", FrameEncoding);
         await RunAsync("Tonga.cfg round-trip and unknown retention", ConfigRoundTrip);
         await RunAsync("preround flag mapping", PreRoundMapping);
@@ -75,9 +79,27 @@ internal static partial class Program
         await RunAsync("custom BFV launch method options", CustomLaunchMethodOptions);
         await RunAsync("BFV installation kind classification", BfvInstallKindClassification);
         await RunAsync("pending launch request reuse window", PendingLaunchReuse);
+        await RunAsync("MOD launch argument transport", ModLaunchArgumentTransport);
+        await RunAsync("MOD package header metadata", ModPackageHeaderMetadata);
+        await RunAsync("MOD local catalog search", LocalModCatalogSearch);
+        await RunAsync("MOD pending install validation", ModPendingInstallValidation);
+        await RunAsync("MOD leave prompt state", ModLeavePromptState);
+        await RunAsync("MOD library import update and persistence", ModLibraryImportAndUpdate);
+        await RunAsync("MOD catalog parsing, cache, fallback and download", ModCatalogCore);
+        await RunAsync("MOD catalog release ordering", ModCatalogReleaseOrdering);
+        await RunAsync("MOD catalog queue imports verified packages", ModCatalogDownloadQueue);
+        await RunAsync("MOD catalog queue appends while downloading", ModCatalogDownloadQueueAppend);
+        await RunAsync("MOD catalog detail snapshots preserve exact-version provenance", ApplicationModCatalogDetailLifecycle);
+        await RunAsync("MOD build cache identity and launch link", ModBuildCacheAndLaunchPath);
+        await RunAsync("MOD game loader layout", ModGameLoaderLayout);
+        await RunAsync("MOD manifest comparison and required load order", ModManifestComparisonPolicy);
+        await RunAsync("LAN MOD exchange loopback handshake", LanModLoopbackExchange);
+        await RunAsync("MOD launch session snapshot", ModLaunchSessionSnapshot);
+        await RunAsync("read-only applied MOD projections and LAN MOD list state", ApplicationAppliedModReadOnlyProjection);
         await RunAsync("EAAC temporary rename and restore", EaacRenameFlow);
         await RunAsync("background process cleanup allowlist", BackgroundProcessCleanupTests);
         await RunAsync("closing tracked BFV before launcher exit", BfvGameShutdownTests);
+        await RunAsync("BFV process exit wait polling", BfvProcessExitWaitTests);
         await RunAsync("process exit watcher", ProcessExitWatcherTests);
         await RunAsync("server settings file store", ServerSettingsStoreRoundTrip);
         await RunAsync("server settings catalog, units and profile", ServerSettingsCatalogAndProfile);
@@ -98,6 +120,7 @@ internal static partial class Program
         await RunAsync("Bot repository selection", BotPluginRepositoryTests);
         await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
         await RunAsync("bot plugin CNB mirror fallback", BotPluginMirrorFallbackTests);
+        await RunAsync("bot plugin progress throttles chunk bursts", BotPluginProgressThrottleTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);
@@ -105,6 +128,7 @@ internal static partial class Program
         await RunAsync("launcher release notes localization", LauncherUpdateNotesLocalization);
         await RunAsync("release notes markdown subset", ReleaseNotesMarkdownSubset);
         await RunAsync("launcher update client download", LauncherUpdateClientDownload);
+        await RunAsync("launcher update progress throttles chunk bursts", LauncherUpdateProgressThrottle);
         await RunAsync("launcher update CNB mirror client", LauncherUpdateCnbMirrorClient);
         await RunAsync("launcher update manifest cache", LauncherUpdateManifestCache);
         await RunAsync("launcher update package extraction", LauncherUpdatePackageExtraction);
@@ -112,9 +136,11 @@ internal static partial class Program
         await RunAsync("launcher update settings fields", LauncherUpdateSettingsFields);
         await RunAsync("application navigation cancel preserves history", ApplicationNavigationCancel);
         await RunAsync("application access gate rejects unauthenticated and host-only actions", ApplicationAccessGate);
+        await RunAsync("application forced offline runtime gate rejects unsupported runtimes", ApplicationForcedOfflineRuntimeGate);
         await RunAsync("application player actions allow in-flight validation after their busy gate is set", ApplicationPlayerActionGate);
         await RunAsync("application joined guest cannot gain host capabilities", ApplicationGuestIsolation);
         await RunAsync("application duplicate commands and stale session callbacks", ApplicationReentrancyAndStaleCallbacks);
+        await RunAsync("application progress coalescing keeps only the latest UI callback", ApplicationProgressCoalescing);
         await RunAsync("application language theme and profile compatibility", ApplicationPreferenceCompatibility);
         await RunAsync("application mode and map wrappers preserve internal values", ApplicationCatalogExactness);
         await RunAsync("application map display names mark US variants", ApplicationMapDisplayNames);
@@ -122,6 +148,7 @@ internal static partial class Program
         await RunAsync("application LAN session close clears state after callback failure", ApplicationLanCloseCleanup);
         await RunAsync("application remembers the room map without changing other defaults", ApplicationRoomMapMemory);
         await RunAsync("application return to launch closes tracked game and handles failures", ApplicationReturnToStartClosesGame);
+        await RunAsync("application MOD management waits for game exit", ApplicationModManagementWaitsForGameExit);
         await RunAsync("application bot install action follows installation state and language", ApplicationBotInstallActionLabel);
         await RunAsync("application update notes follow language without refetch", ApplicationUpdateNotesFollowLanguage);
         await RunAsync("application release page does not depend on manifest", ApplicationReleasePageDoesNotDependOnManifest);
@@ -130,6 +157,7 @@ internal static partial class Program
         await RunAsync("application online room detail gate rejects stale rooms", ApplicationOnlineRoomDetailRequestGate);
         await RunAsync("application LAN firewall preflight flow", ApplicationLanFirewallFlow);
         await RunAsync("application presence backoff and availability", ApplicationPresenceBackoffAndAvailability);
+        await RunAsync("application launcher logging noise filtering", ApplicationLauncherLogNoiseFiltering);
 
         Console.WriteLine();
         Console.WriteLine($"Passed: {_passed}; Failed: {Failures.Count}");
@@ -321,6 +349,15 @@ internal static partial class Program
 
     private static Task CommandPayloads()
     {
+        var plainKeepAlive = RconCommands.KeepAlive();
+        Check((string?)plainKeepAlive["command"] == "keepalive" &&
+              !plainKeepAlive.ContainsKey("m_TPAutoOffline"),
+            "a normal keepalive must not carry the auto-offline marker");
+        var autoOfflineKeepAlive = RconCommands.KeepAlive(requestAutoOffline: true);
+        Check((string?)autoOfflineKeepAlive["command"] == "keepalive" &&
+              autoOfflineKeepAlive["m_TPAutoOffline"]!.GetValue<string>() == "1",
+            "an auto-offline keepalive must carry the string marker");
+
         var join = RconCommands.Client("203.0.113.10", 25200, spectator: true, "pw");
         Check((string?)join["command"] == "client", "join command is wrong");
         Check((string?)join["m_Ip"] == "203.0.113.10", "join m_Ip is wrong");
@@ -548,7 +585,10 @@ internal static partial class Program
                 },
                 LaunchMethod = "ea",
                 CustomLaunchUri = "steam://run/1238810",
-                Language = LauncherLocalization.English
+                Language = LauncherLocalization.English,
+                ModCatalogRepositoryUrl = "https://github.com/TestFork/Tonga-Pilot-Mod",
+                ModCatalogMirrorUrl = "https://cnb.cool/TestFork/Tonga-Pilot-Mod",
+                ModCatalogBranch = "refs/heads/dev/catalog"
             };
             settings.Save(path);
             Check(!File.ReadAllText(path).Contains("\"maxPages\"", StringComparison.OrdinalIgnoreCase),
@@ -566,14 +606,43 @@ internal static partial class Program
                   loaded.LaunchMethod == "ea" &&
                   loaded.CustomLaunchUri == "steam://run/1238810" &&
                   loaded.Language == LauncherLocalization.English &&
+                  loaded.ModCatalogRepositoryUrl == "https://github.com/TestFork/Tonga-Pilot-Mod" &&
+                  loaded.ModCatalogMirrorUrl == "https://cnb.cool/TestFork/Tonga-Pilot-Mod" &&
+                  loaded.ModCatalogBranch == "dev/catalog" &&
                   loaded.TongaDllPath == settings.TongaDllPath && loaded.TongaDllPathExplicit,
                 "launcher settings did not round-trip");
             var missing = LauncherSettings.Load(Path.Combine(root, "missing-settings.json"));
             Check(missing.Language == LauncherLocalization.SimplifiedChinese &&
                   missing.RconAuthTimeoutSeconds == RconClient.DefaultAuthenticationTimeoutSeconds &&
                   missing.RoomListPageSize == LauncherSettings.DefaultRoomListPageSize &&
-                  missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue,
+                  missing.LaunchMethod == BfvLaunchOptions.DefaultSettingValue &&
+                  missing.ModCatalogRepositoryUrl == ModCatalogRepository.DefaultGitHubUrl &&
+                  missing.ModCatalogMirrorUrl == ModCatalogRepository.DefaultCnbUrl &&
+                  missing.ModCatalogBranch == ModCatalogBranchPolicy.DefaultBranch,
                 "a missing settings file must default to Simplified Chinese, a 10 second RCON timeout, 20 rooms per page and Steam launch");
+            File.WriteAllText(path,
+                "{\"modCatalogRepositoryUrl\":\"https://github.com/TestFork/Tonga-Pilot-Mod\"}");
+            Check(LauncherSettings.Load(path).ModCatalogMirrorUrl.Length == 0,
+                "a custom MOD catalog repository must not inherit the official CNB mirror");
+            File.WriteAllText(path,
+                "{\"modCatalogRepositoryUrl\":\"https://github.com/TestFork/Tonga-Pilot-Mod\"," +
+                "\"modCatalogMirrorUrl\":\"" + ModCatalogRepository.DefaultCnbUrl + "\"}");
+            Check(LauncherSettings.Load(path).ModCatalogMirrorUrl.Length == 0,
+                "a custom MOD catalog must not keep the official project's CNB mirror");
+            File.WriteAllText(path, "{\"modCatalogBranch\":\"refs/heads/dev/catalog\"}");
+            Check(LauncherSettings.Load(path).ModCatalogBranch == "dev/catalog",
+                "a valid MOD catalog branch setting must use the canonical branch name");
+            File.WriteAllText(path, "{\"modCatalogBranch\":\"bad branch\"}");
+            Check(LauncherSettings.Load(path).ModCatalogBranch == ModCatalogBranchPolicy.DefaultBranch,
+                "an invalid MOD catalog branch setting must normalize to main");
+            Check(typeof(LauncherSettings).GetProperty("AutoOfflineAfterLaunch") is null,
+                "launcher settings must not expose an optional auto-offline switch");
+            File.WriteAllText(path, "{\"autoOfflineAfterLaunch\":true,\"controlPort\":11790}");
+            var legacy = LauncherSettings.Load(path);
+            legacy.Save(path);
+            Check(legacy.ControlPort == 11790 &&
+                  !File.ReadAllText(path).Contains("autoOfflineAfterLaunch", StringComparison.Ordinal),
+                "a legacy auto-offline setting must be ignored and removed when settings are saved again");
             File.WriteAllText(path, "{\"roomListPageSize\":30}");
             Check(LauncherSettings.Load(path).RoomListPageSize == LauncherSettings.DefaultRoomListPageSize,
                 "an unsupported room-list page size must fall back to 20");
@@ -622,6 +691,39 @@ internal static partial class Program
             try { Directory.Delete(root, true); } catch { }
         }
 
+        return Task.CompletedTask;
+    }
+
+    private static Task AutoOfflineRuntimeContract()
+    {
+        Check(AutoOfflineRuntime.IsFrontendLevel("Levels/FrontEnd/FrontEnd"),
+            "the front-end level must be recognized");
+        Check(AutoOfflineRuntime.IsFrontendLevel("levels/frontend/frontend"),
+            "front-end detection must be case-insensitive");
+        Check(!AutoOfflineRuntime.IsFrontendLevel("Levels/MP/MP_Arras/MP_Arras"),
+            "a map level must not be treated as the front-end");
+        Check(!AutoOfflineRuntime.IsFrontendLevel(null) && !AutoOfflineRuntime.IsFrontendLevel("   "),
+            "an unavailable level must not be treated as the front-end");
+
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotAutoOfflineTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var marked = Path.Combine(root, "Tonga-marked.dll");
+            File.WriteAllBytes(marked, Encoding.ASCII.GetBytes("prefix " + AutoOfflineRuntime.RuntimeMarker + " suffix"));
+            Check(AutoOfflineRuntime.RuntimeSupports(marked),
+                "the auto-offline runtime marker must be detected");
+            var plain = Path.Combine(root, "Tonga-plain.dll");
+            File.WriteAllBytes(plain, Encoding.ASCII.GetBytes(LanRuntimeMode.RuntimeMarker));
+            Check(!AutoOfflineRuntime.RuntimeSupports(plain),
+                "the LAN-only runtime marker must not be treated as auto-offline support");
+            Check(!AutoOfflineRuntime.RuntimeSupports(Path.Combine(root, "missing.dll")),
+                "a missing runtime must not be treated as supporting auto-offline");
+        }
+        finally
+        {
+            try { Directory.Delete(root, true); } catch { }
+        }
         return Task.CompletedTask;
     }
 
@@ -829,8 +931,54 @@ internal static partial class Program
             Check(LauncherLocalization.T("在线对战") == "Online Match" &&
                   LauncherLocalization.T("局域网对战") == "LAN Match" &&
                   LauncherLocalization.T("通过 TONGA 服务创建或加入在线房间。") == "Create or join an online room through TONGA." &&
-                  LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms.",
+                  LauncherLocalization.T("发现、创建或加入局域网房间。") == "Find, create or join LAN rooms." &&
+                  LauncherLocalization.F("已启用 Mod：{0}", 2) == "Enabled MODs: 2" &&
+                  LauncherLocalization.T("安装") == "Install" &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "左侧勾选要安装的本地插件，点击“安装”；安装成功后在右侧管理顺序和启用状态，修改后点击“保存修改”生效。") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "有 {0} 项切换或排序尚未保存；点击“保存修改”后生效。") &&
+                  LauncherLocalization.T("MOD 有尚未保存的更改") == "Unsaved MOD Changes" &&
+                  LauncherLocalization.T("前往保存") == "Go to Save Changes" &&
+                  LauncherLocalization.T("舍弃更改并启动") == "Discard Changes and Launch" &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "MOD 启用列表有尚未安装的更改。前往 MOD 管理页保存后将按新列表启动；舍弃更改将恢复为当前已安装的 MOD 配置并直接启动。"),
                 "dual-theater main-menu copy was not translated");
+            Check(LauncherLocalization.T("搜索本地插件、作者、分类或文件名") ==
+                      "Search local plugins, authors, categories, or file names" &&
+                  LauncherLocalization.F("显示 {0} / {1} 个", 1, 3) == "Showing 1 of 3" &&
+                  LauncherLocalization.T("不改变勾选") == "Selection is kept" &&
+                  LauncherLocalization.T("没有找到匹配的本地插件。请调整关键词或清除搜索。") ==
+                      "No local plugins match. Adjust the search or clear it.",
+                "local catalog search text was not translated");
+            Check(LauncherLocalization.T("暂未安装插件") == "No plugins installed",
+                "MOD management empty-state label was not translated");
+            Check(LauncherLocalization.T(
+                      "使用前请先仔细阅读详情页面或来源页的模组说明，运行相关问题可在GitHub反馈，模组相关问题请联系原作者") ==
+                  "Read the MOD details or source page first. Report runtime issues on GitHub; contact the original author for MOD issues.",
+                "MOD management usage notice was not translated");
+            Check(LauncherLocalization.T("详情") == "Details" &&
+                  LauncherLocalization.T("查看插件详情") == "View plugin details",
+                "plugin details button label was not translated");
+            Check(LauncherLocalization.T("依赖与兼容") == "Dependencies & Compatibility" &&
+                  LauncherLocalization.T("项不兼容") == "incompatible items" &&
+                  LauncherLocalization.F("{0} 项不兼容", 4) == "4 incompatible items" &&
+                  LauncherLocalization.F("{0} 项依赖提示", 2) == "2 dependency notes" &&
+                  LauncherLocalization.T("更新日期") == "Updated",
+                "plugin details redesign labels were not translated");
+            Check(LauncherLocalization.T("移除") == "Remove" &&
+                  LauncherLocalization.T("卸载") == "Uninstall",
+                "MOD row action labels were not translated");
+            Check(LauncherLocalization.T("安装风险确认") == "Confirm Install Risks" &&
+                  LauncherLocalization.T("了解风险并安装") == "Install with Risks" &&
+                  LauncherLocalization.F("发现 {0} 个需要确认的风险项：", 1) ==
+                      "Risks requiring confirmation: 1" &&
+                  LauncherLocalization.F(
+                      "有 {0} 项改动，确认后点击“保存修改”；有 {1} 个风险项需要确认。",
+                      2,
+                      1) ==
+                      "2 changes. Review them, then click “Save Changes”; risks requiring confirmation: 1.",
+                "MOD install risk confirmation text was not translated");
             Check(LauncherLocalization.T("继续等待") == "Continue Waiting", "continue-waiting label was not translated");
             Check(LauncherLocalization.T(
                       "BFV 已运行并加载 Tonga.dll；点击“启动游戏”将尝试连接。若 TONGA 已停止接受新连接，需要完全退出 BFV 后重新启动。") ==
@@ -2530,6 +2678,2011 @@ internal static partial class Program
         return Task.CompletedTask;
     }
 
+    private static Task ModLaunchArgumentTransport()
+    {
+        var modDataPath = Path.Combine(Path.GetTempPath(), "Battlefield V", "ModData", "TongaPilot");
+        var arguments = BfvLaunchOptions.GetModDataLaunchArguments(modDataPath);
+        Check(arguments == "-dataPath \"" + Path.GetFullPath(modDataPath) + "\"",
+            "MOD launch arguments must use a quoted absolute data path");
+        var encoded = Uri.EscapeDataString(arguments);
+        Check(BfvLaunchOptions.GetUriWithLaunchArguments(BfvLaunchMethod.Steam, null, arguments) ==
+              BfvLaunchOptions.SteamUri + "//" + encoded + "/",
+            "Steam MOD launch must pass the encoded data path through the official run URI");
+        Check(BfvLaunchOptions.GetUriWithLaunchArguments(BfvLaunchMethod.Ea, null, arguments) ==
+              "origin2://game/launch/?offerIds=196216&autoDownload=1&cmdParams=" + encoded,
+            "EA MOD launch must pass the encoded data path through the EA launch URI");
+        Check(BfvLaunchOptions.SupportsLaunchArguments(BfvLaunchMethod.Steam) &&
+              BfvLaunchOptions.SupportsLaunchArguments(BfvLaunchMethod.Ea),
+            "Steam and EA must support launch arguments");
+        Check(BfvLaunchOptions.SupportsLaunchArguments(
+                  BfvLaunchMethod.Custom, "steam://run/1238810"),
+            "a Steam custom URI may forward MOD arguments");
+        Check(BfvLaunchOptions.SupportsLaunchArguments(
+                  BfvLaunchMethod.Custom, "origin2://game/launch/?offerIds=196216"),
+            "an EA custom URI may forward MOD arguments");
+        Check(!BfvLaunchOptions.SupportsLaunchArguments(
+                  BfvLaunchMethod.Custom, "https://example.test/launcher"),
+            "an unrelated custom URI must not forward MOD arguments");
+
+        var now = new DateTime(2026, 12, 22, 0, 0, 0, DateTimeKind.Utc);
+        var tracker = new PendingLaunchRequest();
+        tracker.RecordRequested(now, BfvLaunchMethod.Steam, "-dataPath \"C:\\Mods\\A\"");
+        Check(tracker.LaunchArguments == "-dataPath \"C:\\Mods\\A\"" &&
+              tracker.TryBeginReuse(now.AddSeconds(5), TimeSpan.FromMinutes(3),
+                  BfvLaunchMethod.Steam, "-dataPath \"C:\\Mods\\A\"", out _),
+            "the pending launch must retain and match its MOD data path");
+        Check(!tracker.TryBeginReuse(now.AddSeconds(5), TimeSpan.FromMinutes(3),
+                  BfvLaunchMethod.Steam, "-dataPath \"C:\\Mods\\B\"", out _),
+            "a different MOD data path must not reuse the pending launch");
+        tracker.Clear();
+        Check(tracker.LaunchArguments is null, "clearing the tracker must clear the launch arguments");
+        return Task.CompletedTask;
+    }
+
+    private static Task ModPackageHeaderMetadata()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModPackageTests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            foreach (var formatVersion in new uint[] { 5, 6 })
+            {
+                var path = Path.Combine(root, $"metadata-v{formatVersion}.fbmod");
+                WriteModPackage(path, formatVersion, "Sample MOD", "Author", "Vehicles",
+                    "2026.12", "Description", "https://example.test/mod");
+                var metadata = ModPackageReader.ReadMetadata(path);
+                Check(metadata.FormatVersion == formatVersion &&
+                      metadata.Title == "Sample MOD" &&
+                      metadata.Author == "Author" &&
+                      metadata.Category == "Vehicles" &&
+                      metadata.Version == "2026.12" &&
+                      metadata.Description == "Description" &&
+                      metadata.ModPageLink == "https://example.test/mod",
+                    $"V{formatVersion} MOD metadata did not round-trip");
+            }
+
+            var icon = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            var iconPath = Path.Combine(root, "icon.fbmod");
+            WriteModPackage(iconPath, 5, "Icon MOD", "Author", "Vehicles", "3", "Description", "", icon: icon);
+            var iconMetadata = ModPackageReader.ReadMetadata(iconPath);
+            Check(iconMetadata.IconData is not null && iconMetadata.IconData.SequenceEqual(icon),
+                "a V5 MOD icon resource must round-trip without changing the metadata");
+
+            var wrongProfile = Path.Combine(root, "wrong-profile.fbmod");
+            WriteRawModHeader(wrongProfile, 5, "bfv-other", "x", "a", "c", "1", "d", "l");
+            var rejected = false;
+            try { _ = ModPackageReader.ReadMetadata(wrongProfile); }
+            catch (InvalidDataException) { rejected = true; }
+            Check(rejected, "a MOD for another game profile must be rejected");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static Task LocalModCatalogSearch()
+    {
+        var vehicles = new InstalledMod
+        {
+            Id = "vehicle-id",
+            Name = "vehicle-pack.fbmod",
+            Title = "Vehicle Pack",
+            Author = "Alpha Studio",
+            Category = "Vehicles"
+        };
+        var hud = new InstalledMod
+        {
+            Id = "hud-id",
+            Name = "hud-refresh.fbmod",
+            Title = "HUD Refresh",
+            Author = "Beta Author",
+            Category = "Interface"
+        };
+        var support = new InstalledMod
+        {
+            Id = "support-id",
+            Name = "support-tools.fbmod",
+            Title = "Support Tools",
+            Author = "Alpha Studio",
+            Category = "Gameplay"
+        };
+        var mods = new[] { vehicles, hud, support };
+
+        Check(LocalModSearch.Matches(vehicles, "  alpha studio  "),
+            "local MOD search must trim and match author case-insensitively");
+        Check(LocalModSearch.Matches(vehicles, "VEHICLES") &&
+              LocalModSearch.Matches(vehicles, "vehicle-pack.fbmod"),
+            "local MOD search must match category and file name");
+        Check(!LocalModSearch.Matches(hud, "vehicle"),
+            "local MOD search must not match unrelated entries");
+        Check(LocalModSearch.Filter(mods, "   ").Count() == mods.Length &&
+              LocalModSearch.Filter(mods, null).Count() == mods.Length,
+            "blank local MOD search must keep every entry");
+        Check(LocalModSearch.Filter(mods, "alpha").Select(mod => mod.Id)
+                  .SequenceEqual(new[] { "vehicle-id", "support-id" }),
+            "local MOD search must preserve the catalog order of matching entries");
+        Check(LocalModSearch.Filter(mods, "missing").Count() == 0,
+            "local MOD search must return no matches for an unknown term");
+        return Task.CompletedTask;
+    }
+
+    private static Task ModPendingInstallValidation()
+    {
+        static InstalledMod Mod(
+            string id,
+            string title,
+            string version,
+            string? catalogModId = null,
+            string? artifactId = null,
+            string? fileName = null) => new()
+        {
+            Id = id,
+            Name = fileName ?? id + ".fbmod",
+            Title = title,
+            Author = "Tester",
+            Version = version,
+            Sha256 = new string('b', 64),
+            Size = 10,
+            CatalogOrigin = catalogModId is null
+                ? null
+                : new ModCatalogOrigin
+                {
+                    ModId = catalogModId,
+                    ArtifactId = artifactId!,
+                    Version = version,
+                    SnapshotRevision = new string('a', 64),
+                    ArtifactSha256 = new string('b', 64)
+                }
+        };
+
+        static ModCatalogDetailSnapshot Detail(
+            string modId,
+            string artifactId,
+            string version,
+            params ModCatalogDetailRelation[] relations) => new(
+            modId,
+            artifactId,
+            version,
+            new string('a', 64),
+            new LocalizedCatalogText(modId, modId),
+            new LocalizedCatalogText("summary", "summary"),
+            new LocalizedCatalogText("description", "description"),
+            "gameplay",
+            new LocalizedCatalogText("Gameplay", "Gameplay"),
+            Array.Empty<string>(),
+            new[] { "Tester" },
+            "https://example.test/mod",
+            DateTimeOffset.UnixEpoch,
+            null,
+            null,
+            null,
+            modId + ".fbmod",
+            10,
+            new string('b', 64),
+            Array.Empty<ModCatalogDetailDependency>())
+        {
+            CompatibilityVersion = ModCatalogDetailSnapshot.CurrentCompatibilityVersion,
+            Relations = relations
+        };
+
+        static ModInstallValidationResult Validate(
+            params (InstalledMod Mod, ModCatalogDetailSnapshot? Metadata)[] entries) =>
+            ModInstallValidator.Validate(entries
+                .Select(entry => new ModInstallQueueEntry(entry.Mod, entry.Metadata))
+                .ToArray());
+
+        static ModCatalogDetailRelation Relation(
+            string kind,
+            string modId,
+            string artifactId,
+            string range,
+            string name,
+            LocalizedCatalogText? reason = null) =>
+            new(kind, modId, artifactId, range, new LocalizedCatalogText(name, name), reason);
+
+        var vehicles = Mod("vehicles", "Vehicles", "3.0.0", "uv-vehicles", "vehicles");
+        var support = Mod("support", "Support", "3.0.0", "uv-support", "support");
+        var vehiclesDetail = Detail("uv-vehicles", "vehicles", "3.0.0");
+        var requiresVehicles = Relation(
+            "requires", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles");
+        var loadsAfterVehicles = Relation(
+            "load-after", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles");
+        var supportDetail = Detail(
+            "uv-support", "support", "3.0.0", requiresVehicles, loadsAfterVehicles);
+
+        var passing = Validate((vehicles, vehiclesDetail), (support, supportDetail));
+        Check(!passing.HasErrors && passing.Issues.Count == 0,
+            "a dependency-complete queue in the required load order must pass validation");
+
+        var reversed = Validate((support, supportDetail), (vehicles, vehiclesDetail));
+        Check(!reversed.HasErrors &&
+              reversed.RequiresConfirmation &&
+              reversed.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.LoadAfterViolation &&
+                  issue.Severity == ModInstallIssueSeverity.Risk),
+            "a load-after violation must require confirmation without hard-blocking the opposite install order");
+
+        var missing = Validate((support, supportDetail));
+        Check(!missing.HasErrors &&
+              missing.RequiresConfirmation &&
+              missing.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.MissingDependency &&
+                  issue.Severity == ModInstallIssueSeverity.Risk),
+            "a missing required dependency must require confirmation without hard-blocking installation");
+
+        var mismatchDetail = Detail(
+            "uv-support",
+            "support",
+            "3.0.0",
+            Relation("requires", "uv-vehicles", "vehicles", "=4.0.0", "Vehicles"));
+        var mismatch = Validate((vehicles, vehiclesDetail), (support, mismatchDetail));
+        Check(!mismatch.HasErrors &&
+              mismatch.RequiresConfirmation &&
+              mismatch.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DependencyVersionMismatch &&
+                  issue.Severity == ModInstallIssueSeverity.Risk &&
+                  issue.ActualVersion == "3.0.0"),
+            "a required dependency with a different version must require confirmation and retain the actual version");
+
+        var incompatibleDetail = Detail(
+            "uv-support",
+            "support",
+            "3.0.0",
+            Relation(
+                "incompatible",
+                "uv-vehicles",
+                "vehicles",
+                "=3.0.0",
+                "Vehicles",
+                new LocalizedCatalogText("不能同时启用", "Cannot be enabled together")));
+        var incompatible = Validate((vehicles, vehiclesDetail), (support, incompatibleDetail));
+        Check(!incompatible.HasErrors &&
+              incompatible.RequiresConfirmation &&
+              incompatible.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.Incompatible &&
+                  issue.Severity == ModInstallIssueSeverity.Risk &&
+                  issue.Reason?.Chinese == "不能同时启用"),
+            "a declared incompatibility must require confirmation and retain its reason");
+
+        var loadBeforeDetail = Detail(
+            "uv-support",
+            "support",
+            "3.0.0",
+            Relation("load-before", "uv-vehicles", "vehicles", "=3.0.0", "Vehicles"));
+        var loadBefore = Validate((vehicles, vehiclesDetail), (support, loadBeforeDetail));
+        Check(!loadBefore.HasErrors &&
+              loadBefore.RequiresConfirmation &&
+              loadBefore.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.LoadBeforeViolation &&
+                  issue.Severity == ModInstallIssueSeverity.Risk),
+            "a load-before violation must require confirmation without hard-blocking the opposite install order");
+
+        var manual = Mod("manual", "Manual Local Plugin", "1.0.0");
+        var manualResult = Validate((manual, null));
+        Check(!manualResult.HasErrors &&
+              manualResult.Issues.Count == 1 &&
+              manualResult.Issues[0].Kind == ModInstallIssueKind.MetadataUnavailable &&
+              manualResult.Issues[0].Severity == ModInstallIssueSeverity.Warning,
+            "a manually imported plugin without catalog metadata must remain installable with a notice");
+
+        var duplicateFile = Validate(
+            (Mod("first", "First", "1.0.0", fileName: "shared.fbmod"), null),
+            (Mod("second", "Second", "1.0.0", fileName: "shared.fbmod"), null));
+        Check(duplicateFile.HasErrors &&
+              duplicateFile.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DuplicateFile &&
+                  issue.Severity == ModInstallIssueSeverity.Error),
+            "two queued plugins with the same file name must remain a hard error");
+
+        var duplicateIdentity = Validate(
+            (Mod("version-a", "Same Plugin", "1.0.0"), null),
+            (Mod("version-b", "Same Plugin", "2.0.0"), null));
+        Check(duplicateIdentity.HasErrors &&
+              duplicateIdentity.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DuplicateIdentity &&
+                  issue.Severity == ModInstallIssueSeverity.Error),
+            "two versions of the same plugin must remain a hard error");
+
+        var mixedSeverity = Validate(
+            (support, supportDetail),
+            (vehicles, vehiclesDetail),
+            (Mod("support-copy", "Support", "3.0.0"), null));
+        Check(mixedSeverity.HasErrors &&
+              mixedSeverity.RequiresConfirmation &&
+              mixedSeverity.ErrorCount == 1 &&
+              mixedSeverity.RiskCount == 1,
+            "hard errors and confirmable risks must remain distinguishable in the same installation set");
+
+        Check(ModVersionConstraint.TryMatch("3.0.0", "*", out var wildcard) && wildcard &&
+              ModVersionConstraint.TryMatch("3.0.0", "=3.0.0", out var exact) && exact &&
+              ModVersionConstraint.TryMatch("3.5.0", ">=3.0.0, <4.0.0", out var range) && range &&
+              ModVersionConstraint.TryMatch("4.0.0", ">=3.0.0, <4.0.0", out var outOfRange) && !outOfRange &&
+              ModVersionConstraint.TryMatch("2.9.0", "=2.9.0 || =3.0.0", out var either) && either &&
+              ModVersionConstraint.TryMatch("v1", "=1.0.0", out var normalizedRange) && normalizedRange &&
+              ModVersionConstraint.TryMatch("1.2", ">=1.2.0, <1.3.0", out var paddedRange) && paddedRange &&
+              !ModVersionConstraint.TryMatch("3.0.0", ">=", out _) &&
+              !ModVersionConstraint.TryMatch("3.0.0", string.Empty, out _),
+            "catalog version ranges must support wildcard, exact, comparison and OR clauses with normalized versions");
+
+        Check(ModVersionCompatibility.TryNormalize("v1", out var normalizedShort) &&
+              normalizedShort == "1.0.0" &&
+              ModVersionCompatibility.TryNormalize("1.2", out var normalizedPadded) &&
+              normalizedPadded == "1.2.0" &&
+              ModVersionCompatibility.TryNormalize("V1.2.3+build.7", out var normalizedFull) &&
+              normalizedFull == "1.2.3+build.7" &&
+              ModVersionCompatibility.AreEquivalent("v1", "1.0.0") &&
+              ModVersionCompatibility.AreEquivalent("1.2.3+build.7", "1.2.3") &&
+              ModVersionCompatibility.Compare("v2", "1.9.9") > 0 &&
+              ModVersionCompatibility.Compare("1.0.0-beta.1", "1.0.0") < 0 &&
+              !ModVersionCompatibility.TryNormalize("1.2.3.4", out _),
+            "MOD version compatibility must normalize v-prefixed and short versions and follow SemVer precedence");
+
+        var rawVersionTarget = Mod(
+            "raw-version-target", "Raw Version Target", "v1", "uv-raw-target", "main");
+        var rawVersionTargetDetail = Detail("uv-raw-target", "main", "1.0.0");
+        var normalizedDependent = Mod(
+            "normalized-dependent", "Normalized Dependent", "1.0.0", "uv-normalized", "main");
+        var normalizedDependentDetail = Detail(
+            "uv-normalized",
+            "main",
+            "1.0.0",
+            Relation("requires", "uv-raw-target", "main", "=1.0.0", "Raw Version Target"));
+        var catalogNormalizedVersion = Validate(
+            (rawVersionTarget, rawVersionTargetDetail),
+            (normalizedDependent, normalizedDependentDetail));
+        Check(!catalogNormalizedVersion.HasErrors,
+            "dependency validation must use the catalog-normalized target version instead of the raw package version");
+
+        var normalizedMismatchDetail = Detail(
+            "uv-normalized",
+            "main",
+            "1.0.0",
+            Relation("requires", "uv-raw-target", "main", "=2.0.0", "Raw Version Target"));
+        var normalizedMismatch = Validate(
+            (rawVersionTarget, rawVersionTargetDetail),
+            (normalizedDependent, normalizedMismatchDetail));
+        Check(normalizedMismatch.Issues.Any(issue =>
+                  issue.Kind == ModInstallIssueKind.DependencyVersionMismatch &&
+                  issue.ActualVersion == "1.0.0"),
+            "dependency mismatch messages must report the catalog-normalized version");
+        return Task.CompletedTask;
+    }
+
+    private static Task ModLibraryImportAndUpdate()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModLibraryTests-" + Guid.NewGuid().ToString("N"));
+        var paths = new AppPaths(
+            Path.Combine(root, "roaming"),
+            Path.Combine(root, "local"),
+            Path.Combine(root, "launcher"),
+            Path.Combine(root, "data"));
+        try
+        {
+            Directory.CreateDirectory(root);
+            var sources = Path.Combine(root, "downloads");
+            Directory.CreateDirectory(sources);
+            var alpha = Path.Combine(sources, "alpha.fbmod");
+            var beta = Path.Combine(sources, "beta.fbmod");
+            var gamma = Path.Combine(sources, "gamma.fbmod");
+            var alphaIcon = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            var alphaUpdatedIcon = alphaIcon.Concat(new byte[] { 0 }).ToArray();
+            WriteModPackage(alpha, 5, "Alpha", "Author", "Vehicles", "3", "alpha", string.Empty,
+                "alpha-payload", alphaIcon);
+            WriteModPackage(beta, 5, "Beta", "Author", "HUD", "3", "beta", string.Empty, "beta-payload");
+            WriteModPackage(gamma, 5, "Gamma", "Author", "Gameplay", "3", "gamma", string.Empty, "gamma-payload");
+
+            var manager = new ModManagerService(paths);
+            var firstImport = manager.Import(new[] { alpha, beta, gamma });
+            Check(firstImport.Added == 3, "three distinct MOD packages must import");
+            var importedAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "3");
+            var cachedAlphaIcon = ModIconCache.ResolvePath(paths.ModIconsDirectory, importedAlpha.IconHash);
+            Check(ModIconCache.IsValidHash(importedAlpha.IconHash) &&
+                  cachedAlphaIcon is not null &&
+                  File.ReadAllBytes(cachedAlphaIcon).SequenceEqual(alphaIcon),
+                "import must store the bounded MOD icon in the content-addressed icon cache");
+            var summary = manager.GetSummary();
+            Check(summary == new ModLibrarySummary(3, 0, 0),
+                "new MOD packages must start as uninstalled local files with no local update available");
+            Check(manager.Mods.All(mod => !mod.Installed && !mod.Enabled &&
+                                          string.Equals(Path.GetDirectoryName(mod.FilePath), paths.ModsDirectory,
+                                              StringComparison.OrdinalIgnoreCase)),
+                "import must store .fbmod files directly in the MOD directory");
+            Check(Directory.GetDirectories(paths.ModsDirectory).Length == 0,
+                "import must not create hash-named subdirectories");
+            Check(manager.Import(new[] { alpha }).Skipped == 1,
+                "importing the same file hash again must be skipped");
+
+            var alphaUpdated = Path.Combine(sources, "alpha-v4.fbmod");
+            WriteModPackage(alphaUpdated, 5, "Alpha", "Author", "Vehicles", "4", "alpha v4", string.Empty,
+                "alpha-v4-payload", alphaUpdatedIcon);
+            var updateImport = manager.Import(new[] { alphaUpdated });
+            Check(updateImport.Added == 1, "a newer MOD version must be imported");
+            summary = manager.GetSummary();
+            Check(summary.Installed == 4 && summary.Enabled == 0 && summary.UpdatesAvailable == 1,
+                "a newer same-title MOD must become an available update without silently enabling itself");
+
+            var oldAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "3");
+            var newAlpha = manager.Mods.Single(mod => mod.Title == "Alpha" && mod.Version == "4");
+            Check(manager.FindUpdate(oldAlpha)?.Id == newAlpha.Id,
+                "the newer installed version must be reported as the update");
+            manager.ApplyUpdate(oldAlpha.Id, newAlpha.Id);
+            var applied = manager.Mods.Single(mod => mod.Title == "Alpha");
+            Check(applied.Id == oldAlpha.Id && applied.Version == "4" && !applied.Installed && !applied.Enabled,
+                "applying an update must preserve the entry id and position without installing it");
+            var updatedIconPath = ModIconCache.ResolvePath(paths.ModIconsDirectory, applied.IconHash);
+            Check(ModIconCache.IsValidHash(applied.IconHash) &&
+                  applied.IconHash != oldAlpha.IconHash &&
+                  updatedIconPath is not null &&
+                  File.ReadAllBytes(updatedIconPath).SequenceEqual(alphaUpdatedIcon),
+                "applying an update must replace the displayed MOD icon and keep its metadata");
+            Check(manager.GetSummary() == new ModLibrarySummary(3, 0, 0),
+                "after applying the update the older version and update slot must disappear");
+            Check(!File.Exists(oldAlpha.FilePath) &&
+                  string.Equals(applied.FilePath, newAlpha.FilePath, StringComparison.OrdinalIgnoreCase) &&
+                  Directory.GetFiles(paths.ModsDirectory, "*.fbmod").Length == 3,
+                "the replaced old file must be removed while the flat library contains three files");
+
+            var alphaId = manager.Mods.Single(mod => mod.Title == "Alpha").Id;
+            var betaId = manager.Mods.Single(mod => mod.Title == "Beta").Id;
+            var gammaId = manager.Mods.Single(mod => mod.Title == "Gamma").Id;
+            manager.MarkInstalled(new[] { alphaId, betaId, gammaId });
+            Check(manager.GetSummary() == new ModLibrarySummary(3, 3, 0) &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId, gammaId }),
+                "installing selected local files must add them to plugin management in selection order");
+            manager.SetEnabled(alphaId, false);
+            manager.SetEnabled(alphaId, true);
+            Check(manager.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled) &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId, gammaId }) &&
+                  !manager.DiscardPendingChanges(),
+                "disabling and re-enabling an installed MOD without changing order must leave no pending difference");
+            manager.SetEnabled(betaId, false);
+            Check(manager.GetSummary().Enabled == 2, "disabling a MOD must update the enabled count");
+            manager.Move(gammaId, -1);
+            Check(manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, gammaId, betaId }),
+                "moving an installed plugin up must change only the management order");
+            manager.Reorder(new[] { betaId, gammaId, alphaId });
+            Check(manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, gammaId, alphaId }),
+                "drag reordering must replace the complete installed-plugin order");
+            var invalidOrderRejected = false;
+            try
+            {
+                manager.Reorder(new[] { betaId, betaId, alphaId });
+            }
+            catch (InvalidDataException)
+            {
+                invalidOrderRejected = true;
+            }
+            Check(invalidOrderRejected &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, gammaId, alphaId }),
+                "an invalid drag order must be rejected without changing the existing order");
+
+            manager.Uninstall(gammaId);
+            var uninstalledGamma = manager.Mods.Single(mod => mod.Title == "Gamma");
+            Check(!uninstalledGamma.Installed && !uninstalledGamma.Enabled &&
+                  File.Exists(uninstalledGamma.FilePath) &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "uninstalling must remove the plugin from management, preserve its original file and keep the remaining order");
+            manager.MarkInstalled(new[] { gammaId });
+
+            var betaPath = manager.Mods.Single(mod => mod.Title == "Beta").FilePath;
+            using (var locked = new FileStream(betaPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                var lockedRefresh = manager.RefreshFromDirectory();
+                Check(lockedRefresh.RemovedInstalledIds.Count == 0 &&
+                      manager.Mods.Single(mod => mod.Title == "Beta").Installed,
+                    "a transient sharing/lock error during refresh must not uninstall an installed plugin");
+            }
+            var delta = Path.Combine(sources, "delta.fbmod");
+            WriteModPackage(delta, 5, "Delta", "Author", "Misc", "2", "delta", string.Empty, "delta-payload");
+            File.Copy(delta, Path.Combine(paths.ModsDirectory, "delta-dropped.fbmod"));
+            WriteModPackage(betaPath, 5, "Beta", "Author", "HUD", "4", "beta v4", string.Empty, "beta-v4-payload");
+            var gammaPath = manager.Mods.Single(mod => mod.Title == "Gamma").FilePath;
+            File.Delete(gammaPath);
+            var refreshed = manager.RefreshFromDirectory();
+            Check(refreshed.Added == 1 && refreshed.Updated == 1 && refreshed.Removed == 1 &&
+                  refreshed.RemovedInstalledIds.SequenceEqual(new[] { gammaId }),
+                "refreshing the MOD folder must import dropped files, update changed files and report removed installed entries");
+            var refreshedBeta = manager.Mods.Single(mod => mod.Title == "Beta");
+            var refreshedDelta = manager.Mods.Single(mod => mod.Title == "Delta");
+            Check(refreshedBeta is { Version: "4", Installed: true, Enabled: false } &&
+                  !refreshedDelta.Installed && !refreshedDelta.Enabled,
+                "refresh must preserve installed state for a changed file and add dropped files as uninstalled local files");
+            Check(manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "removing a missing installed file must drop only that plugin from management");
+            var secondRefresh = manager.RefreshFromDirectory();
+            Check(secondRefresh is { Added: 0, Updated: 0, Removed: 0, Skipped: 0 },
+                "refreshing an unchanged MOD folder must be a no-op");
+
+            var profileDocument = JsonNode.Parse(File.ReadAllText(paths.ModProfilePath))!;
+            foreach (var entry in profileDocument["Mods"]!.AsArray())
+                entry!["IconHash"] = string.Empty;
+            File.WriteAllText(paths.ModProfilePath,
+                profileDocument.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            var reloaded = new ModManagerService(paths);
+            Check(reloaded.Mods.Count == 3 &&
+                  reloaded.Mods.Single(mod => mod.Title == "Alpha").Version == "4" &&
+                  reloaded.Mods.Single(mod => mod.Title == "Alpha").Installed &&
+                  reloaded.Mods.Single(mod => mod.Title == "Alpha").Enabled &&
+                  !reloaded.Mods.Single(mod => mod.Title == "Beta").Enabled &&
+                  !reloaded.Mods.Single(mod => mod.Title == "Delta").Installed &&
+                  reloaded.Mods.Select(mod => mod.Id).SequenceEqual(
+                      new[] { betaId, alphaId, refreshedDelta.Id }),
+                "MOD order, versions, installed and enabled state must persist across service instances");
+            var backfilledAlpha = reloaded.Mods.Single(mod => mod.Title == "Alpha");
+            Check(ModIconCache.IsValidHash(backfilledAlpha.IconHash) &&
+                  ModIconCache.ResolvePath(paths.ModIconsDirectory, backfilledAlpha.IconHash) is not null,
+                "an older MOD profile without icon metadata must backfill its icon from the package");
+            reloaded.SetEnabled(betaId, true);
+            reloaded.Move(alphaId, -1);
+            Check(reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId }) &&
+                  reloaded.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled),
+                "pending enabled-state and order changes must differ from the active MOD build");
+            Check(reloaded.DiscardPendingChanges() &&
+                  !reloaded.DiscardPendingChanges() &&
+                  !reloaded.Mods.Single(mod => mod.Id == betaId).Enabled &&
+                  reloaded.Mods.Single(mod => mod.Id == alphaId).Enabled &&
+                  reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "discarding session-only MOD drafts without an active build must restore the committed enabled state and order");
+            reloaded.SetEnabled(betaId, true);
+            reloaded.Move(alphaId, -1);
+            var restoredFromActive = reloaded.RestoreFromActiveBuild(new[] { betaId });
+            Check(restoredFromActive &&
+                  reloaded.Mods.Single(mod => mod.Id == betaId).Enabled &&
+                  !reloaded.Mods.Single(mod => mod.Id == alphaId).Enabled &&
+                  reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }) &&
+                  !reloaded.Mods.Single(mod => mod.Id == refreshedDelta.Id).Installed,
+                "discarding pending MOD changes must restore enabled state and order from the active build");
+            Check(!reloaded.RestoreFromActiveBuild(new[] { betaId }),
+                "restoring an already synchronized MOD configuration must be a no-op");
+            reloaded.SetEnabled(alphaId, true);
+            reloaded.Move(betaId, 1);
+            Check(reloaded.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId }) &&
+                  reloaded.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled),
+                "enabled-state and ordering drafts must update the current session");
+            var reopenedBeforeCommit = new ModManagerService(paths);
+            Check(reopenedBeforeCommit.Mods.Single(mod => mod.Id == betaId).Enabled &&
+                  !reopenedBeforeCommit.Mods.Single(mod => mod.Id == alphaId).Enabled &&
+                  reopenedBeforeCommit.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { betaId, alphaId }),
+                "unsaved enabled-state and ordering drafts must not persist across launcher sessions");
+            Check(reloaded.CommitPendingChanges(), "committing pending MOD drafts must persist the current configuration");
+            var reopenedAfterCommit = new ModManagerService(paths);
+            Check(reopenedAfterCommit.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled) &&
+                  reopenedAfterCommit.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId }),
+                "committed enabled state and order must persist across launcher sessions");
+
+            var legacyPaths = new AppPaths(
+                Path.Combine(root, "legacy-roaming"),
+                Path.Combine(root, "legacy-local"),
+                Path.Combine(root, "legacy-launcher"),
+                Path.Combine(root, "legacy-data"));
+            var legacyDirectory = Path.Combine(legacyPaths.ModsDirectory, Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(legacyDirectory);
+            var legacyPath = Path.Combine(legacyDirectory, "legacy.fbmod");
+            WriteModPackage(legacyPath, 5, "Legacy", "Author", "Misc", "1", "legacy", string.Empty,
+                "legacy-payload");
+            var legacyId = Guid.NewGuid().ToString("N");
+            ModProfileStore.Save(legacyPaths.ModProfilePath, legacyPaths.ModsDirectory,
+                new ModProfile
+                {
+                    Version = 1,
+                    Mods =
+                    {
+                        new InstalledMod
+                        {
+                            Id = legacyId,
+                            Name = "legacy.fbmod",
+                            Title = "Legacy",
+                            Author = "Author",
+                            Category = "Misc",
+                            Version = "1",
+                            FilePath = legacyPath,
+                            Sha256 = ModProfileStore.ComputeSha256(legacyPath),
+                            Size = new FileInfo(legacyPath).Length,
+                            Installed = false,
+                            Enabled = true
+                        }
+                    }
+                });
+            var migrated = new ModManagerService(legacyPaths);
+            var migratedMod = migrated.Mods.Single();
+            Check(migratedMod.Id == legacyId &&
+                  !migratedMod.Installed &&
+                  migratedMod.Enabled &&
+                  string.Equals(Path.GetDirectoryName(migratedMod.FilePath), legacyPaths.ModsDirectory,
+                      StringComparison.OrdinalIgnoreCase) &&
+                  File.Exists(migratedMod.FilePath) &&
+                  !Directory.Exists(legacyDirectory),
+                "an old hash-folder MOD must migrate to the flat MOD directory without losing its enabled flag");
+            migrated.SyncFromActiveBuild(new[] { legacyId });
+            var syncedLegacy = migrated.Mods.Single();
+            Check(syncedLegacy.Installed && syncedLegacy.Enabled,
+                "syncing an old profile from the active installation must mark active plugins as installed while keeping them enabled");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static string RecalculateCatalogRevision(JsonObject catalog)
+    {
+        catalog.Remove("revision");
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions
+               {
+                   Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+                   Indented = false
+               }))
+        {
+            WriteCatalogCanonical(writer, catalog);
+        }
+
+        catalog["revision"] = Convert.ToHexString(SHA256.HashData(stream.ToArray())).ToLowerInvariant();
+        return catalog.ToJsonString(new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            WriteIndented = true
+        });
+    }
+
+    private static void WriteCatalogCanonical(Utf8JsonWriter writer, JsonNode? node)
+    {
+        switch (node)
+        {
+            case null:
+                writer.WriteNullValue();
+                break;
+            case JsonObject obj:
+                writer.WriteStartObject();
+                foreach (var property in obj.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                {
+                    writer.WritePropertyName(property.Key);
+                    WriteCatalogCanonical(writer, property.Value);
+                }
+                writer.WriteEndObject();
+                break;
+            case JsonArray array:
+                writer.WriteStartArray();
+                foreach (var item in array)
+                    WriteCatalogCanonical(writer, item);
+                writer.WriteEndArray();
+                break;
+            default:
+                node.WriteTo(writer);
+                break;
+        }
+    }
+
+    private static Task ModCatalogReleaseOrdering()
+    {
+        static ModCatalogArtifact Artifact(
+            string? releaseTag,
+            int defaultOrder,
+            string[]? loadAfter = null,
+            string[]? loadBefore = null) => new(
+            "main",
+            "fbmod",
+            "client",
+            "package.fbmod",
+            new Uri("https://files.tonga-pilot.test/package.fbmod"),
+            10,
+            new string('a', 64),
+            "frosty-pack",
+            Array.Empty<ModCatalogReference>(),
+            Array.Empty<ModCatalogReference>(),
+            Array.Empty<ModCatalogIncompatibility>(),
+            (loadAfter ?? Array.Empty<string>())
+                .Select(modId => new ModCatalogReference(modId, "main", "*"))
+                .ToArray(),
+            (loadBefore ?? Array.Empty<string>())
+                .Select(modId => new ModCatalogReference(modId, "main", "*"))
+                .ToArray(),
+            defaultOrder,
+            releaseTag);
+
+        var oldTime = new DateTimeOffset(2026, 12, 31, 20, 54, 48, TimeSpan.FromHours(8));
+        var newTime = new DateTimeOffset(2027, 1, 1, 2, 0, 18, TimeSpan.FromHours(8));
+        var items = new[]
+        {
+            new
+            {
+                ModId = "uv-vehicles",
+                Artifact = Artifact("uv-v3", 100, loadBefore: new[] { "uv-appearance-hud" }),
+                Tag = "uv-v3",
+                Time = oldTime,
+                Title = "Z Vehicles"
+            },
+            new
+            {
+                ModId = "uv-appearance-hud",
+                Artifact = Artifact("uv-v3", 100,
+                    loadAfter: new[] { "uv-vehicles" },
+                    loadBefore: new[] { "uv-support" }),
+                Tag = "uv-v3",
+                Time = oldTime,
+                Title = "A Appearance"
+            },
+            new
+            {
+                ModId = "uv-support",
+                Artifact = Artifact("uv-v3", 100, loadAfter: new[] { "uv-appearance-hud" }),
+                Tag = "uv-v3",
+                Time = oldTime,
+                Title = "B Support"
+            },
+            new
+            {
+                ModId = "bfv-late",
+                Artifact = Artifact("bfv-3635338-20261219", 200),
+                Tag = "bfv-3635338-20261219",
+                Time = newTime,
+                Title = "A Late"
+            },
+            new
+            {
+                ModId = "bfv-early",
+                Artifact = Artifact("bfv-3635338-20261219", 50),
+                Tag = "bfv-3635338-20261219",
+                Time = newTime,
+                Title = "Z Early"
+            },
+            new
+            {
+                ModId = "rzhev",
+                Artifact = Artifact("rzhev-v1", 100),
+                Tag = "rzhev-v1",
+                Time = newTime,
+                Title = "Rzhev"
+            },
+            new
+            {
+                ModId = "loose-new",
+                Artifact = Artifact(null, 100),
+                Tag = string.Empty,
+                Time = newTime.AddDays(1),
+                Title = "Loose New"
+            }
+        };
+
+        var ordered = ModCatalogOrdering.OrderByRelease(
+            items,
+            item => item.Tag,
+            item => item.Time,
+            item => item.ModId,
+            _ => "main",
+            item => item.Artifact,
+            item => item.Title);
+        Check(ordered.Select(item => item.ModId).SequenceEqual(new[]
+            {
+                "loose-new",
+                "bfv-early",
+                "bfv-late",
+                "rzhev",
+                "uv-vehicles",
+                "uv-appearance-hud",
+                "uv-support"
+            }),
+            "release ordering must group by tag, honor load constraints and defaultOrder, then fall back to title");
+
+        var cyclic = new[]
+        {
+            new
+            {
+                ModId = "cycle-b",
+                Artifact = Artifact("cycle", 100, loadAfter: new[] { "cycle-a" }),
+                Tag = "cycle",
+                Time = newTime,
+                Title = "B"
+            },
+            new
+            {
+                ModId = "cycle-a",
+                Artifact = Artifact("cycle", 100, loadAfter: new[] { "cycle-b" }),
+                Tag = "cycle",
+                Time = newTime,
+                Title = "A"
+            }
+        };
+        var cyclicOrdered = ModCatalogOrdering.OrderByRelease(
+            cyclic,
+            item => item.Tag,
+            item => item.Time,
+            item => item.ModId,
+            _ => "main",
+            item => item.Artifact,
+            item => item.Title);
+        Check(cyclicOrdered.Select(item => item.ModId).SequenceEqual(new[] { "cycle-a", "cycle-b" }),
+            "a cyclic custom catalog must still produce a deterministic display order");
+        return Task.CompletedTask;
+    }
+
+    private static async Task ModCatalogCore()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogCoreTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var dataDirectory = Path.Combine(AppContext.BaseDirectory, "TestData");
+            var indexJson = await File.ReadAllTextAsync(Path.Combine(dataDirectory, "mod-catalog-index.json"));
+            var snapshot = ModCatalogReader.Parse(indexJson);
+            Check(snapshot.Revision == "c61fc36766f1aad7eeb7e0d831ab47caac5710783ec72572fa716d9d38921a11",
+                "the real catalog fixture did not reproduce the expected canonical revision");
+            Check(snapshot.Categories.Count == 8 && snapshot.Mods.Count == 3 && snapshot.CollectionCount == 0,
+                "the real catalog fixture did not expose the expected categories, MODs and collections");
+            var appearance = snapshot.Mods.Single(mod => mod.Id == "uv-appearance-hud");
+            var appearanceAttachment = appearance.Attachments.Single();
+            Check(appearance.Artifacts.Single().IsClientFbmod &&
+                  appearance.Artifacts.Single().Requires.Count == 1,
+                "the current catalog fixture must expose the required artifact relationship");
+            Check(snapshot.Mods.All(mod => mod.Artifacts.All(artifact => artifact.ReleaseTag == "uv-v3")),
+                "the catalog reader must expose optional artifact release tags");
+            Check(appearanceAttachment.Id == "usage-guide" &&
+                  appearanceAttachment.Role == "guide" &&
+                  appearanceAttachment.Title.Chinese == "UV V3 使用说明" &&
+                  appearanceAttachment.Title.English == "UV V3 Usage Guide" &&
+                  appearanceAttachment.FileName == "UV3_usage_zh-CN.txt" &&
+                  appearanceAttachment.Url.AbsoluteUri.StartsWith(
+                      "https://cnb.cool/", StringComparison.Ordinal) &&
+                  appearanceAttachment.Size == 321 &&
+                  appearanceAttachment.Sha256 == new string('b', 64) &&
+                  appearanceAttachment.Description?.English ==
+                      "Original author documentation for reading only." &&
+                  appearanceAttachment.Language == "zh-CN" &&
+                  appearanceAttachment.ContentType == "text/plain; charset=utf-8" &&
+                  snapshot.Mods.Where(mod => mod.Id != "uv-appearance-hud")
+                      .All(mod => mod.Attachments.Count == 0),
+                "the catalog reader must expose optional non-installable attachments and leave other MODs unchanged");
+
+            var badAttachmentNode = JsonNode.Parse(indexJson)!.AsObject();
+            badAttachmentNode["mods"]![2]!["attachments"]![0]!["fileName"] =
+                appearance.Artifacts.Single().FileName;
+            var badAttachmentJson = RecalculateCatalogRevision(badAttachmentNode);
+            var attachmentFileNameRejected = false;
+            try { _ = ModCatalogReader.Parse(badAttachmentJson); }
+            catch (InvalidDataException) { attachmentFileNameRejected = true; }
+            Check(attachmentFileNameRejected,
+                "an attachment must not reuse an installable artifact file name");
+
+            var unsafeAttachmentNode = JsonNode.Parse(indexJson)!.AsObject();
+            unsafeAttachmentNode["mods"]![2]!["attachments"]![0]!["fileName"] = "../usage.txt";
+            var unsafeAttachmentJson = RecalculateCatalogRevision(unsafeAttachmentNode);
+            var unsafeAttachmentRejected = false;
+            try { _ = ModCatalogReader.Parse(unsafeAttachmentJson); }
+            catch (InvalidDataException) { unsafeAttachmentRejected = true; }
+            Check(unsafeAttachmentRejected,
+                "an attachment file name must not escape its selected download directory");
+            Check(appearance.Icon is not null &&
+                  appearance.Icon.Path == "icons/uv-appearance-hud.png" &&
+                  appearance.Icon.Size == 5362 &&
+                  snapshot.Mods.All(mod => mod.Icon is not null &&
+                      mod.Icon.Path.StartsWith("icons/", StringComparison.Ordinal) &&
+                      mod.Icon.Size > 0 && mod.Icon.Size <= ModCatalogReader.MaximumIconBytes),
+                "the real catalog fixture must expose small square icon metadata for every MOD");
+
+            var badIconIndex = indexJson.Replace("icons/uv-vehicles.png", "../assets/uv-vehicles.png");
+            var badIconRejectedOnParse = false;
+            try { _ = ModCatalogReader.Parse(badIconIndex); }
+            catch (InvalidDataException) { badIconRejectedOnParse = true; }
+            Check(badIconRejectedOnParse, "a catalog icon path must not escape the catalog directory");
+
+            var tampered = indexJson.Replace(snapshot.Revision, new string('0', 64));
+            var tamperedRejected = false;
+            try { _ = ModCatalogReader.Parse(tampered); }
+            catch (InvalidDataException) { tamperedRejected = true; }
+            Check(tamperedRejected, "a catalog whose revision does not match its content must be rejected");
+
+            var badReleaseTagNode = JsonNode.Parse(indexJson)!.AsObject();
+            badReleaseTagNode["mods"]![0]!["artifacts"]![0]!["releaseTag"] = "uv v3";
+            var badReleaseTagJson = RecalculateCatalogRevision(badReleaseTagNode);
+            var badReleaseTagRejected = false;
+            try { _ = ModCatalogReader.Parse(badReleaseTagJson); }
+            catch (InvalidDataException) { badReleaseTagRejected = true; }
+            Check(badReleaseTagRejected, "an invalid artifact release tag must be rejected");
+
+            var compatibilityJson = await File.ReadAllTextAsync(
+                Path.Combine(dataDirectory, "mod-catalog-compat.json"));
+            var compatibility = ModCatalogReader.Parse(compatibilityJson);
+            Check(compatibility.Categories.Count == 1 &&
+                  compatibility.Mods.Count == 2 &&
+                  compatibility.Mods[0].Category == "future-category" &&
+                  compatibility.Mods[1].Category == "unannounced-category" &&
+                  compatibility.Mods[0].Channel == "preview" &&
+                  compatibility.Mods[1].Maturity == "future" &&
+                  !compatibility.Mods[1].Artifacts.Single().IsClientFbmod &&
+                  compatibility.Mods.All(mod => mod.Artifacts.All(artifact => artifact.ReleaseTag is null)) &&
+                  compatibility.Mods.All(mod => mod.Icon is null),
+                "new categories, labels and artifact kinds must remain readable without becoming auto-downloadable");
+            Check(LauncherLocalization.T("模组库") is not null &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("下载所选 ({0})") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("目录已是最新。") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("模组库 GitHub 仓库") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("模组库 CNB 镜像仓库") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("模组库分支") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("按发布包") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("附件 / 文档") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey("下载附件") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "作者提供的参考资料，不是安装包；仅保存到所选位置，不参与安装或启用。") &&
+                  LauncherLocalization.EnglishTranslations.ContainsKey(
+                      "请输入有效的 CNB 模组库镜像仓库地址，或将镜像留空"),
+                "new MOD catalog text must have an English translation");
+
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Check(ModCatalogCategoryCache.Defaults.Count == 8 &&
+                  ModCatalogCategoryCache.TrySave(paths.ModCatalogCategoriesPath, snapshot.Categories),
+                "the launcher category field must have built-in defaults and be persistable");
+            var cachedCategories = ModCatalogCategoryCache.TryLoad(paths.ModCatalogCategoriesPath);
+            Check(cachedCategories is not null &&
+                  cachedCategories.Count == snapshot.Categories.Count &&
+                  cachedCategories[0].Id == snapshot.Categories[0].Id &&
+                  cachedCategories[0].Name.English == snapshot.Categories[0].Name.English,
+                "the launcher category field must round-trip localized category names without the catalog snapshot");
+            var cacheEntry = new ModCatalogCacheEntry(
+                snapshot, "https://source.test/catalog/index.json", "\"etag-1\"", DateTimeOffset.UtcNow);
+            Check(ModCatalogCache.TrySave(paths.ModCatalogCachePath, cacheEntry),
+                "a validated catalog entry must be cacheable");
+            var loaded = ModCatalogCache.TryLoad(paths.ModCatalogCachePath);
+            Check(loaded is not null &&
+                  loaded.Snapshot.Revision == snapshot.Revision &&
+                  loaded.SourceUrl == cacheEntry.SourceUrl &&
+                  loaded.ETag == "\"etag-1\"",
+                "the catalog cache must round-trip the full snapshot, source and ETag");
+
+            var fallbackHandler = new StubHandler(request =>
+            {
+                if (request.RequestUri!.Host == "primary.test")
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable) { RequestMessage = request };
+                var response = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent(indexJson, Encoding.UTF8, "application/json")
+                };
+                response.Headers.ETag = new EntityTagHeaderValue("\"mirror-1\"");
+                return response;
+            });
+            using (var http = new HttpClient(fallbackHandler))
+            {
+                var client = new ModCatalogClient(
+                    http,
+                    "https://primary.test/catalog/index.json",
+                    "https://mirror.test/catalog/index.json");
+                var result = await client.FetchAsync(null);
+                Check(!result.IsNotModified &&
+                      result.Snapshot.Revision == snapshot.Revision &&
+                      result.SourceUrl.Contains("mirror.test", StringComparison.Ordinal) &&
+                      result.ETag == "\"mirror-1\"",
+                    "a primary network failure must fall back to the complete mirror snapshot");
+
+                var conditionalSeen = false;
+                var conditionalHandler = new StubHandler(request =>
+                {
+                    var ifNoneMatch = request.Headers.IfNoneMatch.ToString();
+                    conditionalSeen = ifNoneMatch.Contains("etag-1", StringComparison.Ordinal);
+                    if (conditionalSeen)
+                        return new HttpResponseMessage(HttpStatusCode.NotModified) { RequestMessage = request };
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        RequestMessage = request,
+                        Content = new StringContent(indexJson, Encoding.UTF8, "application/json")
+                    };
+                });
+                using var conditionalHttp = new HttpClient(conditionalHandler);
+                var conditionalClient = new ModCatalogClient(
+                    conditionalHttp, "https://source.test/catalog/index.json", mirrorUrl: string.Empty);
+                var notModified = await conditionalClient.FetchAsync(new ModCatalogCacheEntry(
+                    snapshot, "https://source.test/catalog/index.json", "\"etag-1\"", DateTimeOffset.UtcNow));
+                Check(conditionalSeen && notModified.IsNotModified &&
+                      notModified.Snapshot.Revision == snapshot.Revision,
+                    "a matching catalog cache must send If-None-Match and accept HTTP 304");
+            }
+
+            Check(ModCatalogRepository.TryParse("OldCat-CN/Tonga-Pilot-Mod", out var shorthandCatalog) &&
+                  shorthandCatalog is { Url: ModCatalogRepository.DefaultGitHubUrl } &&
+                  ModCatalogRepository.Default.IndexUrl("main") == ModCatalogSources.DefaultUrl &&
+                  ModCatalogRepository.DefaultCnbMirror.IndexUrl("main") ==
+                  ModCatalogSources.DefaultMirrorUrl,
+                "the default MOD catalog repositories must generate the existing GitHub and CNB index URLs");
+            var customGithubParsed = ModCatalogRepository.TryParse(
+                "https://github.com/TestFork/Tonga-Pilot-Mod.git/", out var customGithub);
+            var customCnbParsed = ModCatalogRepository.TryParseMirror(
+                "https://cnb.cool/team/sub/Tonga-Pilot-Mod/", out var customCnb);
+            Check(customGithubParsed && customCnbParsed &&
+                  customGithub is { IsOfficial: false, IsGitHub: true } &&
+                  customCnb is { IsOfficialCnbMirror: false, IsCnb: true } &&
+                  customGithub.IndexUrl("dev/catalog") ==
+                  "https://raw.githubusercontent.com/TestFork/Tonga-Pilot-Mod/dev/catalog/catalog/index.json" &&
+                  customCnb!.IndexUrl("dev/catalog") ==
+                  "https://cnb.cool/team/sub/Tonga-Pilot-Mod/-/git/raw/dev/catalog/catalog/index.json",
+                "custom MOD catalog repositories must support nested CNB groups and branch paths");
+            var githubCatalog = customGithub!;
+            var cnbCatalog = customCnb!;
+            Check(!ModCatalogRepository.TryParse("http://github.com/TestFork/Tonga-Pilot-Mod", out _) &&
+                  !ModCatalogRepository.TryParse(
+                      "https://raw.githubusercontent.com/OldCat-CN/Tonga-Pilot-Mod/main/catalog/index.json", out _) &&
+                  !ModCatalogRepository.TryParse("https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod", out _) &&
+                  !ModCatalogRepository.TryParseMirror("https://github.com/OldCat-CN/Tonga-Pilot-Mod", out _) &&
+                  !ModCatalogRepository.TryParseMirror("OldCat-CN/Tonga-Pilot-Mod", out _),
+                "MOD catalog repository fields must accept only their respective GitHub and CNB HTTPS addresses");
+            Check(ModCatalogBranchPolicy.TryParse("refs/heads/dev/catalog", out var catalogBranch) &&
+                  catalogBranch == "dev/catalog" &&
+                  ModCatalogBranchPolicy.Resolve("bad branch") == ModCatalogBranchPolicy.DefaultBranch,
+                "MOD catalog branch names must accept nested branches and reject invalid names");
+
+            const string refsMain = "1111111111111111111111111111111111111111";
+            const string refsDev = "2222222222222222222222222222222222222222";
+            const string refsTag = "3333333333333333333333333333333333333333";
+            var branchRefs = BuildGitRefAdvertisement(
+                (refsDev, "refs/heads/dev/catalog"),
+                (refsMain, "refs/heads/main"),
+                (refsTag, "refs/tags/v1.0"));
+            var branchRequests = new List<string>();
+            using var branchHttp = new HttpClient(new StubHandler(request =>
+            {
+                var uri = request.RequestUri!.AbsoluteUri;
+                branchRequests.Add(uri);
+                if (uri == githubCatalog.RefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(branchRefs, Encoding.ASCII,
+                            "application/x-git-upload-pack-advertisement")
+                    };
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+            var catalogBranchClient = new ModCatalogBranchClient(branchHttp);
+            var githubBranches = await catalogBranchClient.ListBranchesAsync(githubCatalog, cnbCatalog);
+            Check(githubBranches.Source == "GitHub" && !githubBranches.UsedMirror &&
+                  githubBranches.Branches.SequenceEqual(new[] { "dev/catalog", "main" }) &&
+                  branchRequests.Count == 1 && branchRequests[0] == githubCatalog.RefsUrl,
+                "MOD catalog branch discovery must list sorted real branches without tags from the GitHub primary");
+
+            branchRequests.Clear();
+            using var fallbackBranchHttp = new HttpClient(new StubHandler(request =>
+            {
+                var uri = request.RequestUri!.AbsoluteUri;
+                branchRequests.Add(uri);
+                if (uri == githubCatalog.RefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
+                if (uri == cnbCatalog.RefsUrl)
+                    return new HttpResponseMessage(HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(branchRefs, Encoding.ASCII,
+                            "application/x-git-upload-pack-advertisement")
+                    };
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }));
+            var fallbackBranches = await new ModCatalogBranchClient(fallbackBranchHttp)
+                .ListBranchesAsync(githubCatalog, cnbCatalog);
+            Check(fallbackBranches.Source == "CNB" && fallbackBranches.UsedMirror &&
+                  fallbackBranches.Branches.SequenceEqual(new[] { "dev/catalog", "main" }) &&
+                  branchRequests.SequenceEqual(new[] { githubCatalog.RefsUrl, cnbCatalog.RefsUrl }),
+                "MOD catalog branch discovery must fall back to the configured CNB mirror when GitHub is unreachable");
+
+            var bytes = Encoding.UTF8.GetBytes("catalog-download-payload");
+            var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+            var downloadHandler = new StubHandler(request =>
+            {
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentLength = bytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var downloadHttp = new HttpClient(downloadHandler);
+            var destination = Path.Combine(root, "download", "package.fbmod");
+            var verified = await ModPackageDownloader.DownloadAndVerifyAsync(
+                downloadHttp, new Uri("https://download.test/package.fbmod"),
+                bytes.Length, hash, destination);
+            Check(File.Exists(destination) &&
+                  verified.Size == bytes.Length &&
+                  verified.Sha256 == hash &&
+                  File.ReadAllBytes(destination).SequenceEqual(bytes),
+                "the package downloader must publish only an exact-size, matching-SHA package");
+
+            var badDestination = Path.Combine(root, "download", "bad.fbmod");
+            var badHashRejected = false;
+            try
+            {
+                _ = await ModPackageDownloader.DownloadAndVerifyAsync(
+                    downloadHttp, new Uri("https://download.test/bad.fbmod"),
+                    bytes.Length, new string('0', 64), badDestination);
+            }
+            catch (InvalidDataException)
+            {
+                badHashRejected = true;
+            }
+            Check(badHashRejected && !File.Exists(badDestination) &&
+                  !File.Exists(badDestination + ".part"),
+                "a mismatched package digest must fail and leave no final or partial file");
+
+            var attachmentDestination = Path.Combine(root, "download", "guide.txt");
+            var verifiedAttachment = await ModAttachmentDownloader.DownloadAndVerifyAsync(
+                downloadHttp, new Uri("https://download.test/guide.txt"),
+                bytes.Length, hash, attachmentDestination);
+            Check(File.Exists(attachmentDestination) &&
+                  verifiedAttachment.Size == bytes.Length &&
+                  verifiedAttachment.Sha256 == hash &&
+                  File.ReadAllBytes(attachmentDestination).SequenceEqual(bytes),
+                "the attachment downloader must publish an exact-size, matching-SHA reference file");
+
+            var badAttachmentDestination = Path.Combine(root, "download", "bad-guide.txt");
+            var badAttachmentHashRejected = false;
+            try
+            {
+                _ = await ModAttachmentDownloader.DownloadAndVerifyAsync(
+                    downloadHttp, new Uri("https://download.test/bad-guide.txt"),
+                    bytes.Length, new string('0', 64), badAttachmentDestination);
+            }
+            catch (InvalidDataException)
+            {
+                badAttachmentHashRejected = true;
+            }
+            Check(badAttachmentHashRejected && !File.Exists(badAttachmentDestination) &&
+                  !Directory.GetFiles(Path.GetDirectoryName(badAttachmentDestination)!, "bad-guide.txt*.part").Any(),
+                "a mismatched attachment digest must fail and clean up its partial file");
+
+            var iconBytes = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==");
+            var iconHash = Convert.ToHexString(SHA256.HashData(iconBytes)).ToLowerInvariant();
+            var iconRequestCount = 0;
+            var iconHandler = new StubHandler(request =>
+            {
+                Interlocked.Increment(ref iconRequestCount);
+                var content = new ByteArrayContent(iconBytes);
+                content.Headers.ContentLength = iconBytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var iconHttp = new HttpClient(iconHandler);
+            var appearanceIcon = appearance.Icon!;
+            var githubIndexUrl =
+                "https://raw.githubusercontent.com/OldCat-CN/Tonga-Pilot-Mod/main/catalog/index.json";
+            var cnbIndexUrl =
+                "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/git/raw/main/catalog/index.json";
+            var githubIconUrl = ModCatalogIconCache.ResolveUrl(githubIndexUrl, appearanceIcon.Path);
+            var cnbIconUrl = ModCatalogIconCache.ResolveUrl(cnbIndexUrl, appearanceIcon.Path);
+            Check(githubIconUrl.AbsoluteUri ==
+                      "https://raw.githubusercontent.com/OldCat-CN/Tonga-Pilot-Mod/main/catalog/icons/uv-appearance-hud.png" &&
+                  cnbIconUrl.AbsoluteUri ==
+                      "https://cnb.cool/OldCat-CN/Tonga-Pilot-Mod/-/git/raw/main/catalog/icons/uv-appearance-hud.png",
+                "a catalog thumbnail must resolve beside the catalog index on GitHub and the CNB mirror");
+            var iconDirectory = Path.Combine(root, "catalog-icons");
+            var firstIcon = await ModCatalogIconCache.GetAsync(
+                iconHttp, githubIconUrl, iconHash, iconBytes.Length, iconDirectory);
+            var secondIcon = await ModCatalogIconCache.GetAsync(
+                iconHttp, githubIconUrl, iconHash, iconBytes.Length, iconDirectory);
+            Check(firstIcon.SequenceEqual(iconBytes) && secondIcon.SequenceEqual(iconBytes) &&
+                  iconRequestCount == 1,
+                "a catalog thumbnail must be downloaded once and reused from the content-addressed cache");
+            var badIconHash = new string('0', 64);
+            var badThumbnailRejected = false;
+            try
+            {
+                _ = await ModCatalogIconCache.GetAsync(
+                    iconHttp, githubIconUrl, badIconHash, iconBytes.Length, iconDirectory);
+            }
+            catch (InvalidDataException)
+            {
+                badThumbnailRejected = true;
+            }
+            Check(badThumbnailRejected &&
+                  !File.Exists(Path.Combine(iconDirectory, badIconHash + ".img")),
+                "a thumbnail with a mismatched SHA-256 must be rejected without publishing a cache file");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task ModCatalogDownloadQueue()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogQueueTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            var sourceDirectory = Path.Combine(root, "source");
+            Directory.CreateDirectory(sourceDirectory);
+            var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var name in new[] { "one.fbmod", "two.fbmod", "three.fbmod", "four.fbmod" })
+            {
+                var path = Path.Combine(sourceDirectory, name);
+                WriteModPackage(path, 5, "Catalog " + Path.GetFileNameWithoutExtension(name),
+                    "Tester", "Vehicles", "1", "descriptor", string.Empty, "payload-" + name);
+                sourceFiles[name] = await File.ReadAllBytesAsync(path);
+            }
+            var attachmentBytes = Encoding.UTF8.GetBytes("attachment usage guide");
+            var attachmentHash = Convert.ToHexString(SHA256.HashData(attachmentBytes)).ToLowerInvariant();
+            sourceFiles["guide.txt"] = attachmentBytes;
+
+            var handler = new StubHandler(request =>
+            {
+                var name = request.RequestUri!.AbsolutePath.TrimStart('/');
+                if (!sourceFiles.TryGetValue(name, out var bytes))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentLength = bytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var http = new HttpClient(handler);
+            var log = new LauncherLog(paths.LauncherLogPath);
+            var mods = new ModManagerService(paths);
+            var builder = new ModBuildService(paths, log);
+            using var lifetime = new CancellationTokenSource();
+            ModCatalogDownloadRequest RequestFor(string name, string? sha = null)
+            {
+                var bytes = sourceFiles[name];
+                var hash = sha ?? Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                return new ModCatalogDownloadRequest(
+                    "initial-" + name, "catalog-" + Path.GetFileNameWithoutExtension(name), "main",
+                    "Catalog " + Path.GetFileNameWithoutExtension(name), name,
+                    new Uri("https://download.test/" + name), bytes.Length, hash, "revision-1");
+            }
+
+            await using (var service = new ModCatalogDownloadService(
+                             paths, mods, builder, http, log, lifetime.Token, isGameRunning: () => false))
+            {
+                var one = RequestFor("one.fbmod");
+                var two = RequestFor("two.fbmod");
+                await service.EnqueueAsync(new[] { one, two, one });
+                await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                var afterFirst = service.Items;
+                Check(afterFirst.Count == 2 &&
+                      afterFirst.All(item => item.State == ModCatalogDownloadState.Completed) &&
+                      afterFirst.Select(item => item.FileName).SequenceEqual(new[] { "one.fbmod", "two.fbmod" }),
+                    "a batch must de-duplicate keys and complete downloads in enqueue order (" +
+                    string.Join(" | ", afterFirst.Select(item =>
+                        $"{item.FileName}:{item.State}:{item.Error}")) + ")");
+                Check(mods.Mods.Count == 2 &&
+                      mods.Mods.All(mod => !mod.Installed && !mod.Enabled) &&
+                      Directory.GetFiles(paths.ModsDirectory, "*.fbmod").Length == 2,
+                    "verified catalog packages must enter the local plugin library without being installed or enabled");
+
+                await service.EnqueueAsync(new[] { RequestFor("one.fbmod"), RequestFor("two.fbmod") });
+                await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Check(service.Items.Count == 2 &&
+                      service.Items.All(item => item.State == ModCatalogDownloadState.AlreadyPresent) &&
+                      mods.Mods.Count == 2,
+                    "re-downloading the same catalog packages must reuse existing local files");
+
+                var wrongHash = new string('0', 64);
+                await service.EnqueueAsync(new[]
+                {
+                    RequestFor("three.fbmod", wrongHash),
+                    RequestFor("four.fbmod")
+                });
+                await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                Check(service.Items.Any(item => item.FileName == "three.fbmod" &&
+                                                item.State == ModCatalogDownloadState.Failed) &&
+                      service.Items.Any(item => item.FileName == "four.fbmod" &&
+                                                item.State == ModCatalogDownloadState.Completed) &&
+                      mods.Mods.Count == 3,
+                    "one invalid queue item must fail without stopping later valid items");
+            }
+
+            await using var blocked = new ModCatalogDownloadService(
+                paths, mods, builder, http, log, lifetime.Token, isGameRunning: () => true);
+            var blockedRejected = false;
+            try { await blocked.EnqueueAsync(new[] { RequestFor("one.fbmod") }); }
+            catch (InvalidOperationException) { blockedRejected = true; }
+            Check(blockedRejected, "the catalog queue must honor the existing BFV-running write gate");
+
+            var dialogs = new FakeDialogs();
+            var attachmentFolder = Path.Combine(root, "saved-attachments");
+            Directory.CreateDirectory(attachmentFolder);
+            var attachmentDestination = Path.Combine(attachmentFolder, "guide.txt");
+            dialogs.SaveFileResult = attachmentDestination;
+            await using (var attachmentService = new ModCatalogAttachmentDownloadService(
+                             paths, dialogs, http, log, lifetime.Token, gameDirectory: () => null))
+            {
+                var request = new ModCatalogAttachmentDownloadRequest(
+                    "catalog-mod:usage-guide:" + attachmentHash,
+                    "catalog-mod", "usage-guide", "guide.txt",
+                    new Uri("https://download.test/guide.txt"),
+                    attachmentBytes.Length, attachmentHash, "revision-1");
+                await attachmentService.DownloadAsync(request).WaitAsync(TimeSpan.FromSeconds(15));
+                var saved = attachmentService.Get(request.Key);
+                Check(saved is { State: ModCatalogAttachmentDownloadState.Completed } &&
+                      File.Exists(attachmentDestination) &&
+                      File.ReadAllBytes(attachmentDestination).SequenceEqual(attachmentBytes) &&
+                      dialogs.SaveFileSuggestions.SequenceEqual(new[] { "guide.txt" }) &&
+                      mods.Mods.Count == 3 &&
+                      !File.Exists(Path.Combine(paths.ModsDirectory, "guide.txt")),
+                    "a verified attachment must be saved only to the user-selected location without entering the MOD library");
+
+                await attachmentService.OpenContainingFolderAsync(request.Key);
+                Check(dialogs.OpenedPaths.Count == 1 &&
+                      string.Equals(dialogs.OpenedPaths[0], attachmentFolder, StringComparison.OrdinalIgnoreCase),
+                    "a saved attachment must reveal its containing folder without opening the file itself");
+
+                dialogs.SaveFileResult = null;
+                await attachmentService.DownloadAsync(request).WaitAsync(TimeSpan.FromSeconds(15));
+                Check(attachmentService.Get(request.Key) is
+                      {
+                          State: ModCatalogAttachmentDownloadState.Completed,
+                          SavedPath: var savedPath
+                      } && string.Equals(savedPath, attachmentDestination, StringComparison.OrdinalIgnoreCase),
+                    "closing the save picker after a previous save must preserve the completed attachment state");
+
+                dialogs.SaveFileResult = Path.Combine(paths.ModsDirectory, "guide.txt");
+                var protectedRequest = request with { Key = request.Key + ":protected" };
+                await attachmentService.DownloadAsync(protectedRequest).WaitAsync(TimeSpan.FromSeconds(15));
+                Check(attachmentService.Get(protectedRequest.Key) is
+                      { State: ModCatalogAttachmentDownloadState.Failed } &&
+                      !File.Exists(Path.Combine(paths.ModsDirectory, "guide.txt")),
+                    "an attachment download must refuse the launcher-owned MOD library directory");
+
+                dialogs.SaveFileResult = null;
+                var canceledRequest = request with { Key = request.Key + ":picker-canceled" };
+                await attachmentService.DownloadAsync(canceledRequest).WaitAsync(TimeSpan.FromSeconds(15));
+                Check(attachmentService.Get(canceledRequest.Key) is null,
+                    "closing the attachment save picker must leave no download state or file");
+            }
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task ModCatalogDownloadQueueAppend()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotCatalogAppendTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var paths = new AppPaths(
+                Path.Combine(root, "roaming"),
+                Path.Combine(root, "local"),
+                Path.Combine(root, "app"),
+                Path.Combine(root, "data"));
+            Directory.CreateDirectory(paths.BaseDirectory);
+            var sourceDirectory = Path.Combine(root, "source");
+            Directory.CreateDirectory(sourceDirectory);
+            var sourceFiles = new Dictionary<string, byte[]>(StringComparer.Ordinal);
+            foreach (var name in new[] { "first.fbmod", "second.fbmod", "third.fbmod" })
+            {
+                var path = Path.Combine(sourceDirectory, name);
+                WriteModPackage(path, 5, "Catalog " + Path.GetFileNameWithoutExtension(name),
+                    "Tester", "Vehicles", "1", "descriptor", string.Empty, "append-" + name);
+                sourceFiles[name] = await File.ReadAllBytesAsync(path);
+            }
+
+            var firstRequestSeen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var handler = new AsyncStubHandler(async (request, cancellationToken) =>
+            {
+                var name = request.RequestUri!.AbsolutePath.TrimStart('/');
+                if (name == "first.fbmod")
+                {
+                    firstRequestSeen.TrySetResult();
+                    await releaseFirst.Task.WaitAsync(cancellationToken);
+                }
+
+                if (!sourceFiles.TryGetValue(name, out var bytes))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound) { RequestMessage = request };
+                var content = new ByteArrayContent(bytes);
+                content.Headers.ContentLength = bytes.Length;
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    RequestMessage = request,
+                    Content = content
+                };
+            });
+            using var http = new HttpClient(handler);
+            var log = new LauncherLog(paths.LauncherLogPath);
+            var mods = new ModManagerService(paths);
+            var builder = new ModBuildService(paths, log);
+            using var lifetime = new CancellationTokenSource();
+            ModCatalogDownloadRequest RequestFor(string name)
+            {
+                var bytes = sourceFiles[name];
+                var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+                return new ModCatalogDownloadRequest(
+                    "initial-" + name, "catalog-" + Path.GetFileNameWithoutExtension(name), "main",
+                    "Catalog " + Path.GetFileNameWithoutExtension(name), name,
+                    new Uri("https://download.test/" + name), bytes.Length, hash, "revision-1");
+            }
+
+            await using var service = new ModCatalogDownloadService(
+                paths, mods, builder, http, log, lifetime.Token, isGameRunning: () => false);
+            var firstAdded = await service.EnqueueAsync(new[] { RequestFor("first.fbmod") });
+            await firstRequestSeen.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+            var duplicateAdded = await service.EnqueueAsync(new[] { RequestFor("first.fbmod") });
+            var appended = await service.EnqueueAsync(new[]
+            {
+                RequestFor("second.fbmod"),
+                RequestFor("first.fbmod"),
+                RequestFor("third.fbmod"),
+                RequestFor("second.fbmod")
+            });
+            var during = service.Items;
+            Check(firstAdded == 1 &&
+                  duplicateAdded == 0 &&
+                  appended == 2 &&
+                  service.IsBusy &&
+                  service.ActiveCount == 3 &&
+                  during.Count == 3 &&
+                  during.Select(item => item.FileName).SequenceEqual(new[] { "first.fbmod", "second.fbmod", "third.fbmod" }) &&
+                  during[0].State == ModCatalogDownloadState.Downloading &&
+                  during[1].State == ModCatalogDownloadState.Queued &&
+                  during[2].State == ModCatalogDownloadState.Queued,
+                "running catalog downloads must accept newly appended requests, skip active duplicates and keep serial enqueue order");
+
+            releaseFirst.TrySetResult();
+            await service.WaitForIdleAsync().WaitAsync(TimeSpan.FromSeconds(15));
+            Check(service.ActiveCount == 0 &&
+                  !service.IsBusy &&
+                  service.Items.Count == 3 &&
+                  service.Items.All(item => item.State == ModCatalogDownloadState.Completed) &&
+                  mods.Mods.Count == 3 &&
+                  Directory.GetFiles(paths.ModsDirectory, "*.fbmod").Length == 3,
+                "appended catalog downloads must drain in order and import every verified package");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static async Task ModBuildCacheAndLaunchPath()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotModBuildTests-" + Guid.NewGuid().ToString("N"));
+        var gameRoot = Path.Combine(root, "Battlefield V");
+        var paths = new AppPaths(
+            Path.Combine(root, "roaming"),
+            Path.Combine(root, "local"),
+            Path.Combine(root, "launcher"),
+            Path.Combine(root, "data"));
+        string? launchPath = null;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(gameRoot, "Data"));
+            File.WriteAllText(Path.Combine(gameRoot, "bfv.exe"), "placeholder-game");
+            File.WriteAllText(Path.Combine(gameRoot, "Data", "layout.toc"), "placeholder-layout");
+
+            Directory.CreateDirectory(paths.ModRuntimeDirectory);
+            foreach (var relative in new[]
+                     {
+                         "TongaPilot.FrostyBuilder.exe",
+                         "FrostyCore.dll",
+                         "FrostyModSupport.dll",
+                         "FrostySdk.dll",
+                         Path.Combine("Profiles", "BFVSDK.dll")
+                     })
+            {
+                var path = Path.Combine(paths.ModRuntimeDirectory, relative);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, relative);
+            }
+            Directory.CreateDirectory(Path.Combine(paths.ModRuntimeDirectory, "ThirdParty"));
+            File.Copy(
+                Path.Combine(AppContext.BaseDirectory, "TestData", "CryptBase.dll"),
+                ModGameLoader.GetLoaderSourcePath(paths.ModRuntimeDirectory));
+
+            var modsDirectory = Path.Combine(root, "mods");
+            Directory.CreateDirectory(modsDirectory);
+            var modPaths = Enumerable.Range(1, 2)
+                .Select(index => Path.Combine(modsDirectory, $"0{index}.fbmod"))
+                .ToArray();
+            File.WriteAllText(modPaths[0], "mod-one");
+            File.WriteAllText(modPaths[1], "mod-two");
+            var mods = modPaths.Select(path => new InstalledMod
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                Name = Path.GetFileName(path),
+                FilePath = path,
+                Sha256 = ModProfileStore.ComputeSha256(path),
+                Size = new FileInfo(path).Length,
+                Enabled = true
+            }).ToArray();
+
+            var builder = new ModBuildService(paths, new LauncherLog(paths.LauncherLogPath));
+            var plan = builder.CreateBuildPlan(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None);
+            Check(plan.ModDataName.StartsWith("TongaPilot-", StringComparison.Ordinal) &&
+                  plan.BuildId.Length == 12 &&
+                  !plan.ModDataName.Any(char.IsWhiteSpace),
+                "the generated MOD data name must be content-addressed and space-free");
+            Check(builder.CreateBuildPlan(Path.Combine(gameRoot, "bfv.exe"), mods, CancellationToken.None).Fingerprint ==
+                  plan.Fingerprint,
+                "the same MODs, helper files and game files must produce the same build fingerprint");
+            Check(ModBuildSteps.All.Count == 12 &&
+                  ModBuildSteps.All.Select(step => step.Id).Distinct(StringComparer.Ordinal).Count() == 12 &&
+                  ModBuildSteps.IndexOf(ModBuildSteps.ApplyMods) == 9,
+                "the installation dialog and the Frosty helper must share twelve unique ordered steps");
+            var structuredProgress = ModBuildService.ParseBuilderProgress(
+                "{\"StepId\":\"apply-mods\",\"Label\":\"正在应用 MOD 资源…\",\"Subphase\":\"\",\"Percent\":42.5,\"CanCancel\":true}");
+            var legacyProgress = ModBuildService.ParseBuilderProgress("正在加载游戏资源…\n37.5");
+            Check(structuredProgress is
+                  {
+                      StepId: ModBuildSteps.ApplyMods,
+                      Percent: 42.5,
+                      AllowCancel: true
+                  } &&
+                  legacyProgress is
+                  {
+                      StepId: null,
+                      Percent: 37.5
+                  },
+                "builder progress must accept both structured steps and the legacy two-line format");
+
+            var dataDirectory = Path.Combine(plan.ModDataPath, "Data");
+            Directory.CreateDirectory(dataDirectory);
+            File.WriteAllText(Path.Combine(dataDirectory, "layout.toc"), "layout");
+            File.WriteAllText(Path.Combine(dataDirectory, "initfs_win32"), "initfs");
+            File.WriteAllText(Path.Combine(dataDirectory, "chunkmanifest"), "manifest");
+            File.WriteAllText(Path.Combine(dataDirectory, "mods.json"),
+                JsonSerializer.Serialize(plan.ModFileNames.Select(name => new { file_name = name })));
+            builder.WriteManifest(plan, plan.ModDataPath);
+            Check(builder.TryGetReusablePack(plan, out var cachedPath) &&
+                  string.Equals(cachedPath, plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "a complete pack with a matching manifest must be reusable");
+            var loaderState = ModGameLoader.EnsureInstalledLayout(
+                gameRoot, paths.ModRuntimeDirectory, paths.LauncherDataDirectory, null);
+            Directory.CreateDirectory(Path.GetDirectoryName(paths.ModGameLoaderStatePath)!);
+            File.WriteAllText(paths.ModGameLoaderStatePath, JsonSerializer.Serialize(loaderState));
+            var loaderTarget = ModGameLoader.GetLoaderTargetPath(gameRoot);
+            Check(loaderState.LoaderCreatedByLauncher && File.Exists(loaderTarget),
+                "installing MODs must deploy the bundled game-side loader into the game folder");
+            var progressUpdates = new List<OperationProgressUpdate>();
+            Check(string.Equals(await builder.BuildAsync(Path.Combine(gameRoot, "bfv.exe"), mods,
+                        CancellationToken.None, new ImmediateProgress<OperationProgressUpdate>(progressUpdates.Add)),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "BuildAsync must reuse a matching pack without launching the builder");
+            Check(progressUpdates.Count >= 2 &&
+                  progressUpdates[^1].Percent == 100 &&
+                  !string.IsNullOrWhiteSpace(progressUpdates[^1].Message),
+                "BuildAsync must report validation and completion progress");
+            Check(builder.HasActiveBuild, "a successful build must create the active build record");
+            var active = builder.GetActiveBuildInfo();
+            Check(active is not null &&
+                  string.Equals(active.BuildId, plan.BuildId, StringComparison.OrdinalIgnoreCase) &&
+                  active.Mods.Count == 2 &&
+                  active.Mods[0].Name == "01.fbmod" &&
+                  active.Mods[1].Name == "02.fbmod" &&
+                  string.Equals(active.Mods[1].Sha256, mods[1].Sha256, StringComparison.OrdinalIgnoreCase),
+                "the active build must list the built MODs in build order");
+            var manifestPath = Path.Combine(paths.ModBuildsDirectory, plan.BuildId + ".json");
+            using (var manifestDocument = JsonDocument.Parse(File.ReadAllText(manifestPath)))
+            {
+                var manifest = manifestDocument.RootElement;
+                Check(manifest.GetProperty("Version").GetInt32() == 2 &&
+                      manifest.GetProperty("RuntimeDigest").GetString() == plan.RuntimeDigest &&
+                      manifest.GetProperty("GameDigest").GetString() == plan.GameDigest &&
+                      manifest.GetProperty("BuiltMods").GetArrayLength() == 2 &&
+                      manifest.GetProperty("BuiltMods")[0].GetProperty("Sha256").GetString() == mods[0].Sha256,
+                    "the v2 build manifest must retain component, game and per-MOD identity");
+            }
+            File.Delete(loaderTarget);
+            var missingLoaderRejected = false;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(
+                    Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None);
+            }
+            catch (InvalidDataException)
+            {
+                missingLoaderRejected = true;
+            }
+            Check(missingLoaderRejected,
+                "an active MOD build must not launch when the game-side loader is missing");
+            loaderState = ModGameLoader.EnsureInstalledLayout(
+                gameRoot, paths.ModRuntimeDirectory, paths.LauncherDataDirectory, loaderState);
+            File.WriteAllText(paths.ModGameLoaderStatePath, JsonSerializer.Serialize(loaderState));
+            ModGameLoader.ValidateInstalledLayout(
+                gameRoot, paths.LauncherDataDirectory, loaderState);
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "the active build must resolve without rebuilding");
+
+            var gameLoaderStateJson = File.ReadAllText(paths.ModGameLoaderStatePath);
+            File.Delete(paths.ModGameLoaderStatePath);
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "a missing game-loader ownership record must not block an otherwise valid launch layout");
+            File.WriteAllText(paths.ModGameLoaderStatePath, "{broken");
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "a damaged game-loader ownership record must not block an otherwise valid launch layout");
+            File.WriteAllText(paths.ModGameLoaderStatePath, gameLoaderStateJson);
+
+            var builderFilePath = Path.Combine(paths.ModRuntimeDirectory, "TongaPilot.FrostyBuilder.exe");
+            File.WriteAllText(builderFilePath, "changed-builder");
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "an install-time launcher component change must not block an already complete active pack");
+            File.WriteAllText(builderFilePath, "TongaPilot.FrostyBuilder.exe");
+
+            var gameExecutablePath = Path.Combine(gameRoot, "bfv.exe");
+            File.WriteAllText(gameExecutablePath, "changed-game");
+            string? gameMismatchMessage = null;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(gameExecutablePath, CancellationToken.None);
+            }
+            catch (InvalidOperationException ex)
+            {
+                gameMismatchMessage = ex.Message;
+            }
+            File.WriteAllText(gameExecutablePath, "placeholder-game");
+            Check(gameMismatchMessage == "BFV 游戏文件已更新，已安装的 MOD 数据需要重新安装。",
+                "a game file change must invalidate the build with only the concise reinstall reason");
+
+            File.WriteAllText(modPaths[1], "mod-two-changed");
+            var changedMods = mods.Select(CloneInstalledMod).ToArray();
+            changedMods[1].Sha256 = ModProfileStore.ComputeSha256(modPaths[1]);
+            changedMods[1].Size = new FileInfo(modPaths[1]).Length;
+            var changedPlan = builder.CreateBuildPlan(
+                Path.Combine(gameRoot, "bfv.exe"), changedMods, CancellationToken.None);
+            Check(changedPlan.BuildId != plan.BuildId,
+                "changing MOD contents under the same file name must invalidate the build identity");
+            Check(!builder.TryGetReusablePack(changedPlan, out _),
+                "a pack for different MOD contents must not be reused");
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "changing an installed source file must not alter the already active build");
+            builder.ClearActiveBuild();
+            Check(!builder.HasActiveBuild &&
+                  await builder.GetActiveModDataPathAsync(
+                      Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None) is null,
+                "clearing the active build must stop MOD launch without deleting cached data");
+            Check(!File.Exists(loaderTarget) && !File.Exists(paths.ModGameLoaderStatePath),
+                "clearing the active build must restore a launcher-created game loader layout");
+            Check(Directory.Exists(plan.ModDataPath),
+                "clearing the active build must leave cached MOD data available for reuse");
+            File.WriteAllText(paths.ModActiveBuildPath, "{broken");
+            Check(builder.HasActiveBuild && builder.GetActiveBuildInfo() is null,
+                "a corrupted active build record must not be shown as a built result");
+            var corruptedActiveRejected = false;
+            try
+            {
+                _ = await builder.GetActiveModDataPathAsync(
+                    Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None);
+            }
+            catch (InvalidDataException)
+            {
+                corruptedActiveRejected = true;
+            }
+            Check(corruptedActiveRejected,
+                "a corrupted active build record must block MOD launch instead of silently dropping MODs");
+            builder.ClearActiveBuild();
+            Check(!builder.HasActiveBuild,
+                "a corrupted active build record must remain clearable from MOD management");
+
+            var duplicateDirectory = Path.Combine(root, "duplicate-mod");
+            Directory.CreateDirectory(duplicateDirectory);
+            var duplicatePath = Path.Combine(duplicateDirectory, "01.fbmod");
+            File.WriteAllText(duplicatePath, "duplicate-name");
+            var duplicateMods = new[]
+            {
+                mods[0],
+                new InstalledMod
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Name = "01.fbmod",
+                    FilePath = duplicatePath,
+                    Sha256 = ModProfileStore.ComputeSha256(duplicatePath),
+                    Size = new FileInfo(duplicatePath).Length,
+                    Enabled = true
+                }
+            };
+            var duplicateRejected = false;
+            try
+            {
+                _ = builder.CreateBuildPlan(
+                    Path.Combine(gameRoot, "bfv.exe"), duplicateMods, CancellationToken.None);
+            }
+            catch (InvalidDataException)
+            {
+                duplicateRejected = true;
+            }
+            Check(duplicateRejected, "two enabled MODs with the same file name must be rejected");
+
+            launchPath = await builder.PrepareLaunchPathAsync(plan.ModDataPath, CancellationToken.None);
+            Check(!launchPath.Any(char.IsWhiteSpace),
+                "the Steam/EA launch path must not contain whitespace");
+            var target = new DirectoryInfo(launchPath).ResolveLinkTarget(returnFinalTarget: true);
+            Check(target is not null && string.Equals(
+                    Path.GetFullPath(target.FullName), Path.GetFullPath(plan.ModDataPath),
+                    StringComparison.OrdinalIgnoreCase),
+                "the no-space launch path must resolve to the generated MOD data folder");
+            Directory.Delete(launchPath);
+            launchPath = null;
+            File.WriteAllText(paths.ModActiveBuildPath, JsonSerializer.Serialize(
+                new { Version = 1, BuildId = plan.BuildId },
+                new JsonSerializerOptions { WriteIndented = true }));
+            builder.RemoveInstalledDataForMod(mods[0].Id);
+            Check(!builder.HasActiveBuild &&
+                  !File.Exists(manifestPath) &&
+                  !Directory.Exists(plan.ModDataPath),
+                "uninstalling a plugin must remove its active state, cache manifest and installed ModData output");
+            Check(File.Exists(modPaths[0]),
+                "uninstalling a plugin must never delete the original local .fbmod file");
+        }
+        finally
+        {
+            if (launchPath is not null && Directory.Exists(launchPath))
+            {
+                try { Directory.Delete(launchPath); } catch { }
+            }
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+    }
+
+    private static Task ModGameLoaderLayout()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "TongaPilotGameLoaderTests-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var game = Path.Combine(root, "Battlefield V");
+            var otherGame = Path.Combine(root, "Battlefield V Two");
+            var foreignGame = Path.Combine(root, "Battlefield V Three");
+            var runtime = Path.Combine(root, "launcher", "Frosty");
+            var launcherData = Path.Combine(root, "data");
+            foreach (var directory in new[] { game, otherGame, foreignGame, Path.Combine(runtime, "ThirdParty"), launcherData })
+                Directory.CreateDirectory(directory);
+            foreach (var directory in new[] { game, otherGame, foreignGame })
+                File.WriteAllText(Path.Combine(directory, "bfv.exe"), "placeholder-game");
+
+            var loaderBytes = Encoding.UTF8.GetBytes("test-loader-bytes");
+            var loaderSha256 = Convert.ToHexString(SHA256.HashData(loaderBytes));
+            var sourcePath = ModGameLoader.GetLoaderSourcePath(runtime);
+            File.WriteAllBytes(sourcePath, loaderBytes);
+
+            var loaderTarget = ModGameLoader.GetLoaderTargetPath(game);
+            var bcryptTarget = ModGameLoader.GetBcryptTargetPath(game);
+            File.WriteAllText(bcryptTarget, "original-bcrypt");
+
+            var badSourceRejected = false;
+            try
+            {
+                _ = ModGameLoader.EnsureInstalledLayout(game, runtime, launcherData, null);
+            }
+            catch (InvalidDataException)
+            {
+                badSourceRejected = true;
+            }
+            Check(badSourceRejected && !File.Exists(loaderTarget) && File.Exists(bcryptTarget),
+                "loader layout must reject a mismatched bundled loader before changing the game folder");
+
+            var originalBcryptSha256 = ModGameLoader.ComputeSha256(bcryptTarget);
+            var state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, null, loaderSha256);
+            Check(state.LoaderCreatedByLauncher &&
+                  state.BcryptWasPresent &&
+                  state.BcryptOriginalSha256 == originalBcryptSha256 &&
+                  ModGameLoader.IsExpectedLoader(loaderTarget, loaderSha256) &&
+                  !File.Exists(bcryptTarget) &&
+                  ModGameLoader.IsRegularFile(state.BcryptBackupPath) &&
+                  ModGameLoader.ComputeSha256(state.BcryptBackupPath) == originalBcryptSha256,
+                "loader layout must deploy CryptBase.dll and back up and quarantine bcrypt.dll");
+            ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+
+            var backupPath = state.BcryptBackupPath;
+            state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, state, loaderSha256);
+            Check(state.LoaderCreatedByLauncher &&
+                  state.BcryptWasPresent &&
+                  state.BcryptBackupPath == backupPath &&
+                  ModGameLoader.IsRegularFile(backupPath),
+                "ensuring the loader layout again must be idempotent");
+
+            File.Delete(loaderTarget);
+            var missingLoaderRejected = false;
+            try
+            {
+                ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+            }
+            catch (InvalidDataException)
+            {
+                missingLoaderRejected = true;
+            }
+            Check(missingLoaderRejected,
+                "launch validation must reject a missing game-side MOD loader");
+            state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, state, loaderSha256);
+            ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+
+            File.WriteAllText(bcryptTarget, "unexpected-bcrypt");
+            var changedLayoutRejected = false;
+            try
+            {
+                ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+            }
+            catch (InvalidDataException)
+            {
+                changedLayoutRejected = true;
+            }
+            Check(changedLayoutRejected,
+                "launch validation must reject an unexpected game-directory bcrypt.dll");
+
+            state = ModGameLoader.EnsureInstalledLayout(
+                game, runtime, launcherData, state, loaderSha256);
+            ModGameLoader.ValidateInstalledLayout(game, launcherData, state, loaderSha256);
+            ModGameLoader.RestoreOriginalLayout(game, launcherData, state);
+            Check(!File.Exists(loaderTarget) &&
+                  File.Exists(bcryptTarget) &&
+                  ModGameLoader.ComputeSha256(bcryptTarget) == state.BcryptOriginalSha256 &&
+                  !File.Exists(state.BcryptBackupPath),
+                "restoring must remove a launcher-created loader and restore bcrypt.dll from backup");
+
+            var otherLoaderTarget = ModGameLoader.GetLoaderTargetPath(otherGame);
+            File.Copy(sourcePath, otherLoaderTarget);
+            var existingState = ModGameLoader.EnsureInstalledLayout(
+                otherGame, runtime, launcherData, null, loaderSha256);
+            Check(!existingState.LoaderCreatedByLauncher &&
+                  !existingState.BcryptWasPresent &&
+                  ModGameLoader.IsExpectedLoader(otherLoaderTarget, loaderSha256),
+                "a pre-existing matching Frosty loader must be reused without taking ownership");
+            ModGameLoader.ValidateInstalledLayout(otherGame, launcherData, existingState, loaderSha256);
+            ModGameLoader.RestoreOriginalLayout(otherGame, launcherData, existingState);
+            Check(File.Exists(otherLoaderTarget),
+                "restoring must preserve a pre-existing Frosty loader");
+
+            var foreignLoaderTarget = ModGameLoader.GetLoaderTargetPath(foreignGame);
+            File.WriteAllText(foreignLoaderTarget, "foreign-loader");
+            var foreignRejected = false;
+            try
+            {
+                _ = ModGameLoader.EnsureInstalledLayout(
+                    foreignGame, runtime, launcherData, null, loaderSha256);
+            }
+            catch (InvalidDataException)
+            {
+                foreignRejected = true;
+            }
+            Check(foreignRejected &&
+                  File.ReadAllText(foreignLoaderTarget) == "foreign-loader",
+                "loader layout must refuse to replace an unrecognized CryptBase.dll");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch { }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private static InstalledMod CloneInstalledMod(InstalledMod mod) => new()
+    {
+        Id = mod.Id,
+        Name = mod.Name,
+        Title = mod.Title,
+        Author = mod.Author,
+        Category = mod.Category,
+        Version = mod.Version,
+        ModPageLink = mod.ModPageLink,
+        IconHash = mod.IconHash,
+        FilePath = mod.FilePath,
+        Sha256 = mod.Sha256,
+        Size = mod.Size,
+        Installed = mod.Installed,
+        Enabled = mod.Enabled
+    };
+
+    private static void WriteModPackage(
+        string path,
+        uint formatVersion,
+        string title,
+        string author,
+        string category,
+        string version,
+        string description,
+        string link,
+        string payload = "payload",
+        byte[]? icon = null)
+    {
+        WriteRawModHeader(path, formatVersion, "bfv", title, author, category, version, description, link, payload, icon);
+    }
+
+    private static void WriteRawModHeader(
+        string path,
+        uint formatVersion,
+        string profile,
+        string title,
+        string author,
+        string category,
+        string version,
+        string description,
+        string link,
+        string payload = "payload",
+        byte[]? icon = null)
+    {
+        using var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.None);
+        using var writer = new BinaryWriter(stream, new UTF8Encoding(false), leaveOpen: false);
+        var hasIcon = icon is { Length: > 0 };
+        writer.Write(0x01005954534F5246UL);
+        writer.Write(formatVersion);
+        var dataOffsetPosition = stream.Position;
+        writer.Write(0L);
+        writer.Write(hasIcon ? 1 : 0);
+        if (formatVersion >= 6)
+            WriteNullTerminated(writer, profile);
+        else
+        {
+            var bytes = Encoding.UTF8.GetBytes(profile);
+            writer.Write7BitEncodedInt(bytes.Length);
+            writer.Write(bytes);
+        }
+        writer.Write(0u);
+        foreach (var value in new[] { title, author, category, version, description, link })
+            WriteNullTerminated(writer, value);
+        if (hasIcon)
+        {
+            writer.Write(1); // resource count
+            writer.Write((byte)0); // embedded resource
+            writer.Write(0); // resource index
+            WriteNullTerminated(writer, "icon");
+            writer.Write(new byte[20]); // SHA-1 placeholder
+            writer.Write((long)icon!.Length);
+            writer.Write((byte)0); // flags
+            writer.Write(0); // handler hash
+            WriteNullTerminated(writer, string.Empty);
+            writer.Write(0); // bundles to add
+            writer.Flush();
+            var dataOffset = stream.Position;
+            writer.Write(0L); // icon data offset within the data section
+            writer.Write((long)icon.Length);
+            writer.Write(icon);
+            writer.Flush();
+            stream.Position = dataOffsetPosition;
+            writer.Write(dataOffset);
+            writer.Flush();
+            stream.Position = stream.Length;
+        }
+        else
+        {
+            writer.Write(Encoding.UTF8.GetBytes(payload));
+        }
+    }
+
+    private static void WriteNullTerminated(BinaryWriter writer, string value)
+    {
+        writer.Write(Encoding.UTF8.GetBytes(value));
+        writer.Write((byte)0);
+    }
+
     private static Task EaacRenameFlow()
     {
         var directory = Path.Combine(Path.GetTempPath(), "TongaPilotEaacTests-" + Guid.NewGuid().ToString("N"));
@@ -3042,6 +5195,16 @@ internal static partial class Program
         actions.Clear();
         ObservableCollectionReconciler.Reconcile(target, new[] { c, a, d });
         Check(actions.Count == 0, "an unchanged roster must not notify collection changes");
+        actions.Clear();
+        var adjacentTarget = new ObservableCollection<object> { a, b, c, d };
+        var adjacentActions = new List<NotifyCollectionChangedAction>();
+        adjacentTarget.CollectionChanged += (_, args) => adjacentActions.Add(args.Action);
+        ObservableCollectionReconciler.Reconcile(adjacentTarget, new[] { a, c, b, d });
+        Check(adjacentActions.Count == 1 && adjacentActions[0] == NotifyCollectionChangedAction.Move,
+            "an adjacent reorder must emit exactly one Move notification");
+        Check(ReferenceEquals(adjacentTarget[0], a) && ReferenceEquals(adjacentTarget[1], c) &&
+              ReferenceEquals(adjacentTarget[2], b) && ReferenceEquals(adjacentTarget[3], d),
+            "an adjacent reorder must keep every existing list item object");
         return Task.CompletedTask;
     }
 
@@ -3231,6 +5394,21 @@ internal static partial class Program
         }
     }
 
+    private sealed class AsyncStubHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
+
+        public AsyncStubHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+        {
+            _handler = handler;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) =>
+            _handler(request, cancellationToken);
+    }
+
     private sealed class HangingHandler : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(
@@ -3239,5 +5417,111 @@ internal static partial class Program
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return new HttpResponseMessage(HttpStatusCode.OK);
         }
+    }
+
+    private sealed class DelayedChunkStream : Stream
+    {
+        private readonly byte[] _data;
+        private readonly int _chunkSize;
+        private readonly int _delayMs;
+        private int _position;
+        private bool _delayed;
+
+        public DelayedChunkStream(byte[] data, int chunkSize, int delayMs)
+        {
+            _data = data;
+            _chunkSize = chunkSize;
+            _delayMs = delayMs;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _data.Length;
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            DelayOnce();
+            var remaining = _data.Length - _position;
+            var read = Math.Min(Math.Min(_chunkSize, count), remaining);
+            if (read <= 0)
+                return 0;
+            Buffer.BlockCopy(_data, _position, buffer, offset, read);
+            _position += read;
+            return read;
+        }
+
+        public override async ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_delayed && _position > 0 && _delayMs > 0)
+            {
+                _delayed = true;
+                await Task.Delay(_delayMs, cancellationToken).ConfigureAwait(false);
+            }
+
+            var remaining = _data.Length - _position;
+            var read = Math.Min(Math.Min(_chunkSize, buffer.Length), remaining);
+            if (read <= 0)
+                return 0;
+            _data.AsSpan(_position, read).CopyTo(buffer.Span);
+            _position += read;
+            return read;
+        }
+
+        public override Task<int> ReadAsync(
+            byte[] buffer,
+            int offset,
+            int count,
+            CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        private void DelayOnce()
+        {
+            if (!_delayed && _position > 0 && _delayMs > 0)
+            {
+                _delayed = true;
+                Thread.Sleep(_delayMs);
+            }
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private sealed class QueuedUiDispatcher : IUiDispatcher
+    {
+        public bool HasThreadAccess => true;
+        public Queue<Action> Pending { get; } = new();
+
+        public void Post(Action action) => Pending.Enqueue(action);
+
+        public Task InvokeAsync(Action action)
+        {
+            action();
+            return Task.CompletedTask;
+        }
+
+        public void Drain()
+        {
+            while (Pending.Count > 0)
+                Pending.Dequeue()();
+        }
+    }
+
+    private sealed class ImmediateProgress<T>(Action<T> report) : IProgress<T>
+    {
+        public void Report(T value) => report(value);
     }
 }

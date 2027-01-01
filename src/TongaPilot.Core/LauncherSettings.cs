@@ -36,6 +36,9 @@ public sealed class LauncherSettings
     public bool BotPluginRepositoryMigrated { get; set; }
     public string LauncherUpdateRepositoryUrl { get; set; } = LauncherUpdateRepository.DefaultUrl;
     public string LauncherUpdateMirrorUrl { get; set; } = LauncherUpdateRepository.DefaultCnbMirrorUrl;
+    public string ModCatalogRepositoryUrl { get; set; } = ModCatalogRepository.DefaultGitHubUrl;
+    public string ModCatalogMirrorUrl { get; set; } = ModCatalogRepository.DefaultCnbUrl;
+    public string ModCatalogBranch { get; set; } = ModCatalogBranchPolicy.DefaultBranch;
     public bool AutoCheckLauncherUpdates { get; set; } = true;
     public string TongaDllPath { get; set; } = string.Empty;
     public bool TongaDllPathExplicit { get; set; }
@@ -83,6 +86,8 @@ public sealed class LauncherSettings
                                root.TryGetProperty("botPluginMirrorUrl", out _);
             var hasLauncherMirror = root.ValueKind == JsonValueKind.Object &&
                                     root.TryGetProperty("launcherUpdateMirrorUrl", out _);
+            var hasCatalogMirror = root.ValueKind == JsonValueKind.Object &&
+                                   root.TryGetProperty("modCatalogMirrorUrl", out _);
             var settings = JsonSerializer.Deserialize<LauncherSettings>(text, JsonHelpers.PrettyOptions) ??
                            new LauncherSettings();
             if (settings.RconAuthTimeoutSeconds is < MinRconAuthTimeoutSeconds or > MaxRconAuthTimeoutSeconds)
@@ -132,6 +137,21 @@ public sealed class LauncherSettings
                 string.Equals(settings.LauncherUpdateMirrorUrl, LauncherUpdateRepository.DefaultCnbMirrorUrl,
                     StringComparison.OrdinalIgnoreCase))
                 settings.LauncherUpdateMirrorUrl = string.Empty;
+            var catalogRepository = ModCatalogRepository.Resolve(settings.ModCatalogRepositoryUrl);
+            settings.ModCatalogRepositoryUrl = catalogRepository.Url;
+            settings.ModCatalogMirrorUrl = hasCatalogMirror
+                ? ModCatalogRepository.ResolveMirror(settings.ModCatalogMirrorUrl)?.Url ?? string.Empty
+                : catalogRepository.IsOfficial
+                    ? ModCatalogRepository.DefaultCnbUrl
+                    : string.Empty;
+            settings.ModCatalogBranch = ModCatalogBranchPolicy.TryParse(
+                settings.ModCatalogBranch, out var catalogBranch)
+                ? catalogBranch!
+                : ModCatalogBranchPolicy.DefaultBranch;
+            if (!catalogRepository.IsOfficial &&
+                string.Equals(settings.ModCatalogMirrorUrl, ModCatalogRepository.DefaultCnbUrl,
+                    StringComparison.OrdinalIgnoreCase))
+                settings.ModCatalogMirrorUrl = string.Empty;
             return settings;
         }
         catch

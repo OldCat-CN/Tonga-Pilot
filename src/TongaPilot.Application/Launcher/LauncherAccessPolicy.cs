@@ -47,7 +47,7 @@ public static class LauncherAccessPolicy
     {
         source = string.Empty;
         blockedReason = null;
-        if (pageId is PageIds.Start or PageIds.Settings or PageIds.Help)
+        if (pageId is PageIds.Start or PageIds.Mods or PageIds.ModCatalog or PageIds.Settings or PageIds.Help)
             return true;
         if (!CanUseFeature(featureUnlocked, rconAuthenticated))
         {
@@ -74,6 +74,10 @@ public static class LauncherAccessPolicy
                 blockedReason = LauncherLocalization.T(source);
                 return false;
             case PageIds.LanRoomDetail when lanDetail.Current is null:
+                source = "请先从局域网房间列表选择一个房间。";
+                blockedReason = LauncherLocalization.T(source);
+                return false;
+            case PageIds.LanModList when lanDetail.Current is null:
                 source = "请先从局域网房间列表选择一个房间。";
                 blockedReason = LauncherLocalization.T(source);
                 return false;

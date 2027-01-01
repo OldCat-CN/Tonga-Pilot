@@ -1,6 +1,6 @@
 # TONGA 运行时接口与行为约束
 
-当前代码版本为 1.5.3（最新 release 为 1.5.3）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。LAN 流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
+当前代码版本为 1.6.0（最新 release 为 1.6.0）。本文只保留 Tonga-Pilot 与 TONGA 运行时对接所需的行为结论和开发约束，不记录过程细节、定位地址或历史材料。LAN 流程与边界见 [局域网运行时模式](局域网运行时模式.md)，地址与构建细节见 [TongaLanPatch](../tools/TongaLanPatch/README.md)。项目整体设计见 [整体设计与实现](整体设计与实现.md)。
 
 ## 1. 运行时组成与边界
 
@@ -38,8 +38,9 @@
 - 当前 BFV Tonga-Admin-V9 没有可用的 `lanclient` 命令；0.10.0 的 LAN 模式通过随附 `Tonga.dll` 的 LAN 运行时补丁和 `lan-mode.bin` 实现，启动器仍发送原有 `client` / `server` 命令。不要把 BF1/MARNE 的 `lanclient` 字段套到 BFV 运行时上。
 - 本地控制端口优先使用配置中的显式端口；否则按最近日志的控制端口、`lanip` 末尾端口、BFV 唯一 LISTEN 端口的顺序发现。`rcon_port` 不作为本地控制端口。
 - 认证后每 10 秒发送 keepalive；认证失败不自动重试。
+- 启动后强制自动离线：不提供关闭设置，旧设置文件中的 `autoOfflineAfterLaunch` 会被忽略并在再次保存时移除。启动或连接前，启动器要求所选 `Tonga.dll` 包含 `TongaPilot-AutoOffline-v1` 标记；缺少标记的运行时会被拒绝继续并提示选择随附运行时，不会进入功能页。校验通过后，启动器在保持现有 RCON 连接的前提下等待前端关卡并至少等待 20 秒后再发送一次带 `m_TPAutoOffline="1"` 的 keepalive（最长等待 45 秒；如果用户已开始房间/加入会话则跳过）。随附运行时在 RCON 命令处理入口调用原处理函数前扫描原始 JSON 请求文本中的 `"command":"keepalive"` 与 `"m_TPAutoOffline":"1"`（原处理函数会消费请求文本），记录命中后仍调用原处理函数，仅在命中时调用 TONGA 原有的切离线逻辑，线程上下文与 `server`/`client` 命令一致。没有该字段的普通 `keepalive` 和其他命令保持原行为；没有标记的旧版运行时会由启动器在启动或连接前拒绝。此功能只切换 BFV/EA 的在线状态，不提供绕过 EA/Steam 的完全离线运行，也不新增 RCON 连接。启动器禁止用于《战地 5》官方服务器和官方社区服务器，仅允许 TONGA 服务器与已授权的私有局域网服务器。
 - 认证首响应等待超时默认 10 秒，可在“设置与诊断”中配置为 1–60 秒；超时按连接失败处理，不自动重试。
-- 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：同一摘要首次记录，之后每 60 秒最多记录一行并注明被抑制条数；控制台页面隐藏时不执行逐条 UI 追加。
+- 运行时还会周期性主动推送 `clientstate`、`modlist`、`playerstats`、`switchteam` 等状态/事件消息（本机实测约每 2 秒一对 `clientstate`/`modlist`）。启动器不把这些重复推送当作命令回复逐条写入日志：每次运行时控制连接建立后，每种常规推送只记录首条；此后仅当 `clientstate` 的会话状态/关卡/模式/阵营字段、`modlist` 列表或消息键集合发生变化时再记录。`playerstats` 与 `switchteam` 的逐玩家数值/队伍更新只保留在运行时状态和界面中，不因值变化重复写日志；被抑制的未变化条数附在下一条成功记录后。非例行消息、错误、认证、断线和重新连接仍按原级别记录（重新连接后重新记录首条）。控制台页面隐藏时不执行逐条 UI 追加。
 - 认证初期/后续的 `settings` 与 `mainsettings` 结构化状态由 `RconClient.ConnectAsync` 接受的消息处理器在认证等待完成前交付；启动器解析 `settings`、`mainsettings.settings` 和顶层分组三种已观察候选形状，未知字段保留为差异/未知项，不用本地配置覆盖正在编辑的草稿，也不把未收到消息当成“当前为空”。
 - 运行时对 `consolecmd`/`serversettings` 的回复包含 `command=consoleval` 或 `command=error` 及 `m_Value`。回复仅保存在内存中，不记录完整负载。启动器的规则请求只发送 49 个选定的 `GameSettings.*` 键，未知导入行仅供导出。随附运行时将它们写入已有节点，并通过 `official/{classes,gadgets,other,rules,vehicles,weapons}` 分类返回 49 项。旧分组保留用于显示，不能补足严格确认。房间创建和“开始下一回合”共用 `HostStartSequence`，先捕获、校验和保存快照，再随 `server` 请求发送。运行时在服务器初始批次导出前应用快照。随后 `serversettings` 更新与核对同一份规则，等待新的完整 `mainsettings`。默认等待 10 秒，缺失、不同值、超时和断线都不能通过确认。开图后失败会保留房间控制并说明请求已经发送，不自动撤销设置。
 - 房间及地图轮换共用 [BattlefieldModeCatalog](../src/TongaPilot.Core/BattlefieldModeCatalog.cs)。按游戏数据版本 3635338 的 `Gameplay/MP/GameModeConfig` 和各关卡 `description` 中 `LevelDescriptionInclusionCategory` 的 `GameMode` 列表，核对启动器支持的 30 条关卡路径与 17 个模式标识，共 157 个组合。两个阵营版本分别计数。其中 6 条每周体验关卡没有独立的 Grind/Fortress 模式标识：4 条 `MP_WE_Grind_*` 归入征服 `Conquest0`，2 条 `MP_WE_Fortress_*` 归入突破模式 `Breakthrough0`。仅出现于模式总表的名称、每周活动的轮换子集和 `OverallGameMode` 分类均不能单独证明某个组合可用。
@@ -83,6 +84,14 @@
 - 公共目录的 `tickRate` 在原版启动器中按 0/1/2 显示为 30/60/144 Hz；启动器列表沿用该映射，其他正数按 Hz 显示，不改变本地主机设置或发送的协议值。本地房间设置的刷新率为固定下拉选项 30/60/144 Hz，发送的 `m_Tickrate` 为对应数值；局域网 LL1 Offer 的 tickRate 范围为 0–144。
 - 公共目录的 `natType` 在原版启动器中显示为信号格：0/1 为绿色三格、2 为橙色两格、3 为红色一格。启动器在线列表沿用该显示，只呈现目录返回值，不把 NAT 列当作本地 NAT 检测或可加入保证；局域网 LL1 Offer 没有 NAT 字段，不显示 NAT 列。
 - 服务器列表延迟由启动器本地测量，不是公共目录字段：在线为可见行主机的近似 ICMP 往返（1 秒超时、30 秒缓存），局域网为现有 LL1 Query→Offer 往返；无结果/无响应显示 `—`，不附加防火墙/代理屏蔽提示，也不作为游戏端口可达性或可加入保证。
+
+### 在线 MOD 信息核对结论
+
+启动器不在在线房间执行 MOD 一致性校验。公共目录列表接口不返回 `modList`，只有房间详情返回；条目结构为 `category`、`name`、`file_name`、`version` 和 `link`，其中 `server-only` 是服务端插件，`mod` 是带 `.fbmod` 文件名的客户端 MOD 类条目。当前目录同时返回的 `isModded`、`needSameMods`、`allowMoreMods` 不足以代表客户端 MOD 要求。
+
+本次只读抽样 29 个可读取的房间详情：2 个房间包含 `category = mod` 条目，共 76 条；这些条目的 `version` 与 `link` 均为空，没有任何哈希/SHA/digest 字段；所有样本的 `isModded` 都是 `false`，包括上述 2 个带客户端 MOD 类条目的房间。另一次列表快照中 165 个房间的 `needSameMods` 均为 `false`、`allowMoreMods` 均为 `true`，与 [TONGA Settings](https://marne.io/wiki/tonga/settings) 没有 `NeedSameMods` / `AllowMoreMods` 设置项的说明一致。
+
+因此启动器无法从 TONGA 公共目录可靠取得客户端 MOD 的版本或内容哈希，也没有文档化的成员级清单或核对结果接口。在线房间继续只显示目录原有信息，不增加“MOD 要求”校验页面，不根据这些字段阻止参战或观战，也不向目录上传本机清单。如果只读取 `category = mod` 的名称作提示，也只能是只读提示，不能称为校验。
 
 ## 5. 配置文件与数据约束
 

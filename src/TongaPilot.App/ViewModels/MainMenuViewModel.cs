@@ -14,6 +14,7 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
         CreateLanCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.LanSetup));
         BrowseLanCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.LanList));
         BotBehaviorCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.BotBehavior), () => CanOpenBotBehavior);
+        ModListCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.AppliedMods));
         ConsoleCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Console));
         SettingsCommand = new AsyncRelayCommand(() => NavigateAsync(PageIds.Settings));
     }
@@ -24,6 +25,7 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
     public AsyncRelayCommand CreateLanCommand { get; }
     public AsyncRelayCommand BrowseLanCommand { get; }
     public AsyncRelayCommand BotBehaviorCommand { get; }
+    public AsyncRelayCommand ModListCommand { get; }
     public AsyncRelayCommand ConsoleCommand { get; }
     public AsyncRelayCommand SettingsCommand { get; }
 
@@ -56,6 +58,7 @@ public sealed class MainMenuViewModel : LocalizedViewModelBase
     public string BrowseLanDescription => T("通过自动发现或手动查询加入局域网房间。");
     public string ToolsTitle => T("更多工具");
     public string BotBehaviorTitle => T("Bot 行为");
+    public string ModListTitle => T("MOD 清单");
     public string ConsoleTitle => T("控制台");
     public string SettingsTitle => T("设置与诊断");
 

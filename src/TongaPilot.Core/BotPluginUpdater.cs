@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Security.Cryptography;
@@ -137,7 +138,7 @@ public sealed class BotPluginUpdater
             try
             {
                 var text = await ReadRefAdvertisementAsync(source.RefsUrl, attempt.Token).ConfigureAwait(false);
-                var branches = ParseBranches(text);
+                var branches = GitRefAdvertisement.ParseBranches(text);
                 if (branches.Count == 0)
                     throw new InvalidDataException("The upstream Git ref response did not contain any branch refs.");
                 return new(branches, source.Name, source.IsMirror);
@@ -270,6 +271,9 @@ public sealed class BotPluginUpdater
         await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
         using var memory = new MemoryStream(total is { } length ? (int)Math.Min(length, int.MaxValue) : 0);
         var buffer = new byte[64 * 1024];
+        var started = Stopwatch.StartNew();
+        var lastReported = 0L;
+        var nextReportAtMs = 100L;
         while (true)
         {
             var read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
@@ -278,81 +282,31 @@ public sealed class BotPluginUpdater
             if (memory.Length + read > 64 * 1024 * 1024)
                 throw new InvalidDataException("The upstream Bot source archive is unexpectedly large.");
             memory.Write(buffer, 0, read);
-            progress?.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
+            if (progress is not null &&
+                memory.Length != lastReported &&
+                (memory.Length == total || started.ElapsedMilliseconds >= nextReportAtMs))
+            {
+                lastReported = memory.Length;
+                nextReportAtMs = started.ElapsedMilliseconds + 100;
+                progress.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
+            }
         }
+
+        if (progress is not null && memory.Length != lastReported)
+            progress.Report(new(BotPluginUpdateStage.Downloading, sourceName, memory.Length, total));
         return memory.ToArray();
     }
 
     private async Task<string> ReadBranchCommitAsync(string url, string branch, CancellationToken token)
     {
         var text = await ReadRefAdvertisementAsync(url, token).ConfigureAwait(false);
-        var match = System.Text.RegularExpressions.Regex.Match(
-            text,
-            @"([0-9a-fA-F]{40}) refs/heads/" +
-            System.Text.RegularExpressions.Regex.Escape(branch) + @"(?:\x00|\r?\n)",
-            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
-        if (!match.Success)
-            throw new InvalidDataException($"The upstream Git ref response did not contain the {branch} branch commit.");
-        return match.Groups[1].Value.ToLowerInvariant();
+        return GitRefAdvertisement.FindBranchCommit(text, branch);
     }
 
     private async Task<string> ReadRefAdvertisementAsync(string url, CancellationToken token)
     {
         using var request = CreateRequest(url);
-        using var response = await _client.SendAsync(request,
-            HttpCompletionOption.ResponseHeadersRead, token).ConfigureAwait(false);
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength is > 1024 * 1024)
-            throw new InvalidDataException("The upstream Git ref response is unexpectedly large.");
-        await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
-        using var memory = new MemoryStream();
-        var buffer = new byte[16 * 1024];
-        while (true)
-        {
-            var read = await stream.ReadAsync(buffer, token).ConfigureAwait(false);
-            if (read == 0)
-                break;
-            if (memory.Length + read > 1024 * 1024)
-                throw new InvalidDataException("The upstream Git ref response is unexpectedly large.");
-            memory.Write(buffer, 0, read);
-        }
-
-        return Encoding.UTF8.GetString(memory.ToArray());
-    }
-
-    private static IReadOnlyList<string> ParseBranches(string advertisement)
-    {
-        var branches = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var rawLine in advertisement.Split('\n'))
-        {
-            var line = rawLine.TrimEnd('\r');
-            if (line.Length < 5 || !HasPktLengthPrefix(line))
-                continue;
-            var payload = line[4..];
-            var nul = payload.IndexOf('\0');
-            if (nul >= 0)
-                payload = payload[..nul];
-            var space = payload.IndexOf(' ');
-            if (space < 0)
-                continue;
-            var refName = payload[(space + 1)..];
-            const string prefix = "refs/heads/";
-            if (!refName.StartsWith(prefix, StringComparison.Ordinal))
-                continue;
-            if (BotPluginBranchPolicy.TryParse(refName[prefix.Length..], out var branch))
-                branches.Add(branch!);
-        }
-        return branches.ToArray();
-    }
-
-    private static bool HasPktLengthPrefix(string line)
-    {
-        if (line.Length < 4)
-            return false;
-        for (var i = 0; i < 4; i++)
-            if (!Uri.IsHexDigit(line[i]))
-                return false;
-        return true;
+        return await GitRefAdvertisement.ReadAsync(_client, request, token).ConfigureAwait(false);
     }
 
     private static async Task ExtractPluginAsync(byte[] archive, string destination, CancellationToken token)

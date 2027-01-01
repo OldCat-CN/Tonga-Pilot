@@ -65,6 +65,24 @@ public sealed class AppPaths
         LauncherUpdateStagingDirectory = Path.Combine(LauncherUpdatesDirectory, "staging");
         LauncherUpdateResultPath = Path.Combine(LauncherUpdatesDirectory, "update-result.json");
         LauncherUpdateCachePath = Path.Combine(LauncherUpdatesDirectory, "manifest-cache.json");
+        ModsDirectory = Path.Combine(LauncherDataDirectory, "mods");
+        ModProfilePath = Path.Combine(LauncherDataDirectory, "profiles", "mods.json");
+        ModActiveBuildPath = Path.Combine(LauncherDataDirectory, "profiles", "active-mod-build.json");
+        ModGameLoaderStatePath = ModGameLoader.GetStatePath(LauncherDataDirectory);
+        ModGameLoaderBackupDirectory = ModGameLoader.GetBackupDirectory(LauncherDataDirectory);
+        ModBuildsDirectory = Path.Combine(LauncherDataDirectory, "mod-builds");
+        ModIconsDirectory = Path.Combine(LauncherDataDirectory, "mod-icons");
+        ModFrostyCacheDirectory = Path.Combine(LauncherDataDirectory, "cache", "frosty");
+        ModCatalogDirectory = Path.Combine(LauncherDataDirectory, "catalog");
+        ModCatalogCachePath = Path.Combine(ModCatalogDirectory, "snapshot.json");
+        ModCatalogCategoriesPath = Path.Combine(ModCatalogDirectory, "categories.json");
+        ModCatalogDetailsDirectory = Path.Combine(ModCatalogDirectory, "details");
+        ModCatalogIconsDirectory = Path.Combine(ModCatalogDirectory, "icons");
+        ModCatalogDownloadsDirectory = Path.Combine(LauncherDataDirectory, "cache", "catalog");
+        ModRuntimeDirectory = useRuntimeDirectoryLayout
+            ? Path.Combine(BaseDirectory, "runtime", "app", "Frosty")
+            : Path.Combine(BaseDirectory, "Frosty");
+        ModBuilderPath = Path.Combine(ModRuntimeDirectory, "TongaPilot.FrostyBuilder.exe");
     }
 
     public string RoamingDirectory { get; }
@@ -86,6 +104,22 @@ public sealed class AppPaths
     public string LauncherUpdateStagingDirectory { get; }
     public string LauncherUpdateResultPath { get; }
     public string LauncherUpdateCachePath { get; }
+    public string ModsDirectory { get; }
+    public string ModProfilePath { get; }
+    public string ModActiveBuildPath { get; }
+    public string ModGameLoaderStatePath { get; }
+    public string ModGameLoaderBackupDirectory { get; }
+    public string ModBuildsDirectory { get; }
+    public string ModIconsDirectory { get; }
+    public string ModFrostyCacheDirectory { get; }
+    public string ModCatalogDirectory { get; }
+    public string ModCatalogCachePath { get; }
+    public string ModCatalogCategoriesPath { get; }
+    public string ModCatalogDetailsDirectory { get; }
+    public string ModCatalogIconsDirectory { get; }
+    public string ModCatalogDownloadsDirectory { get; }
+    public string ModRuntimeDirectory { get; }
+    public string ModBuilderPath { get; }
     public string LegacyPortableLauncherDataDirectory { get; }
     public string LegacyLauncherDataDirectory { get; }
 

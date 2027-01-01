@@ -773,6 +773,9 @@ public sealed partial class MainWindow : Window
                         !ReferenceEquals(rebuildMods.Command, ViewModel.Mods.SaveChangesCommand) ||
                         !Equals(rebuildMods.Content, ViewModel.Mods.RebuildActionLabel) ||
                         rebuildMods.Visibility != Visibility.Collapsed ||
+                        shellRoot.FindName("InstallStateMessage") is not TextBlock installStateMessage ||
+                        !Equals(installStateMessage.Text, ViewModel.Mods.InstallStateText) ||
+                        installStateMessage.Visibility != Visibility.Collapsed ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(catalogCard, "InstallModsButton"), installMods) ||
                         FindVisualDescendantByName<Button>(managementCard, "InstallModsButton") is not null ||
                         !ReferenceEquals(FindVisualDescendantByName<Button>(managementCard, "SaveChangesButton"), saveMods) ||
@@ -857,6 +860,8 @@ public sealed partial class MainWindow : Window
                                 Equals(item.StateText, LauncherLocalization.T("等待安装"))) &&
                             ViewModel.Mods.InstallCommand.CanExecute(null) &&
                             !ViewModel.Mods.RequiresLeavePrompt &&
+                            Equals(ViewModel.Mods.InstallStateText,
+                                LauncherLocalization.F("有 {0} 项改动，确认后点击“安装”。", 1)) &&
                             ViewModel.Mods.InstallCheckSeverity == RuntimeStatusSeverity.Warning))
                     {
                         throw new InvalidOperationException(

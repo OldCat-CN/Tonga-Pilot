@@ -22,6 +22,13 @@ public readonly record struct ModLeavePromptState(ModLeavePromptReason Reason, i
 /// </summary>
 public static class ModManagementState
 {
+    public static int CountPendingInstallChanges(int managedChanges, int pendingLocalCount)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(managedChanges);
+        ArgumentOutOfRangeException.ThrowIfNegative(pendingLocalCount);
+        return managedChanges + pendingLocalCount;
+    }
+
     public static ModLeavePromptState EvaluateLeavePrompt(
         IReadOnlyList<InstalledMod> mods,
         ModActiveBuildInfo? activeBuild)

@@ -362,5 +362,10 @@
   "当前有 {0} 个已启用插件尚未重新安装。保存修改会重新安装这些插件；暂不保存将返回，启动游戏时不会加载它们。": "{0} enabled plugins have not been reinstalled yet. Save Changes will reinstall them; if you leave without saving, they will not be loaded when the game starts.",
   "有 {0} 项启用或排序修改尚未保存。保存修改会应用这些修改；暂不保存将保留当前会话草稿并返回，但启动游戏时不会使用这些修改。": "{0} enable or order changes have not been saved. Save Changes will apply them; if you leave without saving, the current session draft will be kept, but the game will not use these changes when it starts.",
   "保存修改并返回": "Save Changes and Go Back",
-  "暂不保存并返回": "Go Back Without Saving"
+  "暂不保存并返回": "Go Back Without Saving",
+  "有 {0} 项改动；请先处理安装前检查发现的问题。": "{0} changes; resolve the pre-install check issues first.",
+  "有 {0} 项改动，确认后点击“安装”。": "{0} changes. Review them, then click “Install”.",
+  "有 {0} 项改动，确认后点击“保存修改”。": "{0} changes. Review them, then click “Save Changes”.",
+  "有 {0} 项改动，确认后点击“保存修改”并重新安装。": "{0} changes. Review them, then click “Save Changes” and reinstall.",
+  "已将「{0}」更新到 {1}。": "Updated “{0}” to {1}."
 }

@@ -533,29 +533,29 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     {
         get
         {
+            var totalChanges = ModManagementState.CountPendingInstallChanges(
+                _pendingChangeCount, _pendingLocalIds.Count);
             if (HasActiveBuild && _activeBuildInfo is null)
                 return T("已安装记录异常，请重新安装或卸载插件。");
             if (_pendingLocalIds.Count > 0)
             {
                 return _pendingInstallValidation.HasErrors
-                    ? F("待安装队列有 {0} 个插件；请先处理安装前检查发现的问题。", _pendingLocalIds.Count)
-                    : F("待安装队列有 {0} 个插件；确认顺序后点击“安装”。", _pendingLocalIds.Count);
+                    ? F("有 {0} 项改动；请先处理安装前检查发现的问题。", totalChanges)
+                    : F("有 {0} 项改动，确认后点击“安装”。", totalChanges);
             }
             if (_activeBuildInfo is not null && _pendingChangeCount > 0)
-                return F("有 {0} 项切换或排序尚未保存；点击“保存修改”后生效。", _pendingChangeCount);
-            if (_activeBuildInfo is not null &&
-                !Context.Mods.Mods.Any(mod => mod.Installed && mod.Enabled))
-                return T("未启用任何插件；点击“保存修改”可停止加载当前已安装数据。");
+                return F("有 {0} 项改动，确认后点击“保存修改”。", totalChanges);
             if (_activeBuildInfo is null)
             {
                 var enabled = Context.Mods.Mods.Count(mod => mod.Installed && mod.Enabled);
                 return enabled > 0
-                    ? F("有 {0} 个已启用插件尚未安装；点击“保存修改”并重新安装后才会加载。", enabled)
-                    : T("尚未启用插件。");
+                    ? F("有 {0} 项改动，确认后点击“保存修改”并重新安装。", totalChanges)
+                    : string.Empty;
             }
-            return T("启用列表与已安装版本一致。");
+            return string.Empty;
         }
     }
+    public bool HasInstallStateText => !string.IsNullOrWhiteSpace(InstallStateText);
     public string StatusMessage => _statusMessage;
     public RuntimeStatusSeverity StatusSeverity => _statusSeverity;
     public bool HasStatusMessage => !string.IsNullOrWhiteSpace(_statusMessage);
@@ -901,19 +901,14 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             {
                 RemovePendingLocal(id);
             }
-            SetStatus(enabled
-                    ? T("已加入待安装队列，可调整顺序后点击“安装”。")
-                    : T("已从待安装队列移出插件。"),
-                RuntimeStatusSeverity.Info);
+            ClearStatus();
             RefreshItems();
             return true;
         }
         try
         {
             Context.Mods.SetEnabled(id, enabled);
-            SetStatus(enabled
-                ? T("已启用插件；点击“保存修改”后生效。")
-                : T("已停用插件；点击“保存修改”后生效。"));
+            ClearStatus();
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
@@ -939,7 +934,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         var reordered = _queueOrder.ToArray();
         (reordered[index], reordered[target]) = (reordered[target], reordered[index]);
         ApplyQueueOrder(reordered);
-        SetStatus(T("安装顺序已更新；待安装插件点击“安装”生效，已安装插件点击“保存修改”生效。"));
+        ClearStatus();
         RefreshItems();
     }
 
@@ -955,7 +950,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         try
         {
             ApplyQueueOrder(ManagedItems.Select(item => item.Id).ToArray());
-            SetStatus(T("安装顺序已更新；待安装插件点击“安装”生效，已安装插件点击“保存修改”生效。"));
+            ClearStatus();
             RefreshItems();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
@@ -978,7 +973,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         if (!mod.Installed)
         {
             RemovePendingLocal(id);
-            SetStatus(T("已从待安装队列移出插件。"), RuntimeStatusSeverity.Success);
+            ClearStatus();
             RefreshItems();
             return;
         }
@@ -996,10 +991,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
             var remainingEnabled = Context.Mods.Mods.Count(item => item.Installed && item.Enabled);
             var needsRebuild = _activeBuildInfo is null && remainingEnabled > 0;
             _rebuildAfterUninstallPending = needsRebuild;
-            SetStatus(needsRebuild
-                    ? F("已卸载 {0}，原始文件仍保留在插件目录中。剩余 {1} 个已启用插件尚未重新安装，需点击“保存修改”后才会加载。",
-                        mod.Name, remainingEnabled)
-                    : F("已卸载 {0}，原始文件仍保留在插件目录中。", mod.Name),
+            SetStatus(F("已卸载 {0}，原始文件仍保留在插件目录中。", mod.Name),
                 RuntimeStatusSeverity.Success);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or KeyNotFoundException or InvalidOperationException)
@@ -1076,7 +1068,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         try
         {
             Context.Mods.ApplyUpdate(target.Id, newer.Id);
-            SetStatus(F("已将「{0}」更新到 {1}；点击“保存修改”后生效。", newer.Title, newer.Version),
+            SetStatus(F("已将「{0}」更新到 {1}。", newer.Title, newer.Version),
                 RuntimeStatusSeverity.Success);
             RefreshItems();
         }
@@ -1360,6 +1352,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         OnPropertyChanged(nameof(HasUpdateNotice));
         OnPropertyChanged(nameof(UpdateNoticeText));
         OnPropertyChanged(nameof(InstallStateText));
+        OnPropertyChanged(nameof(HasInstallStateText));
         OnPropertyChanged(nameof(InstallCheckText));
         OnPropertyChanged(nameof(InstallCheckSeverity));
         OnPropertyChanged(nameof(HasInstallCheckText));
@@ -1419,10 +1412,7 @@ public sealed class ModsViewModel : LocalizedViewModelBase
         {
             RemovePendingLocal(id);
         }
-        SetStatus(selected
-                ? T("已追加到右侧安装队列，可拖动调整位置后点击“安装”。")
-                : T("已从待安装队列移出插件。"),
-            RuntimeStatusSeverity.Info);
+        ClearStatus();
         RefreshItems();
     }
 
@@ -1548,6 +1538,17 @@ public sealed class ModsViewModel : LocalizedViewModelBase
     {
         _statusMessage = message;
         _statusSeverity = severity;
+        OnPropertyChanged(nameof(StatusMessage));
+        OnPropertyChanged(nameof(StatusSeverity));
+        OnPropertyChanged(nameof(HasStatusMessage));
+    }
+
+    private void ClearStatus()
+    {
+        if (string.IsNullOrEmpty(_statusMessage) && _statusSeverity == RuntimeStatusSeverity.Neutral)
+            return;
+        _statusMessage = string.Empty;
+        _statusSeverity = RuntimeStatusSeverity.Neutral;
         OnPropertyChanged(nameof(StatusMessage));
         OnPropertyChanged(nameof(StatusSeverity));
         OnPropertyChanged(nameof(HasStatusMessage));

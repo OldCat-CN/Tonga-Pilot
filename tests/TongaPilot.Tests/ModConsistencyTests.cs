@@ -249,6 +249,9 @@ internal static partial class Program
         var clean = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta, pendingLocal }, active);
         Check(!clean.ShouldPrompt && clean.Reason == ModLeavePromptReason.None,
             "MOD management must not prompt to leave for a clean active build or a session-only pending queue");
+        Check(ModManagementState.CountManagedChanges(new[] { beta, alpha }, active) == 2 &&
+              ModManagementState.CountPendingInstallChanges(2, 1) == 3,
+            "pending queue additions must be added to active enable/order changes without dropping either count");
 
         beta.Enabled = false;
         var unsaved = ModManagementState.EvaluateLeavePrompt(new[] { alpha, beta }, active);

@@ -39,13 +39,10 @@
                        Text="{x:Bind ViewModel.OrderHint, Mode=OneWay}" />
             <StackPanel x:Name="ModsStatusArea" Grid.Column="1" Spacing="6"
                         MinWidth="260" MaxWidth="760"
-                        HorizontalAlignment="Right" VerticalAlignment="Center">
+                        HorizontalAlignment="Right" VerticalAlignment="Center"
+                        Visibility="{x:Bind ViewModel.IsBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}">
                 <ProgressBar IsIndeterminate="True" Foreground="{StaticResource TongaAccentBrush}"
                              Visibility="{x:Bind ViewModel.IsBuilding, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                <TextBlock x:Name="ModsStatusMessage" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                           Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                           Style="{StaticResource TongaBody}" TextWrapping="Wrap" TextAlignment="Right"
-                           Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
             </StackPanel>
         </Grid>
 
@@ -252,13 +249,19 @@
                     </Grid>
 
                     <StackPanel Grid.Row="1" Spacing="4">
+                        <TextBlock x:Name="ModsStatusMessage" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                                   Foreground="{x:Bind ViewModel.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
+                                   Style="{StaticResource TongaBody}" TextWrapping="Wrap"
+                                   Visibility="{x:Bind ViewModel.HasStatusMessage, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock Text="{x:Bind ViewModel.UpdateNoticeText, Mode=OneWay}"
                                    Style="{StaticResource TongaCaption}" TextWrapping="Wrap"
                                    Foreground="{StaticResource TongaErrorBrush}"
                                    Visibility="{x:Bind ViewModel.HasUpdateNotice, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
-                        <TextBlock Text="{x:Bind ViewModel.InstallStateText, Mode=OneWay}"
+                        <TextBlock x:Name="InstallStateMessage"
+                                   Text="{x:Bind ViewModel.InstallStateText, Mode=OneWay}"
                                    Style="{StaticResource TongaBody}" TextWrapping="Wrap"
-                                   Foreground="{StaticResource TongaErrorBrush}" />
+                                   Foreground="{StaticResource TongaErrorBrush}"
+                                   Visibility="{x:Bind ViewModel.HasInstallStateText, Mode=OneWay, Converter={StaticResource BoolToVisibility}}" />
                         <TextBlock x:Name="InstallCheckText"
                                    Text="{x:Bind ViewModel.InstallCheckText, Mode=OneWay}"
                                    Foreground="{x:Bind ViewModel.InstallCheckSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"

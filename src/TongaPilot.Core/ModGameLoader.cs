@@ -158,6 +158,25 @@ public static class ModGameLoader
     }
 
     /// <summary>
+    /// Launch-time validation only needs the actual files used by BFV. The
+    /// ownership record is for installation and uninstall restoration, so a
+    /// missing or damaged record must not block an otherwise compatible layout.
+    /// </summary>
+    public static void ValidateLaunchLayout(string gameDirectory, string? expectedSha256 = null)
+    {
+        var expected = expectedSha256 ?? LoaderSha256;
+        var fullGameDirectory = NormalizeDirectory(gameDirectory);
+        var loaderTarget = GetLoaderTargetPath(fullGameDirectory);
+        if (!IsExpectedLoader(loaderTarget, expected))
+        {
+            throw new InvalidDataException(LoaderMissingMessage);
+        }
+
+        if (ExistsAsFileOrDirectory(GetBcryptTargetPath(fullGameDirectory)))
+            throw new InvalidDataException(LayoutChangedMessage);
+    }
+
+    /// <summary>
     /// Makes the game directory ready for a MOD launch. The operation is
     /// idempotent and rolls back its own file changes if any step throws. The
     /// caller persists the returned state atomically; if saving the state

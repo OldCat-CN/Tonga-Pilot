@@ -475,6 +475,18 @@ public sealed class ModBuildService
         }
     }
 
+    private void ValidateGameLoaderLaunchLayout(string gameDirectory)
+    {
+        try
+        {
+            ModGameLoader.ValidateLaunchLayout(gameDirectory);
+        }
+        catch (InvalidDataException ex)
+        {
+            throw new InvalidDataException(LauncherLocalization.T(ex.Message), ex);
+        }
+    }
+
     private GameLoaderLayoutState? ReadGameLoaderState()
     {
         var path = _paths.ModGameLoaderStatePath;
@@ -978,7 +990,7 @@ public sealed class ModBuildService
                 "BFV 游戏文件已更新，已安装的 MOD 数据需要重新安装。");
         }
 
-        ValidateGameLoaderLayout(gameDirectory);
+        ValidateGameLoaderLaunchLayout(gameDirectory);
         return manifest.ModDataPath;
     }
 

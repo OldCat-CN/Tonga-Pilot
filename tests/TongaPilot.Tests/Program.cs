@@ -4298,6 +4298,19 @@ internal static partial class Program
                     plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
                 "the active build must resolve without rebuilding");
 
+            var gameLoaderStateJson = File.ReadAllText(paths.ModGameLoaderStatePath);
+            File.Delete(paths.ModGameLoaderStatePath);
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "a missing game-loader ownership record must not block an otherwise valid launch layout");
+            File.WriteAllText(paths.ModGameLoaderStatePath, "{broken");
+            Check(string.Equals(await builder.GetActiveModDataPathAsync(
+                        Path.Combine(gameRoot, "bfv.exe"), CancellationToken.None),
+                    plan.ModDataPath, StringComparison.OrdinalIgnoreCase),
+                "a damaged game-loader ownership record must not block an otherwise valid launch layout");
+            File.WriteAllText(paths.ModGameLoaderStatePath, gameLoaderStateJson);
+
             var builderFilePath = Path.Combine(paths.ModRuntimeDirectory, "TongaPilot.FrostyBuilder.exe");
             File.WriteAllText(builderFilePath, "changed-builder");
             Check(string.Equals(await builder.GetActiveModDataPathAsync(

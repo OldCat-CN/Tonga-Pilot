@@ -3128,6 +3128,13 @@ internal static partial class Program
                   manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
                       .SequenceEqual(new[] { alphaId, betaId, gammaId }),
                 "installing selected local files must add them to plugin management in selection order");
+            manager.SetEnabled(alphaId, false);
+            manager.SetEnabled(alphaId, true);
+            Check(manager.Mods.Where(mod => mod.Installed).All(mod => mod.Enabled) &&
+                  manager.Mods.Where(mod => mod.Installed).Select(mod => mod.Id)
+                      .SequenceEqual(new[] { alphaId, betaId, gammaId }) &&
+                  !manager.DiscardPendingChanges(),
+                "disabling and re-enabling an installed MOD without changing order must leave no pending difference");
             manager.SetEnabled(betaId, false);
             Check(manager.GetSummary().Enabled == 2, "disabling a MOD must update the enabled count");
             manager.Move(gammaId, -1);

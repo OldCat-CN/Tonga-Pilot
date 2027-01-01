@@ -1,3 +1,4 @@
+using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -877,14 +878,34 @@ public sealed partial class MainWindow : Window
                         throw new InvalidOperationException(
                             "Pending entries must append in selection order with the waiting state and queue removal action.");
                     }
-                    ViewModel.Mods.ManagedItems[1].MoveUpCommand.Execute(null);
-                    if (!await WaitForSmokeConditionAsync(() =>
-                            ViewModel.Mods.ManagedItems.Count == 2 &&
-                            ViewModel.Mods.ManagedItems[0].Title == "UI Smoke Pending Two" &&
-                            ViewModel.Mods.ManagedItems[1].Title == "UI Smoke Pending"))
+                    var managedItemsBeforeMove = ViewModel.Mods.ManagedItems.ToArray();
+                    var managedMoveActions = new List<NotifyCollectionChangedAction>();
+                    void TrackManagedMove(object? sender, NotifyCollectionChangedEventArgs args) =>
+                        managedMoveActions.Add(args.Action);
+                    ViewModel.Mods.ManagedItems.CollectionChanged += TrackManagedMove;
+                    try
+                    {
+                        ViewModel.Mods.ManagedItems[1].MoveUpCommand.Execute(null);
+                        if (!await WaitForSmokeConditionAsync(() =>
+                                ViewModel.Mods.ManagedItems.Count == 2 &&
+                                ViewModel.Mods.ManagedItems[0].Title == "UI Smoke Pending Two" &&
+                                ViewModel.Mods.ManagedItems[1].Title == "UI Smoke Pending"))
+                        {
+                            throw new InvalidOperationException(
+                                "Reordering the unified right-hand list must move a pending entry to another position.");
+                        }
+                    }
+                    finally
+                    {
+                        ViewModel.Mods.ManagedItems.CollectionChanged -= TrackManagedMove;
+                    }
+                    if (managedMoveActions.Count != 1 ||
+                        managedMoveActions[0] != NotifyCollectionChangedAction.Move ||
+                        !ReferenceEquals(ViewModel.Mods.ManagedItems[0], managedItemsBeforeMove[1]) ||
+                        !ReferenceEquals(ViewModel.Mods.ManagedItems[1], managedItemsBeforeMove[0]))
                     {
                         throw new InvalidOperationException(
-                            "Reordering the unified right-hand list must move a pending entry to another position.");
+                            "Reordering MOD rows must emit one Move notification and reuse the existing row objects.");
                     }
                     smokePending.IsSelected = false;
                     smokePendingTwo.IsSelected = false;

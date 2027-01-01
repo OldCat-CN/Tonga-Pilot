@@ -4913,6 +4913,16 @@ internal static partial class Program
         actions.Clear();
         ObservableCollectionReconciler.Reconcile(target, new[] { c, a, d });
         Check(actions.Count == 0, "an unchanged roster must not notify collection changes");
+        actions.Clear();
+        var adjacentTarget = new ObservableCollection<object> { a, b, c, d };
+        var adjacentActions = new List<NotifyCollectionChangedAction>();
+        adjacentTarget.CollectionChanged += (_, args) => adjacentActions.Add(args.Action);
+        ObservableCollectionReconciler.Reconcile(adjacentTarget, new[] { a, c, b, d });
+        Check(adjacentActions.Count == 1 && adjacentActions[0] == NotifyCollectionChangedAction.Move,
+            "an adjacent reorder must emit exactly one Move notification");
+        Check(ReferenceEquals(adjacentTarget[0], a) && ReferenceEquals(adjacentTarget[1], c) &&
+              ReferenceEquals(adjacentTarget[2], b) && ReferenceEquals(adjacentTarget[3], d),
+            "an adjacent reorder must keep every existing list item object");
         return Task.CompletedTask;
     }
 

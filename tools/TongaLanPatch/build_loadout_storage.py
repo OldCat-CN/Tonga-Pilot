@@ -9,8 +9,8 @@ from build_factions_runtime import symbol
 from build_lan_runtime import Coff, PE, align, compile_payload
 from build_vehicle_appearance import EXTERNALS as VEHICLE_IMPORTS
 
-BASE_SIZE = 9_449_984
-BASE_SHA256 = "49B4A06AEBA61814BC2731F3B1D98956910C2FAD499141EB05CAA0BBFA79FC43"
+BASE_SIZE = 9_450_496
+BASE_SHA256 = "0C373573DF26E0C1CE7C6C29EED0AB9B89AA89E449AC1E36A585D2838FB8B919"
 SITE = 0x89015B
 EXTERNALS = {
     **{k: v for k, v in VEHICLE_IMPORTS.items() if k.startswith("__imp_")},

@@ -4,6 +4,7 @@
  * including the soldier-kit path which inlines its output setters.
  */
 typedef unsigned char *Object;
+typedef unsigned short Wide;
 typedef unsigned long long Address;
 typedef unsigned int Word;
 typedef int SignedWord;
@@ -16,6 +17,10 @@ typedef void (*Callback)(void);
 extern void register_hook(Address target, Callback callback);
 extern Callback resolve_original(Callback callback, void *unused);
 extern Object root;
+
+__declspec(dllimport) Word GetEnvironmentVariableW(const Wide *, Wide *, Word);
+__declspec(dllimport) void *_wfopen(const Wide *, const Wide *);
+__declspec(dllimport) int fclose(void *);
 
 typedef int (*Restriction)(Object);
 typedef Address (*InfantryLoadout)(Object, Object, Object, Object, unsigned char, unsigned char);
@@ -66,6 +71,32 @@ static int equal_text(const char *a, const char *b) {
         if (!x) return 1;
     }
     return 0;
+}
+
+/* The launcher records an active launcher-managed MOD build before starting
+ * the game. This file is the only runtime input used to distinguish that
+ * session from a stock launch; no mod name or asset GUID is needed. */
+__attribute__((section(".tpstate"))) volatile Word restriction_mods_checked;
+__attribute__((section(".tpstate"))) volatile Word restriction_mods_active;
+
+static int mods_loaded(void) {
+    if (restriction_mods_checked) return restriction_mods_active != 0;
+    static const Wide suffix[] = L"\\TongaPilot\\profiles\\active-mod-build.json";
+    Wide path[512];
+    Word n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, 512);
+    Word length = sizeof(suffix) / sizeof(suffix[0]);
+    int active = 0;
+    if (n >= 3 && n <= 512 - length && path[1] == ':' && path[2] == '\\') {
+        for (Word i = 0; i < length; ++i) path[n + i] = suffix[i];
+        void *file = _wfopen(path, L"rb");
+        if (file) {
+            fclose(file);
+            active = 1;
+        }
+    }
+    restriction_mods_active = active ? 1u : 0u;
+    restriction_mods_checked = 1;
+    return active;
 }
 
 static int kit_disabled(const char *kit, Object settings) {
@@ -255,11 +286,16 @@ void game_info_hook(Object provider, Object info) {
      * not publish. Custom_Game_Prefab forwards it to client-channel property
      * 0x116cf9f9. Custom_Game_Lock_Logic uses that gate for list, slot and
      * deployment locks, including its separate land/air vehicle branches.
-     * Change the input before native publication to avoid emitting false and
-     * true on every update. IsAdmin (info+10 / entity+50, 0xa4b9a850), the EA
+    * Change the input before native publication to avoid emitting false and
+    * true on every update. IsAdmin (info+10 / entity+50, 0xa4b9a850), the EA
      * presence object and every server validation result remain untouched.
+     * The native lock logic has a fixed vanilla class whitelist; in a
+     * launcher-managed MOD session its gate would falsely reject new MOD
+     * classes even when the 49 room rules are unrestricted. The roster hook
+     * and native server validation still enforce the room rules there, so the
+     * UI gate alone is disabled for those sessions.
      */
-    info[0] = 1;
+    info[0] = mods_loaded() ? 0 : 1;
 }
 
 /* Preserve V9's first equipment registration. Refuse this stage on a BFV

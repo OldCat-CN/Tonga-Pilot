@@ -7,14 +7,14 @@ from pathlib import Path
 
 from build_lan_runtime import Coff, PE, align, compile_payload
 
-BASE_SIZE = 9_437_696
-BASE_SHA256 = "528895D7A7C7EA46011F0CC7C2725E691EEA2ADEA3F1F73E053B89F3C103799B"
+BASE_SIZE = 9_438_208
+BASE_SHA256 = "4FFB57F3313B1C42D898FDFA0C1EA99A4631149A2B62703680EE81DC35D52F7F"
 CALLS = {
     0x1B442: (0xFBE50, "capture_room"),
     0x1B487: (0x12AE0, "capture_room"),
     0x1B4E4: (0x12AE0, "capture_update"),
     0x277382: (0x90F2F0, "read_host_rules"),
-    0x2941C0: (0x9106E0, "register_host_rules"),
+    0x2941C0: (0x9107D0, "register_host_rules"),
 }
 
 

@@ -42,6 +42,8 @@ ROOT, SESSION, INFO = 0x116000, 0x117000, 0x118000
 ROOT_GLOBAL, GAME_INFO_CALLER = BASE + 0x7E9670, 0x140B2F18F
 RULE_OWNER, RULE_OWNER_VALUE, RULE_ARRAY, RULE_ENTRY = 0x130000, 0x131000, 0x132008, 0x133000
 RULE_GUIDS, OTHER_ASSET = 0x134008, 0x135000
+ENV_IMPORT, WFOPEN_IMPORT, FCLOSE_IMPORT = (
+    BASE + 0x5472A8, BASE + 0x547D48, BASE + 0x547CC0)
 
 
 class RestrictionTests(unittest.TestCase):
@@ -117,6 +119,14 @@ class RestrictionTests(unittest.TestCase):
             self.info_calls += 1
             if rdx:
                 cpu.mem_write(rdx, self.native_info)
+        elif address == self.import_stubs[0]:
+            cpu.mem_write(rdx, "C:\\App".encode("utf-16le") + b"\0\0")
+            cpu.reg_write(UC_X86_REG_RAX, 6)
+        elif address == self.import_stubs[1]:
+            self.mod_file_opens += 1
+            cpu.reg_write(UC_X86_REG_RAX, 1 if self.mods_active else 0)
+        elif address == self.import_stubs[2]:
+            cpu.reg_write(UC_X86_REG_RAX, 0)
 
     def setUp(self):
         self.cpu = Uc(UC_ARCH_X86, UC_MODE_64)
@@ -135,10 +145,14 @@ class RestrictionTests(unittest.TestCase):
         self.native_equipped = 0
         self.info_calls = 0
         self.native_info = bytes(32)
+        self.mods_active, self.mod_file_opens = False, 0
         self.stubs = [0x103000 + i * 16 for i in range(5)]
-        for address in (REGISTER, RESOLVE, LOOKUP, SET_BOOL, *self.stubs):
+        self.import_stubs = [0x10C000 + i * 16 for i in range(3)]
+        for address in (REGISTER, RESOLVE, LOOKUP, SET_BOOL, *self.stubs, *self.import_stubs):
             self.code(address)
             self.cpu.hook_add(UC_HOOK_CODE, self.on_call, begin=address, end=address)
+        for slot, stub in zip((ENV_IMPORT, WFOPEN_IMPORT, FCLOSE_IMPORT), self.import_stubs):
+            self.put(slot, stub)
         # Equipment registration remains independent on an unknown rule layout.
         self.map(0x1409E3BA0)
         for address, prefix in zip(TARGETS, PREFIXES):
@@ -616,7 +630,21 @@ class RestrictionTests(unittest.TestCase):
         self.assertEqual(bytes(self.cpu.mem_read(INFO, 32)), b"\x01" + self.native_info[1:])
         self.assertEqual(bytes(self.cpu.mem_read(ROOT, 0x100)), before_root)
         self.assertEqual(self.info_calls, 1)
+        self.assertEqual(self.mod_file_opens, 1)
         self.assertFalse(self.writes, "native update owns publication")
+
+    def test_game_info_disables_rule_gate_only_for_launcher_mod_sessions(self):
+        self.native_info = bytes([1]) + bytes(range(1, 32))
+        self.mods_active = True
+        self.call(self.hooks[TARGETS[4]], 0x1234, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.get(INFO, "<B"), 0)
+        self.assertEqual(self.mod_file_opens, 1)
+        self.call(self.hooks[TARGETS[4]], 0x1234, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.get(INFO, "<B"), 0)
+        self.assertEqual(self.mod_file_opens, 1, "the launcher marker is checked once")
+        self.put(ROOT + 0x90, 17, "<I")
+        self.call(self.hooks[TARGETS[4]], 0x1234, INFO, caller=GAME_INFO_CALLER)
+        self.assertEqual(self.get(INFO, "<B"), 1, "inactive sessions keep native output")
 
     def test_game_info_session_state_boundaries(self):
         for state in (*range(19), 0x7FFFFFFF, 0x80000000, 0xFFFFFFFF):

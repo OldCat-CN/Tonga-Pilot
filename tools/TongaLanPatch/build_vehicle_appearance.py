@@ -9,7 +9,7 @@ from build_factions_runtime import symbol
 from build_lan_runtime import Coff, PE, align, compile_payload
 
 BASE_SIZE = 9_447_424
-BASE_SHA256 = "00B7F4265C44D408D87D5620BB1B0DFA7B4B4608E66E92E824483B10167E7EB8"
+BASE_SHA256 = "47E2FA3072F073282F790955093FFEE15BC7BFD3CD3C4D21EE29A9D4EF7173DE"
 EXTERNALS = {
     "other_screen": 0x88F2AB,
     "current_request": 0x88F142,

@@ -2092,15 +2092,15 @@ public sealed partial class MainWindow : Window
                     var originalBotDirectory = botViewModel.InstanceDirectory;
                     var botProbeRoot = Path.Combine(Path.GetTempPath(),
                         "TongaPilot.BotLayoutSmoke." + Guid.NewGuid().ToString("N"));
-                    var botProbeServer = Path.Combine(botProbeRoot, "plugins", "Tonga-Bots", "Server");
-                    Directory.CreateDirectory(botProbeServer);
-                    File.WriteAllText(Path.Combine(botProbeServer, "Behavior.lua"), "return {}");
-                    File.WriteAllText(Path.Combine(botProbeServer, "LauncherBridge.lua"), "return {}");
+                    WriteSmokeBotPluginFixture(botProbeRoot);
                     try
                     {
                         botViewModel.InstanceDirectory = botProbeRoot;
                         firstBotParameter = botViewModel.StrategicParameters[0];
                         firstBotParameter.SliderValue = 72;
+                        if (!botViewModel.BehaviorSlidersAvailable)
+                            throw new InvalidOperationException(
+                                "The Bot behavior smoke plugin must expose the paired behavior-control interface.");
                         if (!botViewModel.CanApplyNow || !botViewModel.ApplyCommand.CanExecute(null) ||
                             firstBotParameter.CurrentValueText != "50" ||
                             firstBotParameter.DraftValueText != "72")
@@ -2761,6 +2761,36 @@ public sealed partial class MainWindow : Window
             WriteSmokeString(writer, value);
         }
         writer.Write(Encoding.UTF8.GetBytes("smoke-payload"));
+    }
+
+    private static void WriteSmokeBotPluginFixture(string instanceRoot)
+    {
+        var plugins = Path.Combine(instanceRoot, "plugins");
+        var plugin = Path.Combine(plugins, "Tonga-Bots");
+        var server = Path.Combine(plugin, "Server");
+        Directory.CreateDirectory(server);
+        var utf8 = new UTF8Encoding(false);
+        File.WriteAllText(Path.Combine(plugins, "modlist.txt"), "Tonga-Bots\n", utf8);
+        File.WriteAllText(Path.Combine(plugin, "plugin.json"), "{\"Name\":\"Tonga-Bots\"}\n", utf8);
+        File.WriteAllText(Path.Combine(server, "init.lua"),
+            "require('LauncherBridge').Install(BotManager)\n", utf8);
+        File.WriteAllText(Path.Combine(server, "Behavior.lua"),
+            "Behavior.Keys = { \"AttackPressure\", \"BattleAttraction\", \"EngagementDistance\", " +
+            "\"FlankingAbility\", \"DefenseCommitment\", \"ObjectiveDiscipline\", \"SquadCohesion\", " +
+            "\"Awareness\", \"ReactionSpeed\", \"Marksmanship\", \"CoverDiscipline\", \"ReviveWillingness\", " +
+            "\"ResupplyWillingness\", \"EngineeringWillingness\", \"AntiVehicleWillingness\", " +
+            "\"VehicleUtilization\", \"RespawnDelay\", \"GiveUpSeconds\", \"SquadSpawnChance\", \"DefaultOrder\" }\n" +
+            "function Behavior.Key() end\nfunction Behavior.Parse() end\n" +
+            "function Behavior.Set() end\nfunction Behavior.Refresh() end\n" +
+            "function Behavior.Value() end\nfunction Behavior.Override() end\n", utf8);
+        File.WriteAllText(Path.Combine(server, "LauncherBridge.lua"),
+            "local Behavior = require('Behavior')\n" +
+            "local requestFile, responseFile = \"tpv-request.txt\", \"tpv-response.txt\"\n" +
+            "function snapshot() return \"global.AttackPressure=50\" end\n" +
+            "function Bridge.Update() end\nBehavior.Set()\nBehavior.Refresh()\n" +
+            "Commands.SaveBehavior() Commands.BeginLauncherSession() respond() global. team\n", utf8);
+        File.WriteAllText(Path.Combine(server, "Commands.lua"),
+            "function Commands.BeginLauncherSession() end\ntpv-launch-session.txt\n", utf8);
     }
 
     private static void WriteSmokeString(BinaryWriter writer, string value)

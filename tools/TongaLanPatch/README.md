@@ -252,7 +252,7 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 
 ## 火线风暴热身名单
 
-第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本调整注册调用的相对目标、末段和对应 PE 长度字段，并在校验原指令后将玩家状态重播的队伍编号上限从 16 扩展到 64。Clang 18.1.8 两次构建得到相同的 9,460,224 字节文件，SHA-256 为 `6B9E114F5227F8197B6C40DAC20F466B2C4D447140487A76CC3997B071B32A1F`。
+第十阶段 [build_firestorm_runtime.py](build_firestorm_runtime.py) 校验第九阶段产物和 `PlayerManager` 注册表，在 `.tglan` 末尾追加 [firestorm_runtime.c](firestorm_runtime.c)。构建脚本调整注册调用的相对目标、末段和对应 PE 长度字段，并在校验原指令后将玩家状态重播的队伍编号上限从 16 扩展到 64。当前构建得到 9,460,224 字节文件，SHA-256 为 `3D0AB35C5A45DA2DC400D6D9C844D786918A1FD409CDB7413F33A1C7C2536C7F`，并允许纯 Bot 热身名单在达到房间门槛后触发原生倒计时。
 
 ```powershell
 python -B tools\TongaLanPatch\build_firestorm_runtime.py --base .\Tonga-v9.dll --output .\Tonga-v10.dll --compiler clang
@@ -267,8 +267,8 @@ python -B tools\TongaLanPatch\test_firestorm_native.py --runtime .\Tonga-v10.dll
 
 - `ServerPlayerCreateMessage` 和 `ServerPlayerEnteredLevelMessage` 是不同事件。运行时在服务器模拟阶段读取当前玩家消息订阅，按实体和监听器类型定位已启用的 `ServerDakarPreRoundEntity`，不保留跨帧实体指针。
 - 只处理同一玩家管理器中尚在场的插件创建记录，排除正在删除和游戏不允许参与的条目。调用游戏的名单增删方法，不修改玩家身份或广播模拟进场事件。
-- 开关与游戏设置同时生效，且有真人和 Bot 达到目标人数时，运行时仅在游戏原生判定期间提供本局就绪状态。原生目标高于 60 时，名单满 60 才把本局实体门槛限制到房间上限。游戏负责计时、事件、网络同步与撤销。普通模式不调用这条路径。
-- 倒计时启动后继续读取地图绑定的 `ShouldSkipTimer`、`SkipTimerPlayerCount` 和 `SkipTimerCountdown`。当地图允许快进且后到的玩家使名单达到快进门槛时，再次调用原生判定。仅在名单恰好满 60 人、含真人和 Bot 且快进门槛为 61 至 64 时，按 60 人容量适配。仅当地图给出的秒数更短时才调整本局计时，不改共享地图参数。
+- 开关与游戏设置同时生效，真人或 Bot 组成的有效名单达到目标人数时，运行时仅在游戏原生判定期间提供本局就绪状态。已加入的 Bot 即使没有真人也可以组成有效热身名单。原生目标高于 60 时，名单满 60 才把本局实体门槛限制到房间上限。游戏负责计时、事件、网络同步与撤销。普通模式不调用这条路径。
+- 倒计时启动后继续读取地图绑定的 `ShouldSkipTimer`、`SkipTimerPlayerCount` 和 `SkipTimerCountdown`。当地图允许快进且后到的玩家使名单达到快进门槛时，再次调用原生判定。仅在名单恰好满 60 人且快进门槛为 61 至 64 时，按 60 人容量适配。仅当地图给出的秒数更短时才调整本局计时，不改共享地图参数。
 
 ## 火线风暴散落物
 

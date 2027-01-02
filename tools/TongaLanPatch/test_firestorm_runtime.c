@@ -246,6 +246,15 @@ int main(void) {
         timer(entity, 22);
         assert(sync_round(1).remaining == 22 && (entity[0xd8] & SKIPPED));
         skip = 0;
+        /* A room filled entirely by Bot slots must also start the native
+         * countdown once its effective roster reaches the room capacity. */
+        setup(modes[i], 64);
+        AT(Object *, entity, 0xa8) = roster;
+        for (int j = 0; j < 60; ++j) created[j].player = players[j];
+        created_end = created + 60;
+        Result bot_only = sync_round(1);
+        assert(bot_only.players == 60 && bot_only.bots == 60 && bot_only.target == 60 &&
+            started == 1 && adds == 60);
     }
     assert(checks == 3);
     setup("Conquest0", 2);

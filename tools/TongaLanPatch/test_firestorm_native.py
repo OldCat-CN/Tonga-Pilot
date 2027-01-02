@@ -301,6 +301,26 @@ def test(runtime, image):
             requested = 0
             assert call(method[0]) == [2, 1, 0, 2, 0], result
         print("PASS", mode, "late fill, configured skip, full room, opt-out, no timer extension")
+        # A room filled entirely by Bot slots must also start the native
+        # countdown once its effective roster reaches the room capacity.
+        put(entity + 0xd8, 0x31, "B")
+        put(entity + 0xa8, roster)
+        put(entity + 0xc0, 64, "I")
+        put(entity + 0xd0, 0, "f")
+        for i in range(60):
+            put(created + i * 40, 0x200000 + i * 0x2000)
+        put(DLL + EXTERNALS["created_end"], created + 60 * 40)
+        requested = 1
+        put(settings + 0x116, 1, "B")
+        events.clear()
+        assert call(method[0]) == [1, 60, 60, 60, 1], result
+        assert events == [0xfba702b7, 0x59247a10], events
+        print("PASS", mode, "Bot-only roster, room-capacity correction and native timer")
+        # Restore the shared fixture for the next Dakar playlist iteration.
+        put(entity + 0xa8, roster + 8)
+        for i in range(1, 60):
+            put(created + (i - 1) * 40, 0x200000 + i * 0x2000)
+        put(DLL + EXTERNALS["created_end"], created + 59 * 40)
         clock = 100
         skip = threshold = short_time = 0
     write(attrs + 0x80, b"Conquest0\0")

@@ -181,9 +181,9 @@ static Result sync_round(int requested) {
     out.players = count(entity, 0);
     if (out.players < 0) return (Result){0};
     /* BFV may supply a 64-player map default for a 60-seat Tonga room.
-     * Keep smaller map targets, and never lower the target to the number
-     * of connected humans. Only a full room can use the capacity correction. */
-    if (allow && out.bots && out.players > out.bots && target > ROOM_LIMIT && out.players >= ROOM_LIMIT)
+     * Keep smaller map targets and only apply the capacity correction after
+     * the effective roster fills the room. */
+    if (allow && out.bots && target > ROOM_LIMIT && out.players >= ROOM_LIMIT)
         AT(int, entity, 0xc0) = target = ROOM_LIMIT;
     out.target = target;
     Object enabled = property(entity, 0xf8);
@@ -191,7 +191,10 @@ static Result sync_round(int requested) {
     out.skip = enabled && *enabled;
     out.threshold = threshold ? AT(int, threshold, 0) : -1;
     out.seconds = seconds ? AT(int, seconds, 0) : -1;
-    int eligible = allow && out.bots && out.players > out.bots && out.players >= target;
+    /* A full Bot roster is a valid warmup roster by itself. The game does
+     * not need a real online player as an anchor once the room policy and
+     * player count have been confirmed. */
+    int eligible = allow && out.bots && out.players >= target;
     int full = out.players == ROOM_LIMIT && out.threshold > ROOM_LIMIT && out.threshold <= 64;
     int can_skip = out.skip && out.threshold >= 0 && (out.players >= out.threshold || full);
     /* BFV only emits its start events once. Re-enter when late arrivals

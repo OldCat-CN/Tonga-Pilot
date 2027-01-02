@@ -11,7 +11,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
-- 当前随附运行时由第十阶段 `build_firestorm_runtime.py` 生成，大小 9,460,224 字节，SHA-256 为 `6B9E114F5227F8197B6C40DAC20F466B2C4D447140487A76CC3997B071B32A1F`。火线风暴热身名单同步、航线与火圈查询、散落物查询及 Bot 拾取仅供服务端插件使用，构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#火线风暴热身名单)。
+- 当前随附运行时由第十阶段 `build_firestorm_runtime.py` 生成，大小 9,460,224 字节，SHA-256 为 `3D0AB35C5A45DA2DC400D6D9C844D786918A1FD409CDB7413F33A1C7C2536C7F`。火线风暴热身名单同步、航线与火圈查询、散落物查询及 Bot 拾取仅供服务端插件使用，构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#火线风暴热身名单)。
 
 ## 仓库结构
 

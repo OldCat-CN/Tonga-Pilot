@@ -4,6 +4,7 @@
  * including the soldier-kit path which inlines its output setters.
  */
 typedef unsigned char *Object;
+typedef unsigned short Wide;
 typedef unsigned long long Address;
 typedef unsigned int Word;
 typedef int SignedWord;
@@ -16,6 +17,10 @@ typedef void (*Callback)(void);
 extern void register_hook(Address target, Callback callback);
 extern Callback resolve_original(Callback callback, void *unused);
 extern Object root;
+
+__declspec(dllimport) Word GetEnvironmentVariableW(const Wide *, Wide *, Word);
+__declspec(dllimport) void *_wfopen(const Wide *, const Wide *);
+__declspec(dllimport) int fclose(void *);
 
 typedef int (*Restriction)(Object);
 typedef Address (*InfantryLoadout)(Object, Object, Object, Object, unsigned char, unsigned char);
@@ -68,6 +73,32 @@ static int equal_text(const char *a, const char *b) {
     return 0;
 }
 
+/* The launcher records an active launcher-managed MOD build before starting
+ * the game. This file is the only runtime input used to distinguish that
+ * session from a stock launch; no mod name or asset GUID is needed. */
+__attribute__((section(".tpstate"))) volatile Word restriction_mods_checked;
+__attribute__((section(".tpstate"))) volatile Word restriction_mods_active;
+
+static int mods_loaded(void) {
+    if (restriction_mods_checked) return restriction_mods_active != 0;
+    static const Wide suffix[] = L"\\TongaPilot\\profiles\\active-mod-build.json";
+    Wide path[512];
+    Word n = GetEnvironmentVariableW(L"LOCALAPPDATA", path, 512);
+    Word length = sizeof(suffix) / sizeof(suffix[0]);
+    int active = 0;
+    if (n >= 3 && n <= 512 - length && path[1] == ':' && path[2] == '\\') {
+        for (Word i = 0; i < length; ++i) path[n + i] = suffix[i];
+        void *file = _wfopen(path, L"rb");
+        if (file) {
+            fclose(file);
+            active = 1;
+        }
+    }
+    restriction_mods_active = active ? 1u : 0u;
+    restriction_mods_checked = 1;
+    return active;
+}
+
 static int kit_disabled(const char *kit, Object settings) {
     if (!settings) return 0;
     if (equal_text(kit, "assault")) return !settings[0x110];
@@ -76,6 +107,38 @@ static int kit_disabled(const char *kit, Object settings) {
     if (equal_text(kit, "scout")) return !settings[0x113];
     if (equal_text(kit, "tanker")) return !settings[0x114];
     if (equal_text(kit, "pilot")) return !settings[0x115];
+    return 0;
+}
+
+/* Return whether an unlock asset is covered by the native restriction
+ * database. The database is the game's own category-to-GUID table; walking
+ * it through the game registry keeps the answer independent of mod names,
+ * weapon classes and GUIDs. 1 means listed by at least one rule, 0 means the
+ * complete table lists no such asset, and -1 means the table is missing or
+ * incomplete so the native result must be preserved. */
+static int rule_covers_asset(Object asset) {
+    if (!asset) return -1;
+    Object registry = *(Object volatile *)0x144669308ULL;
+    if (!registry || !REF(registry, 0x20)) return -1;
+    Object rules = REF(REF(registry, 0x20), 0x20);
+    if (!rules) return -1;
+    unsigned count = U32(rules, -4);
+    if (count == 0 || count > 64) return -1;
+    unsigned visited = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        Object rule = REF(rules, i * 8);
+        if (!rule) return -1;
+        Object guids = REF(rule, 0x28);
+        if (!guids) continue;
+        unsigned length = U32(guids, -4);
+        if (length > 4096 || visited + length > 8192) return -1;
+        visited += length;
+        for (unsigned j = 0; j < length; ++j) {
+            Object member = lookup(guids + j * 16);
+            if (!member) return -1;
+            if (member == asset) return 1;
+        }
+    }
     return 0;
 }
 
@@ -154,6 +217,15 @@ int restriction_hook(Object asset) {
     Address caller = (Address)__builtin_return_address(0);
     if (!next || next == restriction_hook) return 1;
     int result = next(asset);
+    /* Modded unlock assets are not members of the game's restriction table.
+     * The native predicate can treat such an asset as forbidden by default,
+     * which then becomes a rule lock even though no room setting covers it.
+     * Only a complete table that lists no rule for a normal unlock asset may
+     * exempt it; all covered items retain their native result unchanged.
+     * The type range is BFV's UnlockAssetBase hierarchy (ClassId 432..450),
+     * so weapons, gadgets and other normal unlock assets share this path. */
+    if (result != 0 && asset && is_type(asset, 0x144e86660ULL) &&
+        rule_covers_asset(asset) == 0) return 0;
     if (result == 1 && (caller == 0x140aa4debULL || caller == 0x140aa4e70ULL ||
                         caller == 0x140aa50d4ULL)) return 2;
     return result;
@@ -214,11 +286,16 @@ void game_info_hook(Object provider, Object info) {
      * not publish. Custom_Game_Prefab forwards it to client-channel property
      * 0x116cf9f9. Custom_Game_Lock_Logic uses that gate for list, slot and
      * deployment locks, including its separate land/air vehicle branches.
-     * Change the input before native publication to avoid emitting false and
-     * true on every update. IsAdmin (info+10 / entity+50, 0xa4b9a850), the EA
+    * Change the input before native publication to avoid emitting false and
+    * true on every update. IsAdmin (info+10 / entity+50, 0xa4b9a850), the EA
      * presence object and every server validation result remain untouched.
+     * The native lock logic has a fixed vanilla class whitelist; in a
+     * launcher-managed MOD session its gate would falsely reject new MOD
+     * classes even when the 49 room rules are unrestricted. The roster hook
+     * and native server validation still enforce the room rules there, so the
+     * UI gate alone is disabled for those sessions.
      */
-    info[0] = 1;
+    info[0] = mods_loaded() ? 0 : 1;
 }
 
 /* Preserve V9's first equipment registration. Refuse this stage on a BFV

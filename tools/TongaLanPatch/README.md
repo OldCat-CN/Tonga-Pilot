@@ -1,6 +1,6 @@
 # TongaLanPatch
 
-本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读、装备禁用部署修复、房主规则、运行时阵营读取和启动后自动离线握手的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定，后续阶段增加玩家队伍同步、运行时阵营读取和自动离线握手。
+本目录是 `runtime/Tonga.dll` 中 LAN 运行时模式、专长重置修复、GameSettings 写入/回读、装备禁用部署修复、房主规则、运行时阵营读取和启动后自动离线握手的源码与可复现构建工具。该补丁以 **Tonga-Admin-V9** 为基线，额外注入一个 `.tglan` 代码节，并改写网络启动路径中的两个 host/client 工作线程函数指针加载点。0.25.3 另对本地配装的专长重置流程做了独立修复；1.2.7 追加 BFV GameSettings 树写入，1.2.9 追加 `mainsettings` 回读，1.2.11 起回读按启动器官方分类输出全部 47 项。1.3.2 增加部署请求中的禁用品过滤和名单可选择状态收紧。1.3.8 增加房主规则快照与原生绑定，后续阶段增加玩家队伍同步、运行时阵营读取、装备规则库覆盖豁免和自动离线握手。
 
 ## 基线
 
@@ -14,8 +14,8 @@
   `33546B7757ADCD273DC8D4497040F1574D63FA46F3482CB1A03F40ECAE8487E8`。
 - 1.3.2 部署与名单修复的最终输出为 **9,437,184** 字节，SHA-256 为 `0BBA5F4C1D1C41C1B49054F36C561B72EC779C26CDCA5393B4B7798D3420A7EA`。
 - 第四阶段 1.3.6 从同一个第三阶段输入重新构建，输出为 **9,437,696** 字节，SHA-256 为 `5DD4F21A8C8AAFEC356B6FC2D8DBB605FB6589F4736C623EBDA707BD796F6301`。
-- 第四阶段 1.3.17 从相同第三阶段输入重新构建，输出为 **9,437,696** 字节，SHA-256 为 `70E0AC22716FF349AEFC13EB879F12F14563DAD1C5593460FDC2CD7776D95274`，补齐原生规则锁的界面状态输入，并分离步兵与载具请求处理。
-- 第五阶段 1.3.17 使用本次第四阶段输出，生成 **9,444,352** 字节，SHA-256 为 `829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5`。
+- 第四阶段在 1.3.17 的基础上加入规则库覆盖豁免与 MOD 会话界面门控处理后，从相同第三阶段输入重新构建，输出为 **9,438,208** 字节，SHA-256 为 `4FFB57F3313B1C42D898FDFA0C1EA99A4631149A2B62703680EE81DC35D52F7F`，补齐原生规则锁的界面状态输入，并分离步兵与载具请求处理。
+- 第五阶段使用本次第四阶段输出，生成 **9,444,352** 字节，SHA-256 为 `B9B815A89E0ADC841B0E920E7EA0295C243412EECE96E93428E560A908375399`。
 
 ## LAN 补丁行为
 
@@ -119,11 +119,11 @@ GameSettings 键和类型以 BFV `Gameplay/GameRemixerDatabase` 的 `SettingName
 
 ## 装备禁用与部署请求
 
-第四阶段以第三阶段输出为输入，使用 Clang 18.1.8 的 `x86_64-w64-windows-gnu` 目标编译 `restrictions_runtime.c`，向 `.tglan` 追加代码与只读字符串。构建脚本校验完整输入哈希、PE 布局、装备注册 CALL 的原目标、REL32 重定位和允许变更的字节范围。COFF 读取器同时支持短节名与字符串表长节名。
+第四阶段以第三阶段输出为输入，本轮使用 w64devkit GCC 14.2.0 编译 `restrictions_runtime.c`，向 `.tglan` 追加代码与只读字符串。构建脚本同样支持 Clang 的 `x86_64-w64-windows-gnu` 目标，校验完整输入哈希、PE 布局、装备注册 CALL 的原目标、REL32 重定位和允许变更的字节范围。COFF 读取器同时支持短节名与字符串表长节名。
 
 ```text
-python -B tools/TongaLanPatch/build_restrictions_runtime.py --base Tonga-V9-LAN-reset-GameSettings.dll --output Tonga-restrictions-1.3.17.dll --compiler <path-to-clang.exe>
-python -B tools/TongaLanPatch/build_host_rules.py --base Tonga-restrictions-1.3.17.dll --output runtime/Tonga.dll --compiler <path-to-clang.exe>
+python -B tools/TongaLanPatch/build_restrictions_runtime.py --base Tonga-V9-LAN-reset-GameSettings.dll --output Tonga-restrictions.dll --compiler <path-to-gcc.exe>
+python -B tools/TongaLanPatch/build_host_rules.py --base Tonga-restrictions.dll --output Tonga-host.dll --compiler <path-to-gcc.exe>
 python -B tools/TongaLanPatch/test_restrictions_runtime.py
 python -B tools/TongaLanPatch/test_restrictions_native.py --game-snapshot <verified-offline-BFV-snapshot>
 python -B tools/TongaLanPatch/test_restrictions_install.py --game-snapshot <verified-offline-BFV-snapshot>
@@ -136,15 +136,16 @@ python -B tools/TongaLanPatch/test_talent_reset.py
 
 - 装备注册 CALL 位于运行时 RVA `0x2941C0`。wrapper 先保留原注册，再校验六个 BFV 函数入口、八个直接调用点、一个界面 provider 间接调用点和两组属性布局，注册装备限制、步兵构造、载具构造、名单状态及界面 provider 五个钩子。V9 继续统一启用钩子，原有专长注册与跳转保持不变。
 - 步兵覆盖四条已确认的网络提交路径，强制保留禁用品供原生服务器校验，避免移除后空槽部署。载具部署与乘员回退启用过滤，三个原生移除检查把禁止结果 1 转为移除结果 2。服务器限制函数在其他位置的结果保持原样，库存和存档流程保持不变。
-- 具体武器和道具使用 `UnlockAssetBase` 的真实 ClassId 范围，分类条目独立解析 class GUID。名单钩子在原生调度完成后将 `entity+0xD8` 的 `LockedByRules` 设为 true，并将 `entity+0xB0` 设为 false。保留 `+0xA8` 的原生状态，避免将禁用品从列表隐藏。保留已装备、其他锁原因和购买状态。混合分类保留允许选项，未知数据保留原生状态。
-- provider 钩子仅处理原生 `ClientGameInfoEntity` 在 `0x140B2F18F` 返回的本地结构，在有效 TONGA 会话条件下启用首字节的界面门控。原生更新函数一次性发布该值，避免先 false 再 true。`IsAdmin`、EA presence 和服务器验证保持原样。原生 `Custom_Game_Lock_Logic` 继续决定列表、槽位和部署提示，载具分支使用自己的规则。
-- 52 项补丁测试、16 项原生快照测试、9 项真实资源测试、独立 MinHook 注册启用测试和原有 27 项专长测试通过。快照与资源由外部提供，测试固定哈希，不随仓库分发，也不读取真实进程。资源测试核对 49 项前后端键及原生类型，资源图解释器执行本体连接与布尔表达式，不渲染界面、不模拟网络复制。安装测试模拟 Windows API，执行运行时现有的注册器、MinHook、队列启用、中继和原函数查找。覆盖边界见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
+- 具体武器和道具使用 `UnlockAssetBase` 的真实 ClassId 范围，分类条目独立解析 class GUID。名单钩子在原生调度完成后将 `entity+0xD8` 的 `LockedByRules` 设为 true，并将 `entity+0xB0` 设为 false。保留 `+0xA8` 的原生状态，避免将禁用品从列表隐藏。保留已装备、其他锁原因和购买状态。混合分类保留允许选项；规则数据库缺失、不完整或类别未知时保留原生状态。
+- 规则库覆盖豁免：原生限制包装在结果为禁止、资产属于 `UnlockAssetBase`（ClassId 432–450）且完整原生限制数据库未收录该资产时返回允许。它只影响规则判断层：49 项 GameSettings、管理员身份、EA presence、所有权和服务器校验保持原样；已收录资产仍使用原生结果和三个构造调用点的 1→2 提升。名单、槽位和部署构造共享同一限制函数，因此同类 MOD 新增解锁资产不需要按名称或 GUID 单独配置。游戏原生 UI 锁逻辑 `Custom_Game_Lock_Logic` 仍按固定原版类别字符串白名单阻断未识别类别，因此启动器管理的 MOD 会话（`%LOCALAPPDATA%\TongaPilot\profiles\active-mod-build.json` 存在时）关闭该界面门控；原版会话保持开启。MOD 会话中的原版规则继续由名单钩子 `LockedByRules` 与服务器校验执行，49 项规则、管理员身份和所有权校验不变。
+- provider 钩子仅处理原生 `ClientGameInfoEntity` 在 `0x140B2F18F` 返回的本地结构。在有效 TONGA 会话且未检测到启动器管理的 MOD 构建时启用首字节的界面门控；检测到 `active-mod-build.json` 时把该字节设为 0，避免原版类别白名单误锁 MOD 新类别。原生更新函数一次性发布该值，避免先 false 再 true。`IsAdmin`、EA presence 和服务器验证保持原样；非 MOD 会话的原生 `Custom_Game_Lock_Logic` 继续决定列表、槽位和部署提示，载具分支使用自己的规则。
+- 本轮 58 项补丁测试和 27 项专长测试通过；新增 6 项覆盖规则库未收录解锁资产的允许结果、已收录资产保持原生结果与移除提升、非解锁资产不受豁免、规则库缺失/不完整时保守回退、名单钩子对未收录武器的原生可选择状态，以及 MOD 会话关闭原生 UI 门控。测试组成还包括 16 项原生快照测试、9 项真实资源测试和独立 MinHook 注册启用测试。快照与资源由外部提供，测试固定哈希，不随仓库分发，也不读取真实进程。资源测试核对 49 项前后端键及原生类型，资源图解释器执行本体连接与布尔表达式，不渲染界面、不模拟网络复制。安装测试模拟 Windows API，执行运行时现有的注册器、MinHook、队列启用、中继和原函数查找。覆盖边界见 [装备禁用与部署修复](../../docs/装备禁用与部署修复.md)。
 
 第四阶段的 PE 大小由构建脚本计算并校验。该追加阶段不修改 LAN worker 指针、会话布局、GameSettings 调用点或专长重置调用点。
 
 ## 房主规则
 
-第五阶段通过 `build_host_rules.py` 编译 [host_rules.c](host_rules.c)。使用与第四阶段相同的 Clang 版本和目标，限制变更范围为新增代码、只读表、相关 PE 大小和五处调用。快照在 `.tgstate` 尾部预留 128 字节零初始化空间，代码节权限保持不变。第三阶段的写入和第五阶段的回读共用 [gamesettings_lookup.h](gamesettings_lookup.h)。
+第五阶段通过 `build_host_rules.py` 编译 [host_rules.c](host_rules.c)。本轮使用与第四阶段相同的 w64devkit GCC 14.2.0，限制变更范围为新增代码、只读表、相关 PE 大小和五处调用。快照在 `.tgstate` 尾部预留 128 字节零初始化空间，代码节权限保持不变。第三阶段的写入和第五阶段的回读共用 [gamesettings_lookup.h](gamesettings_lookup.h)。
 
 - 本地开房、加入及规则更新分支的 JSON 复制调用分别位于 RVA `0x1B487`、`0x1B442`、`0x1B4E4`。只接收 `m_TPRulesV1` 中 49 个已知字段。启动器使用字符串标量发送，布尔为正向的 `"0"` / `"1"`，四种倍率接收 `"0"`–`"300"` 的整数百分比后除以 100，时限接收 `"0"`–`"500"`。字符串最多三位，仅允许十进制数字，并按字段范围检查。保留原有类型草稿的读取兼容，启动器不会发送 JSON `false`。快照只保存数值，临界区只复制定长数据。加入、旧版开房或不完整的快照清空状态。局内更新不能单独创建房主状态。
 - 保留 RVA `0x2941C0` 的原有注册链，先检查 BFV 3635338 的原有入口和调用点。新增导出钩子另行核对序列化入口 `0x1409E3850` 及两个服务器调用点 `0x140E31C1E` 和 `0x140E3DF58`。首次与刷新导出各取一次快照，沿用原生批次生成及发送条件。服务器初始化与刷新调用 `0x1409E3BA0` 前，服务器在 `0x1409D9DA0` 完成设置导入后，按阶段取出快照。客户端调用点转交原流程。每次请求对每个适用阶段最多消费一次，局内更新可刷新接收与刷新阶段，不能重新开启已完成的初始化阶段。
@@ -196,7 +197,7 @@ tools\TongaLanPatch\test_lan_runtime.exe
 
 ## 玩家队伍同步
 
-[build_roster_runtime.py](build_roster_runtime.py) 在第五阶段输出上追加 [roster_runtime.c](roster_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `829184EA035F9F5C5160D59ED409E3D88C9DBDF840A200019D44167EDA0B6CE5` 的运行时；输出大小仍为 9,444,352 字节，SHA-256 为 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A`。
+[build_roster_runtime.py](build_roster_runtime.py) 在第五阶段输出上追加 [roster_runtime.c](roster_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `B9B815A89E0ADC841B0E920E7EA0295C243412EECE96E93428E560A908375399` 的运行时；输出大小变为 9,444,864 字节，SHA-256 为 `DFCFE2645954A77993DDE799CD493A9082A07672567088DD0ED739A5D4A15BED`。
 
 - `playerstats` 的发送函数 RVA `0x264180` 有三条调用路径。`0x26A403` 路径原本就在统计消息后发送同一玩家的 `switchteam`；`0x269D4E` 和 `0x26AA78` 只发送统计。补丁将后两条调用改接 `roster_stats_via_rsi`，先执行原统计发送，再从同一玩家对象读取当前 `m_TeamId`，调用现有 `switchteam` 发送函数 RVA `0x2675A0`。
 - `switchteam` 完成发送后的 RVA `0x267795` 原指令改为进入 `roster_after_team_send`。补发的发送会在这里直接走函数正常收尾返回，不输出“assigned to team”日志，也不调用被包装的原生换边函数；正常游戏换边路径保持原行为。
@@ -205,7 +206,7 @@ tools\TongaLanPatch\test_lan_runtime.exe
 
 ## 运行时阵营读取
 
-[build_factions_runtime.py](build_factions_runtime.py) 在第六阶段输出上追加 [factions_runtime.c](factions_runtime.c)。输入为大小 9,444,352 字节、SHA-256 `B24A57F8C12DE822741BDB439D25D09A0E83700AE5800801B5E17F8FB349C27A` 的运行时；输出为大小 9,447,424 字节、SHA-256 `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914` 的运行时。本次构建使用 w64devkit GCC 14.2.0；不同编译器版本可能生成不同字节。构建脚本校验完整输入哈希、两处调用点的原始指令与目标、PE 节布局和允许变更的字节范围；注入代码只使用 RIP 相对重定位，不新增 IAT 或基址重定位。
+[build_factions_runtime.py](build_factions_runtime.py) 在第六阶段输出上追加 [factions_runtime.c](factions_runtime.c)。输入为大小 9,444,864 字节、SHA-256 `DFCFE2645954A77993DDE799CD493A9082A07672567088DD0ED739A5D4A15BED` 的运行时；输出为大小 9,447,424 字节、SHA-256 `47E2FA3072F073282F790955093FFEE15BC7BFD3CD3C4D21EE29A9D4EF7173DE` 的运行时。本次构建使用 w64devkit GCC 14.2.0；不同编译器版本可能生成不同字节。构建脚本校验完整输入哈希、两处调用点的原始指令与目标、PE 节布局和允许变更的字节范围；注入代码只使用 RIP 相对重定位，不新增 IAT 或基址重定位。
 
 ```powershell
 python -B tools\TongaLanPatch\build_factions_runtime.py `
@@ -222,7 +223,7 @@ python -B tools\TongaLanPatch\build_factions_runtime.py `
 
 ## 载具自定义
 
-第八阶段 [build_vehicle_appearance.py](build_vehicle_appearance.py) 只接受第七阶段的输出（9,447,424 字节，SHA-256 `4068668BC5E91D9CB248EF2E42B07852157638E1F13C4387AD27BAEFBDE08914`）。脚本校验三处原调用或跳转目标，在 `.tglan` 追加 [vehicle_appearance.c](vehicle_appearance.c)，在 `.tgstate` 末尾保留独立计数，并限制可改动的字节范围。使用 Windows x64 的 Clang 18.1.8 连续两次构建得到相同的 9,449,984 字节，SHA-256 为 `0D9714E6859C47C3626999B1F91B75903DC99C5DEBE08B5033BB90D2F3CC16B3`。
+第八阶段 [build_vehicle_appearance.py](build_vehicle_appearance.py) 只接受第七阶段的输出（9,447,424 字节，SHA-256 `47E2FA3072F073282F790955093FFEE15BC7BFD3CD3C4D21EE29A9D4EF7173DE`）。脚本校验三处原调用或跳转目标，在 `.tglan` 追加 [vehicle_appearance.c](vehicle_appearance.c)，在 `.tgstate` 末尾保留独立计数，并限制可改动的字节范围。本轮使用 w64devkit GCC 14.2.0 连续两次构建得到相同的 9,450,496 字节，SHA-256 为 `0C373573DF26E0C1CE7C6C29EED0AB9B89AA89E449AC1E36A585D2838FB8B919`。
 
 ```powershell
 python -B tools\TongaLanPatch\build_vehicle_appearance.py `
@@ -236,7 +237,7 @@ python -B tools\TongaLanPatch\build_vehicle_appearance.py `
 
 ## 士兵配装存档迁移
 
-第九阶段 [build_loadout_storage.py](build_loadout_storage.py) 接受上述第八阶段的输出。它校验输入哈希、V6 状态布局和路径初始化位置，在 `.tglan` 追加 [loadout_storage.c](loadout_storage.c)，只替换 V6 首次初始化路径的入口。原来的配装锁、字段编号、校验函数、存档选择和轮写逻辑保持不变。Clang 18.1.8 两次构建的结果一致，大小为 9,451,520 字节，SHA-256 为 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`。
+第九阶段 [build_loadout_storage.py](build_loadout_storage.py) 接受上述第八阶段的输出。它校验输入哈希、V6 状态布局和路径初始化位置，在 `.tglan` 追加 [loadout_storage.c](loadout_storage.c)，只替换 V6 首次初始化路径的入口。原来的配装锁、字段编号、校验函数、存档选择和轮写逻辑保持不变。本轮 w64devkit GCC 14.2.0 两次构建的结果一致，大小为 9,451,520 字节，SHA-256 为 `524187A2ABF41A0BFDA817D44F4939DF1B686A7D5012174F145DF7B0CE5B7DD3`。
 
 ```powershell
 python -B tools\TongaLanPatch\build_loadout_storage.py `
@@ -252,7 +253,7 @@ python -B tools\TongaLanPatch\test_vehicle_appearance.py `
 
 ## 启动后自动离线
 
-第十阶段 [build_auto_offline.py](build_auto_offline.py) 接受上述第九阶段的输出（9,451,520 字节，SHA-256 `F998B712674812B512BB47E4FB0163CE37C8EA579ED7325BF059AC74BD6DFD92`）。它在 `.tglan` 追加 [auto_offline.c](auto_offline.c)，并只把 RCON 命令处理入口包装函数 `0xFC2A4` 处对 `0x1AD80` 的调用改接到注入代码。该命令处理入口按 `(response, request)` 接收参数，其中第二个参数是原始 JSON 请求文本；包装器在调用原命令处理函数**之前**扫描该文本中的 `"command":"keepalive"` 和 `"m_TPAutoOffline":"1"`（启动器紧凑序列化会保持该字段顺序和拼写），因为原处理函数会消费请求文本；记录是否命中后仍调用原命令处理函数，命中时才调用 TONGA 开房/进房路径原本使用的切离线函数 `0x257800`。触发线程与 `server`/`client` 命令相同，不改变 RCON 命令分发链，也不影响普通 `keepalive`。注入代码包含 ASCII 运行时标记 `TongaPilot-AutoOffline-v1`；启动器在启动或连接前用它校验所选运行时，不支持强制离线握手的旧版运行时会被拒绝继续，支持时每次连接成功后都会请求离线且不提供关闭选项。
+第十阶段 [build_auto_offline.py](build_auto_offline.py) 接受上述第九阶段的输出（9,451,520 字节，SHA-256 `524187A2ABF41A0BFDA817D44F4939DF1B686A7D5012174F145DF7B0CE5B7DD3`）。它在 `.tglan` 追加 [auto_offline.c](auto_offline.c)，并只把 RCON 命令处理入口包装函数 `0xFC2A4` 处对 `0x1AD80` 的调用改接到注入代码。该命令处理入口按 `(response, request)` 接收参数，其中第二个参数是原始 JSON 请求文本；包装器在调用原命令处理函数**之前**扫描该文本中的 `"command":"keepalive"` 和 `"m_TPAutoOffline":"1"`（启动器紧凑序列化会保持该字段顺序和拼写），因为原处理函数会消费请求文本；记录是否命中后仍调用原命令处理函数，命中时才调用 TONGA 开房/进房路径原本使用的切离线函数 `0x257800`。触发线程与 `server`/`client` 命令相同，不改变 RCON 命令分发链，也不影响普通 `keepalive`。注入代码包含 ASCII 运行时标记 `TongaPilot-AutoOffline-v1`；启动器在启动或连接前用它校验所选运行时，不支持强制离线握手的旧版运行时会被拒绝继续，支持时每次连接成功后都会请求离线且不提供关闭选项。
 
 构建（本次使用 w64devkit GCC 14.2.0）：
 
@@ -270,4 +271,4 @@ gcc -O2 -Wall -Werror -o <temporary-exe> `
 <temporary-exe>
 ```
 
-预期输出 `auto offline hook tests passed`。构建脚本校验输入哈希、RCON 命令调用点、输出 PE 布局、注入标记和只允许变化的字节；两次构建结果逐字节一致。启动器 `RconCommands.KeepAlive(requestAutoOffline: true)` 发送带字符串 `"1"` 的 `m_TPAutoOffline` 字段；运行时只在启动器发送该标记时调用 `goOffline`，不会自行改变其他 RCON 会话。生成产物大小为 9,451,520 字节，SHA-256 为 `E99C77BD88B72E2395795539DA62BC819920AFC2EBFFE16058DDF456C4770CAC`。
+预期输出 `auto offline hook tests passed`。构建脚本校验输入哈希、RCON 命令调用点、输出 PE 布局、注入标记和只允许变化的字节；两次构建结果逐字节一致。启动器 `RconCommands.KeepAlive(requestAutoOffline: true)` 发送带字符串 `"1"` 的 `m_TPAutoOffline` 字段；运行时只在启动器发送该标记时调用 `goOffline`，不会自行改变其他 RCON 会话。生成产物大小为 9,452,032 字节，SHA-256 为 `33667F7693F0064DF1E92E738039AA10475A362AD641B31F97921F86FDA6FB19`。

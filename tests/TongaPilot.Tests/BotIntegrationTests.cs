@@ -292,13 +292,9 @@ internal static partial class Program
             Check(downloadedMirrorFirst.UsedMirror && downloadedMirrorFirst.Source == "CNB" &&
                   downloadedMirrorFirst.Commit == commit &&
                   File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "plugin.json")) &&
-                   File.ReadAllText(Path.Combine(downloadedMirrorFirst.PluginDirectory, "data", "settings.txt")) ==
-                       "AttackPressure 50\n" &&
-                   File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "docs", "installation.md")) &&
-                   File.Exists(Path.Combine(downloadedMirrorFirst.PluginDirectory, "LICENSE")) &&
                   requests.Contains(mirror.ArchiveUrl(commit)) &&
                   !requests.Contains(primary.ArchiveUrl(commit)),
-                 "a check served by the CNB mirror should download the complete fixed commit archive");
+                "a check served by the CNB mirror should download its fixed commit from that mirror");
 
             requests.Clear();
             var githubCheck = new BotPluginUpdateCheck(commit, "GitHub", primary.Url);
@@ -308,7 +304,6 @@ internal static partial class Program
             Check(downloadedAfterGitHubFailure.UsedMirror && downloadedAfterGitHubFailure.Source == "CNB" &&
                   downloadedAfterGitHubFailure.Commit == commit &&
                   File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "plugin.json")) &&
-                   File.Exists(Path.Combine(downloadedAfterGitHubFailure.PluginDirectory, "data", "routes.txt")) &&
                   primaryArchiveIndex >= 0 && mirrorArchiveIndex > primaryArchiveIndex,
                 "a failed GitHub archive download should retry the same fixed commit on the CNB mirror");
         }
@@ -351,12 +346,7 @@ internal static partial class Program
                          ("plugin.json", "{\"Name\":\"Tonga-Bots\"}\n"),
                          ("README.md", "# Bot plugin\n"),
                          ("Server/init.lua", "-- fixture\n"),
-                          ("Shared/Config.lua", "return {}\n"),
-                          ("data/settings.txt", "AttackPressure 50\n"),
-                          ("data/routes.txt", "route-alpha\n"),
-                          ("docs/installation.md", "full archive\n"),
-                          ("Tests/fixture.txt", "test payload\n"),
-                          ("LICENSE", "license payload\n")
+                         ("Shared/Config.lua", "return {}\n")
                      })
             {
                 var entry = zip.CreateEntry("Tonga-Bots-fixture/" + name);
@@ -518,15 +508,9 @@ internal static partial class Program
         WriteFile(directory, "Shared/Config.lua", "return { MaxBots = 64 }\n");
         if (includeIntegration)
         {
-            WriteFile(directory, "Server/LauncherBridge.lua",
-                "local Behavior = require('Behavior')\n" +
-                "local requestFile, responseFile = \"tpv-request.txt\", \"tpv-response.txt\"\n" +
-                "function Bridge.Update() end\nBehavior.Set()\nBehavior.Refresh()\n" +
-                "local removed = BotManager.RemoveCount(count, team)\n");
+            WriteFile(directory, "Server/LauncherBridge.lua", "local removed = BotManager.RemoveCount(count, team)\n");
             WriteFile(directory, "Server/BotManager.lua", "function BotManager.RemoveCount(count, team) end\n");
-            WriteFile(directory, "Server/Behavior.lua",
-                "Behavior.Keys = {}\nfunction Behavior.Key() end\nfunction Behavior.Parse() end\n" +
-                "function Behavior.Set() end\nfunction Behavior.Refresh() end\nfunction Behavior.Value() end\n");
+            WriteFile(directory, "Server/Behavior.lua", "return {}\n");
         }
     }
 

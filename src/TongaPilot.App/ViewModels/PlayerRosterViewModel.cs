@@ -118,8 +118,7 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
     public string KickReason { get => _kickReason; set => SetProperty(ref _kickReason, value ?? string.Empty); }
     public bool CanSwitchTeam => !IsFirestorm && CanUseSelectedPlayer();
     public bool CanKick => CanUseSelectedPlayer();
-    public bool CanManageBots => !_busy && _context.IsRconAuthenticated && _context.IsHosting &&
-                                 BotManagementAvailable();
+    public bool CanManageBots => !_busy && _context.IsRconAuthenticated && _context.IsHosting && !string.IsNullOrWhiteSpace(BotInstanceDirectory());
     public bool CanOpenBotBehavior
     {
         get
@@ -127,26 +126,9 @@ public sealed class PlayerRosterViewModel : ObservableObject, IDisposable
             var instance = BotInstanceDirectory();
             if (string.IsNullOrWhiteSpace(instance) || !Directory.Exists(instance))
                 return false;
-            try
-            {
-                return BotPluginInstaller.InspectCompatibility(Path.Combine(instance, "plugins", "Tonga-Bots"))
-                    .Supports(BotPluginCapability.BehaviorControl);
-            }
+            try { return BotPluginInstaller.SupportsBehaviorControl(Path.Combine(instance, "plugins", "Tonga-Bots")); }
             catch { return false; }
         }
-    }
-
-    private bool BotManagementAvailable()
-    {
-        var instance = BotInstanceDirectory();
-        if (string.IsNullOrWhiteSpace(instance))
-            return false;
-        try
-        {
-            return BotPluginInstaller.InspectCompatibility(Path.Combine(instance, "plugins", "Tonga-Bots"))
-                .Supports(BotPluginCapability.BotManagement);
-        }
-        catch { return false; }
     }
     public string StatusText => _statusSource.Length == 0 ? string.Empty : Format(_statusSource, _statusArgs);
     public bool HasStatus => _statusSource.Length > 0;

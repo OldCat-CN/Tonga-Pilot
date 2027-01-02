@@ -19,34 +19,6 @@ public sealed record BotPluginInstallIdentity(
     DateTimeOffset? InstalledAtUtc,
     string? UpstreamBranch = null);
 
-public enum BotPluginCapability
-{
-    ServerRules,
-    BotManagement,
-    BehaviorControl
-}
-
-public sealed record BotPluginCompatibilityReport(
-    IReadOnlySet<BotPluginCapability> Supported,
-    IReadOnlySet<BotPluginCapability> Missing,
-    IReadOnlySet<BotPluginCapability> Unverified,
-    bool HasProtocolDescriptor,
-    bool ProtocolDescriptorValid,
-    string? ProtocolVersion,
-    string? DescriptorIssue)
-{
-    public static BotPluginCompatibilityReport Empty { get; } = new(
-        new HashSet<BotPluginCapability>(),
-        new HashSet<BotPluginCapability>(),
-        new HashSet<BotPluginCapability>(),
-        false, false, null, null);
-
-    public bool HasWarnings => Missing.Count > 0 || Unverified.Count > 0 ||
-                               (!ProtocolDescriptorValid && HasProtocolDescriptor);
-
-    public bool Supports(BotPluginCapability capability) => Supported.Contains(capability);
-}
-
 public sealed record BotPluginTargetInspection(
     string InstanceDirectory,
     bool PluginsDirectoryExists,
@@ -56,8 +28,7 @@ public sealed record BotPluginTargetInspection(
     bool PluginStructureValid,
     bool LauncherBridgePresent,
     bool SupportsCountRemoval,
-    BotPluginInstallIdentity? InstallIdentity,
-    BotPluginCompatibilityReport Compatibility)
+    BotPluginInstallIdentity? InstallIdentity)
 {
     public bool IsInstalled => PluginDirectoryExists && PluginStructureValid && BotEnabled;
 }
@@ -65,7 +36,6 @@ public sealed record BotPluginTargetInspection(
 public static class BotPluginInstaller
 {
     public const string InstallationMetadataFileName = "TongaPilot-install.json";
-    public const string ProtocolDescriptorFileName = "TongaPilot-protocol.json";
 
     // Older builds ship the same plugin.json version and a working add command,
     // but only accept "remove <id>". Check both ends of the counted operation.
@@ -88,125 +58,10 @@ public static class BotPluginInstaller
     {
         var behavior = Path.Combine(plugin, "Server", "Behavior.lua");
         var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
-        var init = Path.Combine(plugin, "Server", "init.lua");
         // Behavior editing and counted Bot removal are independent plugin
-        // capabilities. The behavior interface still needs the actual file
-        // exchange and mutation path, so an empty placeholder module is not
-        // treated as a paired interface.
-        return HasCodeFragments(behavior, "Behavior.Keys", "function Behavior.Key(",
-                   "function Behavior.Parse(", "function Behavior.Set(",
-                   "function Behavior.Refresh(", "function Behavior.Value(") &&
-               HasCodeFragments(bridge, "require('Behavior')", "tpv-request.txt",
-                   "tpv-response.txt", "function Bridge.Update", "Behavior.Set(",
-                   "Behavior.Refresh()") &&
-               HasCodeFragments(init, "require('LauncherBridge').Install(BotManager)");
-    }
-
-    /// <summary>
-    /// Detects the launcher-facing capabilities without requiring a plugin to
-    /// implement every TPBP feature. A protocol descriptor records the
-    /// declared surface when present, while source markers verify the actual
-    /// pairing. All checks are performed offline.
-    /// </summary>
-    public static BotPluginCompatibilityReport InspectCompatibility(string plugin)
-    {
-        var directory = Path.GetFullPath(plugin);
-        if (!Directory.Exists(directory))
-            return BotPluginCompatibilityReport.Empty;
-        RejectReparsePoints(directory);
-
-        var supported = new HashSet<BotPluginCapability>();
-        var missing = new HashSet<BotPluginCapability>();
-        var unverified = new HashSet<BotPluginCapability>();
-        if (SupportsServerRules(directory))
-            supported.Add(BotPluginCapability.ServerRules);
-        else
-            missing.Add(BotPluginCapability.ServerRules);
-        if (SupportsBotManagement(directory))
-            supported.Add(BotPluginCapability.BotManagement);
-        else
-            missing.Add(BotPluginCapability.BotManagement);
-        if (SupportsBehaviorControl(directory))
-            supported.Add(BotPluginCapability.BehaviorControl);
-        else
-            missing.Add(BotPluginCapability.BehaviorControl);
-
-        var descriptor = ReadProtocolDescriptor(directory);
-        if (!descriptor.HasProtocolDescriptor)
-        {
-            // The source markers are sufficient for the bundled Tonga-Bots
-            // bridge. A descriptor is recommended for plugins that want to
-            // make the same capability contract explicit.
-        }
-        else if (!descriptor.ProtocolDescriptorValid)
-        {
-            // An invalid descriptor is a compatibility warning, while the
-            // source markers remain useful for the capabilities they prove.
-            foreach (var capability in supported.ToArray())
-            {
-                supported.Remove(capability);
-                unverified.Add(capability);
-            }
-        }
-        else
-        {
-            supported.Clear();
-            missing.Clear();
-            foreach (var capability in Enum.GetValues<BotPluginCapability>())
-            {
-                if (!descriptor.Capabilities.Contains(capability))
-                {
-                    missing.Add(capability);
-                    continue;
-                }
-
-                if ((capability == BotPluginCapability.ServerRules && SupportsServerRules(directory)) ||
-                    (capability == BotPluginCapability.BotManagement && SupportsBotManagement(directory)) ||
-                    (capability == BotPluginCapability.BehaviorControl && SupportsBehaviorControl(directory)))
-                    supported.Add(capability);
-                else
-                    missing.Add(capability);
-            }
-        }
-
-        return new(supported, missing, unverified, descriptor.HasProtocolDescriptor,
-            descriptor.ProtocolDescriptorValid, descriptor.ProtocolVersion, descriptor.Issue);
-    }
-
-    /// <summary>
-    /// Detects the basic bot-management bridge used by Tonga-Bots releases
-    /// before TPBP descriptors were introduced.
-    /// </summary>
-    public static bool SupportsBotManagement(string plugin)
-    {
-        var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
-        var manager = Path.Combine(plugin, "Server", "BotManager.lua");
-        var init = Path.Combine(plugin, "Server", "init.lua");
-        return HasCodeFragments(bridge, "tpv-request.txt", "function Bridge.Update",
-                   "BotManager.GetBots", "QueueManualAdd", "RemoveById") &&
-               HasCodeFragments(manager, "function BotManager.GetBots(") &&
-               HasAnyCodeFragment(manager, "function BotManager.QueueManualAdd(",
-                   "function BotManager.Add(") &&
-               HasAnyCodeFragment(manager, "function BotManager.RemoveById(",
-                   "function BotManager.RemoveCount(") &&
-               HasCodeFragments(init, "require('LauncherBridge').Install(BotManager)");
-    }
-
-    /// <summary>
-    /// Detects the server-rules path used by the adapted Tonga-Bots source.
-    /// It requires the rule reader, the loadout validator and the spawn path
-    /// to be connected, so a stray ServerRules.lua file is not enough.
-    /// </summary>
-    public static bool SupportsServerRules(string plugin)
-    {
-        var rules = Path.Combine(plugin, "Server", "ServerRules.lua");
-        var loadout = Path.Combine(plugin, "Server", "Loadout.lua");
-        var spawner = Path.Combine(plugin, "Server", "BotSpawner.lua");
-        return HasCodeFragments(rules, "function ServerRules.Reset(", "function ServerRules.Get(",
-                   "function ServerRules.KitAllowed(", "function ServerRules.WeaponAllowed(") &&
-               HasCodeFragments(loadout, "require('ServerRules')", "ServerRules.WeaponAllowed(") &&
-               HasCodeFragments(spawner, "require('ServerRules')", "ServerRules.Reset(",
-                   "ServerRules.KitAllowed(");
+        // capabilities. The behavior page must remain usable with an older
+        // bridge that has the behavior module but lacks RemoveCount.
+        return File.Exists(behavior) && File.Exists(bridge);
     }
 
     public static BotPluginTargetInspection InspectTarget(string instanceDirectory)
@@ -267,10 +122,8 @@ public static class BotPluginInstaller
         if (pluginExists)
             identity = ReadInstallIdentity(plugin);
 
-        var compatibility = pluginExists ? InspectCompatibility(plugin) : BotPluginCompatibilityReport.Empty;
         return new(instance, Directory.Exists(plugins), modListExists, botEnabled,
-            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), identity,
-            compatibility);
+            pluginExists, structureValid, File.Exists(bridge), SupportsCountRemoval(plugin), identity);
     }
 
     public static BotPluginInstallResult Install(
@@ -317,11 +170,24 @@ public static class BotPluginInstaller
                 Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
                 File.Copy(file.FullPath, destination, overwrite: true);
             }
-            if (!File.Exists(Path.Combine(staging, "data")))
-                Directory.CreateDirectory(Path.Combine(staging, "data"));
+            Directory.CreateDirectory(Path.Combine(staging, "data"));
             if (identity is not null)
                 WriteInstallIdentity(staging, identity);
             BotPluginUpdater.ValidatePluginShape(staging);
+
+            // Keep the administrator's plugin settings and runtime state across source updates.
+            var oldConfig = Path.Combine(target, "Shared", "Config.lua");
+            if (targetExists && File.Exists(oldConfig))
+            {
+                var stagedConfig = Path.Combine(staging, "Shared", "Config.lua");
+                Directory.CreateDirectory(Path.GetDirectoryName(stagedConfig)!);
+                File.Copy(oldConfig, stagedConfig, overwrite: true);
+            }
+            var oldData = Path.Combine(target, "data");
+            if (targetExists && File.Exists(oldData))
+                throw new InvalidDataException("The existing Tonga-Bots data path is a file instead of a directory.");
+            if (targetExists && Directory.Exists(oldData))
+                CopyDirectoryTree(oldData, Path.Combine(staging, "data"));
 
             var text = originalModlist is { } bytes ? Encoding.UTF8.GetString(bytes).TrimStart('\uFEFF') : "";
             if (!text.Replace("\r", "").Split('\n').Any(x =>
@@ -465,7 +331,18 @@ public static class BotPluginInstaller
     {
         RejectReparsePoints(source);
         var files = new List<(string RelativePath, string FullPath)>();
-        AddTreeFiles(source, source, files);
+        foreach (var name in new[] { "plugin.json", "README.md" })
+        {
+            var path = Path.Combine(source, name);
+            if (File.Exists(path))
+                files.Add((name, path));
+        }
+        foreach (var directoryName in new[] { "Server", "Shared", "Client" })
+        {
+            var directory = Path.Combine(source, directoryName);
+            if (!Directory.Exists(directory)) continue;
+            AddTreeFiles(source, directory, files);
+        }
         return files.ToArray();
     }
 
@@ -491,6 +368,23 @@ public static class BotPluginInstaller
             RejectReparsePoints(path);
             if (Directory.Exists(path))
                 ValidateTreeHasNoReparsePoints(path);
+        }
+    }
+
+    private static void CopyDirectoryTree(string source, string destination)
+    {
+        ValidateTreeHasNoReparsePoints(source);
+        Directory.CreateDirectory(destination);
+        foreach (var path in Directory.EnumerateFileSystemEntries(source))
+        {
+            var targetPath = Path.Combine(destination, Path.GetFileName(path));
+            if (Directory.Exists(path))
+                CopyDirectoryTree(path, targetPath);
+            else
+            {
+                Directory.CreateDirectory(destination);
+                File.Copy(path, targetPath, overwrite: true);
+            }
         }
     }
 
@@ -532,132 +426,6 @@ public static class BotPluginInstaller
             metadata["launcherVersion"] = identity.LauncherVersion;
         File.WriteAllText(Path.Combine(pluginDirectory, InstallationMetadataFileName),
             JsonSerializer.Serialize(metadata, JsonHelpers.PrettyOptions) + "\n", new UTF8Encoding(false));
-    }
-
-    private static bool HasCodeFragments(string path, params string[] fragments)
-    {
-        if (!File.Exists(path))
-            return false;
-        RejectReparsePoints(path);
-        if (new FileInfo(path).Length > 16L * 1024 * 1024)
-            return false;
-        var lines = File.ReadLines(path)
-            .Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal))
-            .ToArray();
-        return fragments.All(fragment => lines.Any(line => line.Contains(fragment, StringComparison.Ordinal)));
-    }
-
-    private static bool HasAnyCodeFragment(string path, params string[] fragments)
-    {
-        if (!File.Exists(path))
-            return false;
-        RejectReparsePoints(path);
-        if (new FileInfo(path).Length > 16L * 1024 * 1024)
-            return false;
-        return File.ReadLines(path)
-            .Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal))
-            .Any(line => fragments.Any(fragment => line.Contains(fragment, StringComparison.Ordinal)));
-    }
-
-    private static ProtocolDescriptorReadResult ReadProtocolDescriptor(string plugin)
-    {
-        var candidates = new[]
-        {
-            Path.Combine(plugin, ProtocolDescriptorFileName),
-            Path.Combine(plugin, "Server", ProtocolDescriptorFileName),
-            Path.Combine(plugin, "TongaPilot.protocol.json"),
-            Path.Combine(plugin, "Server", "TongaPilot.protocol.json")
-        };
-        var path = candidates.FirstOrDefault(File.Exists);
-        if (path is null)
-            return ProtocolDescriptorReadResult.Missing;
-        RejectReparsePoints(path);
-        if (new FileInfo(path).Length > 256 * 1024)
-            return ProtocolDescriptorReadResult.Invalid("The TPBP descriptor is larger than expected.");
-
-        try
-        {
-            using var document = JsonDocument.Parse(File.ReadAllBytes(path));
-            if (document.RootElement.ValueKind != JsonValueKind.Object)
-                return ProtocolDescriptorReadResult.Invalid("The TPBP descriptor must contain a JSON object.");
-
-            var protocol = ReadString(document.RootElement, "protocol");
-            var version = ReadString(document.RootElement, "version") ??
-                          ReadString(document.RootElement, "protocolVersion");
-            if (string.Equals(protocol, "TPBP 1.0", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(protocol, "TPBP/1.0", StringComparison.OrdinalIgnoreCase))
-            {
-                protocol = "TPBP";
-                version = "1.0";
-            }
-            if (!string.Equals(protocol, "TPBP", StringComparison.OrdinalIgnoreCase) ||
-                !string.Equals(version, "1.0", StringComparison.OrdinalIgnoreCase))
-            {
-                return ProtocolDescriptorReadResult.Invalid("The TPBP descriptor does not declare TPBP 1.0.");
-            }
-
-            if (!document.RootElement.TryGetProperty("capabilities", out var values))
-                return ProtocolDescriptorReadResult.Invalid("The TPBP descriptor does not list capabilities.");
-
-            var capabilities = new HashSet<BotPluginCapability>();
-            if (values.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var value in values.EnumerateArray())
-                    if (value.ValueKind == JsonValueKind.String &&
-                        TryParseCapability(value.GetString(), out var capability))
-                        capabilities.Add(capability);
-            }
-            else if (values.ValueKind == JsonValueKind.Object)
-            {
-                foreach (var property in values.EnumerateObject())
-                {
-                    if (!TryParseCapability(property.Name, out var capability))
-                        continue;
-                    if (property.Value.ValueKind == JsonValueKind.False)
-                        continue;
-                    capabilities.Add(capability);
-                }
-            }
-            else
-            {
-                return ProtocolDescriptorReadResult.Invalid("The TPBP capabilities value must be an array or object.");
-            }
-
-            return new(true, true, version, capabilities, null);
-        }
-        catch (JsonException ex)
-        {
-            return ProtocolDescriptorReadResult.Invalid("The TPBP descriptor is invalid JSON: " + ex.Message);
-        }
-    }
-
-    private static bool TryParseCapability(string? value, out BotPluginCapability capability)
-    {
-        var normalized = value?.Trim().ToLowerInvariant();
-        capability = normalized switch
-        {
-            "server-rules" or "server_rules" or "serverrules" => BotPluginCapability.ServerRules,
-            "bot-management" or "bot_management" or "botmanagement" => BotPluginCapability.BotManagement,
-            "behavior-control" or "behavior_control" or "behaviorcontrol" => BotPluginCapability.BehaviorControl,
-            _ => default
-        };
-        return normalized is "server-rules" or "server_rules" or "serverrules" or
-            "bot-management" or "bot_management" or "botmanagement" or
-            "behavior-control" or "behavior_control" or "behaviorcontrol";
-    }
-
-    private sealed record ProtocolDescriptorReadResult(
-        bool HasProtocolDescriptor,
-        bool ProtocolDescriptorValid,
-        string? ProtocolVersion,
-        IReadOnlySet<BotPluginCapability> Capabilities,
-        string? Issue)
-    {
-        public static ProtocolDescriptorReadResult Missing { get; } =
-            new(false, false, null, new HashSet<BotPluginCapability>(), null);
-
-        public static ProtocolDescriptorReadResult Invalid(string issue) =>
-            new(true, false, null, new HashSet<BotPluginCapability>(), issue);
     }
 
     private static BotPluginInstallIdentity? ReadInstallIdentity(string pluginDirectory)

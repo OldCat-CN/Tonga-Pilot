@@ -44,12 +44,8 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     public string LatestCaption => T("最新");
     public bool IsInstalled => _inspection?.IsInstalled == true;
     public bool BehaviorSlidersInstalled =>
-        _inspection is { IsInstalled: true } inspection &&
-        inspection.Compatibility.Supports(BotPluginCapability.BehaviorControl);
-    public string PluginCompatibilityText =>
-        _inspection is { IsInstalled: true, Compatibility: { HasWarnings: true } } inspection
-            ? FormatCompatibility(inspection.Compatibility)
-            : string.Empty;
+        _inspection is { PluginDirectoryExists: true } inspection &&
+        BotPluginInstaller.SupportsBehaviorControl(Path.Combine(inspection.InstanceDirectory, "plugins", "Tonga-Bots"));
     public string InstallActionLabel => T(IsInstalled ? "更新人机插件" : "安装人机插件");
     public bool IsChecking => _checkState == BotPluginCheckState.Checking;
     public bool IsBusy => _operationRunning || IsChecking;
@@ -130,17 +126,10 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         get
         {
             if (_statusOverrideSource is not null)
-            {
-                if (_statusSeverity == RuntimeStatusSeverity.Success &&
-                    _inspection is { IsInstalled: true, Compatibility: { HasWarnings: true } })
-                    return RuntimeStatusSeverity.Warning;
                 return _statusSeverity;
-            }
             if (_successSource is not null)
                 return RuntimeStatusSeverity.Success;
             if (_inspectFailed || _checkState == BotPluginCheckState.Failed)
-                return RuntimeStatusSeverity.Warning;
-            if (_inspection is { IsInstalled: true, Compatibility: { HasWarnings: true } })
                 return RuntimeStatusSeverity.Warning;
             if (_inspection is { IsInstalled: true })
                 return RuntimeStatusSeverity.Success;
@@ -149,9 +138,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             return RuntimeStatusSeverity.Neutral;
         }
     }
-    public string DetailText => _detailSource is null
-        ? PluginCompatibilityText
-        : Format(_detailSource, _detailArgs);
+    public string DetailText => _detailSource is null ? string.Empty : Format(_detailSource, _detailArgs);
     public bool HasDetail => !string.IsNullOrEmpty(DetailText);
 
     public async Task RefreshLocalStateAsync(bool preserveSuccess = false)
@@ -572,32 +559,6 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         var status = _latestCheck?.HasUpdateFor(commit) == true ? "发现更新" : "已是最新";
         return _latestCheck?.UsedMirror == true ? status + "（CNB 镜像）" : status;
     }
-
-    private static string FormatCompatibility(BotPluginCompatibilityReport report)
-    {
-        var separator = LauncherLocalization.CurrentLanguage == LauncherLocalization.English ? ", " : "、";
-        var lines = new List<string>();
-        if (report.Missing.Count > 0)
-        {
-            var capabilities = report.Missing.OrderBy(x => x).Select(CapabilityLabel);
-            lines.Add(F("插件已安装，但以下功能不能使用：{0}", string.Join(separator, capabilities)));
-        }
-        if (report.Unverified.Count > 0)
-        {
-            var capabilities = report.Unverified.OrderBy(x => x).Select(CapabilityLabel);
-            lines.Add(F("未发现可验证的 TPBP 1.0 能力声明，以下功能无法确认：{0}",
-                string.Join(separator, capabilities)));
-        }
-        return string.Join("\n", lines);
-    }
-
-    private static string CapabilityLabel(BotPluginCapability capability) => capability switch
-    {
-        BotPluginCapability.ServerRules => T("Bot 服从服务器设置"),
-        BotPluginCapability.BotManagement => T("Bot 列表和数量管理"),
-        BotPluginCapability.BehaviorControl => T("Bot 行为控制"),
-        _ => capability.ToString()
-    };
 
     private BotPluginUpdater CreateUpdater(BotPluginRepository repository)
     {

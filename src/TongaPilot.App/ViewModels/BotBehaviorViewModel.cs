@@ -355,8 +355,8 @@ public sealed class BotBehaviorViewModel : LocalizedViewModelBase
     public bool CanReadNow => CanRead();
     public bool ShowReadCurrentButton => Hosting;
     public bool BehaviorSlidersAvailable =>
-        TryInspectInstalledPlugin() is { IsInstalled: true } inspection &&
-        inspection.Compatibility.Supports(BotPluginCapability.BehaviorControl);
+        TryInspectInstalledPlugin() is { InstanceDirectory: var instance } inspection &&
+        BotPluginInstaller.SupportsBehaviorControl(Path.Combine(instance, "plugins", "Tonga-Bots"));
     public string FeatureUnavailableText =>
         T("当前人机插件未提供 Bot 行为控制，请从启动页安装支持该功能的上游版本。");
 

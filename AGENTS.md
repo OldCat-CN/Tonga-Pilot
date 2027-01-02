@@ -11,7 +11,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 优先使用 BCL，不新增无必要的第三方依赖；新增 NuGet 依赖必须说明范围与兼容性，并确认不影响两种发布方式。
 - 面向用户的产品名称统一为 **Tonga-Pilot**；内部标识统一使用 `TongaPilot`（解决方案、项目、命名空间、`TongaPilotLauncher.exe` 与数据目录 `%LOCALAPPDATA%\TongaPilot`）。旧的 `TongaLauncher.*` / `TongaLan` 标识不再新增使用。
 - 随附 `runtime/Tonga.dll` 只能通过 `tools/TongaLanPatch` 从验证过的基线构建；不要手工修改或普通改动中替换，升级时必须同步哈希和文档。
-- 当前随附运行时由第十阶段 `build_auto_offline.py` 生成，大小 9,451,520 字节，SHA-256 为 `E99C77BD88B72E2395795539DA62BC819920AFC2EBFFE16058DDF456C4770CAC`。士兵配装和载具外观在同一目录独立保存；启动或连接前会校验所选运行时的强制离线标记，不支持时拒绝继续；连接成功后始终通过 `keepalive` 请求切离线，不提供开关；禁止用于官方及官方社区服务器。构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#启动后自动离线)。
+- 当前随附运行时由第十阶段 `build_auto_offline.py` 生成，大小 9,451,520 字节，SHA-256 为 `77688C4A6DD6EEE5DBF6215133B0CE6E57538A69D1EE85B20F921E22264C38BC`。士兵配装和载具外观在同一目录独立保存；启动或连接前会校验所选运行时的强制离线标记，不支持时拒绝继续；连接成功后始终通过 `keepalive` 请求切离线，不提供开关；禁止用于官方及官方社区服务器。规则库未收录的 `UnlockAssetBase` 解锁资产不产生 49 项装备规则的规则禁用，原版已收录装备的规则保持不变。构建与离线回归见 [补丁说明](tools/TongaLanPatch/README.md#启动后自动离线)。
 
 ## 仓库结构
 

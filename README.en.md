@@ -54,6 +54,7 @@ Tonga-Pilot no longer depends on the original `TongaLauncher.exe`: a single **St
 - **MOD support**: Implements MOD-related features based on [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite), supporting importing, installing, uninstalling, enabling, and disabling MODs within the launcher.
 - **MOD catalog service**: Provides online MOD browsing and downloading, with the companion catalog repository [Tonga-Pilot-Mod](https://github.com/OldCat-CN/Tonga-Pilot-Mod); contributions are welcome.
 - **MOD verification and checks**: Checks conflicts and dependencies for MODs installed from the catalog, and verifies MOD consistency in LAN rooms.
+- **MOD equipment rule compatibility**: Room equipment rules apply only to equipment covered by the game's native rule database; MOD-added weapons and other unlock equipment outside that database are no longer treated as disabled by default, while vanilla equipment restrictions remain in effect.
 - **Language support**: Supports Simplified Chinese and English.
 
 

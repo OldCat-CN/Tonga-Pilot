@@ -40,6 +40,8 @@ BYTE_LAYOUT = {0x140B29477: 0x38, 0x140B2F18C: 0xFF,
                0x140B2F18D: 0x50, 0x140B2F18E: 0x70}
 ROOT, SESSION, INFO = 0x116000, 0x117000, 0x118000
 ROOT_GLOBAL, GAME_INFO_CALLER = BASE + 0x7E9670, 0x140B2F18F
+RULE_OWNER, RULE_OWNER_VALUE, RULE_ARRAY, RULE_ENTRY = 0x130000, 0x131000, 0x132008, 0x133000
+RULE_GUIDS, OTHER_ASSET = 0x134008, 0x135000
 
 
 class RestrictionTests(unittest.TestCase):
@@ -197,6 +199,20 @@ class RestrictionTests(unittest.TestCase):
         self.put(ITEM + offset, 0x1234)
         self.assets[0x1234] = ASSET
 
+    def restriction_db(self, listed, count=1, guid_count=1, guid=0x5678):
+        self.put(0x144669308, RULE_OWNER)
+        self.put(RULE_OWNER + 0x20, RULE_OWNER_VALUE)
+        self.put(RULE_OWNER_VALUE + 0x20, RULE_ARRAY)
+        self.put(RULE_ARRAY - 4, count, "<I")
+        self.put(RULE_ARRAY, RULE_ENTRY)
+        self.put(RULE_ENTRY + 0x28, RULE_GUIDS)
+        self.put(RULE_GUIDS - 4, guid_count, "<I")
+        self.put(RULE_GUIDS, guid)
+        if listed:
+            self.assets[guid] = listed
+        else:
+            self.assets.pop(guid, None)
+
     def test_registration_layout_guard(self):
         self.registrations.clear()
         self.code(TARGETS[0], b"\0" * 8)
@@ -246,6 +262,67 @@ class RestrictionTests(unittest.TestCase):
                 with self.subTest(result=result, caller=hex(caller)):
                     expected = 2 if result == 1 and caller in (0x140AA4DEB, 0x140AA4E70, 0x140AA50D4) else result
                     self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET, caller=caller), expected)
+
+    def test_uncovered_unlock_ignores_forbidden_result(self):
+        self.typed(ASSET, 0x144E86660, 446)
+        self.typed(OTHER_ASSET, 0x144E86660, 446)
+        self.restriction_db(OTHER_ASSET)
+        for result in (1, 2, 3):
+            self.rule = result
+            for caller in (STOP, 0x140AA4DEB, 0x140AA4E70, 0x140AA50D4, 0x140849C01):
+                with self.subTest(result=result, caller=hex(caller)):
+                    self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET, caller=caller), 0)
+        self.rule = 0
+        self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET), 0)
+
+    def test_covered_unlock_retains_native_result_and_removal(self):
+        self.typed(ASSET, 0x144F41FC0)
+        self.restriction_db(ASSET)
+        for result in (0, 1, 2, 3):
+            self.rule = result
+            self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET), result)
+            expected = 2 if result == 1 else result
+            self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET, caller=0x140AA4DEB), expected)
+
+    def test_non_unlock_asset_keeps_native_rule_result(self):
+        self.typed(ASSET, 0x144D549E0)
+        self.typed(OTHER_ASSET, 0x144E86660)
+        self.restriction_db(OTHER_ASSET)
+        self.rule = 1
+        self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET), 1)
+
+    def test_incomplete_rule_table_keeps_native_result(self):
+        self.typed(ASSET, 0x144F41FC0)
+        self.typed(OTHER_ASSET, 0x144F41FC0)
+        self.rule = 1
+        cases = []
+        self.restriction_db(OTHER_ASSET)
+        cases.append(("missing registry", 0x144669308, 0, None))
+        cases.append(("missing owner field", RULE_OWNER + 0x20, 0, None))
+        cases.append(("missing rules array", RULE_OWNER_VALUE + 0x20, 0, None))
+        cases.append(("empty rule count", RULE_ARRAY - 4, 0, "<I"))
+        cases.append(("oversized rule count", RULE_ARRAY - 4, 65, "<I"))
+        cases.append(("missing rule entry", RULE_ARRAY, 0, None))
+        cases.append(("oversized guid count", RULE_GUIDS - 4, 4097, "<I"))
+        for name, address, value, fmt in cases:
+            with self.subTest(case=name):
+                self.restriction_db(OTHER_ASSET)
+                if fmt:
+                    self.put(address, value, fmt)
+                else:
+                    self.put(address, value)
+                self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET), 1)
+        with self.subTest(case="missing listed asset"):
+            self.restriction_db(0)
+            self.assertEqual(self.call(self.hooks[TARGETS[0]], ASSET), 1)
+
+    def test_uncovered_weapon_roster_keeps_native_selection(self):
+        self.equipment(0x144D77620, 0x144F41FC0, 0x38, 4131)
+        self.typed(OTHER_ASSET, 0x144F41FC0)
+        self.restriction_db(OTHER_ASSET)
+        self.rule = 1
+        self.assertEqual(self.roster(), 1)
+        self.assertFalse(self.writes)
 
     def test_infantry_deployment_preserves_disabled_for_native_rejection(self):
         args = (1, 2, 3, 4, 1, 1)

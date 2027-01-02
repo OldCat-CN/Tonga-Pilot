@@ -54,6 +54,7 @@ Tonga-Pilot 不再依赖原版 `TongaLauncher.exe`：用一个「启动游戏」
 - **MOD 支持**：基于 [FrostyToolsuite](https://github.com/CadeEvs/FrostyToolsuite) 实现 Mod 相关功能，支持启动器内导入、安装、卸载、启用和禁用 MOD 等相关操作。
 - **模组库服务**：提供在线 MOD 资源浏览和下载服务，配套模组库仓库为 [Tonga-Pilot-Mod](https://github.com/OldCat-CN/Tonga-Pilot-Mod) 欢迎参与共建。
 - **MOD 校验与检查**：支持模组库安装的 MOD 进行冲突项和依赖项检查，支持局域网联机房间 MOD 一致性校验。
+- **MOD 新装备规则兼容**：房间装备规则只作用于游戏原生规则库已收录的装备；MOD 新增且未被规则库收录的武器等解锁装备不再被默认判为禁用，原版装备的禁用规则保持有效。
 - **语言支持**：支持简体中文与 English。
 
 

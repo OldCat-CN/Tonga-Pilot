@@ -79,6 +79,38 @@ static int kit_disabled(const char *kit, Object settings) {
     return 0;
 }
 
+/* Return whether an unlock asset is covered by the native restriction
+ * database. The database is the game's own category-to-GUID table; walking
+ * it through the game registry keeps the answer independent of mod names,
+ * weapon classes and GUIDs. 1 means listed by at least one rule, 0 means the
+ * complete table lists no such asset, and -1 means the table is missing or
+ * incomplete so the native result must be preserved. */
+static int rule_covers_asset(Object asset) {
+    if (!asset) return -1;
+    Object registry = *(Object volatile *)0x144669308ULL;
+    if (!registry || !REF(registry, 0x20)) return -1;
+    Object rules = REF(REF(registry, 0x20), 0x20);
+    if (!rules) return -1;
+    unsigned count = U32(rules, -4);
+    if (count == 0 || count > 64) return -1;
+    unsigned visited = 0;
+    for (unsigned i = 0; i < count; ++i) {
+        Object rule = REF(rules, i * 8);
+        if (!rule) return -1;
+        Object guids = REF(rule, 0x28);
+        if (!guids) continue;
+        unsigned length = U32(guids, -4);
+        if (length > 4096 || visited + length > 8192) return -1;
+        visited += length;
+        for (unsigned j = 0; j < length; ++j) {
+            Object member = lookup(guids + j * 16);
+            if (!member) return -1;
+            if (member == asset) return 1;
+        }
+    }
+    return 0;
+}
+
 /* Unknown categories retain the native result. The boat/transport switches
  * remain on BFV's own GameSettings vehicle-spawn paths.
  */
@@ -154,6 +186,15 @@ int restriction_hook(Object asset) {
     Address caller = (Address)__builtin_return_address(0);
     if (!next || next == restriction_hook) return 1;
     int result = next(asset);
+    /* Modded unlock assets are not members of the game's restriction table.
+     * The native predicate can treat such an asset as forbidden by default,
+     * which then becomes a rule lock even though no room setting covers it.
+     * Only a complete table that lists no rule for a normal unlock asset may
+     * exempt it; all covered items retain their native result unchanged.
+     * The type range is BFV's UnlockAssetBase hierarchy (ClassId 432..450),
+     * so weapons, gadgets and other normal unlock assets share this path. */
+    if (result != 0 && asset && is_type(asset, 0x144e86660ULL) &&
+        rule_covers_asset(asset) == 0) return 0;
     if (result == 1 && (caller == 0x140aa4debULL || caller == 0x140aa4e70ULL ||
                         caller == 0x140aa50d4ULL)) return 2;
     return result;

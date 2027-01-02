@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.6.0，最新 release 版本为 1.6.0，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.6.1，最新 release 版本为 1.6.0，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
 - 仅支持 Windows 10 1809 及以上 / 11 x64。Core、Application、测试目标框架为 `net8.0-windows`；App 为 `net8.0-windows10.0.19041.0` + `win-x64`，最低系统版本 `10.0.17763.0`。
 - Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。lite 为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64），根目录只放不依赖 .NET 的原生引导器 `TongaPilotLauncher.exe`、受保护的 `bots\` 与 `runtime\`；随附运行时位于 `runtime\Tonga.dll`，WinUI 托管主体位于 `runtime\app\`，MOD 安装组件位于 `runtime\app\Frosty\`。full 仍以 .NET 与 Windows App SDK 自包含单文件为主程序，但同目录还需 `Tonga.dll`、`bots\` 与 `Frosty\`。Release ZIP 分别以 `-win-x64-lite.zip` / `-win-x64-full.zip` 结尾，清单 flavor 仍为 `framework-dependent` / `self-contained`。
@@ -24,11 +24,12 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动、游戏目录写入与符号链接二次提权的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 安装组件、Frosty 自动启动/游戏目录写入防护、取消/清理与持久资源索引缓存协议 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 124 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 125 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |
 | `dist/` | 本地发布产物，不入库，不要手工修改 |
+| `artifacts/` | 本地临时产物与示意图目录，不入库；开发过程中的示意图、原型图、对比图及其生成脚本统一生成到此目录 |
 
 ## 通用开发规则
 
@@ -42,7 +43,8 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 - 正式外壳保持原 Tonga-Pilot 深色 HUD / Sci-Fi FUI 风格：透明顶部指令轨和窗口控制、底部状态行、BFV 背景图与 HUD 叠加层、半透明青色描边卡片、Bahnschrift/YaHei/Consolas 字体层级、已确认的「双战区」主菜单（在线 / 局域网两栏，窄窗纵向堆叠）与启动页两栏。WinUI 3 是渲染/输入框架；除已确认的双战区主菜单外，不改变主题、导航结构或页面布局；共享 HUD 颜色、文本、按钮与卡片样式集中在 `App.xaml`，共享控件在 `Controls/`。不新增第三方皮肤库、WebView 主界面或第二套 WPF UI；具体界面与控件规范见 `docs/UI设计与实现.md`。
 - 版本号只从程序集元数据读取，不要在界面、User-Agent 或日志中硬编码。
 - 日志和错误中不得出现密码、令牌、完整认证帧、完整 RCON 负载或用户目录内容；`rcon_pass` 等秘密不得写入日志、异常、提交或文档。
-- 不提交 `dist/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
+- 不提交 `dist/`、`artifacts/`、`bin/`、`obj/`、`settings.json`、`launcher.log` 等构建或运行时产物。
+- 开发过程中的示意图、原型图、界面对比图等图稿及其生成脚本统一生成到 `artifacts/` 目录下（可按主题建子目录），该目录不入库；不要在仓库其他目录留下示意图产物。
 - 后台高频进度必须先在下载/更新器按时间节流（相邻上报至少间隔约 100ms，并保留首尾值），再通过共享的 `CoalescingUiProgress<T>` 合并为最多一个待处理 UI 回调；服务只通知进度、状态文本和详情等展示属性，页面与外壳不得因此类进度变化调用 `RaiseAllPropertiesChanged`、重建页面或重算整套命令状态。不要把 `Progress<T>` 与额外的 `Dispatcher.Post` 叠加使用，造成重复派发。
 - 行为、协议、配置、UI 流程或测试范围改变时，同步更新 `docs/` 下对应的设计文档；最新开发版本的变更要点与已完成验证摘要写入 `docs/development/开发版本更新说明.md`，具体写法见“文档与 README”。
 

@@ -121,6 +121,7 @@ internal static partial class Program
         await RunAsync("bot repository legacy default migration", BotPluginRepositoryLegacyMigrationTests);
         await RunAsync("bot plugin CNB mirror fallback", BotPluginMirrorFallbackTests);
         await RunAsync("bot plugin progress throttles chunk bursts", BotPluginProgressThrottleTests);
+        await RunAsync("bot plugin installation failure classification", BotPluginInstallFailureClassificationTests);
         await RunAsync("bot plugin installation preserves user files", BotPluginInstallerTests);
         await RunAsync("bot plugin uninstall backs up and unregisters", BotPluginUninstallTests);
         await RunAsync("launcher semantic version and update repository", LauncherSemanticVersionAndRepository);

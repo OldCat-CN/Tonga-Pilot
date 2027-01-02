@@ -42,8 +42,12 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     public string LatestCaption => T("最新");
     public bool IsInstalled => _inspection?.IsInstalled == true;
     public bool BehaviorSlidersInstalled =>
-        _inspection is { PluginDirectoryExists: true } inspection &&
-        BotPluginInstaller.SupportsBehaviorControl(Path.Combine(inspection.InstanceDirectory, "plugins", "Tonga-Bots"));
+        _inspection is { IsInstalled: true } inspection &&
+        inspection.Compatibility.Supports(BotPluginCapability.BehaviorControl);
+    public string PluginCompatibilityText =>
+        _inspection is { IsInstalled: true, Compatibility: { HasWarnings: true } } inspection
+            ? FormatCompatibility(inspection.Compatibility)
+            : string.Empty;
     public string InstallActionLabel => T(IsInstalled ? "更新人机插件" : "安装人机插件");
     public bool IsChecking => _checkState == BotPluginCheckState.Checking;
     public bool IsBusy => _operationRunning || IsChecking;
@@ -124,10 +128,17 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         get
         {
             if (_statusOverrideSource is not null)
+            {
+                if (_statusSeverity == RuntimeStatusSeverity.Success &&
+                    _inspection is { IsInstalled: true, Compatibility: { HasWarnings: true } })
+                    return RuntimeStatusSeverity.Warning;
                 return _statusSeverity;
+            }
             if (_successSource is not null)
                 return RuntimeStatusSeverity.Success;
             if (_inspectFailed || _checkState == BotPluginCheckState.Failed)
+                return RuntimeStatusSeverity.Warning;
+            if (_inspection is { IsInstalled: true, Compatibility: { HasWarnings: true } })
                 return RuntimeStatusSeverity.Warning;
             if (_inspection is { IsInstalled: true })
                 return RuntimeStatusSeverity.Success;
@@ -136,7 +147,9 @@ public sealed class BotPluginService : ObservableObject, IDisposable
             return RuntimeStatusSeverity.Neutral;
         }
     }
-    public string DetailText => _detailSource is null ? string.Empty : Format(_detailSource, _detailArgs);
+    public string DetailText => _detailSource is null
+        ? PluginCompatibilityText
+        : Format(_detailSource, _detailArgs);
     public bool HasDetail => !string.IsNullOrEmpty(DetailText);
 
     public async Task RefreshLocalStateAsync(bool preserveSuccess = false)
@@ -378,9 +391,7 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         }
         catch (Exception ex) when (installing)
         {
-            _context.Log.Error("Bot plugin installation failed: " + ex.Message);
-            SetOverride("安装失败，请检查游戏目录", Array.Empty<object?>(), RuntimeStatusSeverity.Error);
-            ClearProgress();
+            SetInstallFailure(ex);
         }
         catch (Exception ex)
         {
@@ -574,6 +585,32 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         return _latestCheck?.UsedMirror == true ? status + "（CNB 镜像）" : status;
     }
 
+    private static string FormatCompatibility(BotPluginCompatibilityReport report)
+    {
+        var separator = LauncherLocalization.CurrentLanguage == LauncherLocalization.English ? ", " : "、";
+        var lines = new List<string>();
+        if (report.Missing.Count > 0)
+        {
+            var capabilities = report.Missing.OrderBy(x => x).Select(CapabilityLabel);
+            lines.Add(F("插件已安装，但以下功能不能使用：{0}", string.Join(separator, capabilities)));
+        }
+        if (report.Unverified.Count > 0)
+        {
+            var capabilities = report.Unverified.OrderBy(x => x).Select(CapabilityLabel);
+            lines.Add(F("未发现可验证的 TPBP 1.0 能力声明，以下功能无法确认：{0}",
+                string.Join(separator, capabilities)));
+        }
+        return string.Join("\n", lines);
+    }
+
+    private static string CapabilityLabel(BotPluginCapability capability) => capability switch
+    {
+        BotPluginCapability.ServerRules => T("Bot 服从服务器设置"),
+        BotPluginCapability.BotManagement => T("Bot 列表和数量管理"),
+        BotPluginCapability.BehaviorControl => T("Bot 行为控制"),
+        _ => capability.ToString()
+    };
+
     private BotPluginUpdater CreateUpdater(BotPluginRepository repository)
     {
         var mirror = BotPluginRepository.ResolveMirror(_context.Settings.BotPluginMirrorUrl);
@@ -607,6 +644,31 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     }
 
     private void NotifyAll() => RaiseAllPropertiesChanged();
+
+    private void SetInstallFailure(Exception exception)
+    {
+        var kind = BotPluginInstallFailureClassifier.Classify(exception);
+        var message = kind switch
+        {
+            BotPluginInstallFailureKind.FileInUse => "人机插件安装失败：文件被其他进程占用。请关闭 Battlefield V、游戏根目录、服务器实例目录，以及正在使用插件文件的程序后重试。",
+            BotPluginInstallFailureKind.AccessDenied => "人机插件安装失败：路径访问被拒绝。请确认当前账户对游戏或服务器实例目录有写入权限，并关闭正在使用该目录的程序后重试。",
+            BotPluginInstallFailureKind.RollbackFailed => "人机插件安装失败：安装回滚失败。请关闭游戏根目录和相关程序，确认目录可写后重试。",
+            BotPluginInstallFailureKind.FileSystemError => "人机插件安装失败：文件系统错误。请关闭游戏根目录和相关程序，检查磁盘空间与目录权限后重试。",
+            _ => "安装失败，请检查游戏目录"
+        };
+        _context.Log.Error($"Bot plugin installation failed. Category={kind}; Remedy={GetInstallFailureRemedy(kind)}; ExceptionType={exception.GetType().Name}.");
+        SetOverride(message, Array.Empty<object?>(), RuntimeStatusSeverity.Error);
+        ClearProgress();
+    }
+
+    private static string GetInstallFailureRemedy(BotPluginInstallFailureKind kind) => kind switch
+    {
+        BotPluginInstallFailureKind.FileInUse => "close-the-game-folder-and-processes-using-the-plugin-files",
+        BotPluginInstallFailureKind.AccessDenied => "grant-write-access-and-close-processes-using-the-game-folder",
+        BotPluginInstallFailureKind.RollbackFailed => "close-the-game-folder-and-retry-after-verifying-write-access",
+        BotPluginInstallFailureKind.FileSystemError => "close-related-processes-and-check-disk-space-and-permissions",
+        _ => "check-the-game-folder"
+    };
 
     private static string ShortCommit(string commit) => commit.Length <= 8 ? commit : commit[..8];
     private static string T(string source) => LauncherLocalization.T(source);

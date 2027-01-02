@@ -270,7 +270,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock Text="{x:Bind ViewModel.Bot.StatusText, Mode=OneWay}" Style="{StaticResource TongaBody}"
                                                    Foreground="{x:Bind ViewModel.Bot.StatusSeverity, Mode=OneWay, Converter={StaticResource SeverityToBrush}}"
-                                                   VerticalAlignment="Center" />
+                                                   TextWrapping="Wrap" VerticalAlignment="Center" />
                                         <Border Grid.Column="1" BorderBrush="{StaticResource TongaAccentBorderBrush}"
                                                 BorderThickness="1" Background="{StaticResource TongaPanelSurfaceBrush}"
                                                 Padding="8,2" VerticalAlignment="Center"

@@ -379,7 +379,10 @@ public sealed class BotPluginUpdater
 
     internal static void ValidatePluginShape(string directory)
     {
-        var required = new[] { "plugin.json", "Server/init.lua", "Shared/Config.lua" };
+        // The launcher can install older or partial plugins so that the
+        // compatibility report can explain which optional capabilities are
+        // unavailable after installation.
+        var required = new[] { "plugin.json", "Server/init.lua" };
         if (required.Any(path => !File.Exists(Path.Combine(directory, path.Replace('/', Path.DirectorySeparatorChar)))))
             throw new InvalidDataException("The upstream archive is missing required Tonga-Bots files.");
     }

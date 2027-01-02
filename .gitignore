@@ -15,6 +15,9 @@ ci-failure-logs/
 # Published artifacts (regenerate locally; distribute releases separately)
 dist/
 
+# Local working artifacts (diagrams, mockups, probe output)
+artifacts/
+
 # IDE and OS files
 .idea/
 .vscode/

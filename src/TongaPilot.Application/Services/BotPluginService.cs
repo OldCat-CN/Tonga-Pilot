@@ -381,7 +381,9 @@ public sealed class BotPluginService : ObservableObject, IDisposable
         }
         catch (Exception ex) when (installing)
         {
-            SetInstallFailure(ex);
+            _context.Log.Error("Bot plugin installation failed: " + ex.Message);
+            SetOverride("安装失败，请检查游戏目录", Array.Empty<object?>(), RuntimeStatusSeverity.Error);
+            ClearProgress();
         }
         catch (Exception ex)
         {
@@ -630,31 +632,6 @@ public sealed class BotPluginService : ObservableObject, IDisposable
     }
 
     private void NotifyAll() => RaiseAllPropertiesChanged();
-
-    private void SetInstallFailure(Exception exception)
-    {
-        var kind = BotPluginInstallFailureClassifier.Classify(exception);
-        var message = kind switch
-        {
-            BotPluginInstallFailureKind.FileInUse => "人机插件安装失败：文件被其他进程占用。请关闭 Battlefield V、游戏根目录、服务器实例目录，以及正在使用插件文件的程序后重试。",
-            BotPluginInstallFailureKind.AccessDenied => "人机插件安装失败：路径访问被拒绝。请确认当前账户对游戏或服务器实例目录有写入权限，并关闭正在使用该目录的程序后重试。",
-            BotPluginInstallFailureKind.RollbackFailed => "人机插件安装失败：安装回滚失败。请关闭游戏根目录和相关程序，确认目录可写后重试。",
-            BotPluginInstallFailureKind.FileSystemError => "人机插件安装失败：文件系统错误。请关闭游戏根目录和相关程序，检查磁盘空间与目录权限后重试。",
-            _ => "安装失败，请检查游戏目录"
-        };
-        _context.Log.Error($"Bot plugin installation failed. Category={kind}; Remedy={GetInstallFailureRemedy(kind)}; ExceptionType={exception.GetType().Name}.");
-        SetOverride(message, Array.Empty<object?>(), RuntimeStatusSeverity.Error);
-        ClearProgress();
-    }
-
-    private static string GetInstallFailureRemedy(BotPluginInstallFailureKind kind) => kind switch
-    {
-        BotPluginInstallFailureKind.FileInUse => "close-the-game-folder-and-processes-using-the-plugin-files",
-        BotPluginInstallFailureKind.AccessDenied => "grant-write-access-and-close-processes-using-the-game-folder",
-        BotPluginInstallFailureKind.RollbackFailed => "close-the-game-folder-and-retry-after-verifying-write-access",
-        BotPluginInstallFailureKind.FileSystemError => "close-related-processes-and-check-disk-space-and-permissions",
-        _ => "check-the-game-folder"
-    };
 
     private static string ShortCommit(string commit) => commit.Length <= 8 ? commit : commit[..8];
     private static string T(string source) => LauncherLocalization.T(source);

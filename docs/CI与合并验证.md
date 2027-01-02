@@ -1,6 +1,6 @@
 # CI 与合并验证
 
-当前版本：`1.6.0`（最新 release 为 `1.6.0`）。
+当前版本：`1.6.1`（最新 release 为 `1.6.0`）。
 
 ## 1. 工作流
 
@@ -20,7 +20,7 @@
 3. 离线测试：`tests\TongaPilot.Tests\bin\<Config>\net8.0-windows\TongaPilot.Tests.exe` 对所选配置各跑一次；默认 Debug/Release 各 110 项通过（87 项 Core + 23 项 Application 回归，包含强制离线运行时门禁、自动离线握手与前端识别、运行时阵营标签、CNB 镜像回退、无清单时发布页入口仍可用、虚拟局域网网卡准入（含 `/32` 虚拟点对点网卡）、发现方式默认值与跨子网手动查询、匿名心跳请求契约与退避/恢复/超时，以及防火墙规则评估和开房前预检/提权流程，以及 MOD 清单/图标解析与回填/启动参数/内容寻址缓存/v2 安装清单与活动安装/平铺存储与旧目录迁移/拖入刷新/卸载清理/拖动排序/结构化进度回报与启动联接），CI 只运行 Release 的 110 项。
 4. 构建输出 UI 冒烟：`src\TongaPilot.App\bin\<Config>\net8.0-windows10.0.19041.0\win-x64\TongaPilotLauncher.exe --ui-smoke-test`；默认对 Debug/Release 各运行一次，CI 只运行 Release。默认 `core` 档验证真实 WinUI 窗口首帧、启动 cloak 释放、启动/设置/帮助/MOD 管理/模组库页与未解锁返回流程、MOD 管理页两列结构（左侧本地插件目录的搜索框绑定、导入/打开目录/刷新按钮，右侧已安装插件管理与可拖动列表）和安装命令绑定、语言即时生效与草稿保持、固定深色 HUD、全部 13 个功能页视图 XAML 构造与正常关闭。每次验证会在所选构建配置中的一个（有 Release 时用 Release，否则用首个配置）追加 `--ui-smoke-profile=full`：HUD 样式与顶栏/底栏/页面边距几何、共享模板、设置页 4×2 等宽按钮、更新日志样张渲染、语言下拉完整弹层闭环、主菜单双战区命名元素、单/多变体游戏模式占位切换。所有布局/弹层/本地化/样张等待均为 16ms 条件轮询、单项 2 秒超时，成功和失败日志（以及脚本输出）记录耗时。冒烟首帧等待最多 20 秒（常规启动交接仍为 5 秒），单个冒烟进程的脚本超时默认 90 秒。`bot-layout` 以行为和结构断言为主，不校验像素级行列对齐、固定尺寸或默认窗口无滚动。
 5. 发布：`Invoke-TongaPilotPublish -Mode Both` 生成 `dist\Tonga-Pilot`（lite：根原生引导器、受保护的 `bots\`、`runtime\app\` 托管主体与 `runtime\Tonga.dll`）与 `dist\Tonga-Pilot-selfcontained`（full：.NET 与 Windows App SDK 自包含单文件，根 `Tonga.dll` 与 `bots`）。lite 的原生引导器需要 MSVC x64 生成工具，`windows-latest` 已提供；CI 不安装运行时或启动 BFV。
-6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.6.0、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
+6. 产物校验：`Assert-TongaPilotArtifact` 校验 exe 版本 1.6.1、lite `runtime\Tonga.dll` / full 根 `Tonga.dll` 大小与哈希、lite 根目录仅含引导器/`bots`/`runtime` 且 `runtime\app\` 含 `TongaPilotLauncher.exe/.dll/.pri/deps/runtimeconfig`、必要 WinUI 文件与图标，full 无外置 app DLL/PRI 且 exe ≥140 MB；两者文件数 ≤4096、展开大小 ≤512 MiB，并拒绝旧 `TongaPilotLauncher.Managed.*` 命名、已裁剪的 WinUI/Windows App SDK 可选载荷及非保留语言 MUI。
 7. 发布目录 UI 冒烟：两个 `dist` 目录的 `TongaPilotLauncher.exe --ui-smoke-test`（只跑 `core`，覆盖真实发布布局下的启动、页面与全部功能页 XAML 构造；细节回归已在构建输出的 `full` 中完成）；结束后清理可能残留的根状态文件（冒烟本身不写真实用户目录）。
 
 当前完整入口和 `-Configuration Release` 快速入口均在本机通过；`verify.ps1` 成功时以退出码 0 结束。
@@ -56,7 +56,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\verify.ps1 -Config
 - 每个提交必须带已验证签名（SSH 签名，本地 `.git\ssh-allowed-signers` 验证）；未签名不得绕过，签名不可用时停止并报告需要的用户步骤。
 - 推送到当前分支上游；未经明确要求不推送到 `main` 或其它分支，不强推、不重写远端历史。PR 只在明确要求时创建。
 - 仓库 Secret `CNB` 只保存在 GitHub Actions 中；`CNB Mirror` 在 `main`、tag、GitHub Release 发布/编辑和手动触发时同步源码镜像；`CNB Release Sync` 在 GitHub Release 发布/编辑时同步 Release 镜像，也可手动指定 tag 回填。GitHub Release 仍按原有流程由负责人手动发布；CNB 是 SHA-1 派生只读分发镜像，不作为构建或更新包来源的权威仓库。
-- 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.6.0`。`docs\releases\` 仅记录已发布 tag 的正式说明，未发布开发版本的变更要点与已完成验证写入 `docs\development\开发版本更新说明.md`。
+- 版本号只来自 `src\TongaPilot.App\TongaPilot.App.csproj` 的 `<Version>`；当前 `1.6.1`。`docs\releases\` 仅记录已发布 tag 的正式说明，未发布开发版本的变更要点与已完成验证写入 `docs\development\开发版本更新说明.md`。
 - CI `verify` 为合入 `main` 的必需检查；tag release 仍只在负责人确认 dist 与源码一致后手动创建。
 
 ## 5. 自动检查边界

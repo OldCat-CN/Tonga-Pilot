@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.6.0，最新 release 版本为 1.6.0，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
+Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写（当前代码版本 1.6.1，最新 release 版本为 1.6.0，原名 Tonga-Lan）。它只是启动器外壳，不能替代本机的 `bfv.exe`、`Tonga.dll`、Steam/EA 启动链和 TONGA 官方服务。启动器自动更新已实现，自 1.1.7 release 起提供。
 
 - 仅支持 Windows 10 1809 及以上 / 11 x64。Core、Application、测试目标框架为 `net8.0-windows`；App 为 `net8.0-windows10.0.19041.0` + `win-x64`，最低系统版本 `10.0.17763.0`。
 - Windows App SDK 1.8 固定使用组件包 `Microsoft.WindowsAppSDK.WinUI 1.8.260803003`、`Microsoft.WindowsAppSDK.DWrite 1.8.25122902`（传递带入 Base、Foundation、InteractiveExperiences），Windows SDK BuildTools 固定为 `10.0.26100.6584`、BuildTools.MSIX 固定为 `1.7.20250829.1`（两版均 app-local 自包含 Windows App SDK，不引用会带入 AI/ML/Widgets 的元包或恢复完整运行时 MSIX 的 Runtime 包）。lite 为 .NET 框架依赖的多文件目录（需 .NET Runtime 8 x64），根目录只放不依赖 .NET 的原生引导器 `TongaPilotLauncher.exe`、受保护的 `bots\` 与 `runtime\`；随附运行时位于 `runtime\Tonga.dll`，WinUI 托管主体位于 `runtime\app\`，MOD 安装组件位于 `runtime\app\Frosty\`。full 仍以 .NET 与 Windows App SDK 自包含单文件为主程序，但同目录还需 `Tonga.dll`、`bots\` 与 `Frosty\`。Release ZIP 分别以 `-win-x64-lite.zip` / `-win-x64-full.zip` 结尾，清单 flavor 仍为 `framework-dependent` / `self-contained`。
@@ -24,7 +24,7 @@ Tonga-Pilot 是 TONGA Battlefield V 启动器的独立 C#/.NET 8 WinUI 3 重写�
 | `runtime/` | 随启动器发布的静态运行时 `Tonga.dll` 及说明；`runtime/Frosty` 保存固定版本 Frosty 组件（`FrostyModSupport.dll` 含禁用自动启动、游戏目录写入与符号链接二次提权的最小补丁） |
 | `tools/TongaLanPatch/` | LAN 运行时补丁、专长重置修复、GameSettings 写入与官方分类回读钩子的源码、构建和基线说明 |
 | `tools/TongaPilot.FrostyBuilder/` | 独立 .NET Framework 4.7.2 MOD 安装组件、Frosty 自动启动/游戏目录写入防护、取消/清理与持久资源索引缓存协议 |
-| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 124 项） |
+| `tests/TongaPilot.Tests/` | 引用 Core 与 Application 的离线控制台测试运行器（Core 与 Application 回归，共 125 项） |
 | `scripts/` | 构建、测试、UI 冒烟、发布和完整验证脚本；CI 直接调用 `scripts/verify.ps1` |
 | `.github/workflows/` | GitHub Actions 离线验证和 `vX.Y.Z` 发布构建 |
 | `docs/` | 当前设计文档；`docs/releases/` 为玩家向版本更新说明，`docs/development/` 为开发参考与其他历史过程资料 |

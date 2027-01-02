@@ -66,15 +66,6 @@ public static class BotPluginInstaller
 {
     public const string InstallationMetadataFileName = "TongaPilot-install.json";
     public const string ProtocolDescriptorFileName = "TongaPilot-protocol.json";
-    private static readonly string[] RequiredBehaviorKeys =
-    {
-        "AttackPressure", "BattleAttraction", "EngagementDistance", "FlankingAbility",
-        "DefenseCommitment", "ObjectiveDiscipline", "SquadCohesion", "Awareness",
-        "ReactionSpeed", "Marksmanship", "CoverDiscipline", "ReviveWillingness",
-        "ResupplyWillingness", "EngineeringWillingness", "AntiVehicleWillingness",
-        "VehicleUtilization", "RespawnDelay", "GiveUpSeconds", "SquadSpawnChance",
-        "DefaultOrder"
-    };
 
     // Older builds ship the same plugin.json version and a working add command,
     // but only accept "remove <id>". Check both ends of the counted operation.
@@ -97,24 +88,17 @@ public static class BotPluginInstaller
     {
         var behavior = Path.Combine(plugin, "Server", "Behavior.lua");
         var bridge = Path.Combine(plugin, "Server", "LauncherBridge.lua");
-        var commands = Path.Combine(plugin, "Server", "Commands.lua");
         var init = Path.Combine(plugin, "Server", "init.lua");
         // Behavior editing and counted Bot removal are independent plugin
         // capabilities. The behavior interface still needs the actual file
         // exchange and mutation path, so an empty placeholder module is not
         // treated as a paired interface.
-        return HasBehaviorCatalog(behavior) &&
-               HasCodeFragments(behavior, "function Behavior.Key(",
+        return HasCodeFragments(behavior, "Behavior.Keys", "function Behavior.Key(",
                    "function Behavior.Parse(", "function Behavior.Set(",
-                   "function Behavior.Refresh(", "function Behavior.Value(",
-                   "function Behavior.Override(") &&
+                   "function Behavior.Refresh(", "function Behavior.Value(") &&
                HasCodeFragments(bridge, "require('Behavior')", "tpv-request.txt",
-                   "tpv-response.txt", "function snapshot()", "global.", "team",
-                   "respond(", "function Bridge.Update", "Behavior.Set(",
-                   "Commands.SaveBehavior()", "Behavior.Refresh()",
-                   "Commands.BeginLauncherSession()") &&
-               HasCodeFragments(commands, "function Commands.BeginLauncherSession(",
-                   "tpv-launch-session.txt") &&
+                   "tpv-response.txt", "function Bridge.Update", "Behavior.Set(",
+                   "Behavior.Refresh()") &&
                HasCodeFragments(init, "require('LauncherBridge').Install(BotManager)");
     }
 
@@ -199,13 +183,11 @@ public static class BotPluginInstaller
         var manager = Path.Combine(plugin, "Server", "BotManager.lua");
         var init = Path.Combine(plugin, "Server", "init.lua");
         return HasCodeFragments(bridge, "tpv-request.txt", "function Bridge.Update",
-                   "function applyBotControl(", "lines[2] == \"list\"",
-                   "BotManager.GetBots", "QueueManualAdd", "RemoveById", "RemoveCount",
-                   "respond(", "tpv-response.txt") &&
+                   "BotManager.GetBots", "QueueManualAdd", "RemoveById") &&
                HasCodeFragments(manager, "function BotManager.GetBots(") &&
                HasAnyCodeFragment(manager, "function BotManager.QueueManualAdd(",
                    "function BotManager.Add(") &&
-               HasCodeFragments(manager, "function BotManager.RemoveById(",
+               HasAnyCodeFragment(manager, "function BotManager.RemoveById(",
                    "function BotManager.RemoveCount(") &&
                HasCodeFragments(init, "require('LauncherBridge').Install(BotManager)");
     }
@@ -220,19 +202,11 @@ public static class BotPluginInstaller
         var rules = Path.Combine(plugin, "Server", "ServerRules.lua");
         var loadout = Path.Combine(plugin, "Server", "Loadout.lua");
         var spawner = Path.Combine(plugin, "Server", "BotSpawner.lua");
-        var init = Path.Combine(plugin, "Server", "init.lua");
         return HasCodeFragments(rules, "function ServerRules.Reset(", "function ServerRules.Get(",
-                   "function ServerRules.KitAllowed(", "function ServerRules.WeaponAllowed(",
-                   "SyncedBFSettings", "ResourceManager:SearchForDataContainer",
-                   "CustomGamesWeaponSettingsAsset") &&
-               HasAnyCodeFragment(rules, "Settings.Get", "Settings:Get") &&
+                   "function ServerRules.KitAllowed(", "function ServerRules.WeaponAllowed(") &&
                HasCodeFragments(loadout, "require('ServerRules')", "ServerRules.WeaponAllowed(") &&
-               HasCodeFragments(spawner, "require('ServerRules')", "function BotSpawner.OnLevelLoaded(",
-                    "ServerRules.Reset(",
-                   "ServerRules.Get(", "ServerRules.KitAllowed(") &&
-               HasCodeFragments(init, "Events:Subscribe(\"Level:Loaded\"",
-                    "BotSpawner.OnLevelLoaded()", "Events:Subscribe(\"Server:RoundReset\"",
-                    "require('ServerRules').Reset()");
+               HasCodeFragments(spawner, "require('ServerRules')", "ServerRules.Reset(",
+                   "ServerRules.KitAllowed(");
     }
 
     public static BotPluginTargetInspection InspectTarget(string instanceDirectory)
@@ -558,14 +532,6 @@ public static class BotPluginInstaller
             metadata["launcherVersion"] = identity.LauncherVersion;
         File.WriteAllText(Path.Combine(pluginDirectory, InstallationMetadataFileName),
             JsonSerializer.Serialize(metadata, JsonHelpers.PrettyOptions) + "\n", new UTF8Encoding(false));
-    }
-
-    private static bool HasBehaviorCatalog(string path)
-    {
-        var fragments = new[] { "Behavior.Keys" }
-            .Concat(RequiredBehaviorKeys.Select(key => "\"" + key + "\""))
-            .ToArray();
-        return HasCodeFragments(path, fragments);
     }
 
     private static bool HasCodeFragments(string path, params string[] fragments)

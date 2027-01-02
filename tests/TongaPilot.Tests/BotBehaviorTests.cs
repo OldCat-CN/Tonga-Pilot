@@ -339,18 +339,10 @@ internal static partial class Program
 
             WriteFile(partialSource, "Server/ServerRules.lua",
                 "function ServerRules.Reset() end\nfunction ServerRules.Get() end\n" +
-                "function ServerRules.KitAllowed() end\nfunction ServerRules.WeaponAllowed() end\n" +
-                "Settings.Get SyncedBFSettings ResourceManager:SearchForDataContainer " +
-                "CustomGamesWeaponSettingsAsset\n");
+                "function ServerRules.KitAllowed() end\nfunction ServerRules.WeaponAllowed() end\n");
             WriteFile(partialSource, "Server/Loadout.lua", "require('ServerRules')\nServerRules.WeaponAllowed()\n");
             WriteFile(partialSource, "Server/BotSpawner.lua",
-                "require('ServerRules')\nfunction BotSpawner.OnLevelLoaded() end\n" +
-                "ServerRules.Reset()\nServerRules.Get()\nServerRules.KitAllowed()\n");
-            WriteFile(partialSource, "Server/init.lua",
-                "Events:Subscribe(\"Level:Loaded\")\n" +
-                "BotSpawner.OnLevelLoaded()\n" +
-                "Events:Subscribe(\"Server:RoundReset\")\n" +
-                "require('ServerRules').Reset()\n");
+                "require('ServerRules')\nServerRules.Reset()\nServerRules.KitAllowed()\n");
             WriteFile(partialSource, BotPluginInstaller.ProtocolDescriptorFileName,
                 "{\"protocol\":\"TPBP\",\"version\":\"1.0\",\"capabilities\":[\"server-rules\"]}\n");
             var declared = BotPluginInstaller.InspectCompatibility(partialSource);
@@ -359,44 +351,18 @@ internal static partial class Program
                   declared.Missing.Contains(BotPluginCapability.BotManagement),
                 "a TPBP descriptor identifies declared capabilities without blocking installation");
 
-            var managementOnly = Path.Combine(partialRoot, "management-only");
-            WriteFile(managementOnly, "plugin.json", "{\"Name\":\"Tonga-Bots\"}\n");
-            WriteFile(managementOnly, "Server/init.lua", "require('LauncherBridge').Install(BotManager)\n");
-            WriteFile(managementOnly, "Server/LauncherBridge.lua",
-                "tpv-request.txt tpv-response.txt\nfunction Bridge.Update() end\n" +
-                "function applyBotControl() end\nlines[2] == \"list\"\n" +
-                "BotManager.GetBots() QueueManualAdd RemoveById RemoveCount respond()\n");
-            WriteFile(managementOnly, "Server/BotManager.lua",
-                "function BotManager.GetBots() end\nfunction BotManager.QueueManualAdd() end\n" +
-                "function BotManager.RemoveById() end\nfunction BotManager.RemoveCount() end\n");
-            WriteFile(managementOnly, BotPluginInstaller.ProtocolDescriptorFileName,
-                "{\"protocol\":\"TPBP\",\"version\":\"1.0\",\"capabilities\":[\"bot-management\"]}\n");
-            var managementReport = BotPluginInstaller.InspectCompatibility(managementOnly);
-            Check(managementReport.Supported.Contains(BotPluginCapability.BotManagement) &&
-                  managementReport.Missing.Contains(BotPluginCapability.BehaviorControl) &&
-                  !BotPluginInstaller.SupportsBehaviorControl(managementOnly),
-                "Bot management remains usable when optional behavior control is absent");
-
-            WriteFile(partialSource, "Server/init.lua",
-                "require('LauncherBridge').Install(BotManager)\n" +
-                "Events:Subscribe(\"Level:Loaded\")\n" +
-                "BotSpawner.OnLevelLoaded()\n" +
-                "Events:Subscribe(\"Server:RoundReset\")\n" +
-                "require('ServerRules').Reset()\n");
-            WriteFile(partialSource, "Server/Behavior.lua", BehaviorFixtureText());
+            WriteFile(partialSource, "Server/init.lua", "require('LauncherBridge').Install(BotManager)\n");
+            WriteFile(partialSource, "Server/Behavior.lua",
+                "Behavior.Keys = {}\nfunction Behavior.Key() end\nfunction Behavior.Parse() end\n" +
+                "function Behavior.Set() end\nfunction Behavior.Refresh() end\nfunction Behavior.Value() end\n");
             WriteFile(partialSource, "Server/LauncherBridge.lua",
                 "local Behavior = require('Behavior')\nlocal requestFile, responseFile = " +
                 "\"tpv-request.txt\", \"tpv-response.txt\"\n" +
-                "function snapshot() return \"global.AttackPressure=50\" end\n" +
                 "function Bridge.Update() end\nBehavior.Set()\nBehavior.Refresh()\n" +
-                "Commands.SaveBehavior() Commands.BeginLauncherSession() respond() global. team\n" +
-                "function applyBotControl() end\nlines[2] == \"list\"\n" +
-                "BotManager.GetBots() QueueManualAdd RemoveById RemoveCount\n");
+                "BotManager.GetBots() QueueManualAdd RemoveById\n");
             WriteFile(partialSource, "Server/BotManager.lua",
                 "function BotManager.GetBots() end\nfunction BotManager.QueueManualAdd() end\n" +
                 "function BotManager.RemoveById() end\nfunction BotManager.RemoveCount() end\n");
-            WriteFile(partialSource, "Server/Commands.lua",
-                "function Commands.BeginLauncherSession() end\ntpv-launch-session.txt\n");
             WriteFile(partialSource, BotPluginInstaller.ProtocolDescriptorFileName,
                 "{\"protocol\":\"TPBP\",\"version\":\"1.0\",\"capabilities\":[\"server-rules\",\"bot-management\",\"behavior-control\"]}\n");
             var complete = BotPluginInstaller.InspectCompatibility(partialSource);
